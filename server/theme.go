@@ -165,8 +165,13 @@ func (p *Plugin) UserHasBeenCreated(_ *plugin.Context, user *model.User) {
 	p.themeOnEvent(user, false)
 }
 
-// UserHasLoggedIn re-applies it, but only when an admin has asked for that.
+// UserHasLoggedIn re-applies it, but only when an admin has asked for that,
+// and notes for last seen that they were on (lastseen.go).
 func (p *Plugin) UserHasLoggedIn(_ *plugin.Context, user *model.User) {
+	if user != nil && !user.IsBot {
+		p.noteSeen(user.Id)
+	}
+
 	p.themeOnEvent(user, true)
 }
 

@@ -25,6 +25,10 @@ import (
 // point it at a fake.
 var twitchImageHost = "static-cdn.jtvnw.net"
 
+// The scheme they must name: https, always, but in the stand-in build
+// (standin.go), whose stand-in Twitch on this machine is plain http.
+var twitchImageScheme = "https"
+
 const (
 	// A picture is served from memory for this long, then fetched again.
 	twitchPreviewHold = 2 * time.Minute
@@ -49,7 +53,7 @@ type twitchPicture struct {
 }
 
 // twitchThumbOK is whether a thumbnail_url from Get Streams is one VillaNET
-// will fetch: https, on Twitch's image host, under its live previews, with
+// will fetch: https (twitchImageScheme), on Twitch's image host, under its live previews, with
 // the size placeholder exactly once. Anything else is never stored, so the
 // server can never be pointed somewhere else by what Twitch, or anything
 // pretending to be it, answers.
@@ -63,7 +67,7 @@ func twitchThumbOK(template string) bool {
 		return false
 	}
 
-	return address.Scheme == "https" &&
+	return address.Scheme == twitchImageScheme &&
 		strings.EqualFold(address.Host, twitchImageHost) &&
 		strings.HasPrefix(address.Path, twitchPreviewPath)
 }

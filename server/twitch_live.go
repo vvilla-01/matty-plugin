@@ -173,6 +173,9 @@ type twitchStore struct {
 
 	connectLimiter, previewLimiter *rateLimiter
 
+	// Tickets for the Twitch player inside Matty (twitch_watch.go).
+	watchLimiter *rateLimiter
+
 	runLock sync.Mutex
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -203,6 +206,10 @@ func (p *Plugin) twitchLive() *twitchStore {
 			// A preview is fetched from Twitch only on a miss, and a panel
 			// asks for each card's once per version, so this is generous.
 			previewLimiter: newRateLimiter(120, time.Minute),
+
+			// A phone asks for one each time somebody opens a Twitch
+			// stream, and again when its player is made afresh.
+			watchLimiter: newRateLimiter(twitchWatchPerMinute, time.Minute),
 		}
 	})
 

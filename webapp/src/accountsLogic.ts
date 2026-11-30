@@ -454,6 +454,104 @@ export function playingNow(view: AccountsView | null, access: string, nameOf: (u
         sort((a, b) => a.name.localeCompare(b.name) || (a.userId < b.userId ? -1 : 1));
 }
 
+// One entry of the Playing row: a game and the people playing it.
+export type PlayingGroup = {
+
+    // The game, trimmed and in lower case, and '' for every game Steam does
+    // not name.
+    key: string;
+
+    // The title, trimmed, as gameTitle chooses it; '' for none.
+    game: string;
+    people: PlayingItem[];
+
+    // "Alice, Bob, Carol +2": three names at most, then how many more.
+    names: string;
+
+    // What the entry shows: "Factorio · Alice, Bob", or the names alone
+    // for a game with no title, which the row's controller stands for.
+    shown: string;
+
+    // What a screen reader hears, everybody named: "Factorio: Alice and
+    // Bob", "In a game: Carol".
+    heard: string;
+
+    // The entry's tooltip.
+    title: string;
+};
+
+// The most names an entry shows before "+N".
+const PLAYING_NAMES_SHOWN = 3;
+
+// "Alice", "Alice and Bob", "Alice, Bob and Carol".
+function namesInWords(names: string[]): string {
+    if (names.length <= 1) {
+        return names.join('');
+    }
+
+    return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// A group's title: the spelling most of its people have, trimmed; on a tie,
+// one that is not all in lower case; then the first of them by name (people
+// come in that order).
+function gameTitle(people: PlayingItem[]): string {
+    const counts = new Map<string, number>();
+    for (const person of people) {
+        const spelling = person.game.trim();
+        counts.set(spelling, (counts.get(spelling) || 0) + 1);
+    }
+
+    let best = '';
+    let bestCount = 0;
+    let bestCased = false;
+    for (const [spelling, count] of counts) {
+        const cased = spelling !== spelling.toLowerCase();
+        if (count > bestCount || (count === bestCount && cased && !bestCased)) {
+            best = spelling;
+            bestCount = count;
+            bestCased = cased;
+        }
+    }
+
+    return best;
+}
+
+// The Playing row, one entry per game: two people are in the same game when
+// its titles are the same once trimmed, whatever their case. The games most
+// people play come first, then by title; the people with a game Steam does
+// not name are one entry, after a named game as many play. Each entry keeps
+// its people in the order they came (by name, from playingNow).
+export function playingGroups(items: PlayingItem[]): PlayingGroup[] {
+    const byGame = new Map<string, PlayingItem[]>();
+    for (const item of items) {
+        const key = item.game.trim().toLowerCase();
+        byGame.set(key, (byGame.get(key) || []).concat(item));
+    }
+
+    return Array.from(byGame.entries()).map(([key, people]) => {
+        const game = key === '' ? '' : gameTitle(people);
+        const all = people.map((person) => person.name);
+        const more = all.length - PLAYING_NAMES_SHOWN;
+        const names = more > 0 ? `${all.slice(0, PLAYING_NAMES_SHOWN).join(', ')} +${more}` : all.join(', ');
+        const who = namesInWords(all);
+        const are = all.length === 1 ? 'is' : 'are';
+
+        return {
+            key,
+            game,
+            people,
+            names,
+            shown: game ? `${game} · ${names}` : names,
+            heard: `${game || 'In a game'}: ${who}`,
+            title: game ? `${who} ${are} playing ${game} on Steam` : `${who} ${are} in a game on Steam`,
+        };
+    }).sort((a, b) => b.people.length - a.people.length ||
+        (a.key === '' ? 1 : 0) - (b.key === '' ? 1 : 0) ||
+        a.game.localeCompare(b.game) ||
+        (a.key < b.key ? -1 : 1));
+}
+
 // ---- Disconnect for somebody not linked (5.5, Victor's P3 pick B) ----
 
 export type Connection = {service: AnyService; name: string};

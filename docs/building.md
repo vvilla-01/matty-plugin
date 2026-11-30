@@ -31,7 +31,7 @@ and an unsigned bundle installs and runs exactly as a signed one does.
 ```bash
 make check                # both halves below
 make check-server         # go vet, go test -race (the server, the stand-ins and the release checker), gofmt, and that plugin.json and the server agree on the version
-make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs and build/check-reads.mjs
+make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs and build/check-banner.mjs
 make e2e                  # the real-time WebRTC tests that make check leaves out
 make e2e E2EFLAGS=-race   # the same under the race detector
 ```
@@ -132,13 +132,13 @@ identity, and the SHA-256 of the two certificates.
 as a command, so a bundle, or an unpacked plugin folder, can be checked before it is installed:
 
 ```bash
-go run ./build/checkrelease dist/ceo.villa.matty-4.5.0-linux-amd64.tar.gz
+go run ./build/checkrelease dist/ceo.villa.matty-4.6.0-linux-amd64.tar.gz
 ```
 
 It checks both signatures before it reads anything in the manifest, then the product, the kind, the
 version and the platforms, then every listed file's size and SHA-256, and that what Mattermost loads
 (`plugin.json`, the executables and the web panel's bundle) is listed. It prints
-`signed: ceo.villa.matty 4.5.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
+`signed: ceo.villa.matty 4.6.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
 `altered:` and why; then the manifest's SHA-256, the two certificates it checked against, and any
 files in the folder that nobody signed. It exits 0 for a signed release, 1 for anything else and 2
 when it was not asked properly. `-rsa-cert` and `-mldsa-cert` check against other certificates,

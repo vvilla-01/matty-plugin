@@ -61,7 +61,8 @@ func TestTheStartingListKeepsTheShapeOfTheBirthdayList(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	entries, err := parseBirthdays(string(encoded))
+	entries, skipped, err := parseBirthdays(string(encoded))
+	require.Empty(t, skipped)
 	require.NoError(t, err)
 	require.Len(t, entries, 3)
 	require.Equal(t, "alice", entries[0].Username)

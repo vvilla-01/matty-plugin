@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// The one port serves Broadcast Box, the stand-in Steam and the stand-in push
-// server, each at its own addresses.
+// The one port serves Broadcast Box, the stand-in Steam, the stand-in Twitch
+// and the stand-in push server, each at its own addresses.
 func TestTheOnePortServesEveryStandIn(t *testing.T) {
 	b := &box{streams: map[string]*stream{}, sessions: map[string]*session{}, inH264: map[string]bool{}}
-	server := httptest.NewServer(b.routes([]string{"alice"}, ""))
+	server := httptest.NewServer(b.routes([]string{"alice"}, []string{"alice=Factorio"}, ""))
 	defer server.Close()
 
-	for _, address := range []string{"/api/status", "/fake/steam", "/fake/push"} {
+	for _, address := range []string{"/api/status", "/fake/steam", "/fake/twitch", "/fake/push", "/previews-ttv/live_user_alice-64x36.jpg"} {
 		response, err := http.Get(server.URL + address)
 		if err != nil {
 			t.Fatal(err)

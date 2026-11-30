@@ -116,6 +116,9 @@ func (p *Plugin) runPoller(ctx context.Context, done chan struct{}, interval tim
 func (p *Plugin) tick(ctx context.Context) {
 	p.pollerTickedAt.Store(time.Now().UnixMilli())
 	p.pollOnce(ctx, true)
+
+	// Last seen's writes ride the poller's own clock: see lastseen.go.
+	p.flushLastSeen(false)
 }
 
 // publishRosterSoon puts a change to who is in voice in front of every panel,

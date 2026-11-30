@@ -18,7 +18,8 @@ import (
 // release: only a build made with the villanet_standin tag has this file.
 //
 // The same holds for the plugin's own updates (update.go): GitHub's address
-// is fixed, and this build asks the stand-in in its place.
+// is fixed, and this build asks the stand-in in its place; and for Twitch
+// (twitch_app.go, twitch_preview.go), whose hosts are fixed too.
 //
 // Where Steam lives is not a setting, on purpose (steam.go): the sign-in's
 // address is fixed, so nobody can point the server at something that is not
@@ -49,6 +50,13 @@ var standInVersion = ""
 func init() {
 	steamOpenIDBase = standInSteam
 	steamAPIBase = standInSteam
+
+	// Twitch's three hosts too: its sign-in and tokens, Helix, and the
+	// preview pictures, which the stand-in serves over plain http. A
+	// stand-in Twitch connects whichever channel anybody picks, as the
+	// stand-in Steam vouches for any account.
+	twitchIDBase, twitchAPIBase = standInSteam, standInSteam
+	twitchImageHost, twitchImageScheme = strings.TrimPrefix(standInSteam, "http://"), "http"
 
 	// The plugin's updates ask the stand-in beside it, which serves releases
 	// as GitHub does, from a folder of bundles signed with throwaway keys,

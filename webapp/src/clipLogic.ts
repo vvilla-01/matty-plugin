@@ -1429,11 +1429,17 @@ export function clipNameOf(clip: NamedClip): string {
     return clip.streamer.userId ? `${clip.streamer.name}’s clip` : 'this clip';
 }
 
-// The upvote button's name, the same whether or not it is pressed: what is
+// The thumbs up's tooltip, on the grid, in the viewer and on a shared clip's
+// card.
+export const THUMBS_UP = 'Thumbs up';
+
+// The thumbs up's name, the same whether or not it is pressed: what is
 // pressed is said by aria-pressed, and a name that flipped with it would say
-// it twice and differently (the rule the player's buttons follow).
+// it twice and differently (the rule the player's buttons follow). Which
+// clip, so a grid of cards is not a row of buttons all called the same, and
+// the count: "Thumbs up, “that jump”, 14".
 export function upvoteLabel(clip: NamedClip & {upvotes: number}): string {
-    return `Upvote ${clipNameOf(clip)}, ${upvotesInWords(clip.upvotes)}`;
+    return `${THUMBS_UP}, ${clipNameOf(clip)}, ${Math.max(0, clip.upvotes)}`;
 }
 
 // A card's play button: "Play that jump — Hytale, clipped by Bob from Dave’s

@@ -71,7 +71,8 @@ sheet is open is tinted in the theme's accent:
 - **The link key**, always there, whatever else is switched on. It opens **Relink your stream**, with
   Unlink; see [Relinking, and unlinking yourself](unlocking.md#relinking-and-unlinking-yourself). While an admin
   has Twitch, Steam or Hytale switched on, or you have one connected, the same sheet is **Your stream
-  and accounts**, with **Connected accounts** under your stream (below). It is lit in the theme's
+  and accounts**, with **Connected accounts** under your stream (below). Under them, whatever the
+  sheet's head reads, is your **Profile banner** (below). It is lit in the theme's
   error colour while the stream title cannot be set, because relinking is what fixes that.
 - **The calendar**, which opens **Plan a stream**; see [Up next](up-next.md#up-next).
 
@@ -90,6 +91,18 @@ the names keep their room. A row shows only while its service is switched on or 
 it, never while an admin has blocked you from it; a system admin also sees why a service cannot be
 connected, when something is wrong with it. The Twitch tool that was in the bar until 3.4.0 is this
 row now.
+
+**Profile banner**, at the end of the link key's sheet, is the picture across the top of your
+profile in Matty. It shows your banner as Matty draws it, or the plain band in the theme's accent
+while you have none, then **Choose a picture**, and, with one set, **Remove** (two presses) and, for
+a GIF, **Adjust**. A JPEG or a PNG is cut here: drag it and zoom in a frame three times as wide as it
+is high, and it is sent as a JPEG of at most 1500 by 500 pixels, as Matty sends one. A GIF is never
+changed: it is sent whole, with the part you chose in the same frame, and keeps playing; **Adjust**
+chooses the part of the GIF you have again without sending it again. What the server refuses, a
+picture that is too large or too small, too many banners in a short time, a server that keeps no
+banners, is said in its own words under the buttons. Guest accounts and bots cannot have a banner,
+and the section is not there for them. The link key is only for people who have linked their stream:
+somebody let in to watch, or who has not unlocked the panel, sets their banner in Matty.
 
 Each of these sheets is drawn as Mattermost draws its own menus, in the theme's colours with a thin
 line and a soft shadow, and has a heading, a line under it when there is something worth saying,
@@ -382,8 +395,8 @@ browser only.
 
 Clips lists **Just ended** first, then **Your drafts** ("only you can see these, kept for 2 hours"),
 then every clip as a card — its picture, length, title, the stream's tag, who clipped it of whose
-stream and when, and its upvotes, as a thumbs up and the number, which can be pressed right there on
-the card — newest first, or **Top** for the most upvoted, and **Yours** for the clips you made or
+stream and when, and its upvotes, as a thumbs up and the number on the picture's top right corner,
+which can be pressed right there on the card — newest first, or **Top** for the most upvoted, and **Yours** for the clips you made or
 that are of your stream. For somebody let in it is only the list, with no Just ended, drafts or
 Yours, and an empty one says "No clips yet." with no invitation to make one. A card says when its
 clip goes once that is less than three days away.
@@ -405,9 +418,12 @@ browser cannot play can still be saved and played elsewhere.
 
 Under the player:
 
-- **The thumbs up**, the upvote, for anybody linked but its clipper (and never a bot); filled, in the
-  theme's accent, once you have voted. It sends the server the state you want rather than a toggle, so a request sent
-  twice on a poor connection cannot undo itself. For anybody else it is just the count.
+- **The thumbs up**, the upvote, beside the clip's title, for anybody linked but its clipper (and
+  never a bot): the hand and the count in the theme's accent on a faint wash of it, so it reads as a
+  button, "Thumbs up" when pointed at, and filled with the accent once you have voted. A screen reader
+  hears which clip and the count, "Thumbs up, “that jump”, 14", and whether it is pressed. It sends
+  the server the state you want rather than a toggle, so a request sent twice on a poor connection
+  cannot undo itself. For anybody else it is just the count, quiet and dashed.
 - **Share**, below, for anybody linked.
 - **Report** (two clicks), which puts the clip at the top of the admins' list and tells them in the
   panel.
@@ -529,7 +545,8 @@ and nothing else, and its title, names and tag are taken out of the post as well
 
 **The card carries the clip's thumbs up**, as a pill after **▶ Watch**: the thumb and how many count
 now, which is the same number the Clips dialog shows. For somebody linked who may vote, it is a
-button that votes exactly as the dialog's does, filled once they have, and showing at once; if the
+button in the theme's button colour on a faint wash of it, "Thumbs up" when pointed at, that votes
+exactly as the dialog's does, filled once they have, and showing at once; if the
 vote does not go through, it goes back and says "Couldn’t count that. Try again." A vote from the
 card shows in the dialog, and one from the dialog on the card. For somebody let in, and for a
 clip's own clipper, it is the count alone, drawn dashed, not a button ("Thumbs up on your clip").

@@ -31,6 +31,45 @@ func TestAReleaseAsksOnlySteam(t *testing.T) {
 	require.Empty(t, (&Plugin{}).standInRefusal())
 }
 
+// A release asks Twitch, and only Twitch, for Twitch live: its sign-in and
+// tokens at id.twitch.tv, Helix at api.twitch.tv and the preview pictures at
+// static-cdn.jtvnw.net over HTTPS, whatever is beside it. The stand-in a
+// developer runs (build/fakebb) is reached only by a build made with the
+// villanet_standin tag, and no file of a release sets where Twitch lives.
+func TestAReleaseAsksOnlyTwitch(t *testing.T) {
+	for _, name := range []string{"MATTY_STANDIN", "VILLANET_STANDIN", "TWITCH_API", "TWITCH_ID", "HELIX_URL"} {
+		t.Setenv(name, "http://127.0.0.1:7788")
+	}
+
+	require.Equal(t, "https://id.twitch.tv", twitchIDBase)
+	require.Equal(t, "https://api.twitch.tv", twitchAPIBase)
+	require.Equal(t, "static-cdn.jtvnw.net", twitchImageHost)
+	require.Equal(t, "https", twitchImageScheme)
+	require.False(t, twitchThumbOK("http://static-cdn.jtvnw.net/previews-ttv/live_user_alice-{width}x{height}.jpg"))
+	require.False(t, twitchThumbOK("https://127.0.0.1:7788/previews-ttv/live_user_alice-{width}x{height}.jpg"))
+	require.True(t, twitchThumbOK("https://static-cdn.jtvnw.net/previews-ttv/live_user_alice-{width}x{height}.jpg"))
+	require.True(t, strings.HasPrefix(twitchAuthorizeURL("app", "https://chat.example.com/cb", "s", "n"), "https://id.twitch.tv/oauth2/authorize?"))
+
+	setter := regexp.MustCompile(`(?m)^[^/\n]*\b(twitchIDBase|twitchAPIBase|twitchImageHost|twitchImageScheme)\b[\w \t,]*=[^=].*$`)
+	sources, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	for _, file := range sources {
+		if strings.HasSuffix(file, "_test.go") || file == "standin.go" {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		require.NoError(t, err)
+		for _, match := range setter.FindAllString(string(raw), -1) {
+			require.Regexp(t, `^var twitch\w+ = "(https://id\.twitch\.tv|https://api\.twitch\.tv|static-cdn\.jtvnw\.net|https)"$`, match, "%s sets %q", file, match)
+		}
+		if strings.HasPrefix(file, "twitch_") {
+			for _, reads := range []string{"os.Getenv", "os.LookupEnv", "os.Environ"} {
+				require.NotContains(t, string(raw), reads, file)
+			}
+		}
+	}
+}
+
 // A release looks for its updates at GitHub, and only there: with HTTPS, a
 // download sent on only to GitHub's hosts, its own build of the certificates,
 // and only as a signed release; whatever the environment says, and with no

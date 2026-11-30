@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin"
 	"github.com/mattermost/mattermost/server/public/plugin/plugintest"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -462,4 +464,47 @@ func TestContractClips(t *testing.T) {
 	gone := w.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/clip?id=" + clipB})
 	require.Equal(t, http.StatusGone, gone.Code)
 	contractFixture(t, "refusal-clip-gone.json", gone.Body.Bytes())
+}
+
+// From 4.6.0: when somebody was last on, and /access saying it answers
+// (lastseen.go).
+func TestContractLastSeen(t *testing.T) {
+	s := newSeenScene(t, true)
+	s.session("sess-alice", seenAlice, nil)
+	s.p.MessageHasBeenPosted(&plugin.Context{SessionId: "sess-alice"}, seenPost(seenAlice))
+
+	seen := s.asked(sceneLetIn, seenAlice)
+	require.Equal(t, http.StatusOK, seen.Code, seen.Body.String())
+	contractFixture(t, "people-seen.json", seen.Body.Bytes())
+
+	access := s.serve(http.MethodGet, "/api/v1/access", sceneLetIn, "", nil)
+	require.Equal(t, http.StatusOK, access.Code)
+	contractFixture(t, "access-last-seen.json", access.Body.Bytes())
+}
+
+// From 4.6.0: the address of Twitch's player inside Matty, and the host it
+// names (twitch_watch.go). The ticket is signed with the scene's own secret
+// at the scene's own time, so it is the same every run.
+func TestContractTwitchWatch(t *testing.T) {
+	s := twitchWatchScene(t)
+	s.setSite("https://chat.example.com/mm")
+
+	response := s.watch(twDave, `{"login":"dave_tv"}`)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	contractFixture(t, "twitch-watch.json", response.Body.Bytes())
+}
+
+// The clip download's ticket, which a client has opened since 3.2.1 and Matty
+// downloads with from 4.6.0 (clips_download.go). The ticket is random, so the
+// fixture holds zeros of its length in its place.
+func TestContractClipDownloadTicket(t *testing.T) {
+	s := newDownloadScene(t)
+
+	response := s.ticket(t, "uid-linked", someClipID)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	ticket := regexp.MustCompile(`download\?t=([0-9a-f]+)"`).FindSubmatch(response.Body.Bytes())
+	require.NotNil(t, ticket, response.Body.String())
+
+	contractFixture(t, "clip-download-ticket.json",
+		bytes.Replace(response.Body.Bytes(), ticket[1], bytes.Repeat([]byte("0"), len(ticket[1])), 1))
 }

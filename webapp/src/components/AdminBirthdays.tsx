@@ -1,5 +1,8 @@
 import React from 'react';
 
+import {chosenEntry, nextRows, openingRows, parentsOf, parseParents, rowShown, rowStateAt, shownParents, skipLine, skippedHead, skippedRows, skipReason, untilBirthday} from '../birthdayLogic';
+import type {BirthdayEntry, BirthdayKind, RowState} from '../birthdayLogic';
+
 import {AdminCard, AdminPill, AdminStatus, useCardFocus} from './adminParts';
 
 // The birthday list, edited in System Console > Plugins > Matty > Birthdays.
@@ -12,14 +15,16 @@ import {AdminCard, AdminPill, AdminStatus, useCardFocus} from './adminParts';
 // The value Mattermost stores is a JSON string, deliberately the same shape as
 // the birthdays.json the old cron script read, so a list can be moved across by
 // pasting it and nothing is trapped in here.
+//
+// The server skips a row it cannot use and greets everybody else; the card
+// says which rows are skipped and why, worked out from the list as typed
+// (birthdayLogic.ts, by the server's own rules).
 
-type Entry = {
-    name: string;
-    birthday: string;
-    birth_year: number;
-    username?: string;
-    parent_username?: string | string[];
-};
+type Entry = BirthdayEntry;
+
+// What Mattermost runs as the page is saved: an answer with an error stops
+// the save, and every other answer lets it go on.
+type SaveAction = () => Promise<{error?: {message?: string}}>;
 
 type Props = {
     id: string;
@@ -28,6 +33,8 @@ type Props = {
     disabled?: boolean;
     onChange?: (id: string, value: string) => void;
     setSaveNeeded?: () => void;
+    registerSaveAction?: (action: SaveAction) => void;
+    unRegisterSaveAction?: (action: SaveAction) => void;
 };
 
 const MONTHS = [
@@ -62,50 +69,12 @@ function parse(value?: string): {entries: Entry[]; broken: string} {
     }
 }
 
-const parentsOf = (entry: Entry): string[] => {
-    if (Array.isArray(entry.parent_username)) {
-        return entry.parent_username.filter(Boolean);
-    }
-
-    return entry.parent_username ? [entry.parent_username] : [];
-};
-
-// What is wrong with a row, in the words somebody would use about it.
-function complaint(entry: Entry): string {
-    if (!entry.name?.trim()) {
-        return 'This one needs a name.';
-    }
-    if (!(/^\d{2}-\d{2}$/).test(entry.birthday || '')) {
-        return 'This one needs a date.';
-    }
-    if (!entry.username?.trim() && parentsOf(entry).length === 0) {
-        return 'Pick an account, or name a parent for somebody who has none.';
-    }
-
-    return '';
-}
-
-// The age they are turning, and how long until they turn it — the two things
-// somebody checks when they look at a list like this. Kept as parts rather than
-// a sentence, so the summary over a folded list can pick whoever is soonest and
-// word it around their name.
+// The age they are turning, and how long until they turn it: the two things
+// somebody checks when they look at a list like this. Kept as parts rather
+// than a sentence, so the summary over a folded list can pick whoever is
+// soonest and word it around their name.
 function upcoming(entry: Entry): {days: number; turning: number; when: string} | null {
-    const month = Number(entry.birthday?.slice(0, 2));
-    const day = Number(entry.birthday?.slice(3));
-    if (!month || !day) {
-        return null;
-    }
-
-    const now = new Date();
-    let when = new Date(now.getFullYear(), month - 1, day);
-    if (when < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-        when = new Date(now.getFullYear() + 1, month - 1, day);
-    }
-
-    const turning = entry.birth_year > 0 ? when.getFullYear() - entry.birth_year : 0;
-    const days = Math.round((when.getTime() - now.getTime()) / 86400000);
-
-    return {days, turning, when: days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`};
+    return untilBirthday(entry, new Date());
 }
 
 function nextBirthday(entry: Entry): string {
@@ -122,9 +91,9 @@ function nextBirthday(entry: Entry): string {
 function soonest(entries: Entry[]): string {
     let best: {name: string; next: NonNullable<ReturnType<typeof upcoming>>} | null = null;
     for (const entry of entries) {
-        const next = complaint(entry) === '' ? upcoming(entry) : null;
+        const next = skipReason(entry) === '' ? upcoming(entry) : null;
         if (next && (!best || next.days < best.next.days)) {
-            best = {name: entry.name.trim(), next};
+            best = {name: (entry.name || '').trim(), next};
         }
     }
 
@@ -149,10 +118,75 @@ const FOLD_AFTER = 4;
 // check reads as a class name.
 let nextListId = 0;
 
-export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onChange, setSaveNeeded}) => {
+// Whether focus went out of a row's card: to somewhere else on the page, not
+// to another of its fields, and not because the window itself lost focus
+// (then the field is still the page's focused one).
+function leftRow(event: React.FocusEvent<HTMLDivElement>): boolean {
+    const to = event.relatedTarget;
+    if (to instanceof Node) {
+        return !event.currentTarget.contains(to);
+    }
+
+    return !event.currentTarget.contains(document.activeElement);
+}
+
+// The parents field. What is typed is kept as typed, commas and spaces, while
+// the names in it are what is stored: "alice, " waits for the next name
+// rather than losing its comma. When the stored names change under it (a row
+// above it removed, say), it shows them.
+const ParentsField: React.FC<{parents: string[]; disabled?: boolean; onParents: (names: string[]) => void}> = ({parents, disabled, onParents}) => {
+    const [raw, setRaw] = React.useState(() => parents.join(', '));
+
+    return (
+        <input
+            className='vntv-input'
+            placeholder='parent, other-parent'
+            value={shownParents(raw, parents)}
+            disabled={disabled}
+            onChange={(event) => {
+                setRaw(event.target.value);
+                onParents(parseParents(event.target.value));
+            }}
+        />
+    );
+};
+
+export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onChange, setSaveNeeded, registerSaveAction, unRegisterSaveAction}) => {
     const {entries, broken} = parse(value);
     const [note, setNote] = React.useState('');
     const [error, setError] = React.useState('');
+
+    // Each row's own state beside its value (birthdayLogic.ts RowState): its
+    // kind as the page opens from the stored row (one with parent_username is
+    // a child), and kept from then on beside the list. A row the state does
+    // not have yet (the list changed from outside the card) takes its kind
+    // from its value.
+    const [rows, setRows] = React.useState<RowState[]>(() => openingRows(entries));
+    const rowAt = (index: number): RowState => rowStateAt(rows, entries, index);
+
+    // Saving the page ends every row's waiting: a row that is still neither
+    // is then said to be skipped.
+    React.useEffect(() => {
+        if (!registerSaveAction) {
+            return undefined;
+        }
+
+        // Mattermost runs every registered action as the page is saved, and
+        // stops the save for one that answers {error}; this one only ends the
+        // waiting.
+        const saved = () => {
+            setRows((current) => nextRows(current, {type: 'save'}));
+
+            return Promise.resolve({});
+        };
+        registerSaveAction(saved);
+
+        return () => {
+            if (unRegisterSaveAction) {
+                unRegisterSaveAction(saved);
+            }
+        };
+    }, [registerSaveAction, unRegisterSaveAction]);
 
     // A person's card goes when they are removed: focus then goes to the
     // line that says what happened, not to the top of the page.
@@ -167,8 +201,19 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
         }
     }, [id, onChange, setSaveNeeded]);
 
+    // Any change to a row fills it in: a row just added says nothing until
+    // it is filled in and left, or the page saved.
     const edit = (index: number, change: Partial<Entry>) => {
+        setRows((current) => nextRows(current, {type: 'edit', index}));
         commit(entries.map((entry, at) => (at === index ? {...entry, ...change} : entry)));
+    };
+
+    // Has an account, or A child. A child's parents field shows at once, with
+    // the parents the row had or empty, and nothing is said about the row
+    // until the page is saved.
+    const choose = (index: number, kind: BirthdayKind) => {
+        setRows((current) => nextRows(current, {type: 'choose', entries, index, kind}));
+        edit(index, chosenEntry(entries[index], kind));
     };
 
     const [listId] = React.useState(() => {
@@ -239,7 +284,7 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
         );
     }
 
-    const fixing = entries.filter((entry) => complaint(entry) !== '').length;
+    const skipped = skippedRows(entries, rowAt);
     const next = soonest(entries);
 
     return (
@@ -262,9 +307,9 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                     <p className='vntv-admin-stat'>
                         <b>{`${entries.length} on the list`}</b>
                         {next === '' ? '' : ` · next: ${next}`}
-                        {fixing > 0 && (
+                        {skipped.length > 0 && (
                             <span className='vntv-notice-error'>
-                                {` · ${fixing} ${fixing === 1 ? 'needs' : 'need'} fixing`}
+                                {` · ${skipped.length} skipped`}
                             </span>
                         )}
                     </p>
@@ -276,6 +321,20 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                         aria-controls={listId}
                         onClick={() => setOpen(!open)}
                     >{open ? 'Hide the list' : 'Show the list'}</button>
+                </div>
+            )}
+
+            {/* The rows the server skips, and why, by their place in the list:
+                said folded or open, since nothing else stops greeting the
+                rest. */}
+            {skipped.length > 0 && (
+                <div className='vntv-bd-skips'>
+                    <p className='vntv-admin-line vntv-notice-error'>{skippedHead(skipped.length)}</p>
+                    <ul className='vntv-bd-skiplist'>
+                        {skipped.map((skip) => (
+                            <li key={skip.row}>{skipLine(skip)}</li>
+                        ))}
+                    </ul>
                 </div>
             )}
 
@@ -292,13 +351,18 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                     const month = Number(entry.birthday?.slice(0, 2)) || 1;
                     const day = Number(entry.birthday?.slice(3)) || 1;
                     const parents = parentsOf(entry);
-                    const hasAccount = !parents.length;
-                    const wrong = complaint(entry);
+                    const state = rowAt(index);
+                    const {hasAccount, wrong} = rowShown(entry, state);
 
                     return (
                         <div
                             key={index}
                             className='vntv-bd-card'
+                            onBlur={(event) => {
+                                if (leftRow(event)) {
+                                    setRows((current) => nextRows(current, {type: 'leave', index}));
+                                }
+                            }}
                         >
                             <div className='vntv-bd-line'>
                                 <label className='vntv-bd-field vntv-bd-grow'>
@@ -387,14 +451,14 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                                             className='vntv-pill'
                                             aria-pressed={hasAccount}
                                             disabled={disabled}
-                                            onClick={() => edit(index, {parent_username: undefined, username: entry.username || ''})}
+                                            onClick={() => choose(index, 'account')}
                                         >{'Has an account'}</button>
                                         <button
                                             type='button'
                                             className='vntv-pill'
                                             aria-pressed={!hasAccount}
                                             disabled={disabled}
-                                            onClick={() => edit(index, {username: '', parent_username: parents.length ? parents : ['']})}
+                                            onClick={() => choose(index, 'child')}
                                         >{'A child'}</button>
                                     </span>
                                 </span>
@@ -414,18 +478,10 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                                             })}
                                         />
                                     ) : (
-                                        <input
-                                            className='vntv-input'
-                                            placeholder='parent, other-parent'
-                                            value={parents.join(', ')}
+                                        <ParentsField
+                                            parents={parents}
                                             disabled={disabled}
-                                            onChange={(event) => {
-                                                const named = event.target.value.
-                                                    split(',').
-                                                    map((name) => name.trim().replace(/^@/, ''));
-
-                                                edit(index, {parent_username: named});
-                                            }}
+                                            onParents={(names) => edit(index, {parent_username: names})}
                                         />
                                     )}
                                 </label>
@@ -441,6 +497,7 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                                     onPress={() => {
                                         setError('');
                                         setNote(`Removed ${(entry.name || '').trim() || 'that row'}. Save the page to keep the change.`);
+                                        setRows((current) => nextRows(current, {type: 'remove', entries, index}));
                                         commit(entries.filter((_, at) => at !== index));
                                     }}
                                 >{'Remove'}</AdminPill>
@@ -462,6 +519,7 @@ export const AdminBirthdays: React.FC<Props> = ({id, label, value, disabled, onC
                         setNote('');
                         setOpen(true);
                         setFocusAt(entries.length);
+                        setRows((current) => nextRows(current, {type: 'add', entries}));
                         commit(entries.concat({
                             name: '',
                             birthday: `${pad(new Date().getMonth() + 1)}-${pad(new Date().getDate())}`,

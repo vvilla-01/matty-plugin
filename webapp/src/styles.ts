@@ -361,9 +361,14 @@ button.vntv-pill:disabled {
    different heights: with the room coming and going, a classic scrollbar
    wider than the tile's 8px of hysteresis (Firefox's, which Mattermost's
    6px rule does not reach) flipped it between them, reloading Twitch's
-   player many times a second. Overlay scrollbars take no room either way. */
+   player many times a second. Overlay scrollbars take no room either way.
+
+   It grows from nothing, so the footer has the room it needs first: the body
+   has whatever the footer leaves, and nothing once an open sheet is taller
+   than the panel. */
 .vntv-body {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-height: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
     padding: 12px;
@@ -2344,20 +2349,11 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
 }
 
 /* ---- 3.4.0: Playing now ----
-   design/3.4.0.md 5.4, Victor's P2 pick B: In voice's twin, directly under
-   it and in its frame exactly: a controller, the word Playing (at every
-   width), then each person in a Steam game and the game, with more room
-   between people than In voice has, since each is a name and a game. Not
-   there at all while nobody is in a game (PlayingStrip.tsx). */
-.vntv-playing-eyebrow {
-    flex: 0 0 auto;
-    color: var(--vntv-second);
-    font-family: var(--vntv-display);
-    font-weight: 600;
-    font-size: 10px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-}
+   In voice's twin, directly under it and in its frame exactly: a
+   controller, then one entry per game, the game and who plays it, with
+   more room between entries than In voice has between people. The word
+   Playing is the row's name for a screen reader only. Not there at all
+   while nobody is in a game (PlayingStrip.tsx). */
 
 /* A swipe settles with a whole person at the start, the gap before them in
    the row's first 16 px, so nothing of the person before shows there.
@@ -2392,8 +2388,19 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     mask-image: linear-gradient(to right, transparent, #000000 28px, #000000 calc(100% - 28px), transparent);
 }
 
-.vntv-playing-game {
+/* Who plays it, after the game, quieter than the game. */
+.vntv-playing-names {
     color: var(--vntv-second);
+}
+
+/* A game Steam does not name: the controller stands for it, small and
+   level with the names. */
+.vntv-playing-untitled {
+    display: inline-block;
+    margin-right: 4px;
+    color: var(--vntv-second);
+    line-height: 0;
+    vertical-align: -1px;
 }
 
 /* Closed, the row gives back the panel's gap above it, so an evening nobody
@@ -5185,7 +5192,10 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
    No rule above it: the thin red line that used to divide it from the rest
    of the panel was asked away. */
 .vntv-footer {
-    flex: 0 0 auto;
+    /* Its own height while it fits; past the panel, an open sheet shrinks
+       and scrolls (.vntv-dock below) rather than running off the bottom. */
+    flex: 0 1 auto;
+    min-height: 0;
 
     /* Placed as the reply box is in a thread: 12px over the bar,
        24px in from the panel's edges, and under it a strip exactly 24px
@@ -5387,6 +5397,8 @@ button.vntv-pill.vntv-pill-on {
     position: relative;
     display: flex;
     flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
     min-width: 0;
 }
 
@@ -5735,6 +5747,8 @@ button.vntv-pill.vntv-pill-on {
    under the pointer that pressed it. */
 .vntv-dock > .vntv-reveal {
     order: -1;
+    flex: 0 1 auto;
+    min-height: 0;
 }
 
 /* And it rises out of the bar rather than dropping onto it. */
@@ -5747,6 +5761,39 @@ button.vntv-pill.vntv-pill-on {
 .vntv-dock > .vntv-reveal[data-open="true"] > .vntv-reveal-inner {
     overflow: clip;
     overflow-clip-margin: 24px;
+}
+
+/* Once it has opened (Reveal.tsx data-settled), a sheet taller than the room
+   the panel has for it shrinks to that room and scrolls inside itself, and
+   the bar stays under it. A sheet that fits is drawn as before. While it
+   opens or closes it is clipped instead, so it never scrolls or shrinks as
+   it slides. Only the sheet scrolls, never sideways, and scrolling past its
+   end does not scroll the panel's body. */
+.vntv-dock > .vntv-reveal[data-open="true"][data-settled="true"] {
+    display: flex;
+    flex-direction: column;
+}
+
+.vntv-dock > .vntv-reveal[data-open="true"][data-settled="true"] > .vntv-reveal-inner {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+}
+
+.vntv-dock > .vntv-reveal[data-open="true"][data-settled="true"] > .vntv-reveal-inner > .vntv-sheet {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--vntv-fg-rgb), 0.24) transparent;
+}
+
+/* What is in a sheet keeps its own height, and the sheet scrolls. */
+.vntv-dock > .vntv-reveal[data-open="true"][data-settled="true"] > .vntv-reveal-inner > .vntv-sheet > * {
+    flex-shrink: 0;
 }
 
 /* A stock surface, as Mattermost's menus and popovers are: the
@@ -7981,11 +8028,12 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
 }
 
 /* ---- Clips: a card in the grid ----
-   One button that plays it, holding everything but the upvote, which sits
-   over it at the right of the clipper's line: a button cannot hold another.
-   A grid of one cell for the two, so the upvote is placed against the
-   button's own bottom whatever comes under the card (a refused vote's note,
-   which takes the row below). */
+   One button that plays it, holding everything but the thumbs up, which sits
+   over it on the picture's top right, where it is seen first: a button
+   cannot hold another. A grid of one cell for the two, so the thumbs up is
+   placed against the button's own top whatever comes under the card (a
+   refused vote's note, which takes the row below), and the card is no
+   taller for it. */
 .vntv-clipcard {
     position: relative;
     display: grid;
@@ -8109,15 +8157,14 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
     color: var(--vntv-second);
 }
 
-/* Who made it, with room kept on the right for the upvote; and under it,
-   on a line of its own so that neither is cut to make room for the other,
-   from whose stream and how long ago. */
+/* Who made it; and under it, on a line of its own so that neither is cut to
+   make room for the other, from whose stream and how long ago. */
 .vntv-clipcard-meta {
     display: flex;
     overflow: hidden;
     align-items: center;
     min-width: 0;
-    padding: 0 62px 0 2px;
+    padding: 0 2px;
     color: var(--vntv-second);
     font-size: 11px;
     line-height: 20px;
@@ -8140,16 +8187,15 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
     display: contents;
 }
 
-/* Level with the clipper's line: the button's 2px of padding, the 16px line
-   under it and the 2px between, then half of what the pill is taller than
-   the line. */
+/* On the picture's top right, 6 px in, as the length is at its bottom
+   right: NEW and the length keep their corners. */
 .vntv-clipcard .vntv-upvote {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     grid-column: 2;
     grid-row: 1;
-    align-self: end;
-    margin-bottom: 19px;
+    align-self: start;
+    margin: 6px 6px 0 0;
 }
 
 /* A refused upvote, said under the card, for a few seconds, and never over
@@ -8204,12 +8250,12 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
     line-height: 0;
 }
 
-/* ---- Clips: the upvote ----
-   A thumbs up and "14": pressed, it is red and the hand filled. The count's digits keep
-   their width, so voting does not nudge it.
-   The shared clip card's thumb in the panel: a 0.24 line, the panel's
-   words, pressed the accent with the hand filled, as Mattermost marks a
-   reaction of your own. */
+/* ---- Clips: the thumbs up ----
+   A hand and "14", 32 px high: at rest the accent on a faint wash of it,
+   over the panel's own ground so it reads on a picture as well, so that it
+   looks like what it is, a button; given, filled with the accent and the
+   hand filled. The count's digits keep their width, so voting does not
+   nudge it. On the reader's own clip, a quiet dashed count. */
 .vntv-upvote-wrap {
     display: inline-flex;
     flex: 0 0 auto;
@@ -8220,16 +8266,16 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
 .vntv-upvote {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    min-height: 22px;
+    gap: 6px;
+    min-height: 32px;
     margin: 0;
-    padding: 0 8px;
+    padding: 0 12px 0 10px;
     border: 1px solid var(--vntv-line-hover);
     border-radius: 999px;
     background: var(--vntv-bg);
     color: var(--vntv-fg);
     font-family: inherit;
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -8241,32 +8287,42 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
 }
 
 button.vntv-upvote {
+    border-color: rgba(var(--vntv-accent-rgb), 0.48);
+    background: linear-gradient(rgba(var(--vntv-accent-rgb), 0.14), rgba(var(--vntv-accent-rgb), 0.14)), var(--vntv-bg);
+    color: var(--vntv-accent);
     cursor: pointer;
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 button.vntv-upvote:hover {
     border-color: var(--vntv-accent);
-    color: var(--vntv-accent);
+    background: linear-gradient(rgba(var(--vntv-accent-rgb), 0.26), rgba(var(--vntv-accent-rgb), 0.26)), var(--vntv-bg);
 }
 
 .vntv-upvote[aria-pressed="true"] {
     border-color: var(--vntv-accent);
-    background: rgba(var(--vntv-accent-rgb), 0.12);
-    color: var(--vntv-accent);
+    background: var(--vntv-accent);
+    color: var(--vntv-on-accent);
 }
 
 .vntv-upvote[aria-pressed="true"] svg {
     fill: currentColor;
 }
 
+button.vntv-upvote[aria-pressed="true"]:hover {
+    background: rgba(var(--vntv-accent-rgb), 0.86);
+}
+
+/* A ring the keyboard sees on any ground: the panel's colour, then the
+   focus colour round it. */
 .vntv-upvote:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--vntv-focus);
+    box-shadow: 0 0 0 2px var(--vntv-bg), 0 0 0 4px var(--vntv-focus);
 }
 
 .vntv-upvote-static {
     border-style: dashed;
+    background: var(--vntv-bg);
     color: var(--vntv-second);
     cursor: default;
 }
@@ -10189,18 +10245,20 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 /* A pill's words at rest, armed and working, in one grid cell, so it keeps
    the width of the longest: the second click lands where the first did, and
    nothing beside it moves. Hidden faces are visibility: hidden, which also
-   keeps them out of the pill's accessible name. */
-.vntv-admin .vntv-pill-faces {
+   keeps them out of the pill's accessible name. Only AdminPill draws faces,
+   and these rules hold wherever it is drawn, in the System Console or in the
+   panel (the profile banner's cropper). */
+.vntv-pill-faces {
     display: grid;
     min-width: 0;
 }
 
-.vntv-admin .vntv-pill-face {
+.vntv-pill-face {
     grid-area: 1 / 1;
     min-width: 0;
 }
 
-.vntv-admin .vntv-pill-face:not([data-shown="true"]) {
+.vntv-pill-face:not([data-shown="true"]) {
     visibility: hidden;
 }
 
@@ -10367,6 +10425,12 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     height: 180px;
 }
 
+/* A profile banner: three wide by one high, in the panel's sheet. */
+.vntv-crop-stage[data-shape="banner"] {
+    width: 264px;
+    height: 88px;
+}
+
 .vntv-crop-stage[data-dragging="true"] {
     cursor: grabbing;
 }
@@ -10396,7 +10460,8 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     pointer-events: none;
 }
 
-.vntv-crop-stage[data-shape="wide"] .vntv-crop-ring {
+.vntv-crop-stage[data-shape="wide"] .vntv-crop-ring,
+.vntv-crop-stage[data-shape="banner"] .vntv-crop-ring {
     border-radius: 6px;
 }
 
@@ -10544,6 +10609,19 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 
 .vntv-bd-list {
     margin-top: 10px;
+}
+
+/* The rows the server skips, under the list's line: what is said, then
+   each row by its place and why, in the console's quiet size. */
+.vntv-bd-skips {
+    margin: 4px 0 0;
+}
+
+.vntv-bd-skiplist {
+    margin: 2px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 18px;
 }
 
 .vntv-bd-raw {
@@ -11729,6 +11807,69 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     letter-spacing: 0.14em;
     line-height: 14px;
     text-transform: uppercase;
+}
+
+/* ---- The profile banner, in the same sheet ----
+   Under a hairline, as Connected accounts is: its heading, the band as it is
+   now, three wide by one high (the picture, drawn as Matty draws it, or the
+   plain band in the accent), then its buttons, or the cropper in their
+   place, and a line under them. */
+.vntv-banner-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vntv-banner-band {
+    width: 100%;
+    aspect-ratio: 3 / 1;
+    border-radius: 4px;
+    background-color: #0b0b0c;
+    background-repeat: no-repeat;
+    box-shadow: 0 0 0 1px var(--vntv-line);
+}
+
+.vntv-banner-band[data-plain="true"] {
+    background: var(--vntv-accent);
+}
+
+.vntv-banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* The System Console's cropper, in the panel's colours here. */
+.vntv-banner-edit .vntv-crop {
+    margin: 0;
+    padding: 10px;
+    border-color: var(--vntv-line);
+    background: var(--vntv-bg);
+    color: var(--vntv-fg);
+}
+
+.vntv-banner-edit .vntv-crop-zoom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.vntv-banner-edit .vntv-crop-zoom input {
+    accent-color: var(--vntv-accent);
+}
+
+.vntv-banner-edit .vntv-admin-quiet {
+    color: var(--vntv-second);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.vntv-banner-edit .vntv-crop-stage:focus-visible {
+    outline: 2px solid var(--vntv-focus);
 }
 
 .vntv-account-row {
@@ -13556,22 +13697,23 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 
 /* ---- 3.2.0: the thumb on a shared clip's card ----
    design/3.2.0.md 9.3, Victor's P6 pick: a pill after Watch, the panel's
-   upvote in the theme's colours. Pressed, it takes the theme's button colour
-   and fills the hand, as Mattermost marks a reaction of your own; a count
-   somebody may not change (let in, or their own clip) is plain and dashed. */
+   thumbs up in the theme's colours, 32 px high: at rest the theme's button
+   colour on a faint wash of it; given, filled with it and the hand filled,
+   as Mattermost marks a reaction of your own; a count somebody may not
+   change (let in, or their own clip) is plain and dashed. */
 .vntv-postclip-up {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 5px;
-    height: 24px;
+    gap: 6px;
+    height: 32px;
     margin: 0;
-    padding: 0 9px;
+    padding: 0 12px 0 10px;
     border: 1px solid rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.24);
     border-radius: 999px;
     background: transparent;
     color: rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.88);
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -13579,23 +13721,30 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 }
 
 button.vntv-postclip-up {
+    border-color: rgba(var(--button-bg-rgb, 28, 88, 217), 0.48);
+    background: rgba(var(--button-bg-rgb, 28, 88, 217), 0.08);
+    color: var(--button-bg, #1c58d9);
     cursor: pointer;
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 button.vntv-postclip-up:hover {
     border-color: var(--button-bg, #1c58d9);
-    color: var(--button-bg, #1c58d9);
+    background: rgba(var(--button-bg-rgb, 28, 88, 217), 0.16);
 }
 
 .vntv-postclip-up[aria-pressed="true"] {
     border-color: var(--button-bg, #1c58d9);
-    background: rgba(var(--button-bg-rgb, 28, 88, 217), 0.12);
-    color: var(--button-bg, #1c58d9);
+    background: var(--button-bg, #1c58d9);
+    color: var(--button-color, #ffffff);
 }
 
 .vntv-postclip-up[aria-pressed="true"] svg {
     fill: currentColor;
+}
+
+button.vntv-postclip-up[aria-pressed="true"]:hover {
+    background: rgba(var(--button-bg-rgb, 28, 88, 217), 0.88);
 }
 
 .vntv-postclip-up:focus-visible {

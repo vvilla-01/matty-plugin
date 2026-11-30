@@ -289,6 +289,80 @@ check('Playing now: only people in a game, by Mattermost name, with the contract
     assert.deepEqual(accounts.playingNow({...view, people: {}}, 'linked', nameOf), [], 'nobody playing: nothing, so the line is not drawn');
 });
 
+// ---- The Playing row, one entry per game ----
+
+// People in a game as playingNow gives them: sorted by name, each with the game's
+// title as Steam wrote it ('' for one it does not name).
+const playing = (pairs) => pairs.map(([name, game], index) => ({
+    userId: `u-${index}`,
+    name,
+    game,
+    what: game || 'In a game',
+    words: `${name} · ${game || 'In a game'}`,
+    title: '',
+}));
+
+check('the Playing row: one entry per game, the game first, then who plays it', () => {
+    const groups = accounts.playingGroups(playing([['Alice', 'Factorio'], ['Bob', 'Hades'], ['Carol', 'factorio '], ['Dave', ' Hades']]));
+    assert.deepEqual(groups.map((group) => group.shown), ['Factorio · Alice, Carol', 'Hades · Bob, Dave'],
+        'the same title after trimming and ignoring case is the same game');
+    assert.deepEqual(groups.map((group) => group.game), ['Factorio', 'Hades']);
+    assert.deepEqual(groups[0].people.map((person) => person.userId), ['u-0', 'u-2'], 'the people in the order they came, by name');
+});
+
+check('the Playing row: a game is titled as most of its players have it, then not all in lower case, then as the first by name has it', () => {
+    const titled = (pairs) => accounts.playingGroups(playing(pairs))[0].game;
+    assert.equal(titled([['Bob', 'factorio '], ['Dave', 'Factorio']]), 'Factorio', 'a tie: the spelling not all in lower case, though Bob sorts first');
+    assert.equal(titled([['Alice', 'factorio'], ['Bob', 'factorio '], ['Carol', 'Factorio']]), 'factorio', 'most of them, once trimmed');
+    assert.equal(titled([['Alice', 'Factorio'], ['Bob', 'FACTORIO'], ['Carol', 'factorio'], ['Dave', 'FACTORIO ']]), 'FACTORIO', 'most of them, whatever its case');
+    assert.equal(titled([['Alice', 'FACTORIO'], ['Bob', 'factorio'], ['Carol', 'Factorio']]), 'FACTORIO', 'a tie between two not in lower case: the first by name');
+    assert.equal(titled([['Alice', 'factorio'], ['Bob', ' factorio']]), 'factorio', 'one spelling, trimmed');
+    const [group] = accounts.playingGroups(playing([['Bob', 'factorio '], ['Erin', 'Factorio']]));
+    assert.deepEqual([group.shown, group.heard, group.title], ['Factorio · Bob, Erin', 'Factorio: Bob and Erin', 'Bob and Erin are playing Factorio on Steam']);
+});
+
+check('the Playing row: groups by how many play, then by title', () => {
+    const groups = accounts.playingGroups(playing([['Alice', 'Valheim'], ['Bob', 'Factorio'], ['Carol', 'Factorio'], ['Dave', 'Abiotic Factor'], ['Erin', 'Factorio']]));
+    assert.deepEqual(groups.map((group) => group.game), ['Factorio', 'Abiotic Factor', 'Valheim']);
+});
+
+check('the Playing row: more than three people, three names and how many more; a screen reader hears them all', () => {
+    const [group] = accounts.playingGroups(playing([['Alice', 'Factorio'], ['Bob', 'Factorio'], ['Carol', 'Factorio'], ['Dave', 'Factorio'], ['Erin', 'Factorio']]));
+    assert.equal(group.names, 'Alice, Bob, Carol +2');
+    assert.equal(group.shown, 'Factorio · Alice, Bob, Carol +2');
+    assert.equal(group.heard, 'Factorio: Alice, Bob, Carol, Dave and Erin');
+    assert.equal(group.title, 'Alice, Bob, Carol, Dave and Erin are playing Factorio on Steam');
+
+    const [three] = accounts.playingGroups(playing([['Alice', 'Hades'], ['Bob', 'Hades'], ['Carol', 'Hades']]));
+    assert.equal(three.names, 'Alice, Bob, Carol', 'three are named, with nothing more');
+    const [one] = accounts.playingGroups(playing([['Alice', 'Hades']]));
+    assert.deepEqual([one.names, one.heard, one.title], ['Alice', 'Hades: Alice', 'Alice is playing Hades on Steam']);
+});
+
+check('the Playing row: people in a game with no title are one group, "In a game" to a screen reader, after the games it ties with', () => {
+    const groups = accounts.playingGroups(playing([['Alice', ''], ['Bob', 'Hades'], ['Carol', '  ']]));
+    assert.deepEqual(groups.map((group) => [group.game, group.names]), [['', 'Alice, Carol'], ['Hades', 'Bob']], 'two in no named game come before one in Hades');
+    assert.equal(groups[0].shown, 'Alice, Carol', 'drawn as the names, after the glyph');
+    assert.equal(groups[0].heard, 'In a game: Alice and Carol');
+    assert.equal(groups[0].title, 'Alice and Carol are in a game on Steam');
+    assert.equal(groups[0].key, '', 'one key for every game with no title');
+    const tied = accounts.playingGroups(playing([['Alice', ''], ['Bob', 'Zork']]));
+    assert.deepEqual(tied.map((group) => group.game), ['Zork', ''], 'a tie puts the named game first');
+    assert.deepEqual(accounts.playingGroups([]), []);
+});
+
+check('the Playing row is drawn from playingGroups, the glyph first, with no word Playing on it but its label', () => {
+    const strip = readFileSync(new URL('../webapp/src/components/PlayingStrip.tsx', import.meta.url), 'utf8');
+    assert.match(strip, /const groups = playingGroups\(items\);/);
+    assert.match(strip, /groups\.map\(\(group\) => \(\n\s+<li\n\s+key=\{group\.key\}/, 'one item per game, keyed by the game');
+    assert.match(strip, /aria-label=\{PLAYING_EYEBROW\}/, 'the row is still called Playing for a screen reader');
+    assert.doesNotMatch(strip, /vntv-playing-eyebrow/, 'and the word is no longer drawn');
+    assert.ok(strip.indexOf('<GamepadIcon size={16}/>') < strip.indexOf('<ul'), 'the controller at the start of the row');
+    assert.match(strip, /<span className='vntv-sr-only'>\{group\.heard\}<\/span>/, 'each entry heard in full');
+    const styles = readFileSync(new URL('../webapp/src/styles.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(styles, /\.vntv-playing-eyebrow/, 'no rule left for a word that is gone');
+});
+
 check('a locked reader is shown nothing anywhere: no rows, no popover rows, no Playing now', () => {
     assert.equal(accounts.accountsVisible('linked'), true);
     assert.equal(accounts.accountsVisible('letIn'), true);

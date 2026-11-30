@@ -227,7 +227,7 @@ means Matty. Some things say Matty whatever the name is, because they name the p
 your server: the System Console's own listing and page (and so the paths the panel gives, such as
 **System Console > Plugins > Matty > Broadcast Box**), the server log, and the User-Agent the server sends
 to TMDB, IGDB, Twitch, Steam, Hytale and GitHub
-(`MattyPlugin/4.5.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
+(`MattyPlugin/4.6.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
 servers `MattyPlugin` alone). The bot and the plugin's Mumble account have
 names of their own, under **Bot account** and **Mumble > Connect as**; both are Matty until you
 change them.
@@ -330,6 +330,7 @@ not mark `secret`.
 | Public watch URL | *(blank)* | Only for the **Pop out** link, which goes through the plugin and is offered only to people who have linked a stream. A key it hands out keeps working after an unlink, so leave this blank unless you need it; see [Why the pop-out link defaults to off](unlocking.md#why-the-pop-out-link-defaults-to-off). |
 | **Access** | | |
 | Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
+| Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it is turned on, or the plugin starts. Off, nothing is noted. See [Last online](security.md#last-online). |
 | **App check** | | |
 | Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Off**, **Check, and show the result**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is never refused. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
 | More signing certificates | *(blank)* | SHA-256 digests of more signing certificates to accept besides Matty's own, one per line, colons and case ignored, for people here who run a build of their own: the certificate Android attests, the first in the app's signing history. |
@@ -383,7 +384,7 @@ not mark `secret`.
 | Clips on the server | — | Every clip, the recordings, the people and the blocks, for any system admin. See [Moderation](panel.md#moderation). |
 | **Birthdays** | | |
 | Post birthday greetings | off | A greeting on the morning of each birthday on the list, exactly once. See [Birthdays](voice.md#birthdays). |
-| Birthday list | *(empty)* | The list: a name, a date, and a username or the parents. Saved with the page. |
+| Birthday list | *(empty)* | The list: a name, a date, and a username or the parents. Saved with the page. A row with no name, no date as `MM-DD`, or neither a username nor a parent is skipped and every other row is greeted; the card says which rows are skipped and why. See [Birthdays](voice.md#birthdays). |
 | Channel | *(blank)* | `team/channel`, using the names in the URL, such as `myteam/town-square`. |
 | Time zone | *(blank)* | An IANA name such as `Europe/London`; blank is the server's own time zone. |
 | Hour to post (0 to 23) | `9` | 0 to 23, in that time zone. |
@@ -404,7 +405,7 @@ not mark `secret`.
 | Client ID | *(blank)* | With the secret, lets game lookups also search IGDB for games that are not on Steam, and lets people connect Twitch. See [The Twitch application](up-next.md#the-twitch-application). |
 | Client Secret | *(blank)* | The same application's secret. A secret here too. |
 | Show people live on Twitch | **off** | People who have unlocked Matty can connect their Twitch account; while they are live there they get the badge, a Live now card and airtime. The server then contacts Twitch, and the person connecting is sent to Twitch in a window of their own. See [Twitch (optional)](up-next.md#twitch-optional). |
-| Play Twitch streams inside Matty | **off** | Twitch streams play in the panel in Twitch's own player, which a viewer's browser loads from Twitch. Off, a Twitch card opens twitch.tv. See [Watching inside the panel](up-next.md#watching-inside-the-panel). |
+| Play Twitch streams inside Matty | **off** | Twitch streams play in the panel, and in Matty 0.1.36 and newer on a phone, in Twitch's own player, which a viewer's browser or phone loads from Twitch. A phone opens a page of this server that holds the player, and opens the stream on Twitch instead in the cases [Watching inside the panel](up-next.md#watching-inside-the-panel) lists. Off, a Twitch card opens twitch.tv. See [Watching inside the panel](up-next.md#watching-inside-the-panel). |
 | Twitch connections | — | The OAuth Redirect URL to register, whether Twitch's player can run at this server's address, who has connected, Disconnect, block, 24/7 and **Delete all Twitch data**. Works with the switch off too. See [What an admin controls](up-next.md#what-an-admin-controls). |
 | **Steam** | | |
 | Show people's Steam status | **off** | People who have unlocked Matty can connect their Steam account, and everybody who can open the panel sees their Steam name, whether they are online, busy or away, and what they are playing. The server then contacts Steam, and the person connecting is sent to Steam in a window of their own. See [Steam (optional)](up-next.md#steam-optional). |

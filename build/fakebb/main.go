@@ -38,19 +38,22 @@
 // which is what Broadcast Box's source was read to do and has not been tried
 // against it; the stand-in logs each such session ("no picture for viewer").
 //
-// Beside it run a stand-in for Steam and a stand-in UnifiedPush push server
+// Beside it run a stand-in for Steam, a stand-in for Twitch (its sign-in, its
+// API and its preview pictures) and a stand-in UnifiedPush push server
 // (which the app's stand-in distributor hands out endpoints at and collects
 // from), on the same port, and a stand-in Mumble server, on Mumble's own port
 // (build/fakebb/standin says what each answers and how it is steered):
 //
 //	curl -X POST 'localhost:7788/fake/steam?who=alice&game=Hades'
+//	curl -X POST 'localhost:7788/fake/twitch?login=alice&live=true&game=Factorio'
 //	curl -X POST 'localhost:7788/fake/push?status=410'
 //	curl -X POST 'localhost:7788/fake/voice?name=bob&muted=true'
 //
 // The plugin is pointed at the Mumble one by its own setting, and calls the
-// push server once localhost:7788 is one of its listed push servers. Steam's hosts
-// are not a setting, so only a plugin built with the villanet_standin tag
-// (make standin-linux) asks this Steam; a release never does.
+// push server once localhost:7788 is one of its listed push servers. Steam's and
+// Twitch's hosts are not a setting, so only a plugin built with the
+// villanet_standin tag (make standin-linux) asks this Steam and this Twitch; a
+// release never does.
 //
 // With -releases DIR it also stands in for GitHub's releases of the plugin,
 // for the plugin's own updates: the newest release, its bundles and the two
@@ -133,6 +136,7 @@ func main() {
 	audio := flag.String("audio", "", "an Ogg file with Opus audio, looped to every viewer")
 	live := flag.String("streams", "victor=Building Matty live,alice=Ranked grind,chillstep=Lo-fi beats all night", "streams that start live: key=title, comma separated")
 	steam := flag.String("steam", "victor=Factorio,alice=Hades,bob,carol", "Steam accounts there are from the start: name, or name=game for somebody in a game, comma separated")
+	twitch := flag.String("twitch", "alice=Factorio,bob", "Twitch channels there are from the start: login, or login=game for a channel live in that category, comma separated")
 	mumble := flag.String("mumble", "127.0.0.1:64738", "where the stand-in Mumble server listens; empty for none")
 	voice := flag.String("voice", "bob,carol=muted,Guest", "who is in voice from the start: name, name=muted or name=deafened, comma separated")
 	releases := flag.String("releases", "", "a folder of stand-in releases of the plugin (build/make-standin-update.sh), and of the newest Matty in its file app-latest, served as GitHub serves releases; empty for none")
@@ -167,8 +171,9 @@ func main() {
 		}
 	}
 
-	mux := b.routes(list(*steam), *releases)
+	mux := b.routes(list(*steam), list(*twitch), *releases)
 	log.Printf("stand-in Steam on http://%s (accounts: %s)", *addr, *steam)
+	log.Printf("stand-in Twitch on http://%s (channels: %s)", *addr, *twitch)
 	log.Printf("stand-in push server on http://%s/push/", *addr)
 	if *releases != "" {
 		log.Printf("stand-in releases of the plugin and of Matty on http://%s from %s", *addr, *releases)
@@ -196,10 +201,10 @@ func main() {
 }
 
 // routes is everything served on the one port: Broadcast Box, the steering
-// of its streams, the stand-in Steam with these accounts, the stand-in push
-// server and the stand-in releases of the plugin and of Matty from the
-// folder releases ("" for none).
-func (b *box) routes(steamAccounts []string, releases string) *http.ServeMux {
+// of its streams, the stand-in Steam with these accounts, the stand-in Twitch
+// with these channels, the stand-in push server and the stand-in releases of
+// the plugin and of Matty from the folder releases ("" for none).
+func (b *box) routes(steamAccounts, twitchChannels []string, releases string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/status", b.status)
 	mux.HandleFunc("/api/whip/profile", b.profile)
@@ -208,6 +213,7 @@ func (b *box) routes(steamAccounts []string, releases string) *http.ServeMux {
 	mux.HandleFunc("/fake/codec", b.setCodec)
 
 	standin.NewSteam(steamAccounts...).Routes(mux)
+	standin.NewTwitch(twitchChannels...).Routes(mux)
 	standin.NewPush().Routes(mux)
 	standin.NewReleases(releases).Routes(mux)
 

@@ -22,7 +22,7 @@ const (
 	// manifestVersion must match the version in plugin.json; build/check-version.py
 	// fails the build if the two drift apart. It is recorded in the airtime
 	// backup so an admin can see which build took the copy.
-	manifestVersion = "4.5.0"
+	manifestVersion = "4.6.0"
 
 	// contractRevision is the number of the client contract this server
 	// speaks (contract/README.md): the routes, events and documents a client
@@ -568,6 +568,9 @@ type Plugin struct {
 	birthdayDone    string
 	birthdayProblem string
 
+	// The day this node last warned of the birthday list's skipped rows.
+	birthdaySkipsWarned string
+
 	// Who is wearing a cake today, resolved once a day rather than once a poll.
 	// Keyed by the date AND by the list itself, so editing the list takes
 	// effect without waiting for tomorrow.
@@ -637,6 +640,11 @@ type Plugin struct {
 	// Made on first use, and outliving the poller. See twitchLive.
 	twitchLiveOnce  sync.Once
 	twitchLiveState *twitchStore
+
+	// Last seen: who was last on when, on this node, and who has a
+	// connection open here. Made on first use. See lastSeen.
+	lastSeenOnce  sync.Once
+	lastSeenState *seenStore
 
 	// Whose Twitch entry is covered by their Broadcast Box card in Live now,
 	// with a grace each way so a simulcaster's card does not swap handles on
@@ -1039,6 +1047,10 @@ func (p *Plugin) stopUsual() {
 
 	p.stopPoller()
 
+	// What last seen noted and has not written yet, after the poller,
+	// which writes it otherwise.
+	p.flushLastSeen(true)
+
 	// After the poller, which would otherwise publish clips into a store
 	// being stopped, and before anything else is taken down.
 	p.stopClips()
@@ -1141,6 +1153,13 @@ func (p *Plugin) OnConfigurationChange() error {
 	}
 
 	p.setConfiguration(&cfg)
+
+	// Last seen switched off lets go of this node's memory now, not at the
+	// next poll, so that switching it on again before then never finds a
+	// connection still counted that closed while it was off.
+	if !cfg.LastSeen {
+		p.letGoOfLastSeen()
+	}
 
 	// Once a change of the address, and once a start, rather than once a
 	// request: an admin reading the log needs to be told, not reminded.

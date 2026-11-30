@@ -287,6 +287,9 @@ func (p *Plugin) MessageHasBeenPosted(c *plugin.Context, post *model.Post) {
 		p.pushes().noteAlive(c.SessionId)
 	}
 
+	// Its author was on, when they posted it themselves: memory only.
+	p.noteSeenPost(c, post)
+
 	author := p.relayableAuthor(post, p.getConfiguration())
 	if author == nil {
 		return

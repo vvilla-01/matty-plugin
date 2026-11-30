@@ -1,3 +1,4 @@
+import {cropNumber, cropQuery} from './bannerLogic';
 import {PLUGIN_BASE} from './manifest';
 import {bundleProblem} from './updateAdmin';
 import type {
@@ -451,6 +452,62 @@ export const fetchStreamsIfChanged = (tag: string): Promise<Tagged<Snapshot> | n
 // boards.ts when somebody looks, with the tag of the copy in hand.
 export const fetchBoardsIfChanged = (tag: string): Promise<Tagged<Boards> | null> =>
     requestIfChanged<Boards>('/api/v1/boards', tag);
+
+// ---- Profile banners (contract/README.md, "Profile banners") ----
+//
+// The web panel sets the reader's own, in the relink key's sheet: GET /banners
+// says what they have now, a picture goes up as its own bytes under its type
+// (a GIF with the part chosen as ?crop=), PUT /me/banner/crop changes the part
+// of the picture they have, naming it, and DELETE takes it away. Every refusal
+// is the server's own sentence.
+export type BannerEntry = {v: string; type: string; crop?: number[]};
+export type BannerList = {version: string; people: Record<string, BannerEntry>};
+
+export const fetchBanners = (): Promise<BannerList> => requestJSON<BannerList>('/api/v1/banners');
+
+export const bannerPictureURL = (userId: string, v: string): string =>
+    `${PLUGIN_BASE}/api/v1/banner?user=${encodeURIComponent(userId)}&v=${encodeURIComponent(v)}`;
+
+export async function uploadBanner(picture: Blob, crop?: number[]): Promise<BannerEntry> {
+    const query = crop ? `?crop=${cropQuery(crop)}` : '';
+    const response = await fetch(`${PLUGIN_BASE}/api/v1/me/banner${query}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {...baseHeaders(), 'Content-Type': picture.type || 'application/octet-stream'},
+        body: picture,
+    });
+
+    if (!response.ok) {
+        const {text, code} = await readRefusal(response);
+        heardRefusal(code);
+        throw new RequestError(text || `Your banner could not be saved (${response.status})`, response.status, code, text);
+    }
+
+    return response.json() as Promise<BannerEntry>;
+}
+
+export const setBannerCrop = (crop: number[], v: string): Promise<BannerEntry> =>
+    requestJSON<BannerEntry>('/api/v1/me/banner/crop', {
+        method: 'PUT',
+        body: JSON.stringify({crop: crop.map((value) => Number(cropNumber(value))), v}),
+    });
+
+export const removeBanner = (): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/me/banner', {method: 'DELETE'});
+
+// The reader's own GIF, for Adjust to show while its part is chosen again. A
+// refusal is a RequestError, so a 404 for a picture that is no longer the
+// banner can be told apart.
+export async function fetchBannerPicture(userId: string, v: string): Promise<Blob> {
+    const response = await fetch(bannerPictureURL(userId, v), {credentials: 'same-origin', headers: baseHeaders()});
+    if (!response.ok) {
+        const {text, code} = await readRefusal(response);
+        heardRefusal(code);
+        throw new RequestError(text || 'Your banner could not be opened just now. Try again in a moment.', response.status, code, text);
+    }
+
+    return response.blob();
+}
 
 // The bearer token (the publish token the streaming software uses) is posted,
 // never a stream key: Broadcast Box resolves it to the stream it belongs to,

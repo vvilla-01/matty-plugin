@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,17 @@ func TestStandInBuildAsksThisMachineForSteam(t *testing.T) {
 	address, err := url.Parse(standInSteam)
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1", address.Hostname(), "this machine, and nothing else")
+}
+
+// Twitch's three hosts are the stand-in's too, over plain http, which only
+// this build accepts for a preview picture.
+func TestStandInBuildAsksThisMachineForTwitch(t *testing.T) {
+	require.Equal(t, standInSteam, twitchIDBase)
+	require.Equal(t, standInSteam, twitchAPIBase)
+	require.Equal(t, "127.0.0.1:7788", twitchImageHost)
+	require.Equal(t, "http", twitchImageScheme)
+	require.True(t, twitchThumbOK(standInSteam+"/previews-ttv/live_user_alice-{width}x{height}.jpg"))
+	require.False(t, twitchThumbOK("https://static-cdn.jtvnw.net/previews-ttv/live_user_alice-{width}x{height}.jpg"))
 }
 
 // The Makefile refuses to release a binary holding the sentence a stand-in
@@ -413,4 +425,90 @@ func TestStandInMumbleIsReadLikeAnyMumble(t *testing.T) {
 
 	// Each change asked for a push of the roster.
 	require.NotEmpty(t, p.rosterCh)
+}
+
+// Every check the plugin makes of connecting Twitch passes against the
+// stand-in Twitch, the channel connected is the one picked, and a channel the
+// stand-in is steered live is listed with its category, title and picture,
+// and can be opened in Twitch's player inside Matty.
+func TestStandInTwitchConnectsAndIsListedLive(t *testing.T) {
+	cfg := twitchLiveConfig()
+	cfg.TwitchEmbed = true
+	s := newTwitchSceneWith(t, cfg)
+
+	twitch := standin.NewTwitch()
+	twitch.Now = s.now
+	server := httptest.NewServer(twitch)
+	t.Cleanup(server.Close)
+
+	savedID, savedAPI, savedHost, savedScheme := twitchIDBase, twitchAPIBase, twitchImageHost, twitchImageScheme
+	twitchIDBase, twitchAPIBase = server.URL, server.URL
+	twitchImageHost, twitchImageScheme = strings.TrimPrefix(server.URL, "http://"), "http"
+	t.Cleanup(func() {
+		twitchIDBase, twitchAPIBase, twitchImageHost, twitchImageScheme = savedID, savedAPI, savedHost, savedScheme
+	})
+
+	// A development server: plain http, on this machine.
+	s.setSite("http://localhost:8065")
+
+	// Connect Twitch, approved on the stand-in as alice.
+	ticket := s.ticket(t, twDave)
+	start := s.connectWith(twDave, web(twDave), ticket, nil)
+	require.Equal(t, http.StatusFound, start.Code, start.Body.String())
+	authorize := start.Header().Get("Location")
+	require.True(t, strings.HasPrefix(authorize, server.URL+"/oauth2/authorize?"), authorize)
+
+	browser := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	approved, err := browser.Get(authorize + "&as=alice")
+	require.NoError(t, err)
+	_ = approved.Body.Close()
+	require.Equal(t, http.StatusFound, approved.StatusCode)
+	back, err := url.Parse(approved.Header.Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "localhost:8065", back.Host)
+
+	finished := s.callback(twDave, web(twDave), back.RawQuery)
+	require.Equal(t, http.StatusOK, finished.Code, finished.Body.String())
+	link := s.links(t).Users[twDave]
+	require.Equal(t, "alice", link.Login)
+	require.Equal(t, standin.TwitchID("alice"), link.ID)
+
+	// Live, in a category, as the stand-in is steered.
+	response, err := http.Post(server.URL+"/fake/twitch?login=alice&live=true&game=Factorio&title=Building%20a%20base&viewers=12", "", nil)
+	require.NoError(t, err)
+	_ = response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	s.step(t)
+	streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+	require.Len(t, streams, 1)
+	require.Equal(t, "alice", streams[0].TwitchLogin)
+	require.Equal(t, "Factorio", streams[0].TwitchCategory)
+	require.Equal(t, "Building a base", streams[0].MOTD)
+	require.Equal(t, 12, streams[0].Viewers)
+	require.NotEmpty(t, streams[0].PreviewVersion)
+	require.Equal(t, 1, twitch.Calls())
+
+	// Its picture, relayed.
+	s.p.setSnapshot(&snapshot{Streams: streams, Configured: true, TwitchOn: true, LivePreviews: true})
+	picture := s.serve(http.MethodGet, "/api/v1/twitch/preview?handle="+streams[0].Handle+"&v=1", twDave, web(twDave), "", nil)
+	require.Equal(t, http.StatusOK, picture.Code, picture.Body.String())
+	require.Equal(t, "image/jpeg", picture.Header().Get("Content-Type"))
+
+	// And Twitch's player inside Matty, named for this machine.
+	answer := s.watchTicket(t, "alice")
+	require.Equal(t, "localhost", answer.Parent)
+	page := s.player(http.MethodGet, strings.TrimPrefix(answer.URL, "/plugins/"+manifestID))
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Contains(t, page.Body.String(), "channel=alice&amp;parent=localhost&amp;")
+
+	// Off the air: gone from the list on the next good read and the one after.
+	response, err = http.Post(server.URL+"/fake/twitch?login=alice&live=false", "", nil)
+	require.NoError(t, err)
+	_ = response.Body.Close()
+	for i := 0; i <= twitchMissedReads; i++ {
+		s.clock.advance(twitchReadEvery)
+		s.step(t)
+	}
+	require.Empty(t, s.p.twitchStreams(s.p.getConfiguration(), s.now()))
 }

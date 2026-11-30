@@ -1,15 +1,17 @@
 // Package standin holds what fakebb runs beside its Broadcast Box so that the
 // whole of VillaNET can be developed on one machine: a stand-in for Steam (the
-// sign-in and the Web API), a stand-in Mumble server, a stand-in UnifiedPush
-// push server, and stand-in GitHub releases of the plugin itself.
+// sign-in and the Web API), a stand-in for Twitch (its sign-in, Helix and its
+// preview pictures), a stand-in Mumble server, a stand-in UnifiedPush push
+// server, and stand-in GitHub releases of the plugin itself.
 //
 // Each speaks what the real one speaks, so the plugin under test runs the code
 // it runs for real. The Mumble server needs nothing from the plugin: where
 // Mumble lives is a setting. Nor does the push server: a phone names it, here
 // through the stand-in distributor, and the plugin calls it only once
-// localhost:7788 is one of its listed push servers. Steam's two hosts are fixed in the plugin, and
-// only a build made with the villanet_standin tag (server/standin.go) asks
-// this machine instead; a release is never built with it.
+// localhost:7788 is one of its listed push servers. Steam's two hosts and
+// Twitch's three are fixed in the plugin, and only a build made with the
+// villanet_standin tag (server/standin.go) asks this machine instead; a
+// release is never built with it.
 //
 // Never part of a release: nothing under build/ is in the plugin bundle.
 package standin

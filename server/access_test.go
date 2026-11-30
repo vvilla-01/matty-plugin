@@ -341,8 +341,8 @@ func requireRefused(t *testing.T, recorder *httptest.ResponseRecorder, status in
 // T1. Every quoted /api/v1/ path in a case of ServeHTTP's switch is classified
 // or is a System Console path, every class names a route that is served, and
 // nothing is dispatched above the gate but the static files, the two clip
-// families and the six connect pages (Twitch's, Steam's and Hytale's connect
-// windows and callbacks).
+// families, the six connect pages (Twitch's, Steam's and Hytale's connect
+// windows and callbacks) and the Twitch player's page.
 func TestEveryRouteHasAnAccessClass(t *testing.T) {
 	source, err := os.ReadFile("api.go")
 	require.NoError(t, err)
@@ -382,6 +382,7 @@ func TestEveryRouteHasAnAccessClass(t *testing.T) {
 		"twitchConnectPath": true, "twitchCallbackPath": true,
 		"steamConnectPath": true, "steamCallbackPath": true,
 		"hytaleConnectPath": true, "hytaleCallbackPath": true,
+		"twitchPlayerPath": true,
 	}
 	gateAt := strings.Index(body, "p.passAccessGate(")
 	switchAt := strings.Index(body, "switch r.URL.Path")
@@ -395,7 +396,7 @@ func TestEveryRouteHasAnAccessClass(t *testing.T) {
 		require.Less(t, match[0], gateAt)
 		found++
 	}
-	require.Equal(t, 9, found)
+	require.Equal(t, 10, found)
 }
 
 // expectedAt is what the gate does with a caller on a route of a class: let

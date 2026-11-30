@@ -2,6 +2,54 @@
 
 # Upgrading
 
+## Upgrading to 4.6.0
+
+4.6.0 can note when people were last on Mattermost for Matty, lets phones play Twitch streams inside
+Matty, keeps one broken row of the birthday list from stopping everybody else's birthday, and lets
+people set their profile banner from the web panel. Each new setting is off until an admin turns it
+on, and until then the server does what 4.5.0 did, but for the birthday list and the panel.
+
+- **Show when people were last on** (**Access**, off by default). While it is on, this server notes
+  when each person was last connected to Mattermost, from any app, and Matty 0.1.36 and newer show
+  it on their profile as "Last online", also for people who set themselves to appear offline.
+  Everybody signed in who is not a guest can see it. It counts from when it is turned on, or the
+  plugin starts: somebody already connected then is noted at their next connection, post, or use of
+  the panel or Matty. It is kept in the plugin's key-value store as
+  `seen_<user id>`, to the minute, written at most every five minutes a person by each node, so two
+  nodes may differ by up to five minutes, and deleted when an account is deactivated. See
+  [Last online](security.md#last-online).
+- **Twitch inside Matty on a phone.** With **Play Twitch streams inside Matty** on, Matty 0.1.36 and
+  newer play a Twitch stream inside the app when somebody taps it: the phone opens a page of this
+  server, `/plugins/ceo.villa.matty/api/v1/twitch/player`, which holds Twitch's player and nothing
+  else, and then reaches `player.twitch.tv` and the hosts Twitch's player uses. Only while the
+  switch is on and somebody taps a Twitch stream. Its ticket lasts two minutes and keeps nothing on
+  the server. The page names the Site URL's host to Twitch, so the Site URL must be what phones
+  reach this server by. Matty opens the stream on Twitch, outside the app, while the switch is off,
+  while the Site URL is one Twitch's player refuses, for somebody who has neither unlocked the panel
+  nor been let in to watch, and when the phone reached this server under another name than the Site
+  URL's. See
+  [Watching inside the panel](up-next.md#watching-inside-the-panel).
+- **One broken birthday row no longer stops the list.** A row with no name, no `MM-DD` date, or
+  neither a username nor a parent is skipped, with one warning a day in the server log naming its
+  place and why, and everybody else is greeted. The card in **Birthdays** says which rows are
+  skipped and why. Choosing **A child** for a row now shows its parents field at once, and the field
+  keeps commas and spaces as they are typed. A list that is not JSON, or has more than 500 rows,
+  still stops every birthday, as before. See [Birthdays](voice.md#birthdays).
+- **The panel.** The clips' thumbs up is larger and drawn as a button in the theme's accent, on the
+  picture's corner in the grid, beside the title in the viewer, and on a shared clip's card; the
+  Playing line shows one entry per game, the game and who plays it; and the link key's sheet has
+  **Profile banner**, where somebody linked sets, adjusts or removes their banner. People let in to
+  watch set theirs in Matty. See [The footer bar](panel.md#the-footer-bar).
+- **No contract change.** It is an addition to revision 4: `GET /access` says `lastSeen`, to people
+  who are not guests, while last online is on, and `GET /api/v1/people/seen`, `POST /api/v1/twitch/watch` and
+  `GET /api/v1/twitch/player` are new; the clip download's routes are listed in the contract now
+  (`contract/README.md`). Matty gates what is new on the plugin's version, 4.6.0, so Matty 0.1.35
+  and older keep working as they did.
+- **Nothing to move.** Upgrade as usual, with `ceo.villa.matty-4.6.0-linux-amd64.tar.gz`.
+- **Going back to 4.5.0** stops noting and answering last online, and the kept `seen_` keys stay in
+  the store unused; phones open Twitch streams on Twitch again; and one broken birthday row stops
+  the whole list again.
+
 ## Upgrading to 4.5.0
 
 4.5.0 can take the latest release of Matty as its minimum, so that the minimum follows each new

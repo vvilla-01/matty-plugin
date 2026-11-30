@@ -102,6 +102,10 @@ type configuration struct {
 	// downloads of their own stream's clips off (clips_download.go).
 	AllowClipDownloads bool
 
+	// 4.6.0: whether this server notes when each person was last on
+	// (lastseen.go). Off unless an admin switches it on.
+	LastSeen bool
+
 	// 3.4.0: Steam and Hytale connections (design/3.4.0.md §2.10), each
 	// off unless an admin switches it on. The Steam Web API key and the
 	// Hytale client secret are secrets: masked on the settings page, never

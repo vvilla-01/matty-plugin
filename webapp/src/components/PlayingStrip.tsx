@@ -1,6 +1,6 @@
 import React from 'react';
 
-import {PLAYING_EYEBROW} from '../accountsLogic';
+import {PLAYING_EYEBROW, playingGroups} from '../accountsLogic';
 import type {PlayingItem} from '../accountsLogic';
 import {useIdentity} from '../identity';
 
@@ -10,9 +10,9 @@ type Props = {
     items: PlayingItem[];
 };
 
-// The gap between two people, which is also where a swipe leaves the person
-// it settles on (scroll-padding in the stylesheet): the person before them
-// ends exactly at the row's edge, so nothing of them shows.
+// The gap between two entries, which is also where a swipe leaves the entry
+// it settles on (scroll-padding in the stylesheet): the entry before it
+// ends exactly at the row's edge, so nothing of it shows.
 const SNAP_GAP = 16;
 
 // Who is in a Steam game right now, as one row under In voice
@@ -24,27 +24,35 @@ const SNAP_GAP = 16;
 //
 // One line that never wraps and scrolls sideways, as the voice row does: a
 // row that grew on a busy night would push the players down the panel. Each
-// item is a name and a game, so four people are wider than a 400 px panel;
+// entry is a game and its people, so four games are wider than a 400 px panel;
 // a soft fade at whichever end has more beyond it says so, as the Trophies
 // card's tabs do, rather than a word cut off at the edge.
 //
-// A swipe settles on a whole person (scroll snapping, in the stylesheet),
+// A swipe settles on a whole entry (scroll snapping, in the stylesheet),
 // and so does the end: the list is given just enough room after the last
-// person for them to come to the start too. Without it, swiped to the end,
-// the row began with the tail of somebody's game half-faded against its
-// word, which read like stray letters.
+// entry for it to come to the start too. Without it, swiped to the end,
+// the row began with the tail of somebody's name half-faded against the
+// controller, which read like stray letters.
 //
-// Snapping also carries the row along with the person it rests on when the
-// people in it change. At rest at the start, that would hide whoever just
-// started playing: Bob sorted in before Dave, and the row moved on to keep
-// Dave first, with Bob behind the fade and nobody having scrolled. So a row
+// Snapping also carries the row along with the entry it rests on when the
+// entries change. At rest at the start, that would hide whoever just
+// started playing: Bob's game sorted in before Dave's, and the row moved on
+// to keep Dave's first, with Bob's behind the fade and nobody having
+// scrolled. So a row
 // the reader left at its start stays there when who is playing changes; one
 // they scrolled along keeps their place, as snapping keeps it.
 //
 // Only people in a game, each by their Mattermost name, not their Steam one:
 // this is a row about the people here. Online is not news, offline is never
 // drawn for others in the panel, and Hytale is who you are there, not what
-// you are doing. The word Playing shows at every width.
+// you are doing.
+//
+// One entry per game (playingGroups): the game, then who plays it, "Factorio
+// · Alice, Bob", the games most people play first. People in a game Steam
+// does not name are one entry, the controller and their names. The
+// controller at the start of the row says what the row is; the word Playing
+// is its name for a screen reader only, which hears each entry in full,
+// everybody named.
 export const PlayingStrip: React.FC<Props> = ({items}) => {
     const me = useIdentity();
     const list = React.useRef<HTMLUListElement>(null);
@@ -56,9 +64,9 @@ export const PlayingStrip: React.FC<Props> = ({items}) => {
             return;
         }
 
-        const people = row.children;
-        const first = people[0] as HTMLElement | undefined;
-        const last = people[people.length - 1] as HTMLElement | undefined;
+        const entries = row.children;
+        const first = entries[0] as HTMLElement | undefined;
+        const last = entries[entries.length - 1] as HTMLElement | undefined;
         const wide = first && last ? last.offsetLeft + last.offsetWidth - first.offsetLeft : 0;
         const tail = last && wide > row.clientWidth + 1 ? Math.max(0, row.clientWidth - last.offsetWidth - SNAP_GAP) : 0;
         const start = row.scrollLeft > 1;
@@ -141,16 +149,14 @@ export const PlayingStrip: React.FC<Props> = ({items}) => {
         return null;
     }
 
+    const groups = playingGroups(items);
+
     return (
         <div className='vntv-voice vntv-playing'>
             <span
                 className='vntv-voice-icon'
                 aria-hidden={true}
             ><GamepadIcon size={16}/></span>
-            <span
-                className='vntv-playing-eyebrow'
-                aria-hidden={true}
-            >{PLAYING_EYEBROW}</span>
             <ul
                 ref={list}
                 className='vntv-voice-list'
@@ -160,15 +166,20 @@ export const PlayingStrip: React.FC<Props> = ({items}) => {
                 style={edges.tail > 0 ? {paddingInlineEnd: edges.tail} : undefined}
                 onScroll={scrolled}
             >
-                {items.map((item) => (
+                {groups.map((group) => (
                     <li
-                        key={item.userId}
+                        key={group.key}
                         className='vntv-voice-person'
-                        data-me={Boolean(me?.userId) && item.userId === me?.userId}
-                        title={item.title}
+                        data-me={Boolean(me?.userId) && group.people.some((person) => person.userId === me?.userId)}
+                        title={group.title}
                     >
-                        {item.name}
-                        <span className='vntv-playing-game'>{` · ${item.what}`}</span>
+                        <span aria-hidden={true}>
+                            {group.game === '' ? (
+                                <span className='vntv-playing-untitled'><GamepadIcon size={12}/></span>
+                            ) : group.game}
+                            <span className='vntv-playing-names'>{group.game === '' ? group.names : ` · ${group.names}`}</span>
+                        </span>
+                        <span className='vntv-sr-only'>{group.heard}</span>
                     </li>
                 ))}
             </ul>

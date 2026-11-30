@@ -185,7 +185,7 @@ folders `0750` and files `0600`:
 | `drafts/` | clips not yet published, private to their maker | 2 hours; wiped when the plugin starts or stops, or Clips is switched off; a stream's drafts on its streamer's opt-out or a wipe, and a person's when an admin blocks them |
 | `clips/` | published clips and their pictures | **Keep clips for (days)** (30 by default); removed within 10 minutes of expiring |
 | `media/` | cover art of looked-up movies, shows and games | as long as the title is remembered; at most 256 MB |
-| `banners/` | profile banners people set in the Matty app | until their owner or a system admin takes them away |
+| `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume
@@ -226,6 +226,16 @@ linked people only, both behind the clips' gate:
 The reverse proxy's access log will record both addresses. Neither is any use without that person's
 own Mattermost session, the ticket is spent within a second of being made, and the address lapses in
 ten minutes.
+
+**Last online, off unless an admin switches on "Show when people were last on"** (under
+**Access**). While it is on, the plugin notes when each person was last connected to Mattermost and
+keeps it in its key-value store as `seen_<user id>`: the time in milliseconds as decimal digits,
+rounded down to the minute, written at most once every five minutes a person by each node, and
+deleted when the account is deactivated; a node that finds it written again for a deactivated
+account deletes it, and it is never answered for one. Nothing about it leaves the Mattermost
+server, and it is read only through `GET /api/v1/people/seen?id=`, by people signed in who are not
+guests. With the switch off nothing new is noted and that route refuses; what
+was kept stays. See [Last online](docs/security.md#last-online).
 
 **Beyond Broadcast Box**, the Mattermost server calls the Mumble server, when voice or the chat
 bridge is on, and, **only if an admin switches on "Look up movies, shows and games", which is off by
@@ -291,6 +301,16 @@ only once, within minutes, and only together with the state it was issued for (t
 must match that state's), by the Mattermost user who started it; a leaked code is useless to
 anybody else. With the switch off the server asks Twitch for nothing, and people already connected
 can still disconnect (which touches only the plugin's store).
+
+With **Play Twitch streams inside Matty** on as well, the server also serves a phone the page that
+holds Twitch's player, `GET /api/v1/twitch/player?t=<ticket>`, which needs no Mattermost session.
+The ticket is signed with the plugin's own secret and names one channel and the moment it lapses,
+two minutes after `POST /api/v1/twitch/watch` gave it; it keeps nothing in the store, works on any
+node, and is checked again, with the switch, the Site URL and the channel, every time the page
+loads. The reverse proxy's access log will record it; it opens nothing but that page, for that
+channel, for those two minutes. The page asks the Mattermost server for nothing more and is sent
+with a policy that lets it frame only `player.twitch.tv` and run only its own script, which fits the
+page to the screen. The frame is allowed autoplay, not full screen.
 
 Only somebody who has unlocked the panel with their own bearer token can connect a Twitch account,
 and a connection unlocks nothing: it is not a link, and it never lets anybody in. What the plugin
@@ -460,7 +480,9 @@ version** at the latest release, by the Mattermost server, never by a browser.**
    `id.twitch.tv` and Twitch's sign-in pages. That window cannot be opened by a link, an image in a
    post or another site: it needs a single-use ticket that only the panel can get.
 2. **Twitch's player** (only if an admin ALSO switches on "Play Twitch streams inside Matty"). A
-   viewer who presses play on a Twitch stream loads Twitch's own player from `player.twitch.tv`.
+   viewer who presses play on a Twitch stream loads Twitch's own player from `player.twitch.tv`; in
+   Matty 0.1.36 and newer, a phone that taps a Twitch stream loads it inside a page of this server
+   that holds the player and nothing else, and then reaches the same hosts.
    Its code names, for example, `assets.twitch.tv`, `gql.twitch.tv`, `static-cdn.jtvnw.net`,
    `usher.ttvnw.net` and video segment hosts, `spade.twitch.tv` (analytics), `passport.twitch.tv`,
    `id.twitch.tv`, `edge.ads.twitch.tv`, Amazon advertising (`s.`, `c.` and
@@ -490,7 +512,9 @@ version** at the latest release, by the Mattermost server, never by a browser.**
    person who picks one reaches that service too. These are examples from the page's own policy, not
    a complete list. That window cannot be opened by a link, an image in a post or another site.
 
-In the Matty app, 3 and 4 happen in the app's own sign-in window instead of a browser window.
+In the Matty app, 3 and 4 happen in the app's own sign-in window instead of a browser window, and 2
+in the app's own player screen; nothing of Twitch's loads on a phone until somebody taps a Twitch
+stream.
 
 Apart from these four cases (Twitch's two, Connect Steam and Connect Hytale), browsers talk only to
 this server; push notifications go from this server to the UnifiedPush push servers and on to the

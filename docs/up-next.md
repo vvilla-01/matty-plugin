@@ -495,6 +495,21 @@ unmuted yourself stays audible. Twitch streams are never kept playing in the sma
 thread has the panel. They cannot be clipped, give no preview stills, show no faces, and do not count
 on Top Snoopers.
 
+**On a phone.** With the same switch on, Matty 0.1.36 and newer play a Twitch stream inside the app
+when somebody taps it, in the live list or on a profile's card. Matty asks the server for a page of
+its own, `/plugins/ceo.villa.matty/api/v1/twitch/player`, with a ticket that opens it for two minutes,
+and that page holds Twitch's player and nothing else. The phone then loads the player from
+`player.twitch.tv`, and the player talks to Twitch and the services Twitch uses, as in a browser.
+Only while the switch is on and somebody taps a Twitch stream; nothing is loaded before. The page
+names this server's Site URL to Twitch, so the phone plays inside the app only when its server
+address has the Site URL's host. A tap opens the stream outside Matty, in the Twitch app when it is
+installed and otherwise in the browser, while the switch is off, while the Site URL is one Twitch's
+player refuses, for somebody who has neither unlocked the panel nor been let in to watch, and when
+the phone reached this server under another name than the Site URL's. The server keeps nothing for
+the page: a ticket is signed with the plugin's own secret, works on any node of a cluster and is
+checked again when the page loads, with the switch, the Site URL and that the channel still has
+somebody connected to it.
+
 ## Steam (optional)
 
 **Off unless an admin switches it on.** With **Show people's Steam status** on, people who have
@@ -502,8 +517,14 @@ unlocked the panel can connect their Steam account with **Connect** on the **Ste
 **Connected accounts**, in the sheet the link key in the panel's [bar](panel.md#the-footer-bar)
 opens. From then on, everyone who can open the panel sees their Steam name, whether Steam says they
 are online, busy or away, and the game they are playing, in their profile popover and, while they
-are in a game, on the **Playing** line under In voice: "Dave · ELDEN RING", with the person's
-Mattermost name. The line shows nothing at all while nobody connected is in a game. The popover's
+are in a game, on the **Playing** line under In voice, a game controller and then one entry for each
+game, the game and who plays it by their Mattermost names: "ELDEN RING · Alice, Dave". Two people
+are in the same game when its titles are the same once spaces at either end and capitals are left
+aside. The games most people play come first, then by title, and an entry with more than three
+people names three and says how many more: "Factorio · Alice, Bob, Carol +2". People in a game
+Steam does not name are one entry, a small controller and their names. A screen reader hears the
+line as Playing and each entry in full, everybody named. The line shows nothing at all while nobody
+connected is in a game. The popover's
 Steam row has a small arrow button to the person's Steam profile, an ordinary link that opens
 steamcommunity.com only when pressed. Statuses follow Steam within a minute or two.
 

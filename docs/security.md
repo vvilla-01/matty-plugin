@@ -128,6 +128,17 @@ What that produced, beyond the fixes themselves:
   it posts. It is sent only this server's origin as a referrer. Twitch sees this server's address and
   the viewer's IP address and, if the viewer is signed in to Twitch in that browser (in the desktop
   app, connecting Twitch signs it in), who they are.
+- **On a phone, Twitch's player runs on a page of this server that holds nothing else**, and only
+  while that switch is on and somebody taps a Twitch stream in Matty 0.1.36 or newer: `GET
+  /api/v1/twitch/player?t=`, which needs no Mattermost session, since a phone's player has none. Its
+  ticket is the right to it: asked for by somebody signed in, for one Twitch channel this server
+  follows, signed with the plugin's own secret, good for two minutes on any node, and checked again
+  with the switch, the Site URL and the channel when the page loads. The page is an `iframe` of
+  `player.twitch.tv`, allowed autoplay but not full screen, and one short script of its own that
+  fits the page to the screen: nothing drawn over it, a policy that lets it run only that script,
+  frame only Twitch's player and be framed by nothing, no caching, and only this server's origin as
+  a referrer, so Twitch never sees the ticket. No Mattermost token or cookie is in the phone's
+  player. What Twitch sees is what it sees in a browser.
 - **No Twitch secret is logged or sent to a browser**: not the client secret, the application's
   token, a person's one-time code, token or ID token, nor the ticket, state or nonce of a
   connection. A Twitch stream in the stream list carries no stream key, and its handle is a separate
@@ -410,9 +421,9 @@ one that travels with a release), and finds one of three things:
   look: System Console > Plugins > Matty > App check.
 
 The App check section of the System Console starts with a line on this: **This plugin** says "This
-plugin is a signed release of Matty Plugin 4.5.0.", "This plugin is not a signed release: a
-development build, or somebody’s own build of Matty Plugin 4.5.0." or, as an error, "This plugin’s
-files are altered. They are not as the signed release of Matty Plugin 4.5.0 has them:" and why.
+plugin is a signed release of Matty Plugin 4.6.0.", "This plugin is not a signed release: a
+development build, or somebody’s own build of Matty Plugin 4.6.0." or, as an error, "This plugin’s
+files are altered. They are not as the signed release of Matty Plugin 4.6.0 has them:" and why.
 Under it is the SHA-256 of the manifest the server sent, worked out in the browser, to compare with
 the one published with the release, and, for a release that is signed or altered, what the check
 does and does not show.
@@ -421,7 +432,7 @@ The plugin runs in every state. Any signed-in reader can ask for the manifest an
 (`GET /api/v1/release`), and **Matty checks them itself**, against its own copies of the two
 certificates, with the phone's own cryptography: both signatures first, then the manifest, whose
 version must be the one the server reports. It shows the result where it lists the plugin: "Matty
-Plugin 4.5.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
+Plugin 4.6.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
 verified:" and why. A phone that cannot verify ML-DSA-87 reads "not verified", never "signed" on the
 RSA signature alone. An unsigned or unverified release goes on working, in the app as in the panel.
 
@@ -615,6 +626,34 @@ What it does not do:
   not touch Mattermost itself: chat, and everything else that is not this plugin's. No session is
   ever revoked.
 - **A version above the newest Matty turns every Matty away**, until it is lowered.
+
+## Last online
+
+**Off unless an admin switches on Access > Show when people were last on.** While it is on, this
+server notes when each person was last connected to Mattermost, from any app: the web, the desktop,
+a phone, Matty. Matty shows it on their profile as "Last online", the newer of this and the time
+Mattermost keeps, also for people who set themselves to appear offline, whose own status Mattermost
+stops updating. It is shown only while somebody's status is offline, and never for bots or for
+yourself.
+
+- **What counts**: a WebSocket connection from when it is signed in, whether it signed in as it
+  opened or just after, and its closing when the same node saw it signed in, a post or a reaction
+  made from a session (not one from a webhook or a bot), signing in, and a request to this plugin
+  from somebody's own session (not a personal access token or an OAuth app). While somebody has a
+  signed-in connection open, their time is now. Bots are never noted.
+- **From when**: it counts from when the setting is turned on, or the plugin starts: somebody
+  already connected then is noted at their next connection, post, or use of the panel or Matty.
+- **What is kept**: one time a person, to the minute, in the plugin's key-value store as
+  `seen_<user id>`. Each server node notes it in memory and writes it at most once every five
+  minutes a person, the newest time winning, so two nodes may differ by up to five minutes.
+  Deactivating an account deletes its time; a node that finds it written again for a deactivated
+  account deletes it, and it is never answered for one.
+- **Who sees it**: everybody signed in who is not a guest, through `GET /api/v1/people/seen?id=`.
+  A guest account is refused, and so is everybody while the setting is off. A bot or a deactivated
+  account answers no time.
+- **Off** notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
+  forgets nothing already kept, and each node lets go at once of what it held in memory; switching
+  it on again goes on from there.
 
 ## Notes and limitations
 

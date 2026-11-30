@@ -37,7 +37,8 @@ import radioPicture from '../pictures/channel.svg';
 import sampleClipData from '../media/sample-clip.mp4';
 import {CLIP_POST_TYPE, MIN_CLIP_MS} from '../../src/clipLogic';
 import {channelOf, mattermostStore} from '../../src/mattermost';
-import type {AdminAppCheck, AdminChannel, AdminPush, AdminStills, AdminUpdate, AdminVoice, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
+import type {AdminAppCheck, AdminChannel, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
+import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, bannerKindOf, cropNumber} from '../../src/bannerLogic';
 import {findHashtags} from '../../src/linkify';
 import {PRODUCT_NAME} from '../../src/name';
 import {
@@ -3424,3 +3425,76 @@ export const adminRestartSounds = (): Promise<{ok: boolean}> => adminSoundCall((
 
     return {ok: true};
 }, {write: true});
+
+// Profile banners: the reader's own, kept in memory as the server keeps it
+// on disk, refused in the server's words for a picture it would not take,
+// and for a part chosen for a picture that is not the banner any more.
+let labBanner: {entry: BannerEntry; url: string; picture: Blob} | null = null;
+let labBannerCount = 0;
+
+export const fetchBanners = (): Promise<BannerList> => answer(() => {
+    const people: BannerList['people'] = {};
+    if (labBanner) {
+        people[ME_ID] = labBanner.entry;
+    }
+
+    return {version: String(labBannerCount), people};
+});
+
+export const bannerPictureURL = (userId: string, v: string): string =>
+    (labBanner && userId === ME_ID && v === labBanner.entry.v ? labBanner.url : '');
+
+export const fetchBannerPicture = (userId: string, v: string): Promise<Blob> => answer(() => {
+    if (!labBanner || userId !== ME_ID || v !== labBanner.entry.v) {
+        throw new Error('There is no such banner.');
+    }
+
+    return labBanner.picture;
+});
+
+export const uploadBanner = (picture: Blob, crop?: number[]): Promise<BannerEntry> => write(() => {
+    const kind = bannerKindOf(picture.type);
+    if (kind === '') {
+        throw new Error(BANNER_NOT_A_PICTURE);
+    }
+    if (picture.size > (kind === 'gif' ? BANNER_GIF_MAX_BYTES : BANNER_MAX_BYTES)) {
+        throw new Error(BANNER_TOO_LARGE);
+    }
+
+    if (labBanner) {
+        URL.revokeObjectURL(labBanner.url);
+    }
+    labBannerCount += 1;
+    const entry: BannerEntry = {
+        v: String(labBannerCount).padStart(16, '0'),
+        type: picture.type,
+        ...(crop ? {crop: crop.map((value) => Number(cropNumber(value)))} : {}),
+    };
+    labBanner = {entry, url: URL.createObjectURL(picture), picture};
+
+    return entry;
+});
+
+export const setBannerCrop = (crop: number[], v: string): Promise<BannerEntry> => write(() => {
+    if (!labBanner) {
+        throw new Error('You have no banner to adjust.');
+    }
+    if (v !== labBanner.entry.v) {
+        throw new Error('Your banner has changed since you chose that part. Adjust the new one instead.');
+    }
+
+    labBannerCount += 1;
+    labBanner.entry = {...labBanner.entry, crop: crop.map((value) => Number(cropNumber(value)))};
+
+    return labBanner.entry;
+});
+
+export const removeBanner = (): Promise<{ok: boolean}> => write(() => {
+    if (labBanner) {
+        URL.revokeObjectURL(labBanner.url);
+    }
+    labBanner = null;
+    labBannerCount += 1;
+
+    return {ok: true};
+});

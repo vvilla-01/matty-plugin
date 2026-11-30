@@ -3,7 +3,7 @@ import React from 'react';
 import {clapperBeside} from '../awardLogic';
 import {clipThumbURL} from '../client';
 import {windowKind} from '../away';
-import {CARD_UNCHECKED, cardView, cardVoteWords} from '../clipLogic';
+import {CARD_UNCHECKED, THUMBS_UP, cardView, cardVoteWords} from '../clipLogic';
 import type {CardText, CardView} from '../clipLogic';
 import {askForMeOnce, clipErrorCodeOf, clipErrorTextOf, refreshSharedClip, untitledName, useSharedClip, voteOnCard, watchSharedClip} from '../clips';
 import {accessNow, refreshIdentity, useAccess, useIdentity} from '../identity';
@@ -151,7 +151,9 @@ const Picture: React.FC<{view: CardView}> = ({view}) => {
 };
 
 // The thumbs up on the card (design/3.2.0.md 9.3, Victor's P6 pick): a pill
-// after Watch, the panel's upvote in the theme's colours. A button for a linked
+// after Watch, the panel's thumbs up in the theme's colours: a soft wash of
+// the button colour at rest, filled with it once given, "Thumbs up" its
+// tooltip. A button for a linked
 // reader who may vote, pressed once they have; for a reader who may not (let
 // in, or on their own clip) the same pill as a plain count, dashed, its hand
 // filled where a let-in reader's old vote is still shown (9.2). Nothing for a
@@ -176,7 +178,7 @@ const CardThumb: React.FC<{
                 title={own ? 'Thumbs up on your clip' : undefined}
                 data-voted={votes.voted ? 'true' : undefined}
             >
-                <ThumbsUpIcon size={13}/>
+                <ThumbsUpIcon size={18}/>
                 <span>{votes.count}</span>
             </span>
         );
@@ -188,13 +190,13 @@ const CardThumb: React.FC<{
             className='vntv-postclip-up'
             aria-pressed={votes.voted}
             aria-label={`Thumbs up, ${votes.count}`}
-            title={votes.voted ? 'You gave this a thumbs up. Click to take it back.' : 'Give this clip a thumbs up'}
+            title={THUMBS_UP}
             onClick={() => {
                 onFailed('');
                 voteOnCard(id, !votes.voted).catch((reason: unknown) => onFailed(cardVoteWords(clipErrorCodeOf(reason), clipErrorTextOf(reason), nameNow())));
             }}
         >
-            <ThumbsUpIcon size={13}/>
+            <ThumbsUpIcon size={18}/>
             <span>{votes.count}</span>
         </button>
     );

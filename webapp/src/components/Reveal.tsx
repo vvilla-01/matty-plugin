@@ -25,8 +25,9 @@ import React from 'react';
 // way to transition to a height nobody has measured. max-height would need a
 // number picked in advance, and a rail of cards has no such number.
 
-// A little longer than the collapse transition in the stylesheet (280ms), so
-// the content is only dropped once nobody can see it go.
+// A little longer than the transition in the stylesheet (280ms), so the
+// content is only dropped once nobody can see it go, and a row is settled only
+// once it has finished opening.
 const CLOSE_MS = 340;
 
 type Props = {
@@ -63,13 +64,21 @@ export const Reveal: React.FC<Props> = ({show, children, label, keep = false, cl
     // ticking every thirty seconds — inert and invisible, until the next time
     // it happened to open.
     const [lingering, setLingering] = React.useState(show);
+
+    // Settled once it has finished opening, and from the first paint for a
+    // row open then; never while it opens or closes. A sheet of the footer's
+    // dock scrolls inside itself only then (the stylesheet's data-settled),
+    // so it never shrinks or scrolls while it slides.
+    const [settled, setSettled] = React.useState(show);
     React.useEffect(() => {
         if (show) {
             setLingering(true);
+            const opened = window.setTimeout(() => setSettled(true), CLOSE_MS);
 
-            return undefined;
+            return () => window.clearTimeout(opened);
         }
 
+        setSettled(false);
         const timer = window.setTimeout(() => {
             kept.current = null;
             setLingering(false);
@@ -96,6 +105,7 @@ export const Reveal: React.FC<Props> = ({show, children, label, keep = false, cl
             className={className ? `vntv-reveal ${className}` : 'vntv-reveal'}
             data-open={show ? 'true' : 'false'}
             data-armed={armed ? 'true' : undefined}
+            data-settled={show && settled ? 'true' : undefined}
         >
             <div
                 className='vntv-reveal-inner'

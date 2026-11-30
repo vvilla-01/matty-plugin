@@ -316,10 +316,11 @@ func clientSafeError(err error) string {
 // Nothing may be dispatched above the access gate (passAccessGate) without an
 // access check of its own. The only dispatches above it are the static files,
 // which need no session, the two clip families, each of which runs its own
-// gate before anything else, and the six pages of Connect Twitch, Connect
-// Steam and Connect Hytale (each service's connect window and its callback),
-// each of which runs its own session and access checks;
-// TestEveryRouteHasAnAccessClass fails on any other.
+// gate before anything else, the six pages of Connect Twitch, Connect Steam
+// and Connect Hytale (each service's connect window and its callback), each
+// of which runs its own session and access checks, and the Twitch player's
+// page, whose signed ticket is its only right; TestEveryRouteHasAnAccessClass
+// fails on any other.
 func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Request) {
 	// First, so that it covers every route: see recovery.go.
 	defer p.recoverRequest(w, r)
@@ -344,6 +345,14 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	}
 	if underPath(r.URL.Path, twitchCallbackPath) {
 		p.serveTwitchCallback(c, w, r)
+		return
+	}
+
+	// The page that holds Twitch's player inside Matty: a WebView loads it
+	// with no session, so it comes before the check below, and the signed
+	// ticket it carries is checked before anything else (twitch_watch.go).
+	if underPath(r.URL.Path, twitchPlayerPath) {
+		p.serveTwitchPlayer(w, r)
 		return
 	}
 
@@ -376,6 +385,9 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusUnauthorized, "You must be signed in to Mattermost.")
 		return
 	}
+
+	// Somebody asking from their own session was on (lastseen.go).
+	p.noteSeenRequest(c, userID)
 
 	// The oldest Matty this server answers, while one is set, and then the
 	// app check's gate, while it is set to refuse a Matty that has not
@@ -457,6 +469,14 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		p.handleAccess(w, userID, sessionOf(c), r.UserAgent())
+
+	// When somebody was last on: see lastseen.go.
+	case "/api/v1/people/seen":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handlePeopleSeen(w, r, userID)
 
 	// Whether this plugin is a signed release, and the release's manifest and
 	// signatures for a client to verify: see release_check.go.
@@ -903,6 +923,15 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 		p.handleTwitchPreview(w, r, userID)
 
+	// Twitch's player inside Matty: see twitch_watch.go. The page itself is
+	// served above the user check.
+	case "/api/v1/twitch/watch":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleTwitchWatch(w, r, userID)
+
 	// Twitch connections in the System Console: see twitch_admin.go.
 	case "/api/v1/admin/twitch":
 		p.handleAdminTwitch(w, r, userID)
@@ -1038,6 +1067,12 @@ type accessResponse struct {
 	// Look for updates is on, its page, and whether a bundle of it can be
 	// had from here (update.go). From 4.4.0. From memory: no store read.
 	Update *accessUpdateWord `json:"update,omitempty"`
+
+	// Whether GET /api/v1/people/seen answers the caller: only while Show
+	// when people were last on is on (lastseen.go), and only to somebody who
+	// is not a guest. From 4.6.0. While it is on, it costs one question of
+	// Mattermost: who the caller is.
+	LastSeen bool `json:"lastSeen,omitempty"`
 }
 
 // handleAccess answers GET /api/v1/access: the caller's access, and which
@@ -1063,6 +1098,7 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 		App:        p.appWordFor(sessionID, userID, agent, cfg),
 		Push:       p.pushWordNow(cfg),
 		Voice:      p.voiceWordNow(cfg),
+		LastSeen:   cfg.LastSeen && p.seenAnswers(userID),
 	}
 
 	// Who is a system admin is asked only while the setting is on and a

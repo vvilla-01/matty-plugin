@@ -27,8 +27,8 @@ import (
 
 // Profile banners (contract/README.md, "Profile banners"): one picture a
 // person, shown across the top of their profile in Matty. The plugin keeps
-// them and Matty sets and shows them; the web panel shows and sets nothing of
-// it.
+// them; Matty sets and shows them, and the web panel sets the reader's own
+// (components/AccountSheet.tsx) by the same routes and shows nobody else's.
 //
 // The pictures are files in a directory of their own beside the clips',
 // because a GIF may be eight megabytes and that is no size for a value in the

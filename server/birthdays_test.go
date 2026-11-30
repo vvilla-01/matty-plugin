@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -73,8 +74,9 @@ func birthdayPlugin(t *testing.T) (*Plugin, map[string][]byte, *[]*model.Post) {
 
 // Their file, read without being rewritten.
 func TestTheExistingBirthdayFileIsUnderstood(t *testing.T) {
-	entries, err := parseBirthdays(theirList)
+	entries, skipped, err := parseBirthdays(theirList)
 	require.NoError(t, err)
+	require.Empty(t, skipped)
 	require.Len(t, entries, 3)
 
 	require.Equal(t, "Dave Jones", entries[0].Name)
@@ -88,39 +90,109 @@ func TestTheExistingBirthdayFileIsUnderstood(t *testing.T) {
 
 // The script accepted a single parent as a bare string as well as a list.
 func TestOneParentMayBeAStringOrAList(t *testing.T) {
-	entries, err := parseBirthdays(
+	entries, _, err := parseBirthdays(
 		`[{"name": "A Child", "birthday": "01-02", "birth_year": 2020, "parent_username": "trent"}]`)
 	require.NoError(t, err)
 	require.Equal(t, []string{"trent"}, entries[0].parents())
 }
 
-// A list that is wrong says so, rather than looking like a list with no
-// birthdays in it today.
+// A list that cannot be read at all says so, rather than looking like a list
+// with no birthdays in it today; a row that cannot be used is skipped, says
+// where it is and why, and every other row is kept.
 func TestABadListIsReportedRatherThanIgnored(t *testing.T) {
-	for name, source := range map[string]string{
-		"not json":      `[{"name": "Alice",}]`,
-		"no name":       `[{"username": "alice", "birthday": "03-14", "birth_year": 1990}]`,
-		"no date":       `[{"name": "Alice", "username": "alice", "birth_year": 1990}]`,
-		"a made-up day": `[{"name": "Alice", "username": "alice", "birthday": "02-30", "birth_year": 1990}]`,
-		"month 13":      `[{"name": "Alice", "username": "alice", "birthday": "13-01", "birth_year": 1990}]`,
-		"nobody to tag": `[{"name": "A Child", "birthday": "01-02", "birth_year": 2020}]`,
+	_, _, err := parseBirthdays(`[{"name": "Alice",}]`)
+	require.Error(t, err, "not json")
+
+	for name, c := range map[string]struct {
+		source string
+		why    string
+	}{
+		"no name":       {`[{"username": "alice", "birthday": "03-14", "birth_year": 1990}]`, birthdaySkipNoName},
+		"no date":       {`[{"name": "Alice", "username": "alice", "birth_year": 1990}]`, birthdaySkipBadDate},
+		"a made-up day": {`[{"name": "Alice", "username": "alice", "birthday": "02-30", "birth_year": 1990}]`, birthdaySkipBadDate},
+		"month 13":      {`[{"name": "Alice", "username": "alice", "birthday": "13-01", "birth_year": 1990}]`, birthdaySkipBadDate},
+		"nobody to tag": {`[{"name": "A Child", "birthday": "01-02", "birth_year": 2020}]`, birthdaySkipNobody},
+		"empty parents": {`[{"name": "A Child", "birthday": "01-02", "birth_year": 2020, "parent_username": [" ", ""]}]`, birthdaySkipNobody},
 	} {
-		_, err := parseBirthdays(source)
-		require.Error(t, err, name)
+		entries, skipped, err := parseBirthdays(c.source)
+		require.NoError(t, err, name)
+		require.Empty(t, entries, name)
+		require.Equal(t, []birthdaySkip{{Row: 1, Why: c.why}}, skipped, name)
 	}
 
 	// And 29 February is a real birthday.
-	_, err := parseBirthdays(`[{"name": "Leap", "username": "leap", "birthday": "02-29", "birth_year": 1996}]`)
+	entries, skipped, err := parseBirthdays(`[{"name": "Leap", "username": "leap", "birthday": "02-29", "birth_year": 1996}]`)
 	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Empty(t, skipped)
 
-	entries, err := parseBirthdays("   ")
+	entries, skipped, err = parseBirthdays("   ")
 	require.NoError(t, err, "an empty list is not an error")
 	require.Empty(t, entries)
+	require.Empty(t, skipped)
+}
+
+// One broken row never stops everybody else's birthday: a child with no
+// parent and a row with a date that is none are skipped, each with one
+// warning a day naming its place in the list, and the rows around them are
+// greeted and badged as ever.
+func TestOneBrokenBirthdayRowNeverStopsTheOthers(t *testing.T) {
+	const list = `[
+  {"username": "alice", "name": "Alice Example", "birthday": "03-14", "birth_year": 1990},
+  {"name": "Carol Example", "birthday": "03-14", "birth_year": 2019},
+  {"username": "erin", "name": "Erin Example", "birthday": "03-32"},
+  {"name": "Dave Example", "birthday": "03-14", "birth_year": 2020, "parent_username": ["bob"]}
+]`
+
+	entries, skipped, err := parseBirthdays(list)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	require.Equal(t, "Alice Example", entries[0].Name)
+	require.Equal(t, "Dave Example", entries[1].Name)
+	require.Equal(t, []birthdaySkip{{Row: 2, Why: birthdaySkipNobody}, {Row: 3, Why: birthdaySkipBadDate}}, skipped)
+
+	p, _, posted := birthdayPlugin(t)
+	cfg := birthdayConfig()
+	cfg.Birthdays = list
+	p.setConfiguration(cfg)
+	api, ok := p.API.(*plugintest.API)
+	require.True(t, ok)
+
+	morning := time.Date(2026, 3, 14, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < 20; i++ {
+		p.checkBirthdays(cfg, morning.Add(time.Duration(i)*15*time.Second))
+	}
+
+	require.Len(t, *posted, 2, "Alice and Dave are greeted")
+	require.Contains(t, (*posted)[0].Message, "Alice Example")
+	require.Contains(t, (*posted)[1].Message, "Dave Example (@bob's kiddo)")
+	require.Empty(t, p.birthdayAlert(), "the list as a whole is fine")
+
+	warnings := func() []string {
+		var rows []string
+		for _, call := range api.Calls {
+			if call.Method == "LogWarn" && call.Arguments[0] == birthdaySkipWarning {
+				require.Equal(t, "row", call.Arguments[1])
+				require.Equal(t, "reason", call.Arguments[3])
+				rows = append(rows, fmt.Sprint(call.Arguments[2], ": ", call.Arguments[4]))
+			}
+		}
+
+		return rows
+	}
+	require.Equal(t, []string{"2: " + birthdaySkipNobody, "3: " + birthdaySkipBadDate}, warnings(), "one warning per skipped row")
+
+	// Not again that day, on this node, whatever the polls do; again the
+	// next day, while the rows are still broken.
+	p.checkBirthdays(cfg, morning.Add(5*time.Hour))
+	require.Len(t, warnings(), 2)
+	p.checkBirthdays(cfg, morning.Add(24*time.Hour))
+	require.Len(t, warnings(), 4)
 }
 
 func TestTheRightGreetingIsChosen(t *testing.T) {
 	cfg := birthdayConfig()
-	entries, err := parseBirthdays(theirList)
+	entries, _, err := parseBirthdays(theirList)
 	require.NoError(t, err)
 
 	grown := birthdayMessage(cfg, entries[1], 2026)

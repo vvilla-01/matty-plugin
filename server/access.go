@@ -406,6 +406,10 @@ const adminPathRoot = "/api/v1/admin"
 // paths and the clip family, by path and then method. TestEveryRouteHasAnAccessClass
 // holds it to api.go.
 //
+// The Twitch player's page (twitch_watch.go) is not here either: a WebView
+// loads it with no session, above the user check, on a signed ticket that
+// only a caller this map admits could get.
+//
 // Twitch's two HTML routes, connect and callback, are not here: they are
 // served above the user check (design/lock-screen.md §9.2), and each runs
 // accessOf with the linked class after its own session checks. The callback
@@ -438,6 +442,10 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/me":      {http.MethodGet: routeOpen},
 	"/api/v1/me/link": {http.MethodPost: routeOpen, http.MethodDelete: routeOpen},
 	"/api/v1/access":  {http.MethodGet: routeOpen},
+
+	// When somebody was last on, which a profile outside the panel shows to
+	// every reader: open, and the handler refuses guests (lastseen.go).
+	"/api/v1/people/seen": {http.MethodGet: routeOpen},
 
 	// Whether this plugin is a signed release, with the manifest and its
 	// signatures: anybody signed in, as the version on /access is.
@@ -502,6 +510,10 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/twitch/link":           {http.MethodDelete: routeOpen},
 	"/api/v1/twitch/notice":         {http.MethodPost: routeOpen},
 	"/api/v1/twitch/preview":        {http.MethodGet: routeWatch},
+
+	// Opening a Twitch stream in Twitch's player inside Matty is watching.
+	// The player's page is served above the user check, on its ticket.
+	"/api/v1/twitch/watch": {http.MethodPost: routeWatch},
 
 	// Steam and Hytale (design/3.4.0.md §2.4). Seeing everybody's Steam
 	// status and Hytale names is watching, never the snapshot, which reaches

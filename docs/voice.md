@@ -559,8 +559,23 @@ straight in and nothing is trapped in the editor. Somebody with an account needs
 somebody without one — a child — needs a parent instead, and the greeting is addressed to the
 parents. One parent or two, as a string or a list, exactly as the script accepted.
 
+Each row has **Has an account** and **A child**. A row saved with a parent opens as a child.
+Choosing **A child** shows the parents field at once, empty; type the parents' usernames there,
+separated by commas, and the field keeps what you type as you type it. Nothing is said about a row
+that is neither an account nor somebody's child until the page is saved; then it says "Pick an
+account, or name a parent for somebody who has none."
+
+**One broken row never stops the others.** The server skips a row with no name, with no date as
+`MM-DD`, or with neither a username nor a parent, warns once a day in the server log for each
+("A row of the birthday list is skipped; every other row is used", with the row's place counted
+from 1 and why), and greets everybody else. The card works the same out from the list as it stands
+and says so over it, folded or open: how many rows are skipped, then each by its place, its name and
+why, such as "Row 4, Carol Fisher: it names no account and no parent"; the server's log names
+the fields. Whether a username belongs to an account is not something the card checks. Only a list that is not JSON at
+all, or has more than 500 rows, stops every birthday, and the panel tells admins so.
+
 A list of more than four people opens folded, as one line over it: how many are on it, whose
-birthday is next and what they are turning, and how many rows need fixing. **Show the list** opens
+birthday is next and what they are turning, and how many rows are skipped. **Show the list** opens
 it, and a second **Hide the list** under a long open list folds it again without scrolling back up.
 **Add somebody** works folded too: it opens the list with the cursor in the new row. It always
 starts folded rather than remembering how it was left, so getting past it to the settings underneath

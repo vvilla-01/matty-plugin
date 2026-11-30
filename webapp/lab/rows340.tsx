@@ -137,7 +137,8 @@ function setVictorConnections(set: LabConnections): void {
 // people playing.
 type PlayingStep = {playing: LabPlaying; people: number; scrollLeft: number; mostInAnyFrame: number};
 
-const PLAYING_PEOPLE: Record<LabPlaying, number> = {nobody: 0, one: 1, two: 2, eight: 8};
+// The entries each step shows, one per game: eight people play five.
+const PLAYING_PEOPLE: Record<LabPlaying, number> = {nobody: 0, one: 1, two: 2, eight: 5};
 
 // A frame, or 50 ms in a tab the browser is not drawing, which gets none.
 function nextFrame(): Promise<void> {
@@ -426,7 +427,7 @@ export const Rows340: React.FC<{Row: React.FC<RowProps>; onWidth: (px: number) =
                             nobody: 'Nobody in a game: no Playing line at all',
                             one: 'Dave in ELDEN RING, the others online',
                             two: 'Dave in ELDEN RING and Bob in Hades',
-                            eight: 'Eight people in a game, three of them people Mattermost has not loaded: the line scrolls sideways',
+                            eight: 'Eight people in five entries, three of them people Mattermost has not loaded: Factorio (three, in two cases), ELDEN RING (two), two games of one each and a game with no title; the line scrolls sideways',
                         }[mode]}
                         onClick={() => andTell(() => setPlaying(mode))}
                     >{`${mode} playing`}</Chip>

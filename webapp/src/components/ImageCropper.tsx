@@ -1,5 +1,7 @@
 import React from 'react';
 
+import {bannerOut, cropperStart, regionOf} from '../bannerLogic';
+
 import {AdminPill} from './adminParts';
 
 // Choosing the part of a photo to use as a profile picture.
@@ -17,6 +19,12 @@ import {AdminPill} from './adminParts';
 //
 // The same, framed wide instead: a 24/7 channel's card picture fills a 16:9
 // card, so it is chosen in a 16:9 frame and saved at 960 × 540.
+//
+// And framed as a profile banner, three wide by one high, in the web panel:
+// a still picture is saved as a JPEG of at most 1500 × 500 (bannerOut, as
+// Matty sends one), and a GIF, which is never re-encoded, gives back the part
+// chosen instead, as fractions of the picture (onRegion), to be sent with
+// the GIF itself.
 
 type Props = {
     file: File;
@@ -27,17 +35,27 @@ type Props = {
 
     busy?: boolean;
     onCancel: () => void;
-    onCrop: (cropped: File) => void;
+    onCrop?: (cropped: File) => void;
+
+    // Given, "Use this" gives the part chosen, [x, y, w, h] as fractions of
+    // the picture, and makes no picture: for a GIF, which is sent as it is.
+    onRegion?: (crop: number[]) => void;
+
+    // The part to start from, as fractions of the picture, when one was
+    // chosen before; the middle of the picture otherwise.
+    initial?: number[] | null;
 
     // 'circle' by default: a square, with the circle it will be seen in drawn
-    // over it. 'wide': a 16:9 frame for a card picture.
-    shape?: 'circle' | 'wide';
+    // over it. 'wide': a 16:9 frame for a card picture. 'banner': three by
+    // one, for a profile banner.
+    shape?: 'circle' | 'wide' | 'banner';
 };
 
 // The frame the photo is chosen in, in CSS pixels, and what is saved.
 const FRAMES = {
     circle: {stageW: 240, stageH: 240, outW: 512, outH: 512},
     wide: {stageW: 320, stageH: 180, outW: 960, outH: 540},
+    banner: {stageW: 264, stageH: 88, outW: 1500, outH: 500},
 };
 
 const MAX_ZOOM = 4;
@@ -50,7 +68,7 @@ const WHEEL_RATE = Math.log(1.08) / 100;
 
 type Offset = {x: number; y: number};
 
-export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, onCrop, shape = 'circle'}) => {
+export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, onCrop, onRegion, initial, shape = 'circle'}) => {
     const {stageW, stageH, outW, outH} = FRAMES[shape];
 
     const [url, setUrl] = React.useState('');
@@ -110,6 +128,17 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
         const scale = coverFor({w, h});
 
         setSize({w, h});
+
+        // The part chosen before, as near as this frame can show it
+        // (bannerLogic.ts cropperStart).
+        if (initial && initial.length === 4 && initial[2] > 0) {
+            const start = cropperStart({stageW, stageH, imageW: w, imageH: h, crop: initial, maxZoom: MAX_ZOOM});
+            setZoom(start.zoom);
+            setOffset({x: start.x, y: start.y});
+
+            return;
+        }
+
         setOffset({x: (stageW - (w * scale)) / 2, y: (stageH - (h * scale)) / 2});
     };
 
@@ -178,18 +207,28 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             return;
         }
 
+        if (onRegion) {
+            onRegion(regionOf({stageW, stageH, imageW: size.w, imageH: size.h, scale, x: offset.x, y: offset.y}));
+
+            return;
+        }
+
+        // A banner is saved at the size of what was cut from the picture, at
+        // most 1500 × 500; everything else at its frame's size.
+        const out = shape === 'banner' ? bannerOut(stageW / scale, stageH / scale) : {w: outW, h: outH};
+
         // The whole picture, drawn where the preview has it and scaled up from
         // the preview's frame to the saved one; the canvas keeps what falls
         // inside. Not a source rectangle cut out in the picture's own pixels:
         // an SVG with only a viewBox reports a stand-in size (150 × 150 in
         // Chromium) but is DRAWN at whatever size it is asked for, so a cut
         // measured in the stand-in pixels landed on the wrong part of it.
-        const k = outW / stageW;
+        const k = out.w / stageW;
 
         const draw = (background?: string): HTMLCanvasElement => {
             const canvas = document.createElement('canvas');
-            canvas.width = outW;
-            canvas.height = outH;
+            canvas.width = out.w;
+            canvas.height = out.h;
             const context = canvas.getContext('2d');
             if (!context) {
                 throw new Error('This browser could not make the picture.');
@@ -197,7 +236,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
 
             if (background) {
                 context.fillStyle = background;
-                context.fillRect(0, 0, outW, outH);
+                context.fillRect(0, 0, out.w, out.h);
             }
 
             context.imageSmoothingEnabled = true;
@@ -214,13 +253,15 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
         try {
             // A photo stays a JPEG. Anything that might be see-through is a PNG,
             // unless that comes out over the limit — then a JPEG on black,
-            // which is the colour it is shown against anyway.
-            let type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-            let blob = await encode(draw(type === 'image/jpeg' ? '#000000' : undefined), type);
+            // which is the colour it is shown against anyway. A banner is
+            // always a JPEG, a see-through part laid on Matty's dark grey.
+            let type = shape === 'banner' || file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+            const ground = shape === 'banner' ? '#2e2e2e' : '#000000';
+            let blob = await encode(draw(type === 'image/jpeg' ? ground : undefined), type);
 
             if (blob.size > maxBytes && type === 'image/png') {
                 type = 'image/jpeg';
-                blob = await encode(draw('#000000'), type);
+                blob = await encode(draw(ground), type);
             }
 
             if (blob.size > maxBytes) {
@@ -228,7 +269,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             }
 
             const base = file.name.replace(/\.[^.]*$/, '') || 'picture';
-            onCrop(new File([blob], `${base}.${type === 'image/jpeg' ? 'jpg' : 'png'}`, {type}));
+            onCrop?.(new File([blob], `${base}.${type === 'image/jpeg' ? 'jpg' : 'png'}`, {type}));
         } catch (reason) {
             setProblem(reason instanceof Error ? reason.message : String(reason));
         }
@@ -329,9 +370,11 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
                     />
                 </label>
                 <p className='vntv-admin-line vntv-admin-quiet'>
-                    {shape === 'wide' ?
-                        'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees on the card.' :
-                        'Drag the picture to move it, and zoom to bring a face up to size. What is inside the circle is what everybody sees.'}
+                    {{
+                        wide: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees on the card.',
+                        banner: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees across your profile.',
+                        circle: 'Drag the picture to move it, and zoom to bring a face up to size. What is inside the circle is what everybody sees.',
+                    }[shape]}
                 </p>
 
                 {problem !== '' && <p className='vntv-admin-line vntv-notice-error'>{problem}</p>}

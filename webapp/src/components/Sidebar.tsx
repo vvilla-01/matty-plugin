@@ -45,7 +45,9 @@ import {AdminAlerts, consolePath} from './AdminAlerts';
 import {TokenBar} from './LockScreen';
 import {SheetHead} from './SheetHead';
 import {AccountsDisconnectKey} from './AccountsKey';
-import {AccountFlow, AccountsList, TwitchFlow} from './AccountSheet';
+import {AccountFlow, AccountsList, ProfileBannerSection, TwitchFlow} from './AccountSheet';
+import {mayHaveBanner} from '../bannerLogic';
+import {profileOf} from '../mattermost';
 import {AccountNotices} from './AccountNotices';
 import {SHEET_HEAD_WITHOUT, SHEET_HEAD_WITH_ACCOUNTS, accountRowsFor, playingNow, relinkKeyWithAccounts} from '../accountsLogic';
 import {personName} from '../accounts';
@@ -2164,6 +2166,15 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                                 onConnect={setAccountFlow}
                                                 onSaying={holdAccounts}
                                             />
+                                        ) : null}
+
+                                        {/* Their profile banner, under the
+                                            stream and its accounts, whatever
+                                            the sheet's head reads, for whoever
+                                            may set one (not a guest, not a
+                                            bot, as in Matty). */}
+                                        {mayHaveBanner(profileOf(me.userId)) ? (
+                                            <ProfileBannerSection userId={me.userId}/>
                                         ) : null}
                                     </>
                                 ) : null}

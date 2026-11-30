@@ -4,6 +4,7 @@ import {clipThumbURL} from '../client';
 import {
     CLIPPER_HINT,
     CLIPPER_LABEL,
+    THUMBS_UP,
     agoWords,
     clipCardLabel,
     clipErrorCopy,
@@ -79,13 +80,14 @@ export const ClipPicture: React.FC<{clip: Clip}> = ({clip}) => {
     );
 };
 
-// The upvote button (spec 3.10): a thumbs up and "14", pressed once the
-// reader has voted.
-// Its name stays the same whether or not it is pressed — aria-pressed says
-// which — and changes only with the count. It shows the vote at once, and
-// puts it back if the server says no (clips.ts voteOn), saying why in the
-// line under it (under the card, in the grid) for a few seconds. On the
-// reader's own clip it is a count, not a button.
+// The thumbs up (spec 3.10): a hand and "14" on a soft wash of the accent,
+// so it reads as a button, filled with the accent once the reader gave one.
+// Its name says which clip and the count, "Thumbs up, “that jump”, 14", the
+// same whether or not it is pressed, which aria-pressed says; "Thumbs up"
+// is its tooltip. It shows the vote at once, and puts it back if the server
+// says no (clips.ts voteOn), saying why in the line under it (under the
+// card, in the grid) for a few seconds. On the reader's own clip it is a
+// quiet count, not a button.
 const NOTE_MS = 8000;
 
 export const UpvotePill: React.FC<{clip: Clip}> = ({clip}) => {
@@ -112,7 +114,7 @@ export const UpvotePill: React.FC<{clip: Clip}> = ({clip}) => {
                 className='vntv-upvote vntv-upvote-static'
                 title={clip.mine ? 'Your clip — upvotes from others count toward Best Clipper' : undefined}
             >
-                <ThumbsUpIcon size={13}/>
+                <ThumbsUpIcon size={18}/>
                 <span>{clip.upvotes}</span>
                 <span className='vntv-sr-only'>{` ${clip.upvotes === 1 ? 'upvote' : 'upvotes'}`}</span>
             </span>
@@ -126,6 +128,7 @@ export const UpvotePill: React.FC<{clip: Clip}> = ({clip}) => {
                 className='vntv-upvote'
                 aria-pressed={clip.voted}
                 aria-label={upvoteLabel(clip)}
+                title={THUMBS_UP}
                 onClick={() => {
                     setNote('');
                     voteOn(clip.id, !clip.voted).catch((reason: unknown) => {
@@ -135,7 +138,7 @@ export const UpvotePill: React.FC<{clip: Clip}> = ({clip}) => {
                     });
                 }}
             >
-                <ThumbsUpIcon size={13}/>
+                <ThumbsUpIcon size={18}/>
                 <span>{clip.upvotes}</span>
             </button>
 

@@ -373,8 +373,8 @@ export type Snapshot = {
     boards?: {version: string};
 
     // When to read GET /api/v1/banners again (contract/README.md, "Profile
-    // banners"), from 3.7.0. The panel reads nothing of banners: they are
-    // Matty's.
+    // banners"), from 3.7.0. The panel shows nobody's banner; it reads the
+    // list only for the reader's own, as the relink key's sheet opens.
     banners?: {version: string};
     schedule?: ScheduleItem[];
     voice?: Voice;
@@ -1236,6 +1236,11 @@ export type MattermostUser = {
     // A user from a connected server, whose own username is in their props.
     remote_id?: string;
     props?: {RemoteUsername?: string; [key: string]: unknown};
+
+    // Their roles, "system_user", "system_guest" and so on, and whether the
+    // account is a bot's: who may set a profile banner (bannerLogic.ts).
+    roles?: string;
+    is_bot?: boolean;
 };
 
 export type MattermostChannel = {

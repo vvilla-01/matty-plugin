@@ -29,7 +29,7 @@ with a name of its own, that name stands there instead.
 8. [Push notifications](push.md): Notifications on phones through a UnifiedPush app, without Matty staying connected: switching them on, what is sent where, your own push server, the status card, a lost phone, and when pushes do not arrive.
 9. [Plugin updates](updates.md): Looking on GitHub for a newer release, being told of it, installing it from the System Console or from Matty and what that needs, the card, and what to do when a new version does not start.
 10. [Building and how it works](building.md): Building from source, signing a release, how the plugin works, and the API that Matty uses.
-11. [Security and limitations](security.md): The security posture, signed releases, the app check, a minimum Matty version, and notes and limitations.
+11. [Security and limitations](security.md): The security posture, signed releases, the app check, a minimum Matty version, last online, and notes and limitations.
 
 Also in this repository: [LOCKDOWN.md](../LOCKDOWN.md), on putting Broadcast Box behind a reverse
 proxy and a firewall, and [contract/README.md](../contract/README.md), the API both clients, the web

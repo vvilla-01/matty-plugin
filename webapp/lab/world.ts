@@ -841,7 +841,7 @@ function starting(): World {
             // (the Server name and Artwork rows switch them).
             name: 'Matty',
             artwork: {emblem: false, ghost: false},
-            release: {state: 'unsigned', version: '4.5.0'},
+            release: {state: 'unsigned', version: '4.6.0'},
             app: {check: 'report', state: 'none'},
 
             // Often, in the lab, so a ghost is seen without waiting for one
@@ -1469,7 +1469,7 @@ const LAB_MANIFEST = [
     'matty-release-manifest 1',
     `product ${PLUGIN_ID}`,
     'kind plugin',
-    'version 4.5.0',
+    'version 4.6.0',
     'platform linux-amd64',
     'files 4',
     `${'1a'.repeat(32)} 2140 assets/icon.svg`,
@@ -1484,11 +1484,11 @@ const ALTERED_REASON = 'server/dist/plugin-linux-amd64 has changed';
 export function labReleaseAnswer(): ReleaseAnswer {
     switch (labAdminNews.release) {
     case 'unsigned':
-        return {state: 'unsigned', version: '4.5.0'};
+        return {state: 'unsigned', version: '4.6.0'};
     case 'altered':
-        return {state: 'altered', version: '4.5.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
+        return {state: 'altered', version: '4.6.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
     default:
-        return {state: 'signed', version: '4.5.0', manifest: LAB_MANIFEST};
+        return {state: 'signed', version: '4.6.0', manifest: LAB_MANIFEST};
     }
 }
 
@@ -3321,14 +3321,17 @@ export const LAB_STEAM_FRIENDS: MattermostUser[] = [
 
 export type LabPlaying = 'nobody' | 'one' | 'two' | 'eight';
 
+// Eight people in five entries of the Playing row: three in Factorio, as
+// three titles that differ only in case and spaces; two in ELDEN RING; one
+// each in two more games; and one in a game Steam does not name.
 const EIGHT_GAMES: Record<string, string> = {
-    [ME_ID]: 'Arma Reforger',
+    [ME_ID]: 'Factorio',
     'u-dave': 'ELDEN RING',
-    'u-bob': 'Warhammer 40,000: Space Marine 2',
-    'u-erin': 'Hades II',
-    'u-carol': 'Counter-Strike 2',
-    'u-frank': 'Deep Rock Galactic',
-    'u-grace': 'Baldur’s Gate 3',
+    'u-bob': 'factorio',
+    'u-erin': 'Factorio ',
+    'u-carol': 'ELDEN RING',
+    'u-frank': 'Warhammer 40,000: Space Marine 2',
+    'u-grace': '',
     'u-sybil': 'Valheim',
 };
 

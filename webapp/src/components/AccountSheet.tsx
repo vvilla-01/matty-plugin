@@ -3,7 +3,27 @@ import React from 'react';
 import {loadAccounts, onAccountLink} from '../accounts';
 import {accountRowView, armedWords, BACK_TO_LIST, CONSENT_HEAD, consentNote, CONTINUE_ON, DISCONNECTED_MS, disconnectFailed, flowHeading, GETTING_READY, HYTALE_REDIRECT_HINT, justDisconnected, LIST_HEADING, NO_WINDOW_HINT_MS, noWindowWords, ownConnectionOf, PRIVATE_OWNER, readSaidNothing, REDIRECT_HINT_MS, SERVICE_NAME, TICKET_REFRESH_MS, twitchDisconnectTitle, twitchRowView, unavailableWords, WAITING_GIVE_UP_MS, WAITING_POLL_MS, waitingAt, waitingWords} from '../accountsLogic';
 import type {AnyService, RowView, Service} from '../accountsLogic';
-import {accountConnectURL, fetchAccountTicket, unlinkAccount, unlinkTwitch} from '../client';
+import {
+    BANNER_ACCEPT,
+    BANNER_ADJUST,
+    BANNER_CHOOSE,
+    BANNER_HEADING,
+    BANNER_HINT,
+    BANNER_MAX_BYTES,
+    BANNER_REMOVE,
+    BANNER_REMOVE_ARMED,
+    BANNER_REMOVED,
+    BANNER_SAVED,
+    bannerKindOf,
+    bannerLook,
+    bannerOf,
+    chosenProblem,
+    rereadsBanner,
+    scrollToShow,
+    usableCrop,
+} from '../bannerLogic';
+import {accountConnectURL, bannerPictureURL, fetchAccountTicket, fetchBannerPicture, fetchBanners, removeBanner, setBannerCrop, unlinkAccount, unlinkTwitch, uploadBanner} from '../client';
+import type {BannerEntry} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {useFocusHome} from '../focusHome';
 import {isPasteKey} from '../focusTrap';
@@ -15,6 +35,7 @@ import {useTwoClicks} from '../twoClicks';
 import type {AccountsSteam, Me} from '../types';
 
 import {CubeIcon, GamepadIcon, TwitchIcon} from './icons';
+import {ImageCropper} from './ImageCropper';
 import {SheetHead} from './SheetHead';
 import {JUST_DISCONNECTED as TWITCH_JUST_DISCONNECTED, TwitchSheet} from './TwitchConnect';
 
@@ -806,5 +827,285 @@ export const TwitchFlow: React.FC<TwitchFlowProps> = ({me, sheetId, onBack, onCl
                 }}
             />
         </div>
+    );
+};
+
+// ---- The profile banner ----
+//
+// The reader's own banner, the picture across the top of their profile in
+// Matty, set from the relink key's sheet under the stream and its accounts,
+// whatever the sheet's head reads: the band as it is now (the picture, or
+// the plain band in the accent), Choose a picture, and, with one set, Remove,
+// and Adjust for a GIF. A still picture is cut here in the 3:1 frame and sent
+// as a JPEG; a GIF is sent whole with the part chosen, and Adjust chooses the
+// part of the one already set again. What the server refuses is said in its
+// own words. Only for somebody who may set a banner (bannerLogic.ts
+// mayHaveBanner), which Sidebar.tsx decides.
+
+type PickedBanner = {file: File; kind: 'still' | 'gif'; adjust: boolean};
+
+// Brings a part of the section into view in the sheet that scrolls it, and
+// moves nothing else: not the panel, not the page, never sideways. A sheet
+// that fits and does not scroll stays as it is.
+const showInSheet = (element: HTMLElement | null) => {
+    const sheet = element?.closest<HTMLElement>('.vntv-sheet');
+    if (!element || !sheet) {
+        return;
+    }
+
+    const top = sheet.getBoundingClientRect().top + sheet.clientTop;
+    const by = scrollToShow({top, bottom: top + sheet.clientHeight}, element.getBoundingClientRect());
+    if (by !== 0) {
+        sheet.scrollTop += by;
+    }
+};
+
+export const ProfileBannerSection: React.FC<{userId: string}> = ({userId}) => {
+    // The banner as GET /banners has it: undefined while it is read, null for
+    // none.
+    const [mine, setMine] = React.useState<BannerEntry | null | undefined>(undefined);
+    const [picked, setPicked] = React.useState<PickedBanner | null>(null);
+    const [busy, setBusy] = React.useState(false);
+    const [problem, setProblem] = React.useState('');
+    const [note, setNote] = React.useState('');
+    const twice = useTwoClicks();
+    const input = React.useRef<HTMLInputElement | null>(null);
+    const sectionRef = React.useRef<HTMLElement | null>(null);
+    const noteRef = React.useRef<HTMLParagraphElement | null>(null);
+    const problemRef = React.useRef<HTMLParagraphElement | null>(null);
+
+    // What the section says, and the cropper as it opens, are brought into
+    // view when the sheet scrolls, so a refusal or "saved" said at its foot
+    // is seen, and the cropper's buttons can be reached.
+    React.useEffect(() => {
+        if (note !== '') {
+            showInSheet(noteRef.current);
+        }
+    }, [note]);
+    React.useEffect(() => {
+        if (problem !== '') {
+            showInSheet(problemRef.current);
+        }
+    }, [problem]);
+    React.useEffect(() => {
+        if (picked) {
+            showInSheet(sectionRef.current?.querySelector<HTMLElement>('.vntv-crop') || null);
+        }
+    }, [picked]);
+
+    const alive = React.useRef(true);
+    React.useEffect(() => () => {
+        alive.current = false;
+    }, []);
+
+    React.useEffect(() => {
+        fetchBanners().then((list) => {
+            if (alive.current) {
+                setMine(bannerOf(list, userId));
+            }
+        }).catch((reason: unknown) => {
+            if (alive.current) {
+                setMine(null);
+                setProblem(errorText(reason));
+            }
+        });
+    }, [userId]);
+
+    const begin = () => {
+        setBusy(true);
+        setProblem('');
+        setNote('');
+    };
+
+    const done = (entry: BannerEntry | null, words: string) => {
+        if (!alive.current) {
+            return;
+        }
+
+        setMine(entry);
+        setPicked(null);
+        setBusy(false);
+        setNote(words);
+    };
+
+    // The banner the server has now, after a refusal that says it changed
+    // (bannerLogic.ts rereadsBanner): the band, Adjust and Remove follow it,
+    // and a part being chosen for the picture that went is put away. A read
+    // that fails leaves the section as it is, with the refusal said.
+    const reread = () => {
+        fetchBanners().then((list) => {
+            if (alive.current) {
+                setMine(bannerOf(list, userId));
+                setPicked((current) => (current?.adjust ? null : current));
+            }
+        }).catch(() => undefined);
+    };
+
+    const failed = (reason: unknown) => {
+        if (!alive.current) {
+            return;
+        }
+
+        setBusy(false);
+        setProblem(errorText(reason));
+        if (rereadsBanner(reason)) {
+            reread();
+        }
+    };
+
+    // A still cut here, or a GIF with the part chosen.
+    const send = (picture: Blob, crop?: number[]) => {
+        begin();
+        uploadBanner(picture, crop).then((entry) => done(entry, BANNER_SAVED)).catch(failed);
+    };
+
+    // Another part of the GIF already set, named by its v, so a banner set
+    // meanwhile from Matty is never given this part.
+    const adjust = (crop: number[]) => {
+        if (!mine) {
+            return;
+        }
+
+        begin();
+        setBannerCrop(crop, mine.v).then((entry) => done(entry, BANNER_SAVED)).catch(failed);
+    };
+
+    const choose = (file: File | undefined) => {
+        if (!file) {
+            return;
+        }
+
+        setProblem('');
+        setNote('');
+        const refused = chosenProblem(file);
+        if (refused !== '') {
+            setProblem(refused);
+            return;
+        }
+
+        setPicked({file, kind: bannerKindOf(file.type) === 'gif' ? 'gif' : 'still', adjust: false});
+    };
+
+    const startAdjust = () => {
+        if (!mine || busy) {
+            return;
+        }
+
+        begin();
+        fetchBannerPicture(userId, mine.v).then((picture) => {
+            if (alive.current) {
+                setBusy(false);
+                setPicked({file: new File([picture], 'banner.gif', {type: 'image/gif'}), kind: 'gif', adjust: true});
+            }
+        }).catch(failed);
+    };
+
+    const remove = (event: React.MouseEvent<HTMLButtonElement>) => {
+        if (busy || !twice.press('remove', event)) {
+            return;
+        }
+
+        begin();
+        removeBanner().then(() => done(null, BANNER_REMOVED)).catch(failed);
+    };
+
+    const look = bannerLook(usableCrop(mine?.crop));
+
+    return (
+        <section
+            ref={sectionRef}
+            className='vntv-accounts-under vntv-banner-edit'
+            aria-label={BANNER_HEADING}
+
+            // A letter or a paste pressed here (the cropper's + and -, say)
+            // stays here rather than going to the token bar above.
+            onKeyDown={(event) => {
+                if (event.key !== 'Escape' && strayKey(event)) {
+                    event.stopPropagation();
+                }
+            }}
+        >
+            <p className='vntv-accounts-heading'>{BANNER_HEADING}</p>
+            <div
+                className='vntv-banner-band'
+                data-plain={mine ? undefined : 'true'}
+                role='img'
+                aria-label={mine ? 'Your banner' : 'No banner yet: the plain band'}
+                style={mine ? {
+                    backgroundImage: `url("${bannerPictureURL(userId, mine.v)}")`,
+                    backgroundSize: look.size,
+                    backgroundPosition: look.position,
+                } : undefined}
+            />
+
+            {picked ? (
+                <ImageCropper
+                    key={picked.file.name + String(picked.file.size) + String(picked.adjust)}
+                    file={picked.file}
+                    maxBytes={BANNER_MAX_BYTES}
+                    shape='banner'
+                    busy={busy}
+                    initial={picked.adjust ? usableCrop(mine?.crop) : null}
+                    onCancel={() => setPicked(null)}
+                    onCrop={(cut) => send(cut)}
+                    onRegion={picked.kind === 'gif' ? (crop) => (picked.adjust ? adjust(crop) : send(picked.file, crop)) : undefined}
+                />
+            ) : (
+                <div className='vntv-banner-actions'>
+                    <button
+                        type='button'
+                        className='vntv-sheet-action'
+                        aria-disabled={busy || mine === undefined ? true : undefined}
+                        onClick={() => {
+                            if (!busy && mine !== undefined) {
+                                input.current?.click();
+                            }
+                        }}
+                    >{BANNER_CHOOSE}</button>
+                    {mine?.type === 'image/gif' ? (
+                        <button
+                            type='button'
+                            className='vntv-sheet-action'
+                            aria-disabled={busy ? true : undefined}
+                            onClick={startAdjust}
+                        >{BANNER_ADJUST}</button>
+                    ) : null}
+                    {mine ? (
+                        <button
+                            type='button'
+                            className='vntv-sheet-action vntv-unlink'
+                            data-armed={twice.armed === 'remove' ? 'true' : undefined}
+                            aria-disabled={busy ? true : undefined}
+                            onClick={remove}
+                        >{twice.armed === 'remove' ? BANNER_REMOVE_ARMED : BANNER_REMOVE}</button>
+                    ) : null}
+                    <input
+                        ref={input}
+                        type='file'
+                        accept={BANNER_ACCEPT}
+                        className='vntv-admin-file'
+                        tabIndex={-1}
+                        onChange={(event) => {
+                            choose(event.target.files?.[0]);
+                            event.target.value = '';
+                        }}
+                    />
+                </div>
+            )}
+
+            <p className='vntv-hint'>{BANNER_HINT}</p>
+            <p
+                ref={noteRef}
+                className='vntv-hint'
+                role='status'
+            >{note}</p>
+            {problem !== '' && (
+                <p
+                    ref={problemRef}
+                    className='vntv-hint vntv-notice-error'
+                    role='alert'
+                >{problem}</p>
+            )}
+        </section>
     );
 };

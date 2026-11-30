@@ -1445,10 +1445,10 @@ check('the expiry tag shows only in the last three days', () => {
 const bob = {userId: 'u-bob', name: 'Bob'};
 const dave = {userId: 'u-dave', name: 'Dave'};
 
-check('a clip’s names: the upvote keeps one name whether pressed or not', () => {
-    assert.equal(clips.upvoteLabel({title: 'that jump', streamer: dave, upvotes: 14}), 'Upvote “that jump”, 14 upvotes');
-    assert.equal(clips.upvoteLabel({title: '', streamer: dave, upvotes: 1}), 'Upvote Dave’s clip, 1 upvote');
-    assert.equal(clips.upvoteLabel({title: '', streamer: {name: 'Stream 3f9a0c'}, upvotes: 0}), 'Upvote this clip, 0 upvotes');
+check('a clip’s names: the thumbs up keeps one name whether pressed or not', () => {
+    assert.equal(clips.upvoteLabel({title: 'that jump', streamer: dave, upvotes: 14}), 'Thumbs up, “that jump”, 14');
+    assert.equal(clips.upvoteLabel({title: '', streamer: dave, upvotes: 1}), 'Thumbs up, Dave’s clip, 1');
+    assert.equal(clips.upvoteLabel({title: '', streamer: {name: 'Stream 3f9a0c'}, upvotes: 0}), 'Thumbs up, this clip, 0');
 
     const now = 1_000_000_000_000;
     const card = {clipper: bob, streamer: dave, durationMs: 45000, createdAt: now - (3 * DAY), upvotes: 14};

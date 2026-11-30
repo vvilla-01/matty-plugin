@@ -91,6 +91,9 @@ var sectionDefaults = map[string]any{
 	"ClipStorageLimitGB": 20,
 	"AllowClipDownloads": false,
 
+	// Last seen
+	"LastSeen": false,
+
 	// Birthdays
 	"EnableBirthdays": false,
 	"Birthdays":       "",

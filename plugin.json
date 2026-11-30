@@ -5,7 +5,7 @@
     "homepage_url": "https://github.com/vvilla-01/matty-plugin",
     "support_url": "https://github.com/vvilla-01/matty-plugin/issues",
     "icon_path": "assets/icon.svg",
-    "version": "4.5.0",
+    "version": "4.6.0",
     "min_server_version": "11.11.0",
     "server": {
         "executables": {
@@ -84,6 +84,13 @@
                         "display_name": "Let in without a token",
                         "type": "custom",
                         "help_text": "People let in here can watch streams and clips without a token, but cannot use What's on?, clip, vote, share or plan. The System Console works without a token."
+                    },
+                    {
+                        "key": "LastSeen",
+                        "display_name": "Show when people were last on",
+                        "type": "bool",
+                        "help_text": "While this is on, this server notes when each person was last connected to Mattermost (from any app: the web, the desktop, a phone, Matty) and Matty shows it on their profile as \"Last online\", also for people who set themselves to appear offline, whose own status Mattermost stops updating. A connection counts from when it is signed in, whether it signed in as it opened or just after. Everybody signed in who is not a guest can see it. It counts from when this is turned on, or the plugin starts: somebody already connected then is noted at their next connection, post, or use of the panel or Matty. It is kept to the minute, written at most every five minutes, and deleted when an account is deactivated. While it is off nothing is noted and Matty shows what Mattermost keeps. Turning it off forgets nothing already kept, but stops answering.",
+                        "default": false
                     }
                 ]
             },
@@ -551,7 +558,7 @@
                         "key": "Birthdays",
                         "display_name": "Birthday list",
                         "type": "custom",
-                        "help_text": "Somebody with a Mattermost account needs their username. Somebody without one, a child say, needs a parent instead, and the greeting is addressed to the parents. Saved with the page, as JSON in the shape of a birthdays.json file.",
+                        "help_text": "Somebody with a Mattermost account needs their username. Somebody without one, a child say, needs a parent instead, and the greeting is addressed to the parents. A row with no name, no date as MM-DD, or neither a username nor a parent is skipped, with a warning in the server log naming its place, and every other row is still greeted; the card says which rows are skipped and why. Saved with the page, as JSON in the shape of a birthdays.json file.",
                         "default": ""
                     },
                     {
@@ -709,7 +716,7 @@
                         "key": "TwitchEmbed",
                         "display_name": "Play Twitch streams inside Matty",
                         "type": "bool",
-                        "help_text": "Plays Twitch streams in the panel with Twitch's own embedded player instead of only linking to them. THIS CHANGES MATTY'S PROMISE that browsers contact nobody but this Mattermost server. Somebody who presses play on a Twitch stream has their browser load Twitch's player straight from Twitch (player.twitch.tv). That player then talks to Twitch's own servers (its code names, for example, assets.twitch.tv, gql.twitch.tv, static-cdn.jtvnw.net, usher.ttvnw.net, passport.twitch.tv, id.twitch.tv, edge.ads.twitch.tv and Twitch's analytics at spade.twitch.tv) and to the advertising and audience-measurement services Twitch works with (Amazon's amazon-adsystem.com, comScore's scorecardresearch.com and Nielsen's imrworldwide.com). Twitch sees this server's address and the viewer's IP address and, if the viewer is signed in to Twitch in that browser, who they are (in the desktop app, connecting Twitch signs Twitch in there). Twitch may show ads in it. The player can play sound, go fullscreen, show browser dialogs and open windows of its own, which in the desktop app includes the app's built-in window for plugin pages; it cannot change or read the Mattermost page. Matty cannot list or limit what the player contacts. Nothing loads until somebody presses play on a Twitch stream, and Broadcast Box streams are not affected. Twitch only allows its player on a site served over https on the standard port (443) under a domain name, and at least 400 by 300 pixels, which in the side panel needs a window at least 1201 pixels wide; otherwise the stream plays in a larger window over the page. Off: Twitch streams show as cards with a Watch on Twitch link, which opens twitch.tv in a new tab. Needs Show people live on Twitch.",
+                        "help_text": "Plays Twitch streams in the panel, and in Matty 0.1.36 and newer on a phone, with Twitch's own embedded player instead of only linking to them. THIS CHANGES MATTY'S PROMISE that browsers contact nobody but this Mattermost server. Somebody who presses play on a Twitch stream has their browser load Twitch's player straight from Twitch (player.twitch.tv). That player then talks to Twitch's own servers (its code names, for example, assets.twitch.tv, gql.twitch.tv, static-cdn.jtvnw.net, usher.ttvnw.net, passport.twitch.tv, id.twitch.tv, edge.ads.twitch.tv and Twitch's analytics at spade.twitch.tv) and to the advertising and audience-measurement services Twitch works with (Amazon's amazon-adsystem.com, comScore's scorecardresearch.com and Nielsen's imrworldwide.com). Twitch sees this server's address and the viewer's IP address and, if the viewer is signed in to Twitch in that browser, who they are (in the desktop app, connecting Twitch signs Twitch in there). Twitch may show ads in it. The player can play sound, go fullscreen, show browser dialogs and open windows of its own, which in the desktop app includes the app's built-in window for plugin pages; it cannot change or read the Mattermost page. Matty cannot list or limit what the player contacts. Nothing loads until somebody presses play on a Twitch stream, and Broadcast Box streams are not affected. On a phone, tapping a Twitch stream opens a page of this server, /plugins/ceo.villa.matty/api/v1/twitch/player, with a ticket that lasts two minutes; the page holds Twitch's player and nothing else, and the phone then loads player.twitch.tv and the hosts Twitch's player uses, as a browser does. Only while this is on and somebody taps a Twitch stream. A phone opens the stream outside Matty instead, in the Twitch app or the browser, while this is off, while the Site URL is one Twitch's player refuses (as below), for somebody who has neither unlocked the panel nor been let in to watch, and when the phone reached this server under another name than the Site URL's. Twitch only allows its player on a site served over https on the standard port (443) under a domain name, and at least 400 by 300 pixels, which in the side panel needs a window at least 1201 pixels wide; otherwise the stream plays in a larger window over the page. Off: Twitch streams show as cards with a Watch on Twitch link, which opens twitch.tv in a new tab. Needs Show people live on Twitch.",
                         "default": false
                     },
                     {

@@ -2866,7 +2866,8 @@ const MediaCounters: React.FC = () => {
 //
 // More than the four people the birthday editor shows unfolded, so the page
 // opens on the folded list and its summary, which is what a real server with a
-// long list sees.
+// long list sees; and two rows the server skips, one that is neither an
+// account nor a child and one whose date is no MM-DD, so the card lists them.
 const LAB_BIRTHDAYS = JSON.stringify([
     {username: 'frank', name: 'Frank Hale', birthday: '08-17', birth_year: 1985},
     {username: 'dave', name: 'Dave Jones', birthday: '10-04', birth_year: 1988},
@@ -2876,6 +2877,7 @@ const LAB_BIRTHDAYS = JSON.stringify([
     {username: 'judy', name: 'Judy Ward', birthday: '11-02', birth_year: 2001},
     {name: 'Ivan Fisher', birthday: '06-09', birth_year: 2018, parent_username: ['carol']},
     {username: '', name: 'Somebody new', birthday: '01-01', birth_year: 1990},
+    {username: 'alice', name: 'Alice Cole', birthday: '4-1', birth_year: 1993},
 ], null, 2);
 
 // The Access card's list states. Chosen here, then seen under Show › System

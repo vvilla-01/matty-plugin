@@ -100,37 +100,66 @@ func (e birthdayEntry) firstName() string {
 	return e.Name
 }
 
-// parseBirthdays reads the configured list, and says what is wrong with it
-// rather than silently doing nothing — a birthday list that is quietly not
-// working looks exactly like a birthday list with no birthdays in it today.
-func parseBirthdays(source string) ([]birthdayEntry, error) {
+// birthdaySkip is a row of the list that cannot be used: its place in the
+// list, counted from 1, and why, in words for the log.
+type birthdaySkip struct {
+	Row int
+	Why string
+}
+
+// Why a row is skipped. The System Console's card works the same out in the
+// browser from the list as typed (webapp/src/components/AdminBirthdays.tsx).
+const (
+	birthdaySkipNoName  = "it has no name"
+	birthdaySkipBadDate = "its birthday is not a MM-DD date"
+	birthdaySkipNobody  = "it has neither a username nor a parent_username"
+
+	// The log line for each skipped row, with "row" and "reason".
+	birthdaySkipWarning = "A row of the birthday list is skipped; every other row is used"
+)
+
+// parseBirthdays reads the configured list: the rows that can be used, and
+// the ones that cannot, each with its place and why. A list that cannot be
+// read at all is an error, said rather than silently doing nothing, since a
+// birthday list that is quietly not working looks exactly like a birthday
+// list with no birthdays in it today. One row that cannot be used is not:
+// it never stops everybody else's birthday.
+func parseBirthdays(source string) ([]birthdayEntry, []birthdaySkip, error) {
 	source = strings.TrimSpace(source)
 	if source == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var entries []birthdayEntry
 	if err := json.Unmarshal([]byte(source), &entries); err != nil {
-		return nil, fmt.Errorf("the birthday list is not valid JSON: %w", err)
+		return nil, nil, fmt.Errorf("the birthday list is not valid JSON: %w", err)
 	}
 
 	if len(entries) > maxBirthdayEntries {
-		return nil, fmt.Errorf("that is %d birthdays; the limit is %d", len(entries), maxBirthdayEntries)
+		return nil, nil, fmt.Errorf("that is %d birthdays; the limit is %d", len(entries), maxBirthdayEntries)
 	}
 
+	kept := make([]birthdayEntry, 0, len(entries))
+	var skipped []birthdaySkip
 	for i, entry := range entries {
-		if strings.TrimSpace(entry.Name) == "" {
-			return nil, fmt.Errorf("entry %d has no name", i+1)
+		why := ""
+		switch {
+		case strings.TrimSpace(entry.Name) == "":
+			why = birthdaySkipNoName
+		case !validMonthDay(entry.Birthday):
+			why = birthdaySkipBadDate
+		case entry.Username == "" && len(entry.parents()) == 0:
+			why = birthdaySkipNobody
 		}
-		if !validMonthDay(entry.Birthday) {
-			return nil, fmt.Errorf("%s has %q, which is not a MM-DD date", entry.Name, entry.Birthday)
+
+		if why != "" {
+			skipped = append(skipped, birthdaySkip{Row: i + 1, Why: why})
+			continue
 		}
-		if entry.Username == "" && len(entry.parents()) == 0 {
-			return nil, fmt.Errorf("%s needs either a username or a parent_username", entry.Name)
-		}
+		kept = append(kept, entry)
 	}
 
-	return entries, nil
+	return kept, skipped, nil
 }
 
 // validMonthDay accepts what the script accepted, and nothing else. Parsed
@@ -190,13 +219,14 @@ func (p *Plugin) checkBirthdays(cfg *configuration, now time.Time) {
 		return
 	}
 
-	entries, err := parseBirthdays(cfg.Birthdays)
+	entries, skipped, err := parseBirthdays(cfg.Birthdays)
 	if err != nil {
 		p.setBirthdayProblem(err.Error())
 
 		return
 	}
 	p.setBirthdayProblem("")
+	p.warnSkippedBirthdays(skipped, today)
 
 	// The claim, before the post. Whoever wins this is the only node that will
 	// greet anybody, and a node that loses has nothing left to do today.
@@ -209,6 +239,24 @@ func (p *Plugin) checkBirthdays(cfg *configuration, now time.Time) {
 	p.birthdayLock.Unlock()
 
 	p.greet(cfg, entries, local)
+}
+
+// warnSkippedBirthdays logs one warning for each row of the list that cannot
+// be used, once a day on this node: the first poll after the hour reads the
+// list, and a node that lost today's claim reads it again on every poll.
+func (p *Plugin) warnSkippedBirthdays(skipped []birthdaySkip, today string) {
+	p.birthdayLock.Lock()
+	warned := p.birthdaySkipsWarned == today
+	p.birthdaySkipsWarned = today
+	p.birthdayLock.Unlock()
+
+	if warned {
+		return
+	}
+
+	for _, skip := range skipped {
+		p.API.LogWarn(birthdaySkipWarning, "row", skip.Row, "reason", skip.Why)
+	}
 }
 
 // claimBirthday writes today's date, and reports whether this node was the one
@@ -354,7 +402,7 @@ func (p *Plugin) celebratingToday(cfg *configuration, now time.Time) map[string]
 	// A list that will not parse is checkBirthdays's problem to report; here it
 	// simply means nobody is badged, which is the same answer it gives for a
 	// list with nothing in it today.
-	entries, err := parseBirthdays(cfg.Birthdays)
+	entries, _, err := parseBirthdays(cfg.Birthdays)
 	if err != nil {
 		entries = nil
 	}

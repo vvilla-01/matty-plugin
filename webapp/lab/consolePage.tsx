@@ -201,6 +201,17 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
     const [saved, setSaved] = React.useState<Values>(values);
     const [dirty, setDirty] = React.useState(false);
 
+    // What Mattermost does with a custom setting's save actions
+    // (admin_console/schema_admin_settings.tsx): it keeps them, runs every
+    // one as Save is pressed, and saves only when none answers an error.
+    const saveActions = React.useRef<Array<() => Promise<{error?: {message?: string}}>>>([]);
+    const registerSaveAction = React.useCallback((action: () => Promise<{error?: {message?: string}}>) => {
+        saveActions.current.push(action);
+    }, []);
+    const unRegisterSaveAction = React.useCallback((action: () => Promise<{error?: {message?: string}}>) => {
+        saveActions.current = saveActions.current.filter((kept) => kept !== action);
+    }, []);
+
     const change = React.useCallback((key: string, value: unknown) => {
         setValues((current) => ({...current, [key.toLowerCase()]: value}));
         setDirty(true);
@@ -246,8 +257,8 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
                     config={config}
                     onChange={(_: string, next: unknown) => change(setting.key, next)}
                     setSaveNeeded={() => setDirty(true)}
-                    registerSaveAction={() => undefined}
-                    unRegisterSaveAction={() => undefined}
+                    registerSaveAction={registerSaveAction}
+                    unRegisterSaveAction={unRegisterSaveAction}
                     cancelSubmit={() => undefined}
                     showConfirm={false}
                 />
@@ -576,8 +587,14 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
                             className='btn btn-primary'
                             disabled={!dirty}
                             onClick={() => {
-                                setSaved(values);
-                                setDirty(false);
+                                void Promise.all(saveActions.current.map((action) => action())).then((answers) => {
+                                    if (answers.some((answer) => answer?.error?.message)) {
+                                        return;
+                                    }
+
+                                    setSaved(values);
+                                    setDirty(false);
+                                });
                             }}
                         >{'Save'}</button>
                     </div>
