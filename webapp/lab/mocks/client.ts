@@ -55,6 +55,7 @@ import {
     change,
     clipCardOf,
     clipExpiresAt,
+    labTopRankOf,
     clipPersonOf,
     clipTagOf,
     clipTailsOf,
@@ -2184,8 +2185,14 @@ function cardsRoute(batch: string[]): Promise<{cards: Record<string, ClipCard | 
         const cards: Record<string, ClipCard | null> = {};
         batch.forEach((id) => {
             const entry = gone ? undefined : liveClip(id);
+            const rank = entry ? labTopRankOf(world, entry.id) : 0;
             cards[id] = entry ? {
                 ...clipCardOf(entry),
+
+                // When it goes, as the server's card says it: 0 and its rank
+                // for a kept clip.
+                expiresAt: rank > 0 ? 0 : clipExpiresAt(entry, world),
+                ...(rank > 0 ? {top: rank} : {}),
                 upvotes: shownVotes(world, entry),
                 ...(ME_ID in entry.voters ? {voted: true} : {}),
                 ...(linked && entry.clipperId !== ME_ID ? {canVote: true} : {}),

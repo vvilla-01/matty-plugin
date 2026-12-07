@@ -2,6 +2,39 @@
 
 # Upgrading
 
+## Upgrading to 4.7.0
+
+4.7.0 can keep the three most upvoted clips past the retention, and goes with Matty 0.1.37, which
+gives system admins an Admin page and stops staying connected in the background while push works.
+The new setting is off until an admin turns it on, and until then the server does what 4.6.0 did.
+
+- **Keep the 3 most upvoted clips** (**Clips**, off by default). While it is on, the three clips
+  with the most thumbs up are not deleted when the retention runs out, for as long as they stay
+  among the three. The panel, and Matty 0.1.37 and newer, show "Top 1" to "Top 3" on them and "Kept
+  while in the top 3" where their time to go would be, and the clips list says "The 3 most upvoted
+  clips are kept." A clip that drops out of the three, and every kept clip when the setting is
+  turned off, is deleted 24 hours later or at its usual time, whichever comes last. Kept clips count
+  toward the storage limit. The ranking is kept with the clips, in the plugin's key-value store, and
+  is worked out again whenever the clips change and when the setting is saved. See [How long things
+  are kept](panel.md#how-long-things-are-kept).
+- **Matty's Admin page.** Matty 0.1.37 gives system admins an Admin page whose Matty Plugin card
+  shows the running version and the newest release, with **Check now** and **Install**, through the
+  same routes and limits as the card under **Look for updates**: nothing is looked up while that is
+  off. Its other actions, on people's sessions, passwords, two-factor, accounts, roles and teams, go
+  to Mattermost's own API with the admin's session, and Mattermost checks each one; none of them
+  goes through the plugin. See [Plugin updates](updates.md).
+- **Push and the background connection.** While push works for a server, Matty 0.1.37 stops
+  staying connected to it in the background by itself and shows no notification for it. Nothing
+  changes on the server. See [Push notifications](push.md).
+- **No contract change.** It is an addition to revision 4: `GET /api/v1/clips` and
+  `GET /api/v1/clips/cards` give a kept clip its rank in `top` and `expiresAt` `0`, and the
+  snapshot's clips say `keepTop` while the setting is on (`contract/README.md`). Matty 0.1.36 and
+  older already read `expiresAt` `0` as a clip that does not expire, and show a kept clip without
+  its badge.
+- **Nothing to move.** Upgrade as usual, with `ceo.villa.matty-4.7.0-linux-amd64.tar.gz`.
+- **Going back.** Going back to 4.6.0 or older deletes kept clips that are past the retention, at
+  the next sweep.
+
 ## Upgrading to 4.6.0
 
 4.6.0 can note when people were last on Mattermost for Matty, lets phones play Twitch streams inside

@@ -98,8 +98,13 @@ export type CardClip = {
     streamer: CardPerson;
     tag?: TagInput;
 
-    // When the clip goes, as the server counts it.
+    // When the clip goes, as the server counts it: 0 for a clip kept among
+    // the three most upvoted, which does not go by age.
     expiresAt?: number;
+
+    // Its rank among the kept clips, 1 to 3, while Keep the 3 most upvoted
+    // clips is on; absent otherwise.
+    top?: number;
 
     // design/3.2.0.md 9.2: the thumbs up that count now, whether this reader
     // gave one, and whether they may.
@@ -130,6 +135,10 @@ export type CardInput = {
     // snapshot.clips.retentionDays, or undefined while the snapshot has no
     // clips at all.
     retentionDays?: number;
+
+    // snapshot.clips.keepTop: the three most upvoted clips are kept past the
+    // retention, so a clip's age alone does not say it has expired.
+    keepTop?: boolean;
     now: number;
     fetch: CardFetch;
 
@@ -200,6 +209,10 @@ export type CardView = {
     // whether this reader gave one and may give or take one now. A locked
     // reader's card, drawn from the post, has none: props never carry a count.
     votes?: {count: number; voted: boolean; canVote: boolean};
+
+    // The clip's rank among the kept clips, 1 to 3, from the server's card;
+    // absent for every other clip.
+    top?: number;
 };
 
 type ClipProps = {
@@ -373,12 +386,22 @@ export function cardView(input: CardInput): CardView {
     // a marker that failed) still says it and that reader needs no request to
     // know. A card in hand is the server's word, and nothing here overrules
     // it: not the post's props, which their author can patch, and not this
-    // arithmetic.
+    // arithmetic. A card's expiresAt 0 is a clip kept among the three most
+    // upvoted, which never expires by age; while the server keeps them, age
+    // says nothing to a reader with no card either, who waits for the
+    // server's mark. A card with no expiresAt at all is from an older server,
+    // and the arithmetic stands for it.
     const retention = input.retentionDays;
     const goesAt = input.fetch.status === 'ok' ? input.fetch.card.expiresAt : undefined;
-    const said = typeof goesAt === 'number' && Number.isFinite(goesAt) && goesAt > 0;
-    const pastRetention = props.gone === undefined && (said ? (goesAt as number) <= input.now :
-        typeof retention === 'number' && retention > 0 && props.createdAt + (retention * DAY_MS) <= input.now);
+    const said = typeof goesAt === 'number' && Number.isFinite(goesAt) && goesAt >= 0;
+    let pastRetention = false;
+    if (props.gone === undefined) {
+        if (said) {
+            pastRetention = (goesAt as number) > 0 && (goesAt as number) <= input.now;
+        } else if (input.fetch.status === 'ok' || input.keepTop !== true) {
+            pastRetention = typeof retention === 'number' && retention > 0 && props.createdAt + (retention * DAY_MS) <= input.now;
+        }
+    }
     if (props.gone === 'expired' || pastRetention) {
         return {
             ...base,
@@ -428,6 +451,7 @@ export function cardView(input: CardInput): CardView {
         // the clip itself says now, whatever the post was patched to say.
         const votes = typeof card.upvotes === 'number' && Number.isFinite(card.upvotes) && card.upvotes >= 0 ?
             {count: Math.floor(card.upvotes), voted: card.voted === true, canVote: card.canVote === true} : undefined;
+        const top = topBadge(card.top) !== '' ? card.top : undefined;
 
         return {
             ...base,
@@ -436,9 +460,10 @@ export function cardView(input: CardInput): CardView {
             picture,
             thumb: card.thumb || undefined,
             watch: true,
-            label: cardLabel(fromCard, card.durationMs, input.name),
+            label: `${cardLabel(fromCard, card.durationMs, input.name)}${top ? `, ${topBadge(top)}` : ''}`,
             watchLabel: watchLabelOf(fromCard, input.name),
             ...(votes ? {votes} : {}),
+            ...(top ? {top} : {}),
         };
     }
     case 'gone':
@@ -1304,11 +1329,14 @@ const MINUTE_MS = 60000;
 
 export type ClipOrder = 'top' | 'new';
 
-// Top is the most upvotes first, a tie newest first; New is newest first.
-// The id settles anything left, so two readers see one order.
-export function orderClips<T extends {id: string; createdAt: number; upvotes: number}>(clips: T[], order: ClipOrder): T[] {
+// Top is the most upvotes first; among a tie, the kept clips first by their
+// rank, then newest first. New is newest first. The id settles anything
+// left, so two readers see one order.
+export function orderClips<T extends {id: string; createdAt: number; upvotes: number; top?: number}>(clips: T[], order: ClipOrder): T[] {
+    const rank = (clip: T) => (topBadge(clip.top) !== '' ? clip.top as number : 4);
+
     return clips.slice().sort((a, b) => (
-        (order === 'top' ? b.upvotes - a.upvotes : 0) ||
+        (order === 'top' ? (b.upvotes - a.upvotes) || (rank(a) - rank(b)) : 0) ||
         (b.createdAt - a.createdAt) ||
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     ));
@@ -1376,10 +1404,26 @@ function daysBetween(from: number, to: number): number {
     return Math.round((midnight(to) - midnight(from)) / DAY_MS);
 }
 
+// The three most upvoted clips, kept past the retention while Keep the 3
+// most upvoted clips is on: what a kept clip says where its time to go would
+// be, and what the list says under its order while they are kept.
+export const TOP_KEPT = 'Kept while in the top 3';
+export const TOP_KEPT_LIST = 'The 3 most upvoted clips are kept.';
+
+// A kept clip's badge, "Top 1" to "Top 3"; '' for any other clip.
+export function topBadge(rank: number | undefined): string {
+    return typeof rank === 'number' && Number.isInteger(rank) && rank >= 1 && rank <= 3 ? `Top ${rank}` : '';
+}
+
 // When something goes, as a phrase: "goes in 52 min", "goes in 5 hours",
 // "goes today", "goes tomorrow", "goes in 27 days". For a clip's expiry in
-// the viewer and a draft's two hours.
+// the viewer and a draft's two hours. A clip's expiresAt 0 is a kept clip,
+// which does not go by age: "Kept while in the top 3".
 export function goesWords(at: number, now: number): string {
+    if (at === 0) {
+        return TOP_KEPT;
+    }
+
     const left = at - now;
     if (left <= MINUTE_MS) {
         return 'goes in a moment';
@@ -1404,8 +1448,13 @@ export function goesWords(at: number, now: number): string {
 
 // The tag on a clip's picture once it has three days or less: "GOES IN 2D",
 // "GOES IN 5H". Rounded, so a clip with a day and twenty hours left says 2D.
-// null with more than three days left.
+// null with more than three days left, and for a kept clip (expiresAt 0),
+// whose picture has its Top badge instead.
 export function expiryTag(at: number, now: number): string | null {
+    if (at === 0) {
+        return null;
+    }
+
     const left = Math.max(0, at - now);
     if (left > 3 * DAY_MS) {
         return null;
@@ -1443,15 +1492,17 @@ export function upvoteLabel(clip: NamedClip & {upvotes: number}): string {
 }
 
 // A card's play button: "Play that jump — Hytale, clipped by Bob from Dave’s
-// stream, 45 seconds, 3 days ago, 14 upvotes". shown is the title as the card
-// shows it, which for a clip without one is the streamer and the time; tag is
-// the title of what the stream was tagged with, '' for nothing.
-export function clipCardLabel(clip: {clipper: CardPerson; streamer: CardPerson; durationMs: number; createdAt: number; upvotes: number},
+// stream, 45 seconds, 3 days ago, 14 upvotes", and ", Top 1" for a kept clip.
+// shown is the title as the card shows it, which for a clip without one is
+// the streamer and the time; tag is the title of what the stream was tagged
+// with, '' for nothing.
+export function clipCardLabel(clip: {clipper: CardPerson; streamer: CardPerson; durationMs: number; createdAt: number; upvotes: number; top?: number},
     shown: string, now: number, tag = ''): string {
     const what = tag.trim() !== '' ? ` — ${tag.trim()},` : ' —';
+    const top = topBadge(clip.top);
 
     return `Play ${shown}${what} clipped by ${clip.clipper.name} from ${streamLabel(clip.streamer)}, ` +
-        `${lengthInWords(clip.durationMs / 1000)}, ${agoWords(clip.createdAt, now)}, ${upvotesInWords(clip.upvotes)}`;
+        `${lengthInWords(clip.durationMs / 1000)}, ${agoWords(clip.createdAt, now)}, ${upvotesInWords(clip.upvotes)}${top !== '' ? `, ${top}` : ''}`;
 }
 
 // What Delete says once pressed, which is what deleting does to the
@@ -1922,6 +1973,12 @@ export type AdminSummaryInput = {
     oldestGoesAt: number;
     best?: {name: string; upvotes: number} | null;
 };
+
+// When the clip that goes first goes, for the console's summary: 0 with no
+// clips, and with only kept ones (expiresAt 0), which do not go by age.
+export function oldestGoesAt(clips: Array<{expiresAt: number}>): number {
+    return clips.reduce((soonest, clip) => (clip.expiresAt > 0 && (soonest === 0 || clip.expiresAt < soonest) ? clip.expiresAt : soonest), 0);
+}
 
 // The console's summary line: "23 clips · 1.8 GB of 20 GB (4 GB each at most)
 // · 410 GB free · recordings 410 MB · the oldest goes in 2 days · Best

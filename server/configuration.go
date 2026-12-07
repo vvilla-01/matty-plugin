@@ -97,6 +97,10 @@ type configuration struct {
 	ClipRetentionDays  int
 	ClipStorageLimitGB int
 
+	// 4.7.0: whether the three most upvoted clips are kept past the
+	// retention (clips_top.go). Off unless an admin switches it on.
+	KeepTopClips bool
+
 	// 3.2.1: whether linked people may download clips (design/3.2.1.md
 	// §1). Off unless an admin switches it on; a streamer can still turn
 	// downloads of their own stream's clips off (clips_download.go).

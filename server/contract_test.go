@@ -464,6 +464,23 @@ func TestContractClips(t *testing.T) {
 	gone := w.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/clip?id=" + clipB})
 	require.Equal(t, http.StatusGone, gone.Code)
 	contractFixture(t, "refusal-clip-gone.json", gone.Body.Bytes())
+
+	// From 4.7.0, with Keep the 3 most upvoted clips on: the same clip, kept
+	// as the first of the three, with no time to go, and its card.
+	cfg := w.p.getConfiguration().Clone()
+	cfg.KeepTopClips = true
+	w.p.setConfiguration(cfg)
+	require.NoError(t, w.p.recomputeBestClipper(clipsNow))
+
+	top := w.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/clip?id=" + clipA})
+	require.Equal(t, http.StatusOK, top.Code, top.Body.String())
+	require.Contains(t, top.Body.String(), `"expiresAt":0,`)
+	require.Contains(t, top.Body.String(), `"top":1,`)
+	contractFixture(t, "clip-top.json", top.Body.Bytes())
+
+	topCards := w.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/cards?ids=" + clipA})
+	require.Equal(t, http.StatusOK, topCards.Code, topCards.Body.String())
+	contractFixture(t, "clip-top-cards.json", topCards.Body.Bytes())
 }
 
 // From 4.6.0: when somebody was last on, and /access saying it answers

@@ -5,7 +5,7 @@
     "homepage_url": "https://github.com/vvilla-01/matty-plugin",
     "support_url": "https://github.com/vvilla-01/matty-plugin/issues",
     "icon_path": "assets/icon.svg",
-    "version": "4.6.0",
+    "version": "4.7.0",
     "min_server_version": "11.11.0",
     "server": {
         "executables": {
@@ -161,7 +161,7 @@
                         "display_name": "Look for updates",
                         "type": "bool",
                         "default": false,
-                        "help_text": "Off by default, and then nothing is asked of GitHub about Matty Plugin's releases. **Minimum Matty version** set to the latest release, under **App check**, asks GitHub for Matty's newest release whatever this says.\n**On:** once a day, once when this is switched on, and on **Check now** below, this server asks GitHub for the newest release of Matty Plugin. When it is newer than this one, system admins see it among the panel's alerts and on Matty's Plugins screen, the status below says so, and the bot sends each system admin one direct message about it.\n**Installing** is a system admin's own, from the System Console or from Matty, and asks first: they press **Install** below, or in Matty. This server then downloads the release's bundle from GitHub, checks both its signatures against Matty's two certificates and every file it holds, and hands exactly what it checked to that admin's browser or Matty, which uploads it to Mattermost as **Plugin Management** does. That needs this plugin to be a signed release, the release to have the bundle for this server's platform, and, under **Plugin Management**, **Enable Plugins** and **Enable Plugin Uploads** on and **Require Plugin Signature** off; the status says what is missing. Installing restarts the plugin, which drops every phone in voice through Matty for a few seconds. If the new version does not start, install the previous bundle by hand.\n**Outside services:** while this is on, this server asks `api.github.com`, and when a system admin presses **Install**, `github.com` and GitHub's file hosts under `githubusercontent.com`, saying `MattyPlugin/<version>` and nothing else about this server. **Minimum Matty version** at the latest release asks `api.github.com` too, for Matty's releases."
+                        "help_text": "Off by default, and then nothing is asked of GitHub about Matty Plugin's releases. **Minimum Matty version** set to the latest release, under **App check**, asks GitHub for Matty's newest release whatever this says.\n**On:** once a day, once when this is switched on, and on **Check now** below or on Matty's Admin page, this server asks GitHub for the newest release of Matty Plugin. When it is newer than this one, system admins see it among the panel's alerts and on Matty's Plugins screen and Admin page, the status below says so, and the bot sends each system admin one direct message about it.\n**Installing** is a system admin's own, from the System Console or from Matty, and asks first: they press **Install** below, or in Matty, on its Plugins screen or its Admin page. This server then downloads the release's bundle from GitHub, checks both its signatures against Matty's two certificates and every file it holds, and hands exactly what it checked to that admin's browser or Matty, which uploads it to Mattermost as **Plugin Management** does. That needs this plugin to be a signed release, the release to have the bundle for this server's platform, and, under **Plugin Management**, **Enable Plugins** and **Enable Plugin Uploads** on and **Require Plugin Signature** off; the status says what is missing. Installing restarts the plugin, which drops every phone in voice through Matty for a few seconds. If the new version does not start, install the previous bundle by hand.\n**Outside services:** while this is on, this server asks `api.github.com`, and when a system admin presses **Install**, `github.com` and GitHub's file hosts under `githubusercontent.com`, saying `MattyPlugin/<version>` and nothing else about this server. **Minimum Matty version** at the latest release asks `api.github.com` too, for Matty's releases."
                     },
                     {
                         "key": "UpdateStatus",
@@ -473,7 +473,7 @@
                         "key": "EnableClips",
                         "display_name": "Let people clip streams",
                         "type": "bool",
-                        "help_text": "A ✂ on every playing stream keeps its last few minutes as a draft to trim, publish and share. Making, upvoting and sharing clips is for people who have linked their stream with their bearer token; people let in under **Access** can watch them.\n**Recorded:** a rolling recording of every live stream, linked or not (never 24/7 channels), on this server's disk, through one extra playback session per stream to Broadcast Box over UDP. Broadcast Box's own pages count it as a viewer; Matty's do not.\n**In memory only:** which signed-in person has a playback session on which stream, to check who may clip. Never shown; forgotten 15 minutes after the session ends.\nStreamers who have linked their stream can switch clipping of it off and wipe what is held. Off stops recording at once; published clips stay until they expire.",
+                        "help_text": "A ✂ on every playing stream keeps its last few minutes as a draft to trim, publish and share. Making, upvoting and sharing clips is for people who have linked their stream with their bearer token; people let in under **Access** can watch them.\n**Recorded:** a rolling recording of every live stream, linked or not (never 24/7 channels), on this server's disk, through one extra playback session per stream to Broadcast Box over UDP. Broadcast Box's own pages count it as a viewer; Matty's do not.\n**In memory only:** which signed-in person has a playback session on which stream, to check who may clip. Never shown; forgotten 15 minutes after the session ends.\nStreamers who have linked their stream can switch clipping of it off and wipe what is held. Off stops recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them.",
                         "default": true
                     },
                     {
@@ -517,8 +517,15 @@
                         "key": "ClipRetentionDays",
                         "display_name": "Keep clips for (days)",
                         "type": "number",
-                        "help_text": "1 to 365. Published clips are deleted this long after publishing; their upvotes keep counting toward Best Clipper. Clips that lowering it makes too old are removed only after 24 hours, so a mistake can be put right.",
+                        "help_text": "1 to 365. Published clips are deleted this long after publishing; their upvotes keep counting toward Best Clipper. Clips that lowering it makes too old are removed only after 24 hours, so a mistake can be put right. Kept clips stay longer while Keep the 3 most upvoted clips keeps them.",
                         "default": 30
+                    },
+                    {
+                        "key": "KeepTopClips",
+                        "display_name": "Keep the 3 most upvoted clips",
+                        "type": "bool",
+                        "help_text": "The three clips with the most thumbs up are not deleted when the retention runs out, for as long as they stay among the three. A clip that drops out of the three, and every kept clip when this is turned off, is deleted 24 hours later or at its usual time, whichever comes last. Kept clips count toward the storage limit.",
+                        "default": false
                     },
                     {
                         "key": "ClipStorageLimitGB",

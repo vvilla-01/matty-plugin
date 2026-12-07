@@ -180,6 +180,13 @@ export type World = {
     clipLength: number;
     retentionDays: number;
 
+    // KeepTopClips, off as it ships; the ranking the server keeps of the
+    // kept clips (clipsDoc.Top), best first, at most three; and when each
+    // clip that left it did (clipEntry.TopLeft), which gives it a day more.
+    keepTopClips: boolean;
+    clipTop: string[];
+    clipTopLeft: Record<string, number>;
+
     // The one Best Clipper, as the server last worked it out: recomputed by
     // every vote, delete, block and reset (recomputeBestClipper), and set
     // straight by the lab's own control.
@@ -789,7 +796,7 @@ function startingBanked(): World['clipBanked'] {
     };
 }
 
-function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'clipLength' | 'retentionDays' | 'bestClipper' |
+function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'clipLength' | 'retentionDays' | 'keepTopClips' | 'clipTop' | 'clipTopLeft' | 'bestClipper' |
     'clipsSeen' | 'tails' | 'restartedAt' | 'streamerAllowed' | 'downloadsAllowed' | 'streamerNoDownloads' | 'victorSource' | 'recording' | 'recordingFrom' | 'captureMode' |
     'publishMode' | 'noSound' | 'retentionPending' | 'clipFetch' | 'clipFile' | 'shareMode' | 'clipBanked' | 'clipResets' | 'clipBlocked'> {
     return {
@@ -798,6 +805,9 @@ function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'cli
         clipsEnabled: true,
         clipLength: 120,
         retentionDays: 30,
+        keepTopClips: false,
+        clipTop: [],
+        clipTopLeft: {},
 
         // Bob has held it for twelve days; recomputeBestClipper keeps that
         // date for as long as he goes on holding it.
@@ -841,7 +851,7 @@ function starting(): World {
             // (the Server name and Artwork rows switch them).
             name: 'Matty',
             artwork: {emblem: false, ghost: false},
-            release: {state: 'unsigned', version: '4.6.0'},
+            release: {state: 'unsigned', version: '4.7.0'},
             app: {check: 'report', state: 'none'},
 
             // Often, in the lab, so a ghost is seen without waiting for one
@@ -1427,6 +1437,7 @@ export function unusedMediaCache(): MediaCacheStatus {
 function freshWorld(): World {
     const fresh = starting();
     fresh.bestClipper = bestClipperOf(fresh, Date.now());
+    recomputeTop(fresh, Date.now());
 
     return fresh;
 }
@@ -1469,7 +1480,7 @@ const LAB_MANIFEST = [
     'matty-release-manifest 1',
     `product ${PLUGIN_ID}`,
     'kind plugin',
-    'version 4.6.0',
+    'version 4.7.0',
     'platform linux-amd64',
     'files 4',
     `${'1a'.repeat(32)} 2140 assets/icon.svg`,
@@ -1484,11 +1495,11 @@ const ALTERED_REASON = 'server/dist/plugin-linux-amd64 has changed';
 export function labReleaseAnswer(): ReleaseAnswer {
     switch (labAdminNews.release) {
     case 'unsigned':
-        return {state: 'unsigned', version: '4.6.0'};
+        return {state: 'unsigned', version: '4.7.0'};
     case 'altered':
-        return {state: 'altered', version: '4.6.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
+        return {state: 'altered', version: '4.7.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
     default:
-        return {state: 'signed', version: '4.6.0', manifest: LAB_MANIFEST};
+        return {state: 'signed', version: '4.7.0', manifest: LAB_MANIFEST};
     }
 }
 
@@ -1688,17 +1699,18 @@ export function subscribe(listener: () => void): () => void {
     };
 }
 
-// Every change ends with Best Clipper worked out again, as every write to
-// the server's clips document does, and as unlinking does there: so a vote,
-// a delete, a block, or Victor's link coming or going moves the title the
-// way the server would. A change that set bestClipper itself keeps what it
-// set, until the next one.
+// Every change ends with Best Clipper and the kept clips worked out again,
+// as every write to the server's clips document does, and as unlinking does
+// there: so a vote, a delete, a block, or Victor's link coming or going moves
+// the title and the ranking the way the server would. A change that set
+// bestClipper itself keeps what it set, until the next one.
 export function change(apply: (current: World) => void): void {
     const before = world.bestClipper;
     apply(world);
     if (world.bestClipper === before) {
         world.bestClipper = bestClipperOf(world, Date.now());
     }
+    recomputeTop(world, Date.now());
     reviewTwitchCover();
     listeners.forEach((listener) => listener());
 }
@@ -2144,9 +2156,82 @@ export const TAIL_MS = 10 * MINUTE;
 
 // When a clip goes: its retention, counted from when it was made. The lab
 // has no day of grace after "Keep clips for" is lowered; the System Console's
-// pending count stands in for it.
+// pending count stands in for it. A kept clip never goes by age, whatever the
+// setting says now, and a clip that left the top 3 goes a day after it left
+// or at its usual time, whichever is later (clipExpiresAt, clips_top.go).
 export function clipExpiresAt(entry: LabClip, current: World = world): number {
-    return entry.createdAt + (current.retentionDays * DAY);
+    if (current.clipTop.includes(entry.id)) {
+        return Number.MAX_SAFE_INTEGER;
+    }
+
+    const usual = entry.createdAt + (current.retentionDays * DAY);
+    const left = current.clipTopLeft[entry.id] || 0;
+
+    return left > 0 ? Math.max(usual, left + DAY) : usual;
+}
+
+// A kept clip's rank, 1 to 3, while Keep the 3 most upvoted clips is on;
+// 0 for every other clip, and for all of them while it is off.
+export function labTopRankOf(current: World, id: string): number {
+    return current.keepTopClips ? current.clipTop.indexOf(id) + 1 : 0;
+}
+
+// The kept clips worked out again by the server's rule (recomputeTop): with
+// the setting on, the three with the most upvotes shown, at least one, among
+// the clips not past their time as the ranking stood; a tie keeps the clips
+// already kept in their order, then the clip whose latest counted vote came
+// first, then the older, then the smaller id. With it off, nothing is kept.
+// A clip that leaves is given its day from now; one that comes back loses it.
+export function recomputeTop(current: World, now: number): void {
+    const before = current.clipTop.filter((id) => current.clips.some((entry) => entry.id === id));
+    let next: string[] = [];
+    if (current.keepTopClips) {
+        const place = (entry: LabClip) => {
+            const index = before.indexOf(entry.id);
+
+            return index < 0 ? before.length : index;
+        };
+        const latest = (entry: LabClip) => Math.max(0, ...Object.entries(entry.voters).
+            filter(([voter]) => clipEligible(current, voter)).map(([, at]) => at));
+        next = current.clips.
+            filter((entry) => now < clipExpiresAt(entry, current) && shownVotes(current, entry) >= 1).
+            sort((a, b) => (shownVotes(current, b) - shownVotes(current, a)) || (place(a) - place(b)) ||
+                (latest(a) - latest(b)) || (a.createdAt - b.createdAt) || (a.id < b.id ? -1 : 1)).
+            slice(0, 3).
+            map((entry) => entry.id);
+    }
+
+    before.filter((id) => !next.includes(id)).forEach((id) => {
+        current.clipTopLeft[id] = now;
+    });
+    next.forEach((id) => {
+        delete current.clipTopLeft[id];
+    });
+    current.clipTop = next;
+}
+
+// A clip forty days old with twenty upvotes, kept among the three since
+// before the retention ran out, with the setting turned on: what a server
+// shows after keeping its best clips for a while (the Top clips row).
+export const OLD_TOP_CLIP_ID = 'c7d8e9f0a1b2c3d4';
+
+export function keepOldTopClip(): void {
+    change((current) => {
+        current.keepTopClips = true;
+        if (!current.clips.some((entry) => entry.id === OLD_TOP_CLIP_ID)) {
+            current.clips = current.clips.concat(sampleClip(OLD_TOP_CLIP_ID, 'u-erin', 'u-dave', 'the convoy bridge, first try',
+                40 * DAY, 52000, ['u-dave', 'u-bob', 'u-carol', ...fans(17, 90)], {tag: clipTagOf(hytaleNowPlaying())}));
+        }
+        if (!current.clipTop.includes(OLD_TOP_CLIP_ID)) {
+            current.clipTop = current.clipTop.concat(OLD_TOP_CLIP_ID);
+        }
+    });
+}
+
+export function setKeepTopClips(on: boolean): void {
+    change((current) => {
+        current.keepTopClips = on;
+    });
 }
 
 export function liveClipsOf(current: World, now: number): LabClip[] {
@@ -2261,12 +2346,14 @@ export function clipViewOf(current: World, entry: LabClip, inConsole = false): C
     // Let in to watch only: every flag false, whatever Admin or Mine say
     // (the server's WatchOnly view, design/lock-screen.md 3.6).
     const watchOnly = !inConsole && labAccessOf(current) !== 'linked';
+    const rank = labTopRankOf(current, entry.id);
 
     return {
         id: entry.id,
         title: entry.title,
         createdAt: entry.createdAt,
-        expiresAt: clipExpiresAt(entry, current),
+        expiresAt: rank > 0 ? 0 : clipExpiresAt(entry, current),
+        ...(rank > 0 ? {top: rank} : {}),
         startAt: entry.startAt,
         durationMs: entry.durationMs,
         ...(entry.leadMs ? {leadMs: entry.leadMs} : {}),
@@ -2384,7 +2471,8 @@ export function clipsInfoOf(current: World, now: number): ClipsInfo {
     const blocked = (entry: LabClip) => (current.downloadsAllowed && current.streamerNoDownloads && entry.streamKey === 'live-victor' ? '|no downloads' : '');
     const version = live.length === 0 ? '' :
         hashHex((current.downloadsAllowed ? 'downloads\n' : '') +
-            live.map((entry) => `${entry.id}|${entry.title}|${shownVotes(current, entry)}|${entry.thumb || ''}${blocked(entry)}\n`).join(''));
+            live.map((entry) => `${entry.id}|${entry.title}|${shownVotes(current, entry)}|${entry.thumb || ''}${blocked(entry)}\n`).join('') +
+            live.filter((entry) => labTopRankOf(current, entry.id) > 0).map((entry) => `${entry.id}|top|${labTopRankOf(current, entry.id)}\n`).join(''));
 
     return {
         enabled: current.clipsEnabled,
@@ -2393,6 +2481,7 @@ export function clipsInfoOf(current: World, now: number): ClipsInfo {
         count: live.length,
         ...(newest > 0 ? {newest} : {}),
         ...(version ? {version} : {}),
+        ...(current.keepTopClips ? {keepTop: true} : {}),
     };
 }
 

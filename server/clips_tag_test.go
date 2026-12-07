@@ -215,12 +215,12 @@ func TestClipTagIsCompactAndChecked(t *testing.T) {
 	entry := testClip(clipA, "uid-bob", clipsNow.Add(-time.Hour), nil)
 
 	entry.Tag = &clipTag{Category: categoryGame, Title: "ok", Media: &clipTagMedia{Ref: "steam:1", Kind: mediaKindGame, Title: "x", Link: "javascript:alert(1)", Source: mediaSourceSteam}}
-	view := clipViewOf(&entry, clipViewer{UserID: "uid-bob"}, retentionRecord{Days: 30}, func(string) bool { return true }, names)
+	view := clipViewOf(&entry, clipViewer{UserID: "uid-bob"}, clipClock{rec: retentionRecord{Days: 30}}, func(string) bool { return true }, names)
 	require.Equal(t, &clipTag{Category: categoryGame, Title: "ok"}, view.Tag)
 	require.Equal(t, &clipTag{Category: categoryGame, Title: "ok"}, clipCardOf(&entry, names).Tag)
 
 	entry.Tag = &clipTag{Category: "chat", Title: "hi"}
-	view = clipViewOf(&entry, clipViewer{UserID: "uid-bob"}, retentionRecord{Days: 30}, func(string) bool { return true }, names)
+	view = clipViewOf(&entry, clipViewer{UserID: "uid-bob"}, clipClock{rec: retentionRecord{Days: 30}}, func(string) bool { return true }, names)
 	require.Nil(t, view.Tag)
 	require.Nil(t, clipCardOf(&entry, names).Tag)
 }

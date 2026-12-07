@@ -21,8 +21,9 @@
 #                      Minimum Matty version editor and the App check
 #                      card's lines (build/check-appcheck.mjs), the clips'
 #                      thumbs up (build/check-thumbs.mjs), the birthday
-#                      list's card (build/check-birthdays.mjs) and the
-#                      profile banner (build/check-banner.mjs)
+#                      list's card (build/check-birthdays.mjs), the
+#                      profile banner (build/check-banner.mjs) and the
+#                      kept clips (build/check-top.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
 #                      make e2e E2EFLAGS=-race runs them under the race detector
 #   make fakebb        build build/fakebb/fakebb, a stand-in for Broadcast Box
@@ -164,6 +165,7 @@ check-webapp:
 	node build/check-thumbs.mjs
 	node build/check-birthdays.mjs
 	node build/check-banner.mjs
+	node build/check-top.mjs
 
 # Real WebRTC in real time, which under the race detector is flaky rather than
 # wrong, so it is not part of check. Each such test skips itself unless

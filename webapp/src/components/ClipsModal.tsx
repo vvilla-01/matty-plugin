@@ -2,7 +2,7 @@ import React from 'react';
 import {createPortal} from 'react-dom';
 
 import {clapperBeside} from '../awardLogic';
-import {clipErrorCopy, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
+import {TOP_KEPT_LIST, clipErrorCopy, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
 import {
     backToList,
     clipErrorCodeOf,
@@ -518,6 +518,10 @@ const ListView: React.FC<ListProps> = ({linked, filter, snapshot, seenBefore, no
                             >{'Yours'}</button>
                         ) : null}
                     </div>
+
+                    {/* While the server keeps the three most upvoted clips
+                        past the retention: said once, under the order. */}
+                    {info?.keepTop === true ? <p className='vntv-clips-topnote'>{TOP_KEPT_LIST}</p> : null}
                 </div>
             ) : null}
 

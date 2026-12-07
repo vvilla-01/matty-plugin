@@ -534,7 +534,7 @@ func TestExpiredVotesStillCount(t *testing.T) {
 	require.Equal(t, bankedScore{Up: 2, Clips: 1, LastUpAt: published.Add(time.Hour + time.Second).UnixMilli()}, doc.Banked["uid-bob"])
 	require.Equal(t, "uid-bob", w.holder(t))
 
-	view := bestClipperViewOf(doc, true, doc.Retention, clipsNow.UnixMilli(), w.counts(t), w.p.clipNames(clipsNow, true))
+	view := bestClipperViewOf(doc, true, clipClock{rec: doc.Retention}, clipsNow.UnixMilli(), w.counts(t), w.p.clipNames(clipsNow, true))
 	require.Equal(t, 2, view.Upvotes)
 	require.Equal(t, 1, view.Clips)
 	require.Nil(t, view.BestClip, "nothing of Bob's left to watch")
@@ -1158,16 +1158,16 @@ func TestRetentionShorteningWaits24Hours(t *testing.T) {
 	require.Equal(t, lowered, effectiveRetention(lowered, 3, t0+5*dayMs), "nothing more to do")
 
 	tenDaysOld := t0 - 10*dayMs
-	require.Equal(t, t0+retentionGraceMs, clipExpiresAt(tenDaysOld, lowered))
+	require.Equal(t, t0+retentionGraceMs, clipRetentionExpiresAt(tenDaysOld, lowered))
 
 	fourDaysOld := t0 - 4*dayMs
-	require.Equal(t, t0+retentionGraceMs, clipExpiresAt(fourDaysOld, lowered), "already past the new setting, kept for the grace")
+	require.Equal(t, t0+retentionGraceMs, clipRetentionExpiresAt(fourDaysOld, lowered), "already past the new setting, kept for the grace")
 
 	oneDayOld := t0 - dayMs
-	require.Equal(t, oneDayOld+3*dayMs, clipExpiresAt(oneDayOld, lowered), "the new setting already keeps it longer than the grace")
+	require.Equal(t, oneDayOld+3*dayMs, clipRetentionExpiresAt(oneDayOld, lowered), "the new setting already keeps it longer than the grace")
 
 	newer := t0 + time.Hour.Milliseconds()
-	require.Equal(t, newer+3*dayMs, clipExpiresAt(newer, lowered), "published after the change")
+	require.Equal(t, newer+3*dayMs, clipRetentionExpiresAt(newer, lowered), "published after the change")
 
 	// Through the sweep: the record is stored, and nothing goes until the
 	// day is up.
@@ -1205,12 +1205,12 @@ func TestRaisingDuringGraceKeepsGrace(t *testing.T) {
 	require.Equal(t, retentionRecord{Days: 10, PrevDays: 30, ChangedAt: t0}, raised)
 
 	twentyDaysOld := t0 - 20*dayMs
-	require.Equal(t, t0+retentionGraceMs, clipExpiresAt(twentyDaysOld, raised), "still in the grace")
-	require.Equal(t, t0+5*dayMs, clipExpiresAt(t0-5*dayMs, raised), "the raise covers it")
+	require.Equal(t, t0+retentionGraceMs, clipRetentionExpiresAt(twentyDaysOld, raised), "still in the grace")
+	require.Equal(t, t0+5*dayMs, clipRetentionExpiresAt(t0-5*dayMs, raised), "the raise covers it")
 
 	restored := effectiveRetention(lowered, 30, t0+3*time.Hour.Milliseconds())
 	require.Equal(t, retentionRecord{Days: 30, PrevDays: 30, ChangedAt: t0}, restored)
-	require.Equal(t, twentyDaysOld+30*dayMs, clipExpiresAt(twentyDaysOld, restored), "put back: everything kept")
+	require.Equal(t, twentyDaysOld+30*dayMs, clipRetentionExpiresAt(twentyDaysOld, restored), "put back: everything kept")
 
 	// Lowering again during the grace starts the day again.
 	again := effectiveRetention(lowered, 1, t0+20*time.Hour.Milliseconds())
@@ -1572,7 +1572,7 @@ func TestClipViewsCarryNoTagOrShares(t *testing.T) {
 	w.seed(t, &clipsDoc{V: 1, Rev: 1, Clips: []clipEntry{entry}})
 	w.recompute(t, clipsNow)
 
-	kept := retentionRecord{Days: 30}
+	kept := clipClock{rec: retentionRecord{Days: 30}}
 	counts := w.counts(t)
 	names := w.p.clipNames(clipsNow, true)
 
@@ -1663,7 +1663,7 @@ func TestBestClipperHiddenWhileClipsOff(t *testing.T) {
 	w.recompute(t, clipsNow)
 
 	doc := w.stored(t)
-	kept := effectiveRetention(doc.Retention, 30, clipsNow.UnixMilli())
+	kept := clipClockOf(doc, 30, clipsNow.UnixMilli())
 	names := w.p.clipNames(clipsNow, true)
 
 	require.Nil(t, bestClipperViewOf(doc, false, kept, clipsNow.UnixMilli(), w.counts(t), names))

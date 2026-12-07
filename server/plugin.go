@@ -22,7 +22,7 @@ const (
 	// manifestVersion must match the version in plugin.json; build/check-version.py
 	// fails the build if the two drift apart. It is recorded in the airtime
 	// backup so an admin can see which build took the copy.
-	manifestVersion = "4.6.0"
+	manifestVersion = "4.7.0"
 
 	// contractRevision is the number of the client contract this server
 	// speaks (contract/README.md): the routes, events and documents a client
@@ -1227,6 +1227,11 @@ func (p *Plugin) OnConfigurationChange() error {
 			}
 			if previous.clipLengthSeconds() != cfg.clipLengthSeconds() {
 				p.recorders().setWindow(cfg.ringWindow())
+			}
+			// The kept clips are worked out again at once, on every node:
+			// ranked when it went on, each given its day when it went off.
+			if previous.KeepTopClips != cfg.KeepTopClips {
+				p.keepTopChanged()
 			}
 		}
 

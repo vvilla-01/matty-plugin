@@ -13,6 +13,7 @@ import {
     streamLabel,
     tagLine,
     tagTitleOf,
+    topBadge,
     upvoteLabel,
 } from '../clipLogic';
 import {clipErrorCodeOf, clipErrorTextOf, shownTitleOf, voteOn} from '../clips';
@@ -23,7 +24,7 @@ import {Avatar} from './Avatar';
 import {ClipperBadge} from './badges';
 import {CategoryIcon} from './categories';
 import {Backdrop} from './LiveCard';
-import {ThumbsUpIcon} from './icons';
+import {ThumbsUpIcon, TrophyIcon} from './icons';
 
 // One clip in the Clips dialog's grid, and the pieces the dialog's viewer
 // shares with it: the picture, the upvote button and a person's name with the
@@ -191,12 +192,15 @@ type CardProps = {
 
 // The card: one button that plays it, holding the picture, its tags, the
 // title, what the stream was on, who made it, and from whose stream how long
-// ago, on a line of its own so it is not cut short; and beside the maker's
+// ago, on a line of its own so it is not cut short; a kept clip's "Top 1" to
+// "Top 3" with a trophy on the picture, where the tag saying when it goes
+// would be, and in the card's name; and beside the maker's
 // name — a button cannot hold another — the upvote. The play button is named in one sentence, so a screen reader hears
 // the clip rather than the pieces of the card.
 export const ClipCard: React.FC<CardProps> = ({clip, fresh, best, now, onOpen}) => {
     const shown = shownTitleOf(clip);
     const tag = expiryTag(clip.expiresAt, now);
+    const top = topBadge(clip.top);
 
     return (
         <li
@@ -214,6 +218,12 @@ export const ClipCard: React.FC<CardProps> = ({clip, fresh, best, now, onOpen}) 
                     <ClipPicture clip={clip}/>
                     <span className='vntv-clipcard-dur'>{clipTime(clip.durationMs)}</span>
                     {tag ? <span className='vntv-clipcard-expiry'>{tag}</span> : null}
+                    {top ? (
+                        <span className='vntv-clipcard-top'>
+                            <TrophyIcon size={12}/>
+                            {top}
+                        </span>
+                    ) : null}
                     {fresh ? <span className='vntv-clipcard-new'>{'New'}</span> : null}
                 </span>
                 <span

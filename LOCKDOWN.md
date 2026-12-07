@@ -183,7 +183,7 @@ folders `0750` and files `0600`:
 | --- | --- | --- |
 | `ring/` | each recorded stream's last few minutes, and the held ends of streams that stopped | overwritten as it goes; ends kept 10 minutes; all of it wiped when the plugin starts or stops, when Clips is switched off or a new Broadcast Box URL is saved, and per stream on a streamer's opt-out or wipe or an admin's wipe |
 | `drafts/` | clips not yet published, private to their maker | 2 hours; wiped when the plugin starts or stops, or Clips is switched off; a stream's drafts on its streamer's opt-out or a wipe, and a person's when an admin blocks them |
-| `clips/` | published clips and their pictures | **Keep clips for (days)** (30 by default); removed within 10 minutes of expiring |
+| `clips/` | published clips and their pictures | **Keep clips for (days)** (30 by default), and the three most upvoted for as long as **Keep the 3 most upvoted clips** keeps them (off by default); removed within 10 minutes of expiring |
 | `media/` | cover art of looked-up movies, shows and games | as long as the title is remembered; at most 256 MB |
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 

@@ -1643,11 +1643,12 @@ func (p *Plugin) handleDraftPublish(w http.ResponseWriter, r *http.Request, user
 
 	nowMS := now.UnixMilli()
 	reading := &clipReading{
-		doc:    published.doc,
-		now:    nowMS,
-		kept:   effectiveRetention(published.doc.Retention, cfg.clipRetentionDays(), nowMS),
-		counts: s.verdictsFor(clipPeopleOf(published.doc), published.doc.Blocked).eligible,
-		names:  p.clipNamesNow(now),
+		doc:     published.doc,
+		now:     nowMS,
+		kept:    clipClockOf(published.doc, cfg.clipRetentionDays(), nowMS),
+		keepTop: cfg.KeepTopClips,
+		counts:  s.verdictsFor(clipPeopleOf(published.doc), published.doc.Blocked).eligible,
+		names:   p.clipNamesNow(now),
 	}
 	writeJSON(w, http.StatusCreated, reading.viewOf(published.entry, p.clipViewerOf(userID, key, now)))
 }

@@ -88,6 +88,7 @@ var sectionDefaults = map[string]any{
 	"EnableClips":        true,
 	"ClipLengthSeconds":  "120",
 	"ClipRetentionDays":  30,
+	"KeepTopClips":       false,
 	"ClipStorageLimitGB": 20,
 	"AllowClipDownloads": false,
 

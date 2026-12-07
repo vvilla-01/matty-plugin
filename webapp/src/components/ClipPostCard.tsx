@@ -3,7 +3,7 @@ import React from 'react';
 import {clapperBeside} from '../awardLogic';
 import {clipThumbURL} from '../client';
 import {windowKind} from '../away';
-import {CARD_UNCHECKED, THUMBS_UP, cardView, cardVoteWords} from '../clipLogic';
+import {CARD_UNCHECKED, THUMBS_UP, cardView, cardVoteWords, topBadge} from '../clipLogic';
 import type {CardText, CardView} from '../clipLogic';
 import {askForMeOnce, clipErrorCodeOf, clipErrorTextOf, refreshSharedClip, untitledName, useSharedClip, voteOnCard, watchSharedClip} from '../clips';
 import {accessNow, refreshIdentity, useAccess, useIdentity} from '../identity';
@@ -13,7 +13,7 @@ import {useSnapshot} from '../store';
 
 import {CategoryIcon} from './categories';
 import {ClipperMark} from './ClipCard';
-import {ClapperIcon, PlayIcon, ThumbsUpIcon} from './icons';
+import {ClapperIcon, PlayIcon, ThumbsUpIcon, TrophyIcon} from './icons';
 import {Backdrop} from './LiveCard';
 
 // A shared clip, as a post in a channel shows it (addendum 4.9): the card
@@ -215,15 +215,16 @@ const PostCard: React.FC<Props> = ({post, compactDisplay}) => {
     }
     const snapshot = useSnapshot();
     const retentionDays = snapshot.clips?.retentionDays;
+    const keepTop = snapshot.clips?.keepTop === true;
     const now = Date.now();
 
     // What the post says before anything is asked, to know what to ask for:
     // only the card of a reader who may watch asks, and never about a clip
     // the post already says has gone.
-    const before = cardView({post, mayWatch: watch, retentionDays, now, fetch: {status: 'idle'}, name: brand});
+    const before = cardView({post, mayWatch: watch, retentionDays, keepTop, now, fetch: {status: 'idle'}, name: brand});
     const asks = watch === true && before.state === 'loading';
     const fetch = useSharedClip(asks ? before.id : '', watch);
-    const view = asks ? cardView({post, mayWatch: watch, retentionDays, now, fetch, name: brand}) : before;
+    const view = asks ? cardView({post, mayWatch: watch, retentionDays, keepTop, now, fetch, name: brand}) : before;
 
     // Somebody signed in since the page loaded, with no "me" yet: asked for
     // once, by whichever card mounts first, so the cards need not wait for
@@ -364,6 +365,14 @@ const PostCard: React.FC<Props> = ({post, compactDisplay}) => {
             >
                 <Picture view={view}/>
                 {text ? <span className='vntv-postclip-dur'>{text.length}</span> : null}
+                {/* A kept clip's rank, as on the list's card; the card's
+                    name says it to a screen reader. */}
+                {view.top ? (
+                    <span className='vntv-postclip-top'>
+                        <TrophyIcon size={11}/>
+                        {topBadge(view.top)}
+                    </span>
+                ) : null}
             </button>
 
             <div className='vntv-postclip-body'>

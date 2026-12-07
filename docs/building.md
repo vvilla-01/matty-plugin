@@ -132,13 +132,13 @@ identity, and the SHA-256 of the two certificates.
 as a command, so a bundle, or an unpacked plugin folder, can be checked before it is installed:
 
 ```bash
-go run ./build/checkrelease dist/ceo.villa.matty-4.6.0-linux-amd64.tar.gz
+go run ./build/checkrelease dist/ceo.villa.matty-4.7.0-linux-amd64.tar.gz
 ```
 
 It checks both signatures before it reads anything in the manifest, then the product, the kind, the
 version and the platforms, then every listed file's size and SHA-256, and that what Mattermost loads
 (`plugin.json`, the executables and the web panel's bundle) is listed. It prints
-`signed: ceo.villa.matty 4.6.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
+`signed: ceo.villa.matty 4.7.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
 `altered:` and why; then the manifest's SHA-256, the two certificates it checked against, and any
 files in the folder that nobody signed. It exits 0 for a signed release, 1 for anything else and 2
 when it was not asked properly. `-rsa-cert` and `-mldsa-cert` check against other certificates,
@@ -240,8 +240,8 @@ show, 47 seconds recorded, a recording cut short by its bitrate, and a dropped s
 **Capture** and **Publish** (every answer the server can give, including **server forgot**, where
 the server no longer knows the reader is watching, so the panel reconnects that tile once and asks
 again), **Stream tag**, **Sound** (Safari's silence, and Mattermost snatching stray keys for its
-message box), **Clip fetch**, **Ended tail**, **Streamer**, **Unseen clips**, **Retention pending**
-and **Layout**. **Shared clips**, under the profile popover, draws a shared clip's post in every
+message box), **Clip fetch**, **Ended tail**, **Streamer**, **Unseen clips**, **Retention pending**,
+**Top clips** and **Layout**. **Shared clips**, under the profile popover, draws a shared clip's post in every
 state its card has — with and without a picture, expired, deleted, gone, a forged one, one whose
 props are of the wrong types, and one that throws, to show the card's fallback — in Mattermost's
 Denim or Onyx theme, and a clip shared from the panel lands in the lab's channel too.
@@ -372,6 +372,13 @@ ready**; **full**; **bad host line**; **cannot read**; **refused**, the 403 for 
 admin), and **Mattermost’s push** is what Mattermost's own push notifications say (**on**, **off**,
 **needs a licence**, **cannot read**), on the card and, while the plugin's switch is on, in the
 panel's admin alerts.
+
+**4.7.0** adds the **Top clips** row: **off**, as Keep the 3 most upvoted clips ships, **on**, which
+ranks the three most upvoted sample clips "Top 1" to "Top 3" by the server's rule, and **kept past the
+retention**, which turns it on with a clip forty days old already kept among the three. With it on,
+the list says "The 3 most upvoted clips are kept." under its order, the viewer says "Kept while in
+the top 3", and a shared kept clip's card carries its badge. Turning it off gives each kept clip its
+24 hours, so the old clip leaves the list a day later, as on a server.
 
 The point is that a layout can be **looked at** rather than reasoned about. Three shipped visual
 bugs came from reasoning about them; the scroll-snapping problem described under [Up next](up-next.md#up-next)

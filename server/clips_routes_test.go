@@ -885,7 +885,7 @@ func TestMeSaysWhatThereIsOfClips(t *testing.T) {
 
 	// Reported, and the setting lowered from 30 days to 1.
 	_, err = w.p.clipsCAS(clipsNow, func(doc *clipsDoc, write *clipsWrite) (bool, error) {
-		doc.Retention = write.kept
+		doc.Retention = write.kept.rec
 		doc.clip(clipA).Reports = map[string]int64{"uid-dave": write.now}
 
 		return true, nil

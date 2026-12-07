@@ -6,7 +6,8 @@
 
 Matty, the Android app, can notify people of new messages while it holds a connection to this
 server, which on a phone means keeping a background service running. With push notifications it
-need not stay connected. The phone has a **UnifiedPush app** (a "distributor", such as
+need not stay connected, and while push works for a server, Matty stops staying connected to it in
+the background by itself. The phone has a **UnifiedPush app** (a "distributor", such as
 [ntfy](https://ntfy.sh)), which keeps one connection of its own to its **push server** for every app
 on the phone that uses it. Matty asks that app for a push address and gives it to this server; the
 server sends a push there whenever Mattermost decides to push to that person; the push server hands
@@ -62,7 +63,9 @@ Then, in Matty: **Settings > Notifications > Push notifications** on, and a Unif
 (Matty offers the ones installed, and says where to find one if there are none). Matty registers for
 each saved server that offers push notifications, and says, for the server in view, how it stands:
 "Working through <app> (<push server>)", with **Send a test**, or what is wrong. While it works,
-**Stay connected in the background** is no longer needed for that server, and Matty says so.
+Matty stops staying connected to that server in the background by itself, even with **Stay
+connected in the background** on, and shows no notification for it; Matty says so under the
+switch. While push works, notifications in the background follow your Mattermost push preferences.
 
 ## What is sent where, and who sees what
 

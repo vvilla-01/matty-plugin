@@ -396,10 +396,11 @@ browser only.
 Clips lists **Just ended** first, then **Your drafts** ("only you can see these, kept for 2 hours"),
 then every clip as a card — its picture, length, title, the stream's tag, who clipped it of whose
 stream and when, and its upvotes, as a thumbs up and the number on the picture's top right corner,
-which can be pressed right there on the card — newest first, or **Top** for the most upvoted, and **Yours** for the clips you made or
+which can be pressed right there on the card — newest first, or **Top** for the most upvoted (among clips with as many, the kept ones first by their rank), and **Yours** for the clips you made or
 that are of your stream. For somebody let in it is only the list, with no Just ended, drafts or
 Yours, and an empty one says "No clips yet." with no invitation to make one. A card says when its
-clip goes once that is less than three days away.
+clip goes once that is less than three days away; a kept clip's card says "Top 1" to "Top 3"
+instead.
 
 A clip plays in the same dialog, in the **same player as a live stream** (from 3.3.0): the stream
 tile's layout, with whose stream it was and the time ("0:12 / 0:45") on the line under the picture.
@@ -652,6 +653,7 @@ locked has no panel to be told in. An admin can wipe any stream's recording from
 | What | Kept | Then |
 | --- | --- | --- |
 | Published clips | **Keep clips for (days)**: 30 days unless an admin chose otherwise, 1 to 365 | Gone from every list the moment they expire; their files leave the disk within ten minutes. Their upvotes stay with their clipper. |
+| The 3 most upvoted clips, while **Keep the 3 most upvoted clips** is on | For as long as they stay among the three | A clip that drops out, and every kept clip when the setting is turned off, goes 24 hours later or at its usual time, whichever comes last |
 | Drafts | 2 hours | Then gone, and the editor says so |
 | The end of a stream | 10 minutes after it went off | Then gone |
 | A live stream's recording | Its last **Clip length** and no more | Overwritten as the stream goes on |
@@ -659,11 +661,19 @@ locked has no panel to be told in. An admin can wipe any stream's recording from
 - **Lowering Keep clips for waits a day** before removing the clips it would remove. A 3 typed for 30
   removes nothing for 24 hours, the System Console says how many will go and when, and setting it
   back meanwhile keeps every one. Raising it applies at once.
+- **The 3 most upvoted clips can be kept.** While **Keep the 3 most upvoted clips** is on (it is off
+  until an admin turns it on), the three clips with the most thumbs up are not deleted when the
+  retention runs out. They stay until they leave the top 3, or their clipper, their streamer or an
+  admin deletes them. Each says "Top 1", "Top 2" or "Top 3" with a trophy on its picture, in the list
+  and on a shared clip's card, and "Kept while in the top 3" in the viewer and the System Console
+  where its time to go would be, and the list says "The 3 most upvoted clips are kept." under
+  **Top** and **New**. A tie keeps the clips already kept in their places. Reports do not move a
+  clip out of the three. Kept clips count toward the storage limit.
 - **A restart keeps only published clips**: the recordings, the ends of streams and every draft are
   lost when the plugin restarts, is upgraded or disabled, or the server restarts.
 - **Switching Clips off** wipes the recordings and the ends of streams and throws away every draft.
   Published clips stay — listed and watchable by everybody who can watch, upvotable and shareable by
-  people linked — until they expire.
+  people linked — until they expire, and kept clips while they are kept.
 - **Saving a new Broadcast Box URL** wipes what was recorded, which belongs to the old one, and keeps
   the drafts.
 - **Removing the plugin** leaves the clips' files in `ceo.villa.matty/` under Mattermost's file

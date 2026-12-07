@@ -227,7 +227,7 @@ means Matty. Some things say Matty whatever the name is, because they name the p
 your server: the System Console's own listing and page (and so the paths the panel gives, such as
 **System Console > Plugins > Matty > Broadcast Box**), the server log, and the User-Agent the server sends
 to TMDB, IGDB, Twitch, Steam, Hytale and GitHub
-(`MattyPlugin/4.6.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
+(`MattyPlugin/4.7.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
 servers `MattyPlugin` alone). The bot and the plugin's Mumble account have
 names of their own, under **Bot account** and **Mumble > Connect as**; both are Matty until you
 change them.
@@ -376,9 +376,10 @@ not mark `secret`.
 | Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
 | Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
 | **Clips** | | |
-| Let people clip streams | **on** | The ✂, the Clips list, Best Clipper and sharing, for people who have linked their stream; people let in can watch clips. While it is on, this server records the last few minutes of every live stream that is not a 24/7 channel. Off stops every recording at once; published clips stay until they expire. See [Clips](panel.md#clips). |
+| Let people clip streams | **on** | The ✂, the Clips list, Best Clipper and sharing, for people who have linked their stream; people let in can watch clips. While it is on, this server records the last few minutes of every live stream that is not a 24/7 channel. Off stops every recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them. See [Clips](panel.md#clips). |
 | Clip length | 2 minutes | What one press keeps, from 30 seconds to 5 minutes, and how much of each live stream is held on the disk. People can trim a clip shorter, never longer. |
 | Keep clips for (days) | `30` | 1 to 365. Clips that lowering it makes too old are removed only after 24 hours. See [How long things are kept](panel.md#how-long-things-are-kept). |
+| Keep the 3 most upvoted clips | off | The three clips with the most thumbs up are not deleted when the retention runs out, for as long as they stay among the three; each shows "Top 1" to "Top 3" in the panel and in Matty 0.1.37 and newer. A clip that drops out of the three, and every kept clip when this is turned off, is deleted 24 hours later or at its usual time, whichever comes last. Kept clips count toward the storage limit. See [How long things are kept](panel.md#how-long-things-are-kept). |
 | Space for clips (GB) | `20` | Published clips and drafts together; one person's clips at most a fifth of it, and never less than 1 GB. Publishing is refused past either; nothing is deleted to make room. |
 | Let people download clips | **off** | A **Download** in the clip viewer, for people who have linked their stream; people let in can watch but not download, and a streamer can turn downloads of their own stream's clips off. Every download is logged. See [Downloading a clip](panel.md#downloading-a-clip). |
 | Clips on the server | — | Every clip, the recordings, the people and the blocks, for any system admin. See [Moderation](panel.md#moderation). |

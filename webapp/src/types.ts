@@ -924,8 +924,10 @@ export type ClipState = 'starting' | 'ready' | 'failed' | 'unsupported' | 'full'
 
 // What every client knows about Clips, from the snapshot. enabled means new
 // clips can be made now; published ones stay watchable while it is false.
-// version changes whenever a clip, a title, a picture or a count does, so an
-// open list knows to fetch again; newest is when the newest clip was made.
+// version changes whenever a clip, a title, a picture, a count or the ranking
+// of the kept clips does, so an open list knows to fetch again; newest is
+// when the newest clip was made. keepTop is true while Keep the 3 most
+// upvoted clips is on, and absent otherwise.
 export type ClipsInfo = {
     enabled: boolean;
     lengthSeconds: number;
@@ -933,6 +935,7 @@ export type ClipsInfo = {
     count: number;
     newest?: number;
     version?: string;
+    keepTop?: boolean;
 };
 
 // The end of a stream that went off ('ended') or dropped ('dropped'), held
@@ -998,11 +1001,15 @@ export type ClipPerson = {
 // answer for this reader: theirs, of their own stream, and what they may do.
 // leadMs is how much of the file comes before the clip's own start, for the
 // player to skip. reports only ever comes in the System Console's list.
+// expiresAt is 0 for a clip kept among the three most upvoted, which does not
+// go by age, and top is its rank, 1 to 3, while Keep the 3 most upvoted clips
+// is on.
 export type Clip = {
     id: string;
     title: string;
     createdAt: number;
     expiresAt: number;
+    top?: number;
     startAt: number;
     durationMs: number;
     leadMs?: number;
@@ -1047,9 +1054,15 @@ export type ClipCard = {
     streamer: ClipPerson;
     tag?: ClipTag;
 
-    // When the clip goes, by the retention in force when the server answered.
-    // A card in hand says "expired" by this and by nothing worked out here.
+    // When the clip goes, by the retention in force when the server answered;
+    // 0 for a clip kept among the three most upvoted, which does not go by
+    // age. A card in hand says "expired" by this and by nothing worked out
+    // here.
     expiresAt?: number;
+
+    // Its rank among the kept clips, 1 to 3, while Keep the 3 most upvoted
+    // clips is on; absent otherwise.
+    top?: number;
 
     // design/3.2.0.md 9.2: the thumbs up that count now (linked voters, the
     // same for everybody), whether this reader gave one, and whether they may

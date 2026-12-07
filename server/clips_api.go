@@ -287,24 +287,26 @@ func (p *Plugin) serveAdminClips(w http.ResponseWriter, r *http.Request, userID 
 
 // liveClip is the clip with this id while it is still kept, or nil: a clip
 // past its time is gone to every reader at once, whenever the sweep gets to
-// it.
-func (doc *clipsDoc) liveClip(clipID string, kept retentionRecord, now int64) *clipEntry {
+// it. A clip the top keeps is never past its time.
+func (doc *clipsDoc) liveClip(clipID string, kept clipClock, now int64) *clipEntry {
 	entry := doc.clip(clipID)
-	if entry == nil || now >= clipExpiresAt(entry.CreatedAt, kept) {
+	if entry == nil || now >= clipExpiresAt(entry, kept) {
 		return nil
 	}
 
 	return entry
 }
 
-// clipReading is what a read route needs to show clips: the document, how
-// long clips are kept as of now, who counts now, and names.
+// clipReading is what a read route needs to show clips: the document, when
+// each clip goes as of now, whether Keep the 3 most upvoted clips is on (and
+// so whether ranks are shown), who counts now, and names.
 type clipReading struct {
-	doc    *clipsDoc
-	now    int64
-	kept   retentionRecord
-	counts func(string) bool
-	names  clipNamer
+	doc     *clipsDoc
+	now     int64
+	kept    clipClock
+	keepTop bool
+	counts  func(string) bool
+	names   clipNamer
 }
 
 // readClips is the document as the read routes see it, with what goes with
@@ -319,13 +321,15 @@ func (p *Plugin) readClips(now time.Time, names clipNamer) (*clipReading, error)
 	}
 
 	nowMS := now.UnixMilli()
+	cfg := p.getConfiguration()
 
 	return &clipReading{
-		doc:    doc,
-		now:    nowMS,
-		kept:   effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS),
-		counts: p.clips().verdictsFor(clipPeopleOf(doc), doc.Blocked).eligible,
-		names:  names,
+		doc:     doc,
+		now:     nowMS,
+		kept:    clipClockOf(doc, cfg.clipRetentionDays(), nowMS),
+		keepTop: cfg.KeepTopClips,
+		counts:  p.clips().verdictsFor(clipPeopleOf(doc), doc.Blocked).eligible,
+		names:   names,
 	}, nil
 }
 
@@ -348,12 +352,24 @@ func (p *Plugin) clipViewerOf(userID, key string, now time.Time) clipViewer {
 }
 
 // viewOf is one clip as viewer sees it, with whether they may download it,
-// which needs this reading's document for its streamers' switches.
+// which needs this reading's document for its streamers' switches, and its
+// rank among the kept clips while the setting is on.
 func (reading *clipReading) viewOf(entry *clipEntry, viewer clipViewer) clipView {
 	view := clipViewOf(entry, viewer, reading.kept, reading.counts, reading.names)
 	view.CanDownload = !viewer.Console && clipDownloadRefusal(viewer.Downloads, !viewer.WatchOnly, entry, reading.doc) == ""
+	view.Top = reading.topOf(entry)
 
 	return view
+}
+
+// topOf is a clip's rank among the kept clips as readers are told it: only
+// while Keep the 3 most upvoted clips is on.
+func (reading *clipReading) topOf(entry *clipEntry) int {
+	if !reading.keepTop {
+		return 0
+	}
+
+	return reading.kept.rank(entry.ID)
 }
 
 // clipViewsOf is every clip still kept, as viewer sees them, newest first.
@@ -362,7 +378,7 @@ func (reading *clipReading) clipViewsOf(viewer clipViewer) []clipView {
 
 	for i := range reading.doc.Clips {
 		entry := &reading.doc.Clips[i]
-		if reading.now >= clipExpiresAt(entry.CreatedAt, reading.kept) {
+		if reading.now >= clipExpiresAt(entry, reading.kept) {
 			continue
 		}
 
@@ -487,8 +503,9 @@ func (p *Plugin) handleClipCards(w http.ResponseWriter, r *http.Request, userID,
 		}
 
 		card := clipCardOf(entry, reading.names)
-		card.ExpiresAt = clipExpiresAt(entry.CreatedAt, reading.kept)
+		card.ExpiresAt = shownExpiresAt(entry, reading.kept)
 		card.Upvotes = displayedUpvotes(entry, reading.counts)
+		card.Top = reading.topOf(entry)
 		_, card.Voted = entry.Voters[userID]
 		card.CanVote = !viewer.WatchOnly && !viewer.Bot && entry.ClipperID != userID
 		cards[id] = &card
@@ -528,7 +545,7 @@ func (p *Plugin) serveClipVideo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	if doc.liveClip(clipID, kept, nowMS) == nil {
 		p.writeClipError(w, http.StatusGone, clipErrClipGone)
 		return
@@ -564,7 +581,7 @@ func (p *Plugin) serveClipThumb(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	entry := doc.liveClip(clipID, kept, nowMS)
 	if entry == nil || entry.Thumb == "" {
 		writeError(w, http.StatusNotFound, "Not found.")
@@ -626,7 +643,7 @@ func (p *Plugin) handleClipVote(w http.ResponseWriter, r *http.Request, userID, 
 
 // report marks a clip as reported by somebody, once: reporting it again
 // changes nothing. Not by its own clipper, who can delete it instead.
-func (doc *clipsDoc) report(clipID, userID string, kept retentionRecord, now int64) (bool, error) {
+func (doc *clipsDoc) report(clipID, userID string, kept clipClock, now int64) (bool, error) {
 	entry := doc.liveClip(clipID, kept, now)
 	if entry == nil {
 		return false, refuseClip(http.StatusGone, clipErrClipGone)
@@ -766,7 +783,7 @@ func (p *Plugin) handleClipDelete(w http.ResponseWriter, r *http.Request, userID
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	entry := doc.liveClip(clipID, kept, nowMS)
 	if entry == nil {
 		writeJSON(w, http.StatusOK, clipOKResponse{OK: true})
@@ -818,13 +835,15 @@ func clampToInt64(value uint64) int64 {
 
 // clipsKeptPending is how many clips are being kept only because the setting
 // was lowered less than a day ago, and when that day is up. Nothing while no
-// lowering is waiting.
-func clipsKeptPending(doc *clipsDoc, kept retentionRecord, now int64) (int, int64) {
-	if kept.ChangedAt == 0 || kept.PrevDays <= kept.Days {
+// lowering is waiting. A kept clip is not one of them, nor one whose day after
+// leaving the top holds it as long as the grace does.
+func clipsKeptPending(doc *clipsDoc, kept clipClock, now int64) (int, int64) {
+	rec := kept.rec
+	if rec.ChangedAt == 0 || rec.PrevDays <= rec.Days {
 		return 0, 0
 	}
 
-	end := kept.ChangedAt + retentionGraceMs
+	end := rec.ChangedAt + retentionGraceMs
 	if now >= end {
 		return 0, 0
 	}
@@ -832,8 +851,16 @@ func clipsKeptPending(doc *clipsDoc, kept retentionRecord, now int64) (int, int6
 	pending := 0
 	for i := range doc.Clips {
 		entry := &doc.Clips[i]
-		expires := clipExpiresAt(entry.CreatedAt, kept)
-		if now < expires && entry.CreatedAt+int64(kept.Days)*dayMs < expires {
+		if kept.rank(entry.ID) > 0 {
+			continue
+		}
+
+		expires := clipRetentionExpiresAt(entry.CreatedAt, rec)
+		without := entry.CreatedAt + int64(rec.Days)*dayMs
+		if entry.TopLeft > 0 {
+			without = max(without, entry.TopLeft+topLeftGraceMs)
+		}
+		if now < expires && without < expires {
 			pending++
 		}
 	}
@@ -887,10 +914,10 @@ func (p *Plugin) adminClipsView(adminID string, now time.Time) (*adminClipsRespo
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, cfg.clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, cfg.clipRetentionDays(), nowMS)
 	counts := s.verdictsFor(clipPeopleOf(doc), doc.Blocked).eligible
 	names := p.clipNamesNow(now)
-	reading := &clipReading{doc: doc, now: nowMS, kept: kept, counts: counts, names: names}
+	reading := &clipReading{doc: doc, now: nowMS, kept: kept, keepTop: cfg.KeepTopClips, counts: counts, names: names}
 
 	// Reported clips first, the most reported first; then the newest.
 	view.Clips = reading.clipViewsOf(clipViewer{UserID: adminID, Admin: true, Console: true})
@@ -901,7 +928,7 @@ func (p *Plugin) adminClipsView(adminID string, now time.Time) (*adminClipsRespo
 	// Everybody with a score: clips still kept, or upvotes banked.
 	live := map[string]int{}
 	for i := range doc.Clips {
-		if nowMS < clipExpiresAt(doc.Clips[i].CreatedAt, kept) {
+		if nowMS < clipExpiresAt(&doc.Clips[i], kept) {
 			live[doc.Clips[i].ClipperID]++
 		}
 	}
@@ -952,7 +979,7 @@ func (p *Plugin) adminClipsView(adminID string, now time.Time) (*adminClipsRespo
 	})
 
 	pending, removalAt := clipsKeptPending(doc, kept, nowMS)
-	view.Retention = adminRetentionView{Days: kept.Days, PendingRemovals: pending, RemovalAt: removalAt}
+	view.Retention = adminRetentionView{Days: kept.rec.Days, PendingRemovals: pending, RemovalAt: removalAt}
 
 	// Shown here whether or not Clips is switched on: an admin looks after
 	// the award either way.
@@ -1305,7 +1332,7 @@ func (p *Plugin) clipsAlertFor(cfg *configuration) string {
 
 	if doc, err := p.clipsDocument(now); err == nil {
 		nowMS := now.UnixMilli()
-		kept := effectiveRetention(doc.Retention, cfg.clipRetentionDays(), nowMS)
+		kept := clipClockOf(doc, cfg.clipRetentionDays(), nowMS)
 
 		reported := 0
 		for i := range doc.Clips {

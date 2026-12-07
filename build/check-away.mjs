@@ -824,8 +824,8 @@ check('card: a post asks for its card only while it is loading, so the count\'s 
     // lowered within the server's day of grace, or a post's date patched):
     // as at 3.5.0.
     const post = readFileSync(new URL('../webapp/src/components/ClipPostCard.tsx', import.meta.url), 'utf8');
-    assert.match(post, /const before = cardView\(\{post, mayWatch: watch, retentionDays, now, fetch: \{status: 'idle'\}, name: brand\}\);\n\s+const asks = watch === true && before\.state === 'loading';/);
-    assert.match(post, /const view = asks \? cardView\(\{post, mayWatch: watch, retentionDays, now, fetch, name: brand\}\) : before;/);
+    assert.match(post, /const before = cardView\(\{post, mayWatch: watch, retentionDays, keepTop, now, fetch: \{status: 'idle'\}, name: brand\}\);\n\s+const asks = watch === true && before\.state === 'loading';/);
+    assert.match(post, /const view = asks \? cardView\(\{post, mayWatch: watch, retentionDays, keepTop, now, fetch, name: brand\}\) : before;/);
     assert.equal(card(clipPost(), true, {status: 'idle'}, 3, NOW).state, 'gone-expired', 'three days old, three days kept: expired before anything is asked');
 
     // cardView itself, handed a card, goes by when the card says it goes:

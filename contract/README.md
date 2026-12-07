@@ -51,7 +51,10 @@ admins, in [plugin updates](#plugin-updates); and a sixth: the oldest Matty a se
 [a minimum Matty](#a-minimum-matty). From 4.6.0, when somebody was last on (`GET /people/seen`,
 and `lastSeen` in `GET /access`) and Twitch's player inside Matty (`POST /twitch/watch` and the
 page it opens), each a row in the tables below. The clip download's three routes, there since
-3.2.1, are listed there too.
+3.2.1, are listed there too. From 4.7.0, the three most upvoted clips can be kept past the
+retention: `top` on a kept clip and on its card, `expiresAt` `0` for it, and
+`snapshot.clips.keepTop`, in the rows for `GET /clips` and `GET /clips/cards`
+(`fixtures/clip-top.json`, `fixtures/clip-top-cards.json`).
 
 **Historical identifiers.** Some names were chosen when the plugin was VillaNET and stay as they are,
 because they are stored in posts and data that already exist and nobody is shown them: the post
@@ -110,9 +113,9 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
 | `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. A native app has no use for it. |
-| `GET /clips` | linked or let in | `{clips: [...]}`, newest first: each clip as `fixtures/clip.json`. `snapshot.clips.version` changes whenever a clip, a title, a picture, a count or when a clip goes does: a client keeps the list it has until that moves. |
+| `GET /clips` | linked or let in | `{clips: [...]}`, newest first: each clip as `fixtures/clip.json`. `snapshot.clips.version` changes whenever a clip, a title, a picture, a count or when a clip goes does: a client keeps the list it has until that moves. From 4.7.0, while **Keep the 3 most upvoted clips** is on, `snapshot.clips.keepTop` is `true`, and absent otherwise. Each clip the server keeps then carries `top`, its rank from 1 to 3 by upvotes, and `expiresAt` `0`: it does not go by age while it stays among the three (`fixtures/clip-top.json`). `top` is absent on every other clip and while the setting is off. A clip that leaves the three goes 24 hours later or at its usual time, whichever comes last, and its `expiresAt` says when. The version moves when the ranking does. |
 | `GET /clips/clip?id=` | linked or let in | One clip. `410 clip_gone` once it has expired or been deleted, which is the only answer that means so. |
-| `GET /clips/cards?ids=` | linked or let in | Up to 25 ids, comma separated: `{cards: {id: card or null}}`, `null` for a clip that has gone. A card says when its clip goes (`expiresAt`). |
+| `GET /clips/cards?ids=` | linked or let in | Up to 25 ids, comma separated: `{cards: {id: card or null}}`, `null` for a clip that has gone. A card says when its clip goes (`expiresAt`). From 4.7.0 a kept clip's card has `expiresAt` `0` and its `top`, as in the list (`fixtures/clip-top-cards.json`). |
 | `POST /clips/vote?id=` `{up}` | linked | `{upvotes, voted}`. |
 | `POST /clips/download-ticket` `{id}` | linked, while the clip says `canDownload`; 10 in 10 minutes | `{url}` (`fixtures/clip-download-ticket.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`, without the Site URL's subpath; a client takes the ticket from it and asks `<its server's base>/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`. The ticket is for this person and this clip, good for 60 seconds and once; a newer one replaces it. Refused with the clip routes' `{error, code}`: `403 downloads_off` (the admin's switch), `403 streamer_downloads_off` (the streamer turned downloads of their clips off), `403 locked` and `403 watch_only` (not linked), `410 clip_gone`, `400 bad_request`, `429 rate_limited` with `retryAfterMs`, `503 storage_unavailable` and `503 store`. Since 3.2.1. |
 | `GET /clips/download?t=` | linked, with the session (the same `Authorization` as every request) | Spends the ticket and answers `303 See Other` with `Location: download?d=<address>`, relative to the path of the request it answers (so resolved against that request's URL it is the same route with `?d=`). Never cached. A ticket that is not this person's, spent, older than 60 seconds or for a clip that may no longer be downloaded is a `text/plain` sentence to show as it is (`410`, `403`, `503`), never JSON. Since 3.2.1. |
@@ -494,10 +497,14 @@ Two more things the snapshot says so that no client works them out:
   taken. A client that counted the names in `joined` would be wrong when one of them is somebody
   whose account has gone, who is left out of the names and still holds a place.
 - **A clip card's `expiresAt`** (`GET /clips/cards`): when the clip goes, by the retention in force
-  when the server answered. Matty says "expired" by it, in both directions. The web panel takes it
-  when it is earlier than its own reckoning, but still says "expired" without asking once the clip's
-  age passes `clips.retentionDays`, as it always did: so a clip kept through the grace after the
-  retention is lowered can read expired in a post card there while the server still serves it.
+  when the server answered; from 4.7.0, `0` for a clip kept among the three most upvoted, which
+  does not go by age. Matty says "expired" by it, in both directions, and so does the web panel
+  with the card in hand: past `expiresAt` is expired, and `0` never is. For a reader with no card in
+  hand (not linked, or before the card is asked for), the web panel says "expired" without asking
+  once the clip's age passes `clips.retentionDays`, except while `clips.keepTop` is `true`, when it
+  waits for the server's mark on the post; a card with no `expiresAt` is reckoned by age too. So a
+  clip kept through the grace after the retention is lowered can read expired in such a reader's
+  post card while the server still serves it.
 
 ## Awards and the boards
 
@@ -714,15 +721,15 @@ with a sentence to show as it is:
 | `503 stopping` | The plugin stopped while it got the bundle: "The plugin stopped while it got the bundle. Try again once it is back." Never an empty `200`. |
 | `502 unreachable` | The download or the check failed; the sentence is one of a fixed set and holds no word of the download. |
 
-`GET /admin/update` and `POST /admin/update/check` are the System Console card's
-(`fixtures/admin-update.json`): whether the setting is on (`enabled`), the running version, this
+`GET /admin/update` and `POST /admin/update/check` are the System Console card's, and Matty's
+Admin page reads the status and asks **Check now** too (`fixtures/admin-update.json`): whether the setting is on (`enabled`), the running version, this
 server's `platform` (such as `linux-amd64`, always there), the newest release seen and its page, when it last looked, the last trouble (`trouble` and `troubleAt`, left out from the next look that works or the next bundle handed out), and, while a newer one is
 known, `install` (`{"ready": true}`, or `{"ready": false, "missing": [...]}` with every reason that
 holds, in order: `unsigned`, `asset`, `uploads`) and `inVoice`, how many phones are in voice through
 the plugin on that node (left out when none). `POST /admin/update/check` looks now: `409 conflict`
 while the setting is off, `429 rate_limited` within a minute of the last look anybody asked for
 (`retryAfterMs` is what is left of that minute, at least 1000),
-`503 store` when the store did not answer. Both are for system admins alone, the panel's own.
+`503 store` when the store did not answer. Both are for system admins alone.
 
 ## Push notifications
 

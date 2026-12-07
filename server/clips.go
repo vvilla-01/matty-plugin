@@ -204,10 +204,16 @@ type clipsDoc struct {
 	Clips []clipEntry `json:"clips"`
 
 	// Upvotes kept from clips that expired or that their streamer deleted, by
-	// clipper. A clipper's or an admin's deletion banks nothing.
+	// clipper. A clipper's or an admin's deletion banks nothing, unless the
+	// clip is already past its time (settleIn).
 	Banked map[string]bankedScore `json:"banked,omitempty"`
 
 	Holder *clipHolder `json:"holder,omitempty"`
+
+	// The clips kept past the retention while Keep the 3 most upvoted clips
+	// is on, best first, at most keepTopClips (clips_top.go). A clip here
+	// never expires, whatever the setting says now.
+	Top []topMark `json:"top,omitempty"`
 
 	// People an admin has stopped making clips, by user id.
 	Blocked map[string]clipMark `json:"blocked,omitempty"`
@@ -269,6 +275,10 @@ type clipEntry struct {
 
 	// Every post this clip was shared in, so each can be told when it goes.
 	Shares []string `json:"shares,omitempty"`
+
+	// When it last left the top (clips_top.go), in milliseconds: it is kept
+	// at least a day after that. 0 when it never left, or came back.
+	TopLeft int64 `json:"topLeft,omitempty"`
 }
 
 type bankedScore struct {
@@ -309,6 +319,9 @@ type clipsView struct {
 	Count         int    `json:"count"`
 	Newest        int64  `json:"newest,omitempty"`
 	Version       string `json:"version,omitempty"`
+
+	// True while Keep the 3 most upvoted clips is on; absent otherwise.
+	KeepTop bool `json:"keepTop,omitempty"`
 }
 
 // bestClipperView is the award, which is public like the crowns and medals: a
@@ -370,15 +383,20 @@ type clipView struct {
 	StreamNote string     `json:"streamNote,omitempty"`
 	Tag        *clipTag   `json:"tag,omitempty"`
 	Upvotes    int        `json:"upvotes"`
-	Voted      bool       `json:"voted"`
-	Mine       bool       `json:"mine"`
-	OfMyStream bool       `json:"ofMyStream"`
-	CanVote    bool       `json:"canVote"`
-	CanDelete  bool       `json:"canDelete"`
-	CanReport  bool       `json:"canReport"`
-	CanShare   bool       `json:"canShare"`
-	Reported   bool       `json:"reported"`
-	Reports    *int       `json:"reports,omitempty"`
+
+	// Its rank among the kept clips, 1 to keepTopClips, while Keep the 3
+	// most upvoted clips is on; absent otherwise.
+	Top int `json:"top,omitempty"`
+
+	Voted      bool `json:"voted"`
+	Mine       bool `json:"mine"`
+	OfMyStream bool `json:"ofMyStream"`
+	CanVote    bool `json:"canVote"`
+	CanDelete  bool `json:"canDelete"`
+	CanReport  bool `json:"canReport"`
+	CanShare   bool `json:"canShare"`
+	Reported   bool `json:"reported"`
+	Reports    *int `json:"reports,omitempty"`
 
 	// Whether this reader may download it (3.2.1, clipDownloadRefusal): the
 	// admin's switch, a link, and its streamer's say. Never for somebody let
@@ -397,7 +415,8 @@ type clipCardView struct {
 	CreatedAt int64  `json:"createdAt"`
 
 	// When it goes, by the retention in force now (clipExpiresAt), as the
-	// clip itself says it (clipView.ExpiresAt). A card in a reader's hands
+	// clip itself says it (clipView.ExpiresAt): 0 for a kept clip, which
+	// does not go by age. A card in a reader's hands
 	// can then say "expired" at the right moment without asking again and
 	// without multiplying days itself. In the cards answer only: a shared
 	// post's props, which a locked reader's card is drawn from, do not carry
@@ -412,6 +431,9 @@ type clipCardView struct {
 
 	// displayedUpvotes: voters who count now; the same for everybody.
 	Upvotes int `json:"upvotes"`
+
+	// Its rank among the kept clips, as clipView.Top.
+	Top int `json:"top,omitempty"`
 
 	// This reader has voted, which still shows for a let-in reader's vote
 	// from when they were linked.
@@ -976,12 +998,14 @@ func (p *Plugin) clipsDocument(now time.Time) (*clipsDoc, error) {
 }
 
 // clipsWrite is what one attempt at a write knows besides the document: the
-// moment, in milliseconds; how long clips are kept as of then; and who in the
-// document counts, as the eligibility cache had it when the attempt began.
+// moment, in milliseconds; when each clip goes as of then; whether Keep the 3
+// most upvoted clips is on; and who in the document counts, as the
+// eligibility cache had it when the attempt began.
 type clipsWrite struct {
-	now    int64
-	kept   retentionRecord
-	counts clipVerdicts
+	now     int64
+	kept    clipClock
+	keepTop bool
+	counts  clipVerdicts
 
 	// unseen is set by a mutation whose change no panel shows — the posts a
 	// clip was shared in — so that writing it pushes nothing to anybody.
@@ -1026,7 +1050,9 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 	}
 
 	nowMS := now.UnixMilli()
-	keepDays := p.getConfiguration().clipRetentionDays()
+	cfg := p.getConfiguration()
+	keepDays := cfg.clipRetentionDays()
+	keepTop := cfg.KeepTopClips
 	asked := map[string]bool{}
 	wanted := append(clipPeopleOf(s.cached()), people...)
 
@@ -1037,12 +1063,12 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 		}
 
 		var result *clipsDoc
-		var wrote, unseen bool
+		var wrote, unseen, topMoved bool
 		var moved *holderMove
 		var missing []string
 
 		err := p.casUpdate(kvClips, func(raw []byte) ([]byte, error) {
-			result, wrote, unseen, moved, missing = nil, false, false, nil, nil
+			result, wrote, unseen, topMoved, moved, missing = nil, false, false, false, nil, nil
 
 			doc, err := decodeClipsDoc(raw)
 			if err != nil {
@@ -1050,9 +1076,10 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 			}
 
 			write := &clipsWrite{
-				now:    nowMS,
-				kept:   effectiveRetention(doc.Retention, keepDays, nowMS),
-				counts: s.verdictsFor(clipPeopleOf(doc), doc.Blocked),
+				now:     nowMS,
+				kept:    clipClockOf(doc, keepDays, nowMS),
+				keepTop: keepTop,
+				counts:  s.verdictsFor(clipPeopleOf(doc), doc.Blocked),
 			}
 
 			changed, err := mutate(doc, write)
@@ -1073,8 +1100,10 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 				}
 			}
 
-			moved = recomputeHolder(doc, s.verdictsFor(everyone, doc.Blocked), nowMS)
-			if !changed && moved == nil {
+			verdicts := s.verdictsFor(everyone, doc.Blocked)
+			topMoved = recomputeTop(doc, keepTop, verdicts, write.kept.rec, nowMS)
+			moved = recomputeHolder(doc, verdicts, nowMS)
+			if !changed && moved == nil && !topMoved {
 				result = doc
 
 				return nil, nil
@@ -1127,8 +1156,8 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 		// Every write ends here, so every write reaches the panels, from
 		// this node's copy and never by asking Broadcast Box: see
 		// republishClips. All but one that changed nothing a panel shows,
-		// unless Best Clipper moved with it.
-		if wrote && (!unseen || moved != nil) {
+		// unless Best Clipper or the kept clips moved with it.
+		if wrote && (!unseen || moved != nil || topMoved) {
 			p.republishClips()
 		}
 
@@ -1136,9 +1165,10 @@ func (p *Plugin) clipsCAS(now time.Time, mutate clipsMutation, people ...string)
 	}
 }
 
-// recomputeBestClipper writes the holder again if it should change and
-// nothing else does: on activation, after a sweep, after a block or a score
-// reset, and after somebody's link changes.
+// recomputeBestClipper writes the holder and the kept clips again if they
+// should change and nothing else does: on activation, after a sweep, after a
+// block or a score reset, after somebody's link changes, and after Keep the 3
+// most upvoted clips is saved changed.
 func (p *Plugin) recomputeBestClipper(now time.Time) error {
 	_, err := p.clipsCAS(now, func(*clipsDoc, *clipsWrite) (bool, error) {
 		return false, nil
@@ -1265,9 +1295,9 @@ func overlapShare(start1, length1, start2, length2 int64) float64 {
 // vote sets one person's vote on a clip to what they asked for. It is the
 // state they want, never a toggle, so a retried request lands where the first
 // would have; asking for what is already so changes nothing.
-func (doc *clipsDoc) vote(clipID, voterID string, up bool, kept retentionRecord, now int64) (bool, error) {
+func (doc *clipsDoc) vote(clipID, voterID string, up bool, kept clipClock, now int64) (bool, error) {
 	entry := doc.clip(clipID)
-	if entry == nil || now >= clipExpiresAt(entry.CreatedAt, kept) {
+	if entry == nil || now >= clipExpiresAt(entry, kept) {
 		return false, refuseClip(http.StatusGone, clipErrClipGone)
 	}
 	if entry.ClipperID == voterID {
@@ -1503,15 +1533,16 @@ type clipsSettlement struct {
 // upvotes of those that ran their course or that their streamer took down.
 // Ids not here are skipped, so settling twice is settling once.
 //
-// A clip already past its time is settled as expired whatever was asked:
-// a clipper's delete racing the sweep must not void votes that expiry would
-// have kept.
+// A clip already past its time is settled as expired whatever was asked: a
+// delete racing the sweep must not void votes that expiry would have kept. A
+// clip the top keeps, or one still in its day after leaving the top, has not
+// reached its time, so its clipper's or an admin's delete voids its votes.
 //
 // A clip that banks, and that somebody voted for who has never been looked
 // up, is left where it is. Banking freezes the count for good, and counting
 // such a vote out would lose it for good; the sweep comes back to it, and a
 // streamer deleting it is told to try again.
-func settleIn(doc *clipsDoc, reasons map[string]string, kept retentionRecord, now int64, counts clipVerdicts) ([]settledClip, []string) {
+func settleIn(doc *clipsDoc, reasons map[string]string, kept clipClock, now int64, counts clipVerdicts) ([]settledClip, []string) {
 	var settled []settledClip
 	var deferred []string
 
@@ -1524,7 +1555,7 @@ func settleIn(doc *clipsDoc, reasons map[string]string, kept retentionRecord, no
 			continue
 		}
 
-		if now >= clipExpiresAt(entry.CreatedAt, kept) {
+		if now >= clipExpiresAt(&entry, kept) {
 			reason = clipGoneExpired
 		}
 
@@ -1603,20 +1634,26 @@ func (p *Plugin) settleClips(reasons map[string]string, now time.Time) (clipsSet
 }
 
 // expireClips is the sweep's write: it stores how long clips are kept as of
-// now, if that has moved, and settles every clip past it as expired, all in
-// one write.
+// now, if that has moved, works out the kept clips again, and only then
+// settles every clip past its time as expired, all in one write. So a clip the
+// setting turned off has just let go of gets its day first.
 func (p *Plugin) expireClips(now time.Time) (clipsSettlement, error) {
 	var outcome clipsSettlement
 
 	_, err := p.clipsCAS(now, func(doc *clipsDoc, write *clipsWrite) (bool, error) {
 		outcome = clipsSettlement{}
 
-		changed := write.kept != doc.Retention
-		doc.Retention = write.kept
+		changed := write.kept.rec != doc.Retention
+		doc.Retention = write.kept.rec
+
+		if recomputeTop(doc, write.keepTop, write.counts, write.kept.rec, write.now) {
+			changed = true
+		}
+		write.kept.top = topRanks(doc)
 
 		reasons := map[string]string{}
 		for i := range doc.Clips {
-			if write.now >= clipExpiresAt(doc.Clips[i].CreatedAt, write.kept) {
+			if write.now >= clipExpiresAt(&doc.Clips[i], write.kept) {
 				reasons[doc.Clips[i].ID] = clipGoneExpired
 			}
 		}
@@ -1700,10 +1737,11 @@ func effectiveRetention(rec retentionRecord, cfgDays int, now int64) retentionRe
 	return retentionRecord{Days: cfgDays, PrevDays: prev, ChangedAt: changedAt}
 }
 
-// clipExpiresAt is when a clip published at createdAt goes. A clip published
+// clipRetentionExpiresAt is when a clip published at createdAt goes by the
+// retention alone (clipExpiresAt adds the kept clips). A clip published
 // before the setting was lowered keeps the old setting's time, but never past
 // the end of the grace.
-func clipExpiresAt(createdAt int64, rec retentionRecord) int64 {
+func clipRetentionExpiresAt(createdAt int64, rec retentionRecord) int64 {
 	expires := createdAt + int64(rec.Days)*dayMs
 	if rec.ChangedAt > 0 && rec.PrevDays > rec.Days && createdAt < rec.ChangedAt {
 		expires = max(expires, min(createdAt+int64(rec.PrevDays)*dayMs, rec.ChangedAt+retentionGraceMs))
@@ -1736,7 +1774,7 @@ type clipNamer func(userID string) clipPerson
 
 // clipViewOf is one clip as a reader sees it, linked or let in to watch.
 // counts is who counts now, for the upvotes shown.
-func clipViewOf(entry *clipEntry, viewer clipViewer, kept retentionRecord, counts func(string) bool, names clipNamer) clipView {
+func clipViewOf(entry *clipEntry, viewer clipViewer, kept clipClock, counts func(string) bool, names clipNamer) clipView {
 	mine := entry.ClipperID == viewer.UserID
 	ofMyStream := entry.StreamTag != "" && entry.StreamTag == viewer.Tag
 	_, voted := entry.Voters[viewer.UserID]
@@ -1746,7 +1784,7 @@ func clipViewOf(entry *clipEntry, viewer clipViewer, kept retentionRecord, count
 		ID:         entry.ID,
 		Title:      entry.Title,
 		CreatedAt:  entry.CreatedAt,
-		ExpiresAt:  clipExpiresAt(entry.CreatedAt, kept),
+		ExpiresAt:  shownExpiresAt(entry, kept),
 		StartAt:    entry.StartAt,
 		DurationMs: entry.DurationMs,
 		LeadMs:     entry.LeadMs,
@@ -1829,7 +1867,7 @@ func clipStreamerOf(entry *clipEntry, names clipNamer) clipPerson {
 // The clip it points at is the holder's most upvoted one still here, the
 // newest of those on a tie, and only by id: a linked reader can look it up,
 // and one who is not gets nothing from an id.
-func bestClipperViewOf(doc *clipsDoc, shown bool, kept retentionRecord, now int64, counts func(string) bool, names clipNamer) *bestClipperView {
+func bestClipperViewOf(doc *clipsDoc, shown bool, kept clipClock, now int64, counts func(string) bool, names clipNamer) *bestClipperView {
 	if !shown || doc == nil || doc.Holder == nil || doc.Holder.UserID == "" {
 		return nil
 	}
@@ -1851,7 +1889,7 @@ func bestClipperViewOf(doc *clipsDoc, shown bool, kept retentionRecord, now int6
 	bestUp := 0
 	for i := range doc.Clips {
 		entry := &doc.Clips[i]
-		if entry.ClipperID != holder || now >= clipExpiresAt(entry.CreatedAt, kept) {
+		if entry.ClipperID != holder || now >= clipExpiresAt(entry, kept) {
 			continue
 		}
 
@@ -1894,12 +1932,13 @@ func clipsViewOf(doc *clipsDoc, cfg *configuration, enabled bool, now int64, cou
 		Enabled:       enabled,
 		LengthSeconds: cfg.clipLengthSeconds(),
 		RetentionDays: cfg.clipRetentionDays(),
+		KeepTop:       cfg.KeepTopClips,
 	}
 	if doc == nil {
 		return view
 	}
 
-	kept := effectiveRetention(doc.Retention, cfg.clipRetentionDays(), now)
+	kept := clipClockOf(doc, cfg.clipRetentionDays(), now)
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(clipsVersionDomain))
 
@@ -1919,20 +1958,28 @@ func clipsViewOf(doc *clipsDoc, cfg *configuration, enabled bool, now int64, cou
 	// once the grace is over. Until then the grace is counted from now, which
 	// moves on every poll, so the version takes the expiry without it: the
 	// change moves the version once, and the sweep storing it once more.
+	//
+	// A kept clip's expiry is 0, as readers are told it. While Keep the 3
+	// most upvoted clips is on, each kept clip's rank is a line of its own,
+	// so a change of ranking moves the version too; off, no rank goes into
+	// it.
 	steady := kept
-	if steady != doc.Retention {
-		steady.ChangedAt = 0
+	if steady.rec != doc.Retention {
+		steady.rec.ChangedAt = 0
 	}
 
 	for i := range doc.Clips {
 		entry := &doc.Clips[i]
-		if now >= clipExpiresAt(entry.CreatedAt, kept) {
+		if now >= clipExpiresAt(entry, kept) {
 			continue
 		}
 
 		view.Count++
 		view.Newest = max(view.Newest, entry.CreatedAt)
-		fmt.Fprintf(mac, "%s|%s|%d|%s|%d\n", entry.ID, entry.Title, displayedUpvotes(entry, counts), entry.Thumb, clipExpiresAt(entry.CreatedAt, steady))
+		fmt.Fprintf(mac, "%s|%s|%d|%s|%d\n", entry.ID, entry.Title, displayedUpvotes(entry, counts), entry.Thumb, shownExpiresAt(entry, steady))
+		if rank := kept.rank(entry.ID); cfg.KeepTopClips && rank > 0 {
+			fmt.Fprintf(mac, "%s|top|%d\n", entry.ID, rank)
+		}
 		if downloads && clipDownloadRefusal(true, true, entry, doc) != "" {
 			fmt.Fprintf(mac, "%s|no downloads\n", entry.ID)
 		}
@@ -1971,7 +2018,7 @@ func (p *Plugin) addClips(current *snapshot, cfg *configuration, now time.Time) 
 	var best *bestClipperView
 	if doc != nil {
 		counts = s.verdictsFor(clipPeopleOf(doc), doc.Blocked).eligible
-		kept := effectiveRetention(doc.Retention, cfg.clipRetentionDays(), nowMS)
+		kept := clipClockOf(doc, cfg.clipRetentionDays(), nowMS)
 		best = bestClipperViewOf(doc, cfg.EnableClips, kept, nowMS, counts, p.clipNames(now, false))
 	}
 

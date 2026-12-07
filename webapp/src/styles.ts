@@ -7879,6 +7879,15 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
     font-size: 12px;
 }
 
+/* "The 3 most upvoted clips are kept.", on a line of its own under the
+   summary and the order. */
+.vntv-clips-topnote {
+    flex: 1 0 100%;
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+}
+
 /* The order and the Yours filter, as one item of the line: when the line is
    too narrow for the summary and both, the two go under it together rather
    than Yours dropping on its own. */
@@ -8128,6 +8137,29 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
     left: 6px;
     background: rgba(0, 0, 0, 0.72);
     color: #f2c94c;
+}
+
+/* A kept clip's rank, where the tag saying when it goes would be (a kept
+   clip has none): a gold trophy and "Top 1" on the dark of the other tags. */
+.vntv-clipcard-top {
+    position: absolute;
+    z-index: 1;
+    bottom: 6px;
+    left: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #f2c94c;
+    font-family: var(--vntv-display);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 17px;
+    text-transform: uppercase;
+    white-space: nowrap;
 }
 
 /* NEW is a filled tag in the accent, as WATCHING is on a Live now
@@ -10889,6 +10921,25 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     font-weight: 600;
     line-height: 16px;
     font-variant-numeric: tabular-nums;
+}
+
+/* A kept clip's rank on a shared clip's picture, at the corner across from
+   its length, as the list's card has it. */
+.vntv-postclip-top {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #f2c94c;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
 }
 
 /* At least 170px beside the picture, or the words go under it: so a card

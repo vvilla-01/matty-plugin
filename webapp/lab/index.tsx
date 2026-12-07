@@ -99,6 +99,9 @@ import {
     victorSimulcast,
     hasLongClipTitle,
     hasLongName,
+    keepOldTopClip,
+    OLD_TOP_CLIP_ID,
+    setKeepTopClips,
     hytaleNowPlaying,
     labAccessOf,
     labStreamerOf,
@@ -1985,6 +1988,27 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                         })}
                     >{String(count)}</button>
                 ))}
+            </Row>
+
+            <Row label='Top clips'>
+                {([false, true] as const).map((on) => (
+                    <button
+                        key={String(on)}
+                        type='button'
+                        className='lab-chip'
+                        aria-pressed={world.keepTopClips === on}
+                        title={on ? 'Keep the 3 most upvoted clips on: they carry Top 1 to Top 3 and are not deleted when the retention runs out, and the list says so under its order' :
+                            'Keep the 3 most upvoted clips off, as it ships: a clip that was kept goes a day later, or at its usual time if that is later'}
+                        onClick={() => setKeepTopClips(on)}
+                    >{on ? 'on' : 'off'}</button>
+                ))}
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.clipTop.includes(OLD_TOP_CLIP_ID)}
+                    title='The setting on, with a clip forty days old kept among the three: past the retention, it stays while it is in the top 3'
+                    onClick={keepOldTopClip}
+                >{'kept past the retention'}</button>
             </Row>
 
             <Row label='Layout'>

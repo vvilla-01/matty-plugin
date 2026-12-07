@@ -20,6 +20,7 @@ import {
     adminPersonLine,
     adminSummary,
     heldTailLine,
+    oldestGoesAt,
     recorderLine,
     retentionLine,
 } from '../clipLogic';
@@ -219,7 +220,7 @@ export const AdminClips: React.FC<Props> = ({id, label, disabled}) => {
 
     const waiting = busy !== '';
     const blockedIds = new Set(view.blocked.map((person) => person.userId));
-    const oldest = clips.reduce((soonest, clip) => (soonest === 0 || clip.expiresAt < soonest ? clip.expiresAt : soonest), 0);
+    const oldest = oldestGoesAt(clips);
     const best = view.bestClipper;
     const people = view.people.slice().sort((a, b) => (b.bytes - a.bytes) || (b.upvotes - a.upvotes));
 

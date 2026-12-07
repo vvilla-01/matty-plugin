@@ -11,10 +11,12 @@ first. It is one setting, **System Console > Plugins > Matty > Updates > Look fo
 - **Off**, the default. Nothing is asked of GitHub about Matty Plugin's releases, nobody is told
   anything, no daily job runs, and no bundle is handed out. A server that has never had this set is off.
 - **On.** The server looks once a day, once when the setting is switched on, and whenever an admin
-  presses **Check now** on the card under it. When the newest release is newer than the one running,
+  presses **Check now** on the card under it or on Matty's Admin page. When the newest release is newer than the one running,
   system admins see "Matty Plugin 4.6.0 is out." among the panel's alerts, with a link to its page;
   Matty 0.1.32 and later say "Matty Plugin 4.6.0 is available" on the Plugins screen of a system
-  admin; the card says so; and the plugin's bot sends each system admin one direct message about it.
+  admin; Matty 0.1.37 and later show the running version, the newest release and **Install** on the
+  Matty Plugin card of the Admin page, with **Check now**; the card says so; and the plugin's bot
+  sends each system admin one direct message about it.
 
 Installing is always a system admin's own press of **Install**, on the card or in Matty. The plugin
 never installs anything: Mattermost cannot replace a plugin at that plugin's own request, so the
@@ -87,8 +89,9 @@ and, when phones are in voice through Matty, how many, since a restart drops the
    Mattermost puts the new version in place of the running one and starts it.
 4. **"Matty Plugin 4.6.0 is installed. Reload this page to see its panel."**
 
-In Matty the same happens from the Plugins screen: the app gets the checked bundle from this server
-and uploads it to this server, and nothing goes anywhere else.
+In Matty the same happens from the Plugins screen and from the Matty Plugin card of the Admin page:
+the app gets the checked bundle from this server and uploads it to this server, and nothing goes
+anywhere else.
 
 A bundle is asked for at most once a minute for the whole server, and prepared one at a time on
 each node: asked again within the minute, the server says "A bundle was asked for less than a

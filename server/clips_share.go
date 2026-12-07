@@ -330,7 +330,7 @@ func (p *Plugin) sharedClipCard(key shareKey, now time.Time) (clipCardView, []st
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	entry := doc.liveClip(key.clipID, kept, nowMS)
 	if entry == nil {
 		return clipCardView{}, nil, refuseClip(http.StatusGone, clipErrClipGone)

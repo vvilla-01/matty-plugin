@@ -145,7 +145,7 @@ func (p *Plugin) downloadable(clipID string, now time.Time) (*clipEntry, string,
 	}
 
 	nowMS := now.UnixMilli()
-	kept := effectiveRetention(doc.Retention, p.getConfiguration().clipRetentionDays(), nowMS)
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	entry := doc.liveClip(clipID, kept, nowMS)
 	if entry == nil {
 		return nil, "", clipErrClipGone, nil
