@@ -5,6 +5,7 @@ go 1.27.1
 toolchain go1.27.5
 
 require (
+	github.com/Eyevinn/hi264 v0.12.3
 	github.com/bluenviron/mediacommon/v2 v2.9.5
 	github.com/golang/protobuf v1.5.4
 	github.com/lib/pq v1.12.3
@@ -25,6 +26,7 @@ require (
 )
 
 require (
+	github.com/Eyevinn/mp4ff v0.62.0 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/abema/go-mp4 v1.7.3 // indirect
 	github.com/beevik/etree v1.7.1 // indirect
