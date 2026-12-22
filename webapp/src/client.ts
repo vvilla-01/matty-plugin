@@ -1620,6 +1620,15 @@ export const uploadDraftThumb = async (id: string, jpeg: Blob): Promise<void> =>
     });
 };
 
+// A picture for a clip that was published without one, the same way.
+export const uploadClipPicture = async (id: string, jpeg: Blob): Promise<void> => {
+    await requestClip<{ok: boolean}>(`/api/v1/clips/picture?${clipQuery('id', id)}`, {
+        method: 'PUT',
+        headers: {...baseHeaders(), 'Content-Type': 'image/jpeg'},
+        body: jpeg,
+    });
+};
+
 // The clip id is the draft's, so a publish whose answer was lost can be looked
 // for with fetchClip(draftId).
 export const publishDraft = (id: string, body: {title: string; inMs: number; outMs: number}): Promise<Clip> =>

@@ -2685,6 +2685,10 @@ export const checkDraftVideo = (id: string): Promise<void> => clipCall(linkGate,
     return undefined;
 });
 
+// Every clip in the lab that has no picture is meant to have none, so none of
+// them asks for one (wantsPicture), and this is never called.
+export const uploadClipPicture = (_id: string, _jpeg: Blob): Promise<void> => clipCall(linkGate, () => undefined);
+
 // The server checks the bytes as it checks a preview still; the lab checks
 // what it can: a JPEG, of no more than 200 KB.
 export const uploadDraftThumb = (id: string, jpeg: Blob): Promise<void> => clipCall(linkGate, () => {

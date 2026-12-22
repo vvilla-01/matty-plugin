@@ -47,6 +47,7 @@ var panelClipCalls = []clipCall{
 	{method: http.MethodGet, target: "/api/v1/clips/video?id=" + someClipID, header: map[string]string{"Range": "bytes=0-99"}},
 	{method: http.MethodHead, target: "/api/v1/clips/video?id=" + someClipID},
 	{method: http.MethodGet, target: "/api/v1/clips/thumb?id=" + someClipID + "&v=a1b2c3d4", header: map[string]string{"If-None-Match": `"a1b2c3d4"`}},
+	{method: http.MethodPut, target: "/api/v1/clips/picture?id=" + someClipID, body: "\xff\xd8\xff\xe0not really a picture", header: map[string]string{"Content-Type": "image/jpeg"}},
 	{method: http.MethodPost, target: "/api/v1/clips/vote?id=" + someClipID, body: `{"up":true}`},
 	{method: http.MethodPost, target: "/api/v1/clips/vote?id=../../x", body: `{"up":`},
 	{method: http.MethodPost, target: "/api/v1/clips/report?id=" + someClipID},

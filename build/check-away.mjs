@@ -1852,16 +1852,15 @@ check('editor: play starts in the selection, and stays in it', () => {
     assert.deepEqual(clips.playbackStep(12000, trim, false), {action: 'jump', toMs: 20000}, 'the start moved past the playhead');
 });
 
-check('editor: the picture is taken half a second in, fitted whole into 480 × 270', () => {
-    assert.equal(clips.thumbnailAt({inMs: 20000, outMs: 65000, durationMs: 120000}), 20.5);
-    assert.equal(clips.thumbnailAt({inMs: 1000, outMs: 1600, durationMs: 120000}), 1.3, 'halfway through a selection shorter than a second');
-    assert.equal(clips.thumbnailAt({inMs: 0, outMs: 120000, durationMs: 120000}), 0.5);
+check('editor: the picture is taken half a second in, or further on, and fills its box', () => {
+    assert.deepEqual(clips.pictureTimes(20000, 65000), [20.5, 31.25, 42.5, 53.75]);
+    assert.deepEqual(clips.pictureTimes(1000, 1600), [1.3, 1.45], 'halfway through a selection shorter than a second');
+    assert.deepEqual(clips.pictureTimes(0, 0), [0]);
 
-    assert.deepEqual(clips.containFit(1280, 720, 480, 270), {x: 0, y: 0, width: 480, height: 270});
-    assert.deepEqual(clips.containFit(256, 144, 480, 270), {x: 0, y: 0, width: 480, height: 270});
-    assert.deepEqual(clips.containFit(1080, 1920, 480, 270), {x: 164, y: 0, width: 152, height: 270}, 'a portrait stream, pillarboxed');
-    assert.deepEqual(clips.containFit(2560, 1080, 480, 270), {x: 0, y: 34, width: 480, height: 203}, 'an ultrawide one, letterboxed');
-    assert.deepEqual(clips.containFit(0, 0, 480, 270), {x: 0, y: 0, width: 480, height: 270}, 'no size known: the whole box');
+    assert.deepEqual(clips.coverCrop(1280, 720, 640, 360), {x: 0, y: 0, width: 1280, height: 720});
+    assert.deepEqual(clips.coverCrop(2560, 1080, 640, 360), {x: 320, y: 0, width: 1920, height: 1080}, 'an ultrawide stream, its sides off');
+    assert.deepEqual(clips.coverCrop(1080, 1920, 640, 360), {x: 0, y: 656, width: 1080, height: 608}, 'a portrait one, its middle');
+    assert.deepEqual(clips.coverCrop(0, 0, 640, 360), {x: 0, y: 0, width: 0, height: 0}, 'no size known');
 });
 
 check('editor: what it says while it cuts, when it is ready and while it publishes', () => {
@@ -2967,8 +2966,10 @@ const clipStore = await (async () => {
             const unused = async () => { throw new Error('not in this check'); };
             export const checkDraftVideo = unused, createDraft = unused, deleteClip = unused, deleteDraft = unused,
                 fetchClips = unused, fetchDrafts = unused, publishDraft = unused, reportClip = unused,
-                setClipDownloads = unused, setClipsAllowed = unused, shareClip = unused, uploadDraftThumb = unused, wipeRecording = unused;
+                setClipDownloads = unused, setClipsAllowed = unused, shareClip = unused, uploadClipPicture = unused, uploadDraftThumb = unused, wipeRecording = unused;
+            export const clipVideoURL = (id) => id;
         `,
+        './clipPicture': 'export const takeClipPicture = async () => null;',
         './identity': 'export const accessNow = () => \'linked\'; export const getIdentity = () => ({userId: \'u-v\'}); export const refreshIdentity = async () => null;',
         './lockLogic': transpiled('lockLogic.ts'),
         './lockPending': 'export const getPending = () => null; export const onPendingChange = () => () => {}; export const openLock = () => {};',
