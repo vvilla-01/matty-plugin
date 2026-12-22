@@ -113,6 +113,7 @@ console.log('check-voice: the In voice row by channel, its order, its marks and 
     assert.deepEqual(texts(fixture), [
         ['plain', 'Phones reach this server on UDP port 8445, at 203.0.113.7.'],
         ['quiet', 'The voice server is connected.'],
+        ['plain', 'The voice server’s certificate passed the check for mumble.example.com. It ends on 2 March 2027. You can now choose to refuse a server that fails.'],
         ['plain', '1 person is talking from Matty through this server now.'],
         ['quiet', 'Matty opens at most 8 connections to the voice server in any two minutes, below the autoban of a Mumble server as it comes.'],
         ['quiet', 'The voice server last turned somebody away an hour ago: The voice server did not let you into that channel.'],
@@ -134,6 +135,17 @@ console.log('check-voice: the In voice row by channel, its order, its marks and 
     ]);
     assert.deepEqual(texts({...base, open: false, addresses: []})[0], ['quiet', 'The voice port 8445 is not open yet. Refresh in a moment.']);
     assert.deepEqual(texts({...base, on: false}), [['plain', 'Talking from Matty is off: the app shows who is in voice, and nobody can join a channel from it.']]);
+
+    // The voice server's certificate, whether talk is on or not: passed or
+    // not, refused or not, and nothing before the server was reached.
+    const failed = {name: '192.168.1.20', passed: false, problem: 'it is for mumble.example.com, not for 192.168.1.20', refuse: false};
+    const failedText = 'The voice server’s certificate did not pass the check for 192.168.1.20: it is for mumble.example.com, not for 192.168.1.20.';
+    assert.deepEqual(texts({...base, certificate: failed})[2],
+        ['error', `${failedText} Voice works all the same, because a server that fails is not refused.`]);
+    assert.deepEqual(texts({...base, connected: false, certificate: {...failed, refuse: true}})[2],
+        ['error', `${failedText} Matty refuses it, so voice is off.`]);
+    assert.deepEqual(texts({...base, on: false, certificate: {name: 'mumble.example.com', passed: true, refuse: true}})[1],
+        ['plain', 'The voice server’s certificate passed the check for mumble.example.com. A server that fails is refused.']);
 
     // Voice over TCP, right after the UDP port: open, not working with the
     // server's words, not open yet; nothing while it is off, and nothing

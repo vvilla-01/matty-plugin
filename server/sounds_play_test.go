@@ -353,7 +353,14 @@ func selfSignedTLS(t *testing.T) *tls.Config {
 func newFakeMumble(t *testing.T, users ...*MumbleProto.UserState) *fakeMumble {
 	t.Helper()
 
-	listener, err := tls.Listen("tcp", "127.0.0.1:0", selfSignedTLS(t))
+	return newFakeMumbleTLS(t, selfSignedTLS(t), users...)
+}
+
+// newFakeMumbleTLS is newFakeMumble with a certificate of the test's own.
+func newFakeMumbleTLS(t *testing.T, config *tls.Config, users ...*MumbleProto.UserState) *fakeMumble {
+	t.Helper()
+
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", config)
 	require.NoError(t, err)
 
 	f := &fakeMumble{t: t, listener: listener}

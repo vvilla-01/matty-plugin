@@ -293,7 +293,10 @@ export const fetchAdminPush = (): Promise<AdminPush> => requestJSON<AdminPush>('
 // noBudget, whether the plugin's own limit of connections to the voice
 // server is lifted; tcp, whether Also take voice over TCP is on, with
 // tcpOpen, whether phones are given the TCP port of the same number, and
-// tcpProblem, the server's sentence for why not; refused and refusedAt (ms), the voice server's last
+// tcpProblem, the server's sentence for why not; certificate, once the voice
+// server has been reached, the name its certificate was checked for, whether
+// it passed or the server's words for why not, whether one that fails is
+// refused, and when it ends (ms); refused and refusedAt (ms), the voice server's last
 // refusal of somebody joining from Matty; unmatched, the lines of Channels
 // to show that name no channel, and several, the ones that name more than
 // one with the paths of the first five channels each names and how many
@@ -310,6 +313,7 @@ export type AdminVoice = {
     problem?: string;
     talking: number;
     noBudget: boolean;
+    certificate?: {name: string; passed: boolean; problem?: string; refuse: boolean; until?: number};
     tcp?: boolean;
     tcpOpen?: boolean;
     tcpProblem?: string;

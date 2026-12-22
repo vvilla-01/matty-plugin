@@ -40,6 +40,13 @@ type configuration struct {
 	MumbleServer        string
 	MumbleUsername      string
 	MumblePassword      string
+
+	// What the voice server's certificate not passing its check means,
+	// "report" or "refuse", and the name it must be for, blank for
+	// MumbleServer's host (voice_certificate.go).
+	MumbleCertificate     string
+	MumbleCertificateName string
+
 	VoiceHiddenNames    string
 	VoiceNameMap        string
 	VoiceMatchUsernames bool
@@ -368,7 +375,9 @@ func sameMumbleConnection(a, b *configuration) bool {
 	return a.needsMumble() == b.needsMumble() &&
 		a.MumbleServer == b.MumbleServer &&
 		a.MumbleUsername == b.MumbleUsername &&
-		a.MumblePassword == b.MumblePassword
+		a.MumblePassword == b.MumblePassword &&
+		a.MumbleCertificate == b.MumbleCertificate &&
+		a.MumbleCertificateName == b.MumbleCertificateName
 }
 
 // sameVoiceRoster reports whether two configurations, on the same connection,
@@ -844,6 +853,10 @@ func (c *configuration) normalize() {
 	// that would take the username and display name down with it.
 	c.BotDescription = cutRunes(strings.TrimSpace(c.BotDescription), maxBotDescription)
 	c.MumbleServer = strings.TrimSpace(c.MumbleServer)
+	if c.MumbleCertificate != mumbleCertificateRefuse {
+		c.MumbleCertificate = mumbleCertificateReport
+	}
+	c.MumbleCertificateName = strings.TrimSuffix(strings.TrimSpace(c.MumbleCertificateName), ".")
 	c.MumbleUsername = strings.TrimSpace(c.MumbleUsername)
 	if c.MumbleUsername == "" {
 		c.MumbleUsername = defaultMumbleUsername

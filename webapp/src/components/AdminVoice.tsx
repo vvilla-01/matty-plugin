@@ -11,7 +11,7 @@ import type {AdminCardProps} from './adminParts';
 // System Console > Plugins > Matty > Mumble > Talking from Matty, the
 // VoiceTalkStatus setting (GET /api/v1/admin/voice): whether the voice port
 // is open and the addresses phones are given, or why not; whether the voice
-// server is connected; how many people talk from Matty through this server
+// server is connected, and whether its certificate passed; how many people talk from Matty through this server
 // now; the voice server's last refusal of one of them; and the lines of
 // Channels to show that name no channel or more than one. Never who.
 //

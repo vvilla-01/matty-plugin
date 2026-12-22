@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net"
 	"slices"
@@ -410,16 +409,9 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 		},
 	})
 
-	// Mumble servers use a self-signed certificate as a matter of course — the
-	// desktop client trusts them on first use and remembers the fingerprint.
-	// There is no certificate authority to check one against, so verification
-	// is off. What that costs is bounded and worth stating: on a network where
-	// somebody can already intercept traffic, they could impersonate the voice
-	// server and collect the server password set below. Nothing else crosses
-	// this connection — no Mattermost credential and no stream key — but,
-	// with the soundboard on, the sounds people play, which are theirs to
-	// hear anyway.
-	tlsConfig := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // see above
+	// The certificate is checked in the handshake, before gumble sends the
+	// password (voice_certificate.go).
+	tlsConfig := p.voiceCertificateCheckOf(cfg).tlsConfig()
 
 	// Dialled on its own goroutine so that deactivating the plugin, or saving
 	// a setting, does not wait out a ten-second connect to a machine that is

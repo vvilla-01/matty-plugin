@@ -882,6 +882,31 @@
                         "secret": true
                     },
                     {
+                        "key": "MumbleCertificate",
+                        "display_name": "Check the Mumble server's certificate",
+                        "type": "dropdown",
+                        "default": "report",
+                        "options": [
+                            {
+                                "display_name": "Check, and show the result",
+                                "value": "report"
+                            },
+                            {
+                                "display_name": "Check, and refuse a server that fails",
+                                "value": "refuse"
+                            }
+                        ],
+                        "help_text": "Whether the Mumble server is the one you named and not somebody in between, checked as a browser checks a website: its certificate must be in date, from an authority this server trusts, such as Let's Encrypt, and for the name below. The **Talking from Matty** card below shows the result. Refusing keeps the server password and people's voices from a server that fails, and leaves voice off while it does, so choose it once the card says the certificate passes. A certificate the Mumble server signed itself never passes. Behind a proxy that passes the connection through, such as a Stream in Nginx Proxy Manager, it is the Mumble server's own certificate that counts, not the proxy's. Changing this connects to Mumble again, and drops anybody talking from Matty for a moment."
+                    },
+                    {
+                        "key": "MumbleCertificateName",
+                        "display_name": "Name on the certificate",
+                        "type": "text",
+                        "help_text": "The host name the Mumble server's certificate is for. Blank: the host under **Mumble server**. Fill it in when that is an address on your own network, or another name than the certificate's.",
+                        "placeholder": "mumble.example.com",
+                        "default": ""
+                    },
+                    {
                         "key": "VoiceHiddenNames",
                         "display_name": "Names to leave out",
                         "type": "text",

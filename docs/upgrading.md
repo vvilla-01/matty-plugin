@@ -2,6 +2,18 @@
 
 # Upgrading
 
+## Upgrading to 4.10.0
+
+4.10.0 checks the Mumble server's certificate. Nothing is refused until an admin says so, so voice
+goes on as it did.
+
+- **Check the Mumble server's certificate** (**Mumble**, **Check, and show the result**) and **Name on
+  the certificate** (blank: the host under **Mumble server**). Once the **Talking from Matty** card
+  says the certificate passed, choose **Check, and refuse a server that fails**. See
+  [The Mumble server's certificate](voice.md#the-mumble-servers-certificate).
+- **No contract change.** `certificate` in `GET /admin/voice` is an addition to revision 4.
+- **Going back to 4.9.0** takes any certificate again.
+
 ## Upgrading to 4.9.0
 
 4.9.0 lets the app check take Matty Plasma, the Linux desktop app. Every new setting is off until an

@@ -122,8 +122,36 @@ export function voiceTCPLine(view: AdminVoice): VoiceAdminLine | null {
     return {text: `The TCP port ${view.port} is not open yet. Refresh in a moment.`, tone: 'quiet'};
 }
 
+// A day as the server's own words write one, "2 January 2027", in UTC.
+function certificateDay(at: number): string {
+    return new Date(at).toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
+}
+
+// The card's line for the voice server's certificate, as the last
+// connection found it: that it passed, and what to do next while one that
+// fails is not refused; or why it did not, and what that means. null until
+// the voice server has been reached.
+export function voiceCertificateLine(certificate: AdminVoice['certificate']): VoiceAdminLine | null {
+    if (!certificate) {
+        return null;
+    }
+
+    if (certificate.passed) {
+        const until = certificate.until ? ` It ends on ${certificateDay(certificate.until)}.` : '';
+        const next = certificate.refuse ? ' A server that fails is refused.' : ' You can now choose to refuse a server that fails.';
+
+        return {text: `The voice server’s certificate passed the check for ${certificate.name}.${until}${next}`, tone: 'plain'};
+    }
+
+    const why = sentence(certificate.problem || 'the server did not say why');
+    const means = certificate.refuse ? 'Matty refuses it, so voice is off.' : 'Voice works all the same, because a server that fails is not refused.';
+
+    return {text: `The voice server’s certificate did not pass the check for ${certificate.name}: ${why} ${means}`, tone: 'error'};
+}
+
 // The card's lines: the switch, the port and the addresses phones are given
-// or why they are not, the TCP port with voice over TCP on, the voice server, who is talking from Matty now, the
+// or why they are not, the TCP port with voice over TCP on, the voice server and its
+// certificate (whether talk is on or not), who is talking from Matty now, the
 // budget, the voice server's last refusal, and the lines of Channels to show
 // that name no channel, are not used, or name more than one (whether talk is
 // on or not: they decide what the app and the panel show). when is how the card says a time
@@ -131,8 +159,10 @@ export function voiceTCPLine(view: AdminVoice): VoiceAdminLine | null {
 export function voiceAdminLines(view: AdminVoice, when: (at: number) => string): VoiceAdminLine[] {
     const unmatched = voiceUnmatchedLine(view.unmatched);
     const shown = [...(unmatched ? [unmatched] : []), ...voiceLeftOutLines(view.tooLong, view.dropped), ...voiceSeveralLines(view.several)];
+    const certificate = voiceCertificateLine(view.certificate);
+    const checked = certificate ? [certificate] : [];
     if (!view.on) {
-        return [{text: 'Talking from Matty is off: the app shows who is in voice, and nobody can join a channel from it.', tone: 'plain'}, ...shown];
+        return [{text: 'Talking from Matty is off: the app shows who is in voice, and nobody can join a channel from it.', tone: 'plain'}, ...checked, ...shown];
     }
 
     const lines: VoiceAdminLine[] = [];
@@ -153,6 +183,7 @@ export function voiceAdminLines(view: AdminVoice, when: (at: number) => string):
     } else {
         lines.push({text: 'The voice server is not connected, so nobody can join from Matty until it is.', tone: 'error'});
     }
+    lines.push(...checked);
 
     if (view.talking <= 0) {
         lines.push({text: 'Nobody is talking from Matty through this server now.', tone: 'plain'});

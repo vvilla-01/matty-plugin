@@ -448,6 +448,8 @@ not mark `secret`.
 | Mumble server | *(blank)* | `host` or `host:port`, such as `192.168.1.20:64738`; the port defaults to 64738. |
 | Connect as | `Matty` | The plugin's name in Mumble. Hidden from its own roster under this name. |
 | Server password | *(blank)* | Only if your server has one. A secret. |
+| Check the Mumble server's certificate | Check, and show the result | Whether its certificate is in date, from a trusted authority and for the right name, shown on the **Talking from Matty** card. **Check, and refuse a server that fails** connects to no server that fails. See [The Mumble server's certificate](voice.md#the-mumble-servers-certificate). |
+| Name on the certificate | *(blank)* | The host name it must be for, such as `mumble.example.com`. Blank: the host under **Mumble server**. |
 | Names to leave out | `Mattermost` | Bots rather than people. Comma separated. |
 | Match names to usernames | on | Marks your own row and puts headphones on the matching account; the soundboard uses the same match. Only plain-letter Mumble names match. See [Headphones for whoever is on Mumble](awards.md#headphones-for-whoever-is-on-mumble). |
 | Names that differ | *(blank)* | `mumbleName = mattermostUsername`, one per line, such as `alice_ = alice`. |
