@@ -355,7 +355,7 @@ func newTwitchSceneWith(t *testing.T, cfg *configuration) *twitchScene {
 
 		session := &model.Session{Id: sessionID, UserId: userID, Props: model.StringMap{}}
 		switch kind {
-		case "web", "tab": // two interactive sessions, as two browsers would be
+		case "web", "tab", "matty": // three interactive sessions: two browsers, and Matty
 		case "pat":
 			session.Props[model.SessionPropType] = model.SessionTypeUserAccessToken
 		case "bot":
@@ -587,6 +587,37 @@ func (s *twitchScene) startConnect(t *testing.T, userID string) (state, nonce st
 // callback is Twitch sending the browser back.
 func (s *twitchScene) callback(userID, sessionID, query string) *httptest.ResponseRecorder {
 	return s.serve(http.MethodGet, twitchCallbackPath+"?"+query, userID, sessionID, "", nil)
+}
+
+// appConnect is Matty's first request.
+func (s *twitchScene) appConnect(userID, sessionID string) *httptest.ResponseRecorder {
+	return s.serve(http.MethodPost, twitchAppConnectPath, userID, sessionID, "{}", map[string]string{"X-Requested-With": "XMLHttpRequest"})
+}
+
+// appStart is app-connect, answered: the state and the nonce in the address
+// Matty's window opens.
+func (s *twitchScene) appStart(t *testing.T, userID string) (state, nonce string) {
+	t.Helper()
+
+	response := s.appConnect(userID, matty(userID))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	var answer struct {
+		URL string `json:"url"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &answer))
+
+	location, err := url.Parse(answer.URL)
+	require.NoError(t, err)
+
+	return location.Query().Get("state"), location.Query().Get("nonce")
+}
+
+// appFinish is Matty's second request, with the raw query its window caught.
+func (s *twitchScene) appFinish(userID, sessionID, query string) *httptest.ResponseRecorder {
+	body, _ := json.Marshal(map[string]string{"query": query})
+
+	return s.serve(http.MethodPost, twitchAppFinishPath, userID, sessionID, string(body), map[string]string{"X-Requested-With": "XMLHttpRequest"})
 }
 
 // connectAs is the whole of connecting, approved on Twitch as who.

@@ -1502,6 +1502,50 @@ func TestMeAccess(t *testing.T) {
 	require.NotContains(t, meOf(t, s.p, sceneLocked), "letInAlert")
 }
 
+// GET /api/v1/me?key=no, from 4.11.0: the same answer with no streamKey in it
+// at all, for everybody, and nothing else different. Anything else in the
+// query is ignored, as it always was.
+func TestMeWithoutTheStreamKey(t *testing.T) {
+	s := newAccessScene(t)
+
+	me := func(target, userID string) map[string]any {
+		response := s.serve(http.MethodGet, target, userID, "", nil)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+
+		if strings.HasSuffix(target, "?key=no") {
+			require.NotContains(t, response.Body.String(), "videokey-", "not under any other name either")
+		}
+
+		var answer map[string]any
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &answer))
+
+		return answer
+	}
+
+	for _, caller := range sceneCallers {
+		whole := me("/api/v1/me", caller)
+		require.Contains(t, whole, "streamKey", "always there without the question, also when empty: %s", caller)
+
+		for _, other := range []string{"?key=", "?key=yes", "?key=NO", "?nokey=no", "?v=3"} {
+			require.Equal(t, whole, me("/api/v1/me"+other, caller), "%s %s", caller, other)
+		}
+
+		without := me("/api/v1/me?key=no", caller)
+		require.NotContains(t, without, "streamKey", "absent, not empty: %s", caller)
+		delete(whole, "streamKey")
+		require.Equal(t, whole, without, "and everything else as it is: %s", caller)
+	}
+
+	require.Equal(t, "videokey-dave", me("/api/v1/me", sceneLinked)["streamKey"])
+
+	// A store that did not answer, too: unknown, and no key either way.
+	s.faults.failRead(kvLinkByUserPrefix + sceneLinked)
+	require.Equal(t, "", me("/api/v1/me", sceneLinked)["streamKey"])
+	require.Equal(t, "unknown", me("/api/v1/me?key=no", sceneLinked)["access"])
+	require.NotContains(t, me("/api/v1/me?key=no", sceneLinked), "streamKey")
+}
+
 // T14. Pop out: a redirect for linked people, carrying the key only in the
 // address it sends them to, never in the snapshot.
 func TestPopOut(t *testing.T) {

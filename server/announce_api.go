@@ -15,8 +15,8 @@ import (
 )
 
 // The System Console's routes for announcements (announce.go), for system
-// admins only, whatever the lock says. They are the console's own and are
-// not part of the contract.
+// admins only, whatever the lock says. contract/README.md, "For system
+// admins", describes them for a client that has pages of its own for them.
 //
 //	GET    /api/v1/admin/announcements             the list
 //	POST   /api/v1/admin/announcements             make one

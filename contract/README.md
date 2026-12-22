@@ -65,8 +65,17 @@ for chatting: `snapshot.levels`, `GET /levels`, `GET /levels/person`, the Chat b
 `GET /boards` and the bot's level-up message, in [levels](#levels). Profile looks, the colours
 people choose for their names and a picture behind them: `snapshot.looks` (with `pictures` while
 pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET /look/picture` and
-`DELETE /admin/look`, in [profile looks](#profile-looks). Announcements and history cleanup have
-routes for system admins only, used by the panel; they are described in `docs/`, not here.
+`DELETE /admin/look`, in [profile looks](#profile-looks). From 4.11.0, these. `GET /me?key=no`, the
+reader's own document without their stream key, in
+[the reader's own document](#the-readers-own-document). `POST /twitch/app-connect` and
+`POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
+[connecting Twitch](#connecting-twitch). `GET` and `PUT /admin/settings/form`, in
+[the settings page](#the-settings-page).
+
+These were there before 4.10.0, and are written down here for the clients that now use them: making
+[clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
+[titles](#titles-of-games-movies-and-shows) up, choosing awards, the rest of `GET /me`, and most of
+the routes [for system admins](#for-system-admins). None of them has changed.
 
 **Historical identifiers.** Some names were chosen when the plugin was VillaNET and stay as they are,
 because they are stored in posts and data that already exist and nobody is shown them: the post
@@ -128,21 +137,30 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while pictures are off. |
 | `DELETE /admin/look?user=` | a system admin, whatever the lock and the settings, from 4.8.0 | Somebody's colours and picture taken away. `{ok: true}`, also when there were none. |
 | `GET` and `PUT /admin/settings/form` | a system admin, whatever the lock, from 4.10.0 | The plugin's settings, to show and to change. See [the settings page](#the-settings-page). |
+| The other `/admin/` routes | a system admin, whatever the lock | Who may watch, chat levels, clips, announcements, history cleanup, preview pictures, sounds and connected accounts. See [for system admins](#for-system-admins). |
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when the setting was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
 | `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
 | `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
 | `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. A native app has no use for it. |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
+| `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
+| `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
+| `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
+| `POST /awards/display` `{show}`, `DELETE /awards/display` | the same, 10 a minute; the `DELETE` for anybody signed in | `{ok, show}`: which awards show beside the reader's name. The `DELETE` goes back to Automatic. |
+| `POST /media/search` `{kind, q}` | linked, 40 a minute | `{results, unavailable?, incomplete?}`: titles to pick from. See [titles of games, movies and shows](#titles-of-games-movies-and-shows). |
 | `GET /clips` | linked or let in | `{clips: [...]}`, newest first: each clip as `fixtures/clip.json`. `snapshot.clips.version` changes whenever a clip, a title, a picture, a count or when a clip goes does: a client keeps the list it has until that moves. From 4.7.0, while **Keep the 3 most upvoted clips** is on, `snapshot.clips.keepTop` is `true`, and absent otherwise. Each clip the server keeps then carries `top`, its rank from 1 to 3 by upvotes, and `expiresAt` `0`: it does not go by age while it stays among the three (`fixtures/clip-top.json`). `top` is absent on every other clip and while the setting is off. A clip that leaves the three goes 24 hours later or at its usual time, whichever comes last, and its `expiresAt` says when. The version moves when the ranking does. |
 | `GET /clips/clip?id=` | linked or let in | One clip. `410 clip_gone` once it has expired or been deleted, which is the only answer that means so. |
 | `GET /clips/cards?ids=` | linked or let in | Up to 25 ids, comma separated: `{cards: {id: card or null}}`, `null` for a clip that has gone. A card says when its clip goes (`expiresAt`). From 4.7.0 a kept clip's card has `expiresAt` `0` and its `top`, as in the list (`fixtures/clip-top-cards.json`). |
 | `POST /clips/vote?id=` `{up}` | linked; from 4.8.0 also a member let in by Let everybody in | `{upvotes, voted}`. A member's upvote counts as a linked person's while the setting is on, and stops counting when it goes off. |
+| `GET` and `POST /clips/drafts`, `DELETE /clips/draft`, `PUT /clips/draft/thumb`, `POST /clips/draft/publish` | linked | Making a clip (`fixtures/clip-draft.json`, `fixtures/clip-drafts.json`). See [clips](#clips). |
+| `DELETE /clips/clip?id=`, `POST /clips/report?id=`, `PUT /clips/picture?id=`, `PUT /clips/streamer`, `POST /clips/wipe?handle=` | linked | Taking a clip down, reporting it, giving it a picture, and a streamer's say over clips of their stream. See [clips](#clips). |
 | `POST /clips/download-ticket` `{id}` | linked, while the clip says `canDownload`; 10 in 10 minutes | `{url}` (`fixtures/clip-download-ticket.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`, without the Site URL's subpath; a client takes the ticket from it and asks `<its server's base>/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`. The ticket is for this person and this clip, good for 60 seconds and once; a newer one replaces it. Refused with the clip routes' `{error, code}`: `403 downloads_off` (the admin's switch), `403 streamer_downloads_off` (the streamer turned downloads of their clips off), `403 locked` and `403 watch_only` (not linked), `410 clip_gone`, `400 bad_request`, `429 rate_limited` with `retryAfterMs`, `503 storage_unavailable` and `503 store`. Since 3.2.1. |
 | `GET /clips/download?t=` | linked, with the session (the same `Authorization` as every request) | Spends the ticket and answers `303 See Other` with `Location: download?d=<address>`, relative to the path of the request it answers (so resolved against that request's URL it is the same route with `?d=`). Never cached. A ticket that is not this person's, spent, older than 60 seconds or for a clip that may no longer be downloaded is a `text/plain` sentence to show as it is (`410`, `403`, `503`), never JSON. Since 3.2.1. |
 | `GET /clips/download?d=` | linked, with the session, for the person the address was made for | The clip: `200 video/mp4`, ranges too (`206`), with `Content-Disposition: attachment` naming the file ("<Streamer> - <title> - <YYYY-MM-DD HHMM>.mp4", in the reader's time zone; sanitise it before using it as a file name). The address is signed for that person, works on any node and lasts ten minutes, for any number of requests. Every rule is checked again on each; a refusal is a `text/plain` sentence (`410`, `403`, `404`, `503`). Since 3.2.1. |
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
+| `GET /sounds`, `POST /sounds`, `POST /sounds/play`, `/edit`, `/remove` and `/remove-mine`, `GET /sounds/audio` | linked; removing one's own for anybody signed in | The soundboard (`fixtures/sounds.json`). See [the soundboard](#the-soundboard). |
 | `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
 | `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
@@ -154,7 +172,7 @@ Events (names after `custom_ceo.villa.matty_`):
 | `streams` | everybody | `payload`: the snapshot as a JSON string; `tag`: its tag, bare (the `ETag` of `GET /streams` is the same tag in quotes) | Show it. Keep the tag for the next conditional read. |
 | `me` | one person, or everybody | `name` and `artwork`, as `GET /access` gives them; nothing about anybody | What the server holds about the reader may have changed: their access (a link, an unlink, a let-in), or one of their own connections (Twitch, Steam, Hytale); or, sent to everybody, the server's name for the plugin or its artwork, or the app check's setting or what it accepts (the certificates, the boot keys, the Site URL; a Matty then proves itself again if its verdict no longer counts), or, from 4.4.0, the oldest Matty this server answers. Ask again: `GET /access`, and for a client that shows connections, `GET /me`. It never says what changed, so it can never be what unlocks anybody. |
 | `accounts` | everybody | nothing | If the reader may watch, `GET /accounts` again. Sent at once for the first change of a quiet ten seconds, and at most once in any ten. |
-| `sound` | each person in voice | `busyUntil`: when the next sound may start (Unix ms) | The web panel's soundboard greys its tiles until then. It names no sound and no person; a client with no soundboard ignores it. |
+| `sound` | each person in voice | `busyUntil`: when the next sound may start (Unix ms) | A soundboard greys its tiles until then. It names no sound and no person; a client with no soundboard ignores it. See [the soundboard](#the-soundboard). |
 
 Pictures and video are loaded, not asked for: a native client sends them the session token only,
 to the signed-in server's exact origin, and never `X-Requested-With` (duty 1). `v` is a version from
@@ -168,6 +186,7 @@ clip (its picture's) or from `GET /banners`, there only to tell a cached copy fr
 | `GET /twitch/preview?handle=&v=` | linked or let in | A Twitch card's picture. |
 | `GET /twitch/player?t=` | anybody holding the ticket from `POST /twitch/watch`, with no session, from 4.6.0 | A page on the server's own origin holding Twitch's player for that channel, full size on black, and nothing else: `<iframe src="https://player.twitch.tv/?channel=<login>&parent=<parent>&autoplay=true&muted=false" allow="autoplay">`, over the whole window (`position:fixed; inset:0`), whatever the height of the page's `html`. The page's one script sets its `<meta name="viewport">` from the window's size in CSS pixels at scale 1: it is laid out as wide as the window, or wider when the window is narrower than 400 or shorter than 300, and scaled down to fit, so the player is never smaller than 400 by 300 CSS pixels and never clipped, in either orientation; it does so at once and on every resize, which needs a WebView with the wide viewport on. A browser that ignores the viewport tag lays it out as wide as its window. The frame is allowed autoplay but not full screen, so Twitch's player cannot go full screen: a client that wants the player on the whole screen makes the page's window fill it. Headers: `Content-Security-Policy: default-src 'none'; frame-src https://player.twitch.tv; style-src 'unsafe-inline'; script-src 'sha256-<the script's hash>'; frame-ancestors 'none'`, `Referrer-Policy: strict-origin`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`. The ticket is signed by the server, works on any node and lasts two minutes, for any number of loads; each new player asks `POST /twitch/watch` again. An unknown or old ticket, the setting turned off, or a channel no longer followed: `404`, a `text/plain` sentence ("This Twitch player has expired. Close it and open the stream again."). `GET` only. |
 | `GET /clips/thumb?id=&v=`, `GET /clips/video?id=` | linked or let in | A clip's picture, and its video (`HEAD` and ranges too). A clip with no `thumb` has no picture: show something else, such as a frame of its video. |
+| `GET /clips/draft/video?id=` | the draft's owner | The video of one's own draft (`HEAD` and ranges too). See [clips](#clips). |
 | `GET /media/image?ref=&size=` | anybody signed in | A title's art (`size` is `thumb`, `cover` or `backdrop`). |
 | `GET /banner?user=&v=` | anybody signed in | Somebody's profile banner, `v` from `GET /banners`. Kept for a year: another picture is another `v`. |
 | `GET /look/picture?user=&v=` | anybody signed in, from 4.8.0 | The picture behind somebody's name, `v` from `GET /looks`, as `GET /banner` is. `409 conflict` while pictures behind names are off. |
@@ -491,6 +510,7 @@ The codes a client of the routes above meets:
 | `conflict` | `PUT /me/banner/crop` | The body names, by its `v`, a picture that is not the reader's banner any more: another device set a new one while this part was being chosen. Nothing changed. Asking again with the same `v` never works; read `GET /banners` again and choose a part of the new picture. |
 | `clip_gone` | the clip routes | The clip has expired or been deleted (`410`). |
 | `conflict`, `bad_request`, `forbidden`, `store` | `GET /people/seen`, from 4.6.0 | Last seen is off; the `id` is not a user id; the reader is a guest; Mattermost did not answer. |
+| `bad_choice`, `full`, `busy` | `POST /awards/display` | Not up to four awards, each once; no room for another person's choice; too many changes at once, worth trying again. |
 | `off`, `bad_request`, `store` | `GET /levels` and `GET /levels/person`, from 4.8.0 | Levels are off; the `id` is not a user id; the levels could not be read. |
 | `conflict`, `bad_request`, `not_found`, `rate_limited`, `store` | `POST /twitch/watch`, from 4.6.0 | Playing Twitch inside Matty is off or cannot run at this Site URL (the sentence says which); not a Twitch login; a channel this server does not follow; too many; the store did not answer. |
 | `gone`, `full`, `own_plan`, `busy`, `not_yours` | the schedule routes | The plan is no longer there, has no room, is the caller's own, is being changed by too many at once, or is somebody else's to change. |
@@ -498,7 +518,116 @@ The codes a client of the routes above meets:
 | `conflict`, `rate_limited`, `store`, `stopping`, `unreachable` | `POST /admin/update/bundle`, from 4.4.0 | Updates are off, no newer version is known or it cannot be installed from here; asked for too soon, or one is being prepared; the store did not answer; the plugin stopped while it got the bundle; the download or the check failed. Each sentence is to be shown as it is. See [Plugin updates](#plugin-updates). |
 | `confirm`, `conflict`, `bad_setting`, `store` | `PUT /admin/settings/form`, from 4.10.0 | The change would shut somebody out and has to be confirmed; the settings are not those the change was made from; a setting cannot hold what was sent; the app check's records did not answer. Nothing is saved. See [The settings page](#the-settings-page). |
 
-(The clips and the soundboard have more codes of their own, for routes only the web panel calls.)
+Connecting Twitch, making clips and the soundboard have codes of their own, each in a table in its
+section: [connecting Twitch](#connecting-twitch), [clips](#clips) and
+[the soundboard](#the-soundboard).
+
+## The reader's own document
+
+`GET /me` is what the server holds about the reader, and how the panel is set
+(`fixtures/me-linked.json`, `me-locked.json`, `me-whip.json`). `GET /access` is the smaller read
+that every screen needs. A client reads `GET /me` for what only it has, and again after the `me`
+event. It is `Cache-Control: no-store`.
+
+**Without the stream key.** From 4.11.0, `GET /me?key=no` is the same document with no `streamKey`
+in it: the field is absent, not empty (`fixtures/me-linked-no-key.json`). A client with no use for
+the key asks this way and never holds it. Only `key=no` does this. Any other value, and anything
+else in the query, is ignored. 4.9.0 and older ignore the query and send the key, so a client that
+wants no key asks only a server whose `version` is 4.11.0 or later.
+
+`contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can` and
+`whip` are as on `GET /access`. The rest:
+
+| Field | There | What it is |
+| --- | --- | --- |
+| `userId`, `username` | always | The reader. |
+| `streamKey` | always, but for `?key=no` | The name of the reader's stream on Broadcast Box. Whoever knows it can watch there, so it is a secret. `""` for a reader who is not linked, and when `access` is `unknown`. |
+| `access` | always | `linked`, `letIn`, `locked` or `unknown`, as on `GET /access`. A client decides by this, never by whether `streamKey` or `clipsStreamer` is there. |
+| `linkedLive` | always | The reader's own stream is on the air. |
+| `popOut` | `true` or absent | The reader is linked and an admin has set a public address to watch at, so the panel offers Pop out. |
+| `alsoLetIn` | for a linked reader | Whether they could still watch after unlinking. |
+| `alsoMember` | `true` or absent, for a linked reader | They would be a member after unlinking, because **Let everybody in** is on. |
+| `media` | for a linked reader | `{movies, games, igdb}`: which titles can be looked up here. See [titles of games, movies and shows](#titles-of-games-movies-and-shows). |
+| `clipsStreamer` | for a linked reader, while the list of clips can be read | `{allowed, downloads?}`: whether the reader's stream can be clipped, and whether people may download clips of it. `downloads` is there only while an admin allows downloads. `PUT /clips/streamer` changes both. See [clips](#clips). |
+| `twitch` | while Twitch live is on, and whenever the reader has a connection or a notice | See [connecting Twitch](#connecting-twitch). |
+| `steam`, `hytale` | the same, for each | `{available, connected?, name?, url?, hidden?, blocked?, lost?, problem?}`, described in `docs/building.md`, "Native apps (Matty)". |
+| `badgeEnabled` | always | The plugin sets a live badge as somebody's custom status. |
+| `autoLinkByUsername` | always | A stream named after somebody's username counts as theirs. |
+| `styleCodeBlocks`, `openPanel`, `noSignalGhost` | always | Settings of the web panel: whether it styles code blocks, when it opens by itself (`never`, `live` or `always`) and how often its ghost shows (`off`, `rare`, `occasional` or `often`). |
+| `bannerText`, `bannerColor`, `bannerPlacement` | always | An admin's banner: its words, `""` for none; its colour, `""` for the theme's accent; and where it goes, `top` or `both`. |
+| `isAdmin` | always | The reader is a system admin. |
+
+For system admins only, and only while there is something to say, what needs their attention. A
+client shows a sentence as it is sent.
+
+| Field | What it is |
+| --- | --- |
+| `voiceAlert`, `voiceTalkAlert`, `birthdayAlert`, `clipsAlert`, `letInAlert`, `soundAlert`, `achievementsAlert`, `pushAlert` | A sentence each: why the voice list is missing, why talking from Matty is down, a line of the birthday list that cannot be read, reported clips and trouble with clips, the let-in list, why the soundboard cannot play, a channel achievement that cannot be read, and why Mattermost pushes to nobody. |
+| `airtimeAlert` | `{missingSeconds, backupTaken, pluginVersion, halted?}`: airtime was lost and a backup has it, or airtime has stopped being written, with the reason in `halted`. |
+| `ledgerAlert` | `{fansResetAt?, channelsResetAt?}`: when the hours behind the biggest fans, or behind the 24/7 channels, could not be read and began again, in ms. |
+| `releaseAlert` | `{state, problem?, file?, unlisted?, unlistedFiles?}`: the plugin's files are not as signed, or its folder holds other files nobody signed. See [a signed release](#a-signed-release). |
+| `updateAlert` | `{version, url}`: a newer release is out. See [plugin updates](#plugin-updates). |
+
+## Connecting Twitch
+
+A linked reader proves which Twitch channel is theirs, and from then on is shown as live here while
+they are live there. The panel does it in a window of the browser. From 4.11.0 Matty does it in a
+sign-in window of its own, the way it connects Steam and Hytale: `docs/building.md`, "Native apps
+(Matty)", has the steps, and what that window must and must not do.
+
+`GET /me` has `twitch` while an admin has **Show people live on Twitch** on, and also while it is
+off if the reader still has a connection or a notice, so that Disconnect can always be reached:
+
+```jsonc
+"twitch": {
+  "available": true,             // Connect can be offered: it is on, and set up
+  "login": "dave_tv",            // while connected: the channel's name in its address
+  "displayName": "Dave_TV",      // while connected: the name Twitch shows
+  "live": true,                  // or absent: live on Twitch now
+  "blocked": true,               // or absent: an admin stopped this person connecting. Show nothing for it
+  "lost": { "login": "dave_tv", "at": 1794430000000 },   // or absent: somebody else has proved that channel
+  "problem": "..."               // or absent, for system admins only: what is wrong, as a sentence
+}
+```
+
+1. `POST /twitch/app-connect` `{}` answers `{url, finishAt, expiresIn}`
+   (`fixtures/twitch-app-connect.json`): the address to open in the sign-in window, always on
+   `https://id.twitch.tv`; the address Twitch sends the person back to, whose path always ends in
+   `/plugins/ceo.villa.matty/api/v1/twitch/callback` (a client opens no sign-in that ends anywhere
+   else); and how long the sign-in lasts, in seconds, 600.
+2. When the window is about to go to `finishAt` (the same scheme, host, port and path), the client
+   does not load it. It takes the raw query, closes the window and clears it.
+3. `POST /twitch/app-finish` `{"query": "<that raw query>"}` answers `{ok: true, account}`
+   (`fixtures/twitch-app-finish.json`), where `account` is what `GET /me` now has as `twitch`.
+
+A sign-in is good for ten minutes and for one try. Only the session that started it can finish it,
+and only by `app-finish`: a browser that arrives at `finishAt` with it connects nothing, and spends
+it. A person who changes their mind closes the window, and nothing more is needed. Everything is
+checked again when it finishes, so somebody unlinked or blocked meanwhile connects nothing. Both
+routes need an interactive session, and both are `Cache-Control: no-store`. The panel's ticket and
+the two pages of its window are of no use to an app.
+
+`DELETE /twitch/link` disconnects, whatever the setting says, and is `{ok: true}` also when nothing
+was connected. `POST /twitch/notice` says that the reader has seen `lost`, which then goes; it is
+`{ok: true}` also when there was nothing to see. A notice nobody dismisses goes after 30 days.
+Neither has a body, neither is metered, and both are for anybody signed in.
+
+| Code | Status | From | Means |
+| --- | --- | --- | --- |
+| `locked`, `watch_only` | 403 | both | The reader is not linked. |
+| `interactive_only` | 403 | both | The session is a personal access token's, a bot's or an OAuth app's. |
+| `off` | 404 | both | Twitch live is off. |
+| `setup` | 503 | `app-connect` | An admin has to finish setting Twitch up. A system admin is told what is missing. |
+| `blocked` | 403 | both | An admin has stopped this person connecting. |
+| `full` | 409 | both | 500 people are connected already. |
+| `rate_limited` | 429 | `app-connect` | More than 5 tries in 15 minutes, in the panel and in Matty together. |
+| `bad_request` | 400 | `app-finish` | No query could be read. |
+| `expired` | 400 | `app-finish` | The sign-in was used already, took over ten minutes, or is not one of this server's. |
+| `other_session` | 403 | `app-finish` | It was started by somebody else, by another session, or in the panel. |
+| `cancelled` | 400 | `app-finish` | The person said no on Twitch. |
+| `provider_error` | 502 | `app-finish` | Twitch did not confirm the account. |
+| `purging` | 409 | `app-finish` | That channel was disconnected a moment ago and its hours are still being removed. Worth trying again in a minute. |
+| `store` | 503 | both | The store did not answer. |
 
 ## The people index
 
@@ -584,6 +713,50 @@ Two more things the snapshot says so that no client works them out:
   clip kept through the grace after the retention is lowered can read expired in such a reader's
   post card while the server still serves it.
 
+## Titles of games, movies and shows
+
+A plan and a stream can carry a title somebody looked up, so that every client shows the same words
+and picture for it. The server looks titles up; a client contacts nobody but the server.
+
+**On a plan** (`schedule[].media`) and **on a card** (`streams[].nowPlaying.media`), absent when
+nothing was picked:
+
+```jsonc
+"media": {
+  "ref": "tmdb:movie:10764",     // tmdb:movie:<id>, tmdb:tv:<id>, steam:<id> or igdb:<id>
+  "kind": "movie",               // movie, tv or game
+  "title": "Quantum of Solace",
+  "year": "2008",
+  "overview": "…",               // a line or two, at most 320 characters
+  "facts": "Action · Thriller · 1h 46m",
+  "link": "https://www.imdb.com/title/tt0830515/",
+  "source": "TMDB"               // who the title came from: TMDB, Steam or IGDB
+}
+```
+
+- Every field is there, and is `""` when the server does not know it.
+- `facts` is one line of at most 100 characters, parts joined by " · ": what sort of thing it is,
+  then how long a movie runs, how many seasons a show has, or who made a game. Print it whole. It
+  is for reading, and its parts are not promised.
+- `link` is a page on IMDb, TMDB, Steam or IGDB, or `""`. A client opens it outside.
+- `source` is to be named beside the title, as "Data from IGDB" and the like.
+- A clip's `tag`, and a draft's, is `{category, title, media?}`: `category` is `movie` or `game`,
+  `title` is what the streamer said was on, and `media` is as above without `overview` and `facts`,
+  and with `year` and `link` left out when they are empty.
+
+`GET /media/image?ref=&size=` is the picture, asked for by `ref`. The server fetches it only for a
+title that is on a plan or a card here or was just found in a search, and for a linked reader also for
+one on a clip or in their own What's on?. For any other, and while looking titles up is off, the
+answer is `404`.
+
+`POST /media/search` `{"kind": "movie" | "game", "q": "…"}` finds a title to pick, for a linked
+reader, 40 times a minute, with `q` from 2 to 80 characters. `movie` finds shows too. It answers
+`{results, unavailable?, incomplete?}`: at most 8 results, each `{ref, kind, title, year, label}`,
+where `label` is "Movie", "TV series" or "Game"; `unavailable`, a sentence, when that kind cannot be
+looked up on this server; and `incomplete`, `Steam` or `IGDB`, when games came from one of the two
+because the other did not answer. `502 unreachable` is a search that failed. `media` in `GET /me`
+says beforehand which kinds can be looked up.
+
 ## Awards and the boards
 
 Who holds which award, which of them go beside a name, and what a profile says are decided on the
@@ -668,7 +841,20 @@ nothing about who holds what.
 for a member whose `can` holds `awards`, answers
 `{show, readable, held}`: `held` is everything they hold now, in the order a picker lists it, each
 as an award above with `short` (the words on its chip) and, where it applies, `wins` and `months`
-(a past month's medal) or `streamer` and `hours` (a biggest fan).
+(a past month's medal) or `streamer` and `hours` (a biggest fan). `show` is what they chose, by id,
+in order (`fixtures/awards-mine.json`): it may name one they do not hold now, and `[]` is a choice to
+show none. `show` is `null` for somebody who never chose, who is on Automatic
+(`fixtures/awards-mine-automatic.json`). `readable` is `false` while the choices the server keeps
+could not be read: everybody is shown on Automatic, and a client offers no change.
+
+`POST /awards/display` `{"show": ["past", "alltime"]}` chooses: at most four ids, each once, in the
+order they are to show. `{"show": null}` goes back to Automatic. An id is `alltime`, `month`,
+`snooper`, `clipper`, `past`, `fan:<the streamer's user id>` or `ach:<family>`, and may be one the
+reader does not hold yet. It answers `{ok, show}`, with what was kept. That is not always what was
+sent: a family of achievements that no longer exists is left out, and an empty choice from somebody
+who never chose and holds nothing stays `null`. `DELETE /awards/display` goes back to Automatic too,
+and works for anybody signed in. Refusals: `400 bad_request`, `400 bad_choice`, `429 rate_limited`,
+`409 busy`, `503 full`, `503 store`.
 
 ## Profile banners
 
@@ -858,6 +1044,178 @@ Dave a GIF behind his name, with the part of it that shows:
   not the `version` of the copy in hand; with the tag of the copy in hand. A client stops drawing
   looks when `snapshot.looks` goes.
 
+## Clips
+
+The server keeps the last stretch of every stream that may be clipped. A linked person who is
+watching takes that stretch as a draft, only they can see it, and they publish the part of it that
+they choose. The routes for looking at clips are in the tables above. This section is what the
+snapshot says about clips, a clip's fields, and making one.
+
+**In the snapshot:**
+
+```jsonc
+"clips": { "enabled": true, "lengthSeconds": 60, "retentionDays": 30, "count": 12, "newest": 1790971200000, "version": "9f3a…", "keepTop": true },
+"streams": [ { "handle": "…", "clip": "ready", "clipFrom": 1790942400000, "clipTail": 1790943000000 } ],
+"clipTails": [ { "handle": "…", "title": "Dave", "userId": "…", "reason": "ended", "endedAt": 1790942400000, "until": 1790943000000, "heldMs": 60000 } ]
+```
+
+- `clips.enabled`: clips can be made now. `lengthSeconds` is the most one draft takes, 30 to 300.
+  `retentionDays` is how long a clip is kept, `newest` when the newest was made, left out when there
+  is none.
+- `streams[].clip` is how the recording of that stream is doing: `ready` (it can be clipped),
+  `starting` (in a few seconds), `failed`, `full` (no room on the disk for it), `queued` (as many
+  streams are recorded as may be at once), `unsupported` (its video cannot be clipped) or `off` (its
+  streamer does not allow it). It is absent while clips cannot be made, and always for a 24/7
+  channel and for a Twitch card. Offer Clip for `ready` alone.
+- `streams[].clipFrom`, with `ready`: since when the stream has been held without a break, in ms.
+  Until `lengthSeconds` have passed since then, a draft is shorter than that.
+- **Clip tails.** When a stream ends or its connection drops, its last stretch is held for ten more
+  minutes, for the people who were watching when it stopped. `clipTails` lists them, newest first,
+  and is absent when there are none: `reason` is `ended` or `dropped`, `heldMs` is how much a draft
+  would take, and `until` is when it goes. Whoever has no `userId` is a streamer nobody could name.
+  `streams[].clipTail` is the same `until` on the card of a stream that dropped and came back.
+
+**A clip's fields** (`fixtures/clip.json`), beside the ones the tables describe:
+
+| Field | What it is |
+| --- | --- |
+| `startAt`, `durationMs` | When what it shows began, and how long it is. |
+| `leadMs` | How much of the file comes before the clip's own start, in ms, because a video can only be cut at certain frames. Absent for none. Play from `leadMs`, for `durationMs`, and count time from there. |
+| `width`, `height`, `codecs`, `bytes` | Its picture's size, what is needed to play it, and the size of its file. |
+| `thumb` | The version of its picture, for `GET /clips/thumb`. Absent when it has none. |
+| `clipper`, `streamer` | `{userId?, username?, displayName?, name}`. `name` is what to print, and is all there is for a stream nobody could be named for. |
+| `streamNote`, `tag` | What the stream's own description and What's on? said when it was clipped. See [titles of games, movies and shows](#titles-of-games-movies-and-shows). |
+| `mine`, `ofMyStream` | The reader made it. It is of the reader's stream. |
+| `voted`, `reported` | The reader has. |
+| `canVote`, `canDelete`, `canReport`, `canShare`, `canDownload` | What the reader may do with it. Show nothing they may not. |
+| `wantsPicture` | `true` or absent: it has no picture, and this reader may send one with `PUT /clips/picture`. From 4.10.0 the server soon makes one itself, so a client may leave this alone. |
+| `reports` | How many people reported it. Only in `GET /admin/clips`. |
+
+**A draft** (`fixtures/clip-draft.json`; a list of them, `fixtures/clip-drafts.json`):
+
+| Field | What it is |
+| --- | --- |
+| `id` | The draft's id. A clip published from it has the same one. |
+| `handle`, `source` | The stream's handle, and `live` or `tail`. |
+| `state` | `ready`, `publishing`, or `published` with the clip's id in `clipId`. |
+| `createdAt`, `expiresAt` | When it was taken, and when it goes, two hours later. |
+| `startAt`, `durationMs`, `requestedMs` | When what it shows began, how long it is, and how long it was to be. |
+| `partial` | `true` when it is shorter because the stream had not been held for that long yet. |
+| `truncated` | `true` when it is shorter because the stream's picture is too heavy for the whole length to be held. |
+| `width`, `height`, `codecs`, `bytes`, `streamer`, `streamNote?`, `tag?` | As on a clip. |
+| `hasThumb` | A picture was sent for it. |
+| `tailReason` | On a draft from a tail only: `ended` or `dropped`. |
+
+A draft is never seen half made. `POST /clips/drafts` answers once it is ready to play, and a stream
+that cannot be clipped just now is a refusal and leaves no draft: `warming_up` while the recording
+starts (`fixtures/refusal-clip-warming-up.json`), `recording_failed` when it failed or cannot be held
+(`fixtures/refusal-clip-recording-failed.json`). Drafts are held by the server that made them and go
+when the plugin restarts.
+
+All of these are for linked people, and the last, of those, for the stream's own streamer and for
+system admins:
+
+| Read | Notes |
+| --- | --- |
+| `POST /clips/drafts` `{"handle", "source"}` | Takes a draft: `live` ends at the moment of the request, `tail` where the stream stopped. `201` with the draft. For the stream's own streamer, or for somebody watching it, or watching when it stopped. 5 in 10 minutes, and 3 drafts a person at once. |
+| `GET /clips/drafts` | `{drafts}`, the reader's own, newest first. One that was published stays on the list for ten minutes more, so that a client that missed the answer finds its clip. |
+| `GET /clips/draft/video?id=` | The draft's video, loaded as video (`HEAD` and ranges too). For its owner alone. |
+| `PUT /clips/draft/thumb?id=` | A picture for it, chosen from its video: a JPEG of at most 200 KB that is not all black. `{ok: true}`. |
+| `POST /clips/draft/publish?id=` `{"title", "inMs", "outMs"}` | Publishes the part from `inMs` to `outMs` of the draft, at least 5 seconds. The title may be empty, is cut to 80 characters, and loses the reader's own token and keys if they are in it. `201` with the clip. Asked again for a draft already published, `200` with the same clip, or `410 clip_gone` once that has gone. 10 an hour. |
+| `DELETE /clips/draft?id=` | Throws a draft away. `{ok: true}`, also a second time. |
+| `DELETE /clips/clip?id=` | Takes a clip down: its clipper, a linked system admin, or the streamer of that stream. `{ok: true}`, also when it had gone. |
+| `POST /clips/report?id=` | Reports a clip to the admins. `{ok: true}`, also a second time, which changes nothing. Not for one's own clip. |
+| `PUT /clips/picture?id=` | A picture for a clip that has none, as for a draft: its clipper or a linked system admin. `{ok: true}`, also when it has one by now, which it keeps. |
+| `PUT /clips/streamer` `{"allow"}` or `{"downloads"}`, one of the two, `true` or `false` | The reader's word on their own stream: whether it can be clipped, or whether its clips can be downloaded. `{allowed}` or `{downloads}`. Turning clipping off removes what is held of the stream and every draft of it at once. Clips already published stay. |
+| `POST /clips/wipe?handle=` | Removes what is held of a stream and every draft of it. `{ok, draftsRemoved}`. Published clips stay. |
+
+The codes these answer, beyond `locked`, `watch_only`, `bad_request`, `rate_limited` and `store`:
+
+| Code | Status | Means |
+| --- | --- | --- |
+| `clips_off`, `storage_unavailable` | 403, 503 | Clips are off. There is nowhere to keep them. |
+| `blocked` | 403 | An admin has stopped the reader making clips. |
+| `not_live`, `tail_gone` | 404, 410 | The stream is not on the air. Its last stretch is no longer held. |
+| `streamer_off`, `not_watching` | 403 | Its streamer does not allow it. The reader is not watching it. |
+| `warming_up` | 409 | The recording is starting. Worth trying again in a moment. |
+| `recording_failed` | 503 | The recording failed, or there is no room for it. |
+| `not_clippable` | 409 | This stream cannot be clipped. |
+| `busy` | 503 | The server is cutting other clips. Worth trying again in a moment. |
+| `draft_cap`, `clip_cap` | 409 | The reader has 3 drafts, or the server has 20. The reader has 30 clips, or the server has 500. |
+| `storage_full`, `user_storage_full` | 507 | The server has no room. The reader has used their share. |
+| `draft_gone` | 404, 410 | No such draft of the reader's. It has expired or was thrown away. |
+| `draft_wiped` | 410 | The streamer removed that part of the stream. |
+| `publishing` | 409 | It is being published already. |
+| `bad_range`, `too_short` | 400 | The part is not inside the draft. It is under 5 seconds. |
+| `duplicate` | 409 | The reader has already published most of that moment. |
+| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, or is too large. |
+| `clip_gone` | 410 | The clip has expired or been deleted. |
+| `not_allowed`, `forbidden` | 403 | Not this reader's to do. A bot, or somebody reporting their own clip. |
+| `own_clip` | 403 | From `POST /clips/vote`: nobody votes for their own clip. |
+| `cannot_post`, `share_cap` | 403, 409 | From `POST /clips/share`: the reader cannot post in that channel; it has been shared in 10 places. |
+
+## The soundboard
+
+Short sounds that people add and play into the Mumble channel they are in, through the plugin's own
+Mumble user. `snapshot.soundboard` is `{v}`, only while the soundboard is on and connected to
+Mumble; `v` moves whenever the board does. Everything here is for linked people but removing one's own
+sounds, which anybody may do, also while the soundboard is off. A client with no soundboard needs
+none of it.
+
+**`GET /sounds`** (`fixtures/sounds.json`) is the board for this reader. Read it when the board is
+opened, and again when `v` moves, when the reader joins, leaves or mutes, and after a refusal.
+
+```jsonc
+{
+  "voice": { "in": true, "channel": "Lounge", "can": true, "why": "" },   // the reader in Mumble
+  "bot": { "ok": true },             // the plugin's own Mumble user is there to play them
+  "cooldownUntil": 0,                // when this reader may play again, in ms
+  "busyUntil": 0,                    // when the next sound may start, in ms
+  "v": "bae69a016cd4",               // the board's version, as in the snapshot
+  "blocked": true,                   // or absent: an admin has turned the soundboard off for this reader
+  "sounds": [ { "id": "…", "name": "Doorbell", "emoji": { "kind": "system", "name": "bell", "unified": "1f514" }, "ms": 260, "owner": "Dave", "mine": true } ],
+  "limits": { "maxMs": 6000, "perPerson": 16, "total": 120, "name": 16, "left": 15, "cooldownMs": 10000 }
+}
+```
+
+- `voice.can` is whether the reader can play now, and `voice.why` the code that says why not: one of
+  `not_in_voice`, `two_sessions`, `muted`, `deafened`, `suppressed`, `not_registered`,
+  `bot_offline` or `bot_cannot`, as in the table below.
+- **Not in Mumble, there is no board**: `sounds` is `null` and `limits` is absent
+  (`fixtures/sounds-not-in-voice.json`). An empty board is `[]`.
+- `emoji` is `{kind, name, unified?, id?}`: `system` with its code points, or `custom`, one of this
+  server's own, with its id. `owner` is the name of whoever added the sound.
+- `limits.left` is how many more the reader may add.
+
+| Read | For | Notes |
+| --- | --- | --- |
+| `POST /sounds/play?id=` | linked, in Mumble, 30 a minute | Plays a sound in the reader's channel. `{startedAt, endsAt, cooldownUntil, channel}`. A person who mutes, deafens, leaves or moves while it plays stops it. |
+| `POST /sounds` `{"name", "emoji": {"kind", "name"}, "packets"}` | linked, in Mumble, 20 an hour | Adds one. `201 {id}`. `packets` is base64 of the sound, below. |
+| `POST /sounds/edit?id=` `{"name"?, "emoji"?}` | its owner, in Mumble, 30 a minute | A new name, a new emoji, or both. `{ok: true}`. |
+| `POST /sounds/remove?id=` | its owner, whatever their access, 30 a minute | `{ok: true}`. |
+| `POST /sounds/remove-mine` | anybody signed in, the same meter | Removes every sound of the reader's. `{deleted}`, how many. |
+| `GET /sounds/audio?id=` | its owner, 60 a minute | One's own sound, to hear it alone: `application/octet-stream`, as `packets` below. It needs `X-Requested-With`, since it is asked for and not loaded. |
+
+A sound is Opus, one channel, in frames of 20 ms, 13 to 301 of them, each at most 128 bytes. They are
+written as the number of frames in two bytes, the higher first, and then, for each frame, its length
+in two bytes and the frame. All of it is at most 40,000 bytes, and the whole request at most 80 KiB.
+The server decodes it and refuses one that is silent or too loud.
+
+The `sound` event tells everybody in voice when the next sound may start (`busyUntil`), and names no
+sound and no person.
+
+| Code | Status | Means |
+| --- | --- | --- |
+| `off` | 404 | The soundboard is off. |
+| `blocked` | 403 | An admin has turned it off for the reader. |
+| `not_in_voice`, `muted`, `deafened`, `suppressed`, `not_registered` | 403 | Not in Mumble; muted there; deafened there; not allowed to speak in that channel; not a registered Mumble name. |
+| `two_sessions`, `moved` | 409 | In Mumble twice. Moved channel just as they pressed. |
+| `bot_offline`, `bot_cannot` | 503 | The plugin's own Mumble user is not connected. It may not speak there. |
+| `cooldown`, `busy`, `too_many` | 429, 409, 429 | The reader played one a moment ago. Another is playing. The whole server has played 8 this minute. `retryAfterMs` is there when it is known. |
+| `gone`, `not_yours` | 410, 403 | The sound has been deleted. Somebody else added it. |
+| `bad_name`, `bad_emoji`, `bad_sound`, `too_loud`, `silent` | 400 | What was sent cannot be added, and the sentence says why. |
+| `yours_full`, `full` | 409 | The reader has 16. The board has 120. |
+
 ## Plugin updates
 
 An addition to revision 4, from 4.4.0: `update` in a system admin's `GET /access`, `updateAlert`
@@ -942,6 +1300,209 @@ limit for one, and `form` is the settings as they are now, to go on from.
   shut out, the Matty that asks or everybody in a browser. Show them, and send the same change with
   `confirm: true` once the admin agrees. The System Console opens after either.
 - **`400 bad_setting`**: `setting` is the key of the one that cannot hold what was sent.
+
+## For system admins
+
+The System Console's cards are drawn from these, and a client's own admin pages may be too. They
+belong to revision 4 like everything else here, and were all there before 4.10.0. Each asks for a
+system admin itself and never for a link, so all of them work while the reader's own panel is
+locked, and all answer anybody else `403 forbidden`. Refusals are as in "A refusal"; `error` says
+what to do, and is shown as it is sent. Where no code is named below, `code` is the word for the
+status. Banners, looks, plugin updates, the app check, push, voice and the settings page have their
+own places above and below.
+
+A client asks before it does what cannot be taken back: a reset, a removal, a block that also
+disconnects somebody, or Delete all.
+
+Times are in ms unless it says otherwise. `userId`, and `by` where nothing else is said, is a
+Mattermost user id.
+
+### Who may watch
+
+| Read | Answers |
+| --- | --- |
+| `GET /admin/let-in` | `{people, count, max, problem, readOnly}`. Each of `people` is `{userId, username, name, at, byUsername, state}`: `name` is `""` when it would only repeat the username, `at` when they were let in, `byUsername` by whom, and `state` `active`, `deactivated` or `gone`. `max` is 500. `problem` is `""` or what is wrong with the list, and with `readOnly` it cannot be changed from here. |
+| `POST /admin/let-in` `{"username"}` | Lets somebody in to watch; an `@` in front is fine. `{ok, added, linked}`: `added` is `false` when they were on the list already, and `linked` says that they have linked a stream and need no letting in. `400` `bad_request`, `bot` or `deactivated`, `404 no_user`, `409 list_full`, `503` `newer`, `busy` or `store`. |
+| `DELETE /admin/let-in?userId=` | Takes somebody off the list. `{ok, removed}`. |
+| `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. `400 bad_request`, `404 no_user`, `503 store`. |
+
+### Chat levels
+
+`GET /admin/levels` is `{enabled, people, xp, messages, top, message?}`: how many people have XP, how
+much there is, how many messages earned it, and the ten with the most, as `chat` in `GET /boards`.
+`POST /admin/levels` changes something and answers the same, with a sentence in `message` that says
+what was done:
+
+| Body | Does |
+| --- | --- |
+| `{"action": "set", "username", "xp"}` | Gives somebody exactly that much XP, a whole number from 0 to 1,000,000,000. |
+| `{"action": "reset", "username"}` | Takes all of somebody's XP. |
+| `{"action": "resetAll"}` | Takes everybody's. |
+
+`400` for another action or an `xp` it cannot be, `404` for a username nobody has, `503 store`.
+`GET /admin/levels/export` is the whole list as a file, `matty-levels.json`, and `POST
+/admin/levels/import` takes such a file back, up to 4 MiB: each person keeps the larger of the two
+numbers, or, with `"mode": "replace"` beside the rest, the list becomes the file's.
+
+### Reported clips, and the rest of Clips
+
+`GET /admin/clips` is everything about clips on this server:
+
+| Field | What it is |
+| --- | --- |
+| `clips` | Every clip, as `fixtures/clip.json`, each with `reports`, how many people reported it: the most reported first, then the newest. |
+| `people` | `{userId, username, displayName, clips, bytes, upvotes, banked}` for each person with clips. `banked` upvotes are from clips that have gone. |
+| `blocked` | `{userId, username, displayName, blockedAt, by}` for each person who may not make clips. |
+| `recorders` | `{handle, title, state, heldSeconds, bitrate, truncated, reason}` for each stream. `state` is as `streams[].clip`, and `reason` says why when it is not recording. |
+| `tails`, `drafts` | The tails, as `clipTails` in the snapshot, and how many drafts there are. |
+| `problem`, `halted` | `""`, or a sentence: why clips cannot be kept, and why nothing about them is being changed. |
+| `root`, `usedBytes`, `limitBytes`, `shareBytes`, `freeBytes`, `totalBytes`, `ringBytes` | Where clips are kept, what they take, the most they may take and the most one person's may, the disk's free and whole size, and what the recordings hold. |
+| `retention` | `{days, pendingRemovals, removalAt?}`: how long clips are kept, and how many go, and by when, because that was made shorter. |
+| `bestClipper` | As in `GET /boards`, or `null`. |
+
+| Read | Does |
+| --- | --- |
+| `DELETE /admin/clips/clip?id=` | Takes a clip down. `{ok: true}`, also when it had gone. |
+| `DELETE /admin/clips/reports?id=` | Keeps a reported clip: its reports are cleared. `{ok: true}`. |
+| `GET /admin/clips/video?id=`, `GET /admin/clips/thumb?id=&v=` | The clip's video (`HEAD` and ranges too) and its picture, loaded as such, for an admin who is not linked. |
+| `DELETE /admin/clips/thumb?id=` | Removes its picture. The clip stays, without one. |
+| `POST /admin/clips/block` `{"userId"}`, `DELETE /admin/clips/block?userId=` | Stops somebody making clips, with their drafts removed (`{ok, draftsRemoved}`), and lets them again (`{ok: true}`). Their clips stay. |
+| `POST /admin/clips/reset-score` `{"userId"}` | Starts somebody's score for Best Clipper again from nothing. `{ok: true}`. |
+| `POST /admin/clips/wipe?handle=` | As `POST /clips/wipe`, for any stream. |
+
+Changes are 30 a minute together, and the codes are those under [clips](#clips). `clipsAlert` in
+`GET /me` says how many clips are reported, so that a client knows when to look.
+
+### Announcements
+
+Messages the plugin's bot posts on a schedule, or when an admin says. `docs/announcements.md` says
+what each part does.
+
+`GET /admin/announcements` is `{on, zone, announcements}`: whether **Post announcements** is on, and
+the admin's own time zone, to begin a new one with. An announcement is
+
+```jsonc
+{
+  "id": "…", "name": "Game night", "paused": false,
+  "channels": ["<channel id>"],                        // at most 20
+  "message": "Tonight at eight.",
+  "card": { "color"?, "pretext"?, "authorName"?, "authorIcon"?, "authorLink"?, "title"?, "titleLink"?,
+            "text"?, "fields"?: [ { "title", "value", "short"? } ], "image"?, "thumb"?, "footer"?,
+            "footerIcon"? },
+  "notify": "",                                        // "", "here" or "channel"
+  "schedule": { "kind": "weekly",                      // once, days or weekly
+                "zone": "Europe/Rome", "date": "2026-12-01", "time": "20:00",
+                "every"?: 2,                           // days: how many days apart, 1 to 365
+                "weekdays"?: [2, 4],                   // weekly: 0 is Sunday
+                "end"?: "2027-06-30" },
+  "removePrevious": false, "pinNewest": false,
+  // the server's own: what a client sends in these is not used, nor what it sends in "paused"
+  "dueFrom": 1790942400000, "madeBy"?, "madeAt"?, "changedBy"?, "changedAt"?,
+  "next"?, "finished"?, "last"?, "channelNames": { "<channel id>": "Team / Channel" }
+}
+```
+
+`next` is when it posts next, `finished` that it never will again, and `last` its newest copy.
+
+| Read | Does |
+| --- | --- |
+| `POST /admin/announcements` `{"announcement"}` | Makes one. `{announcement, warnings}`: `warnings` are sentences to show, and it is saved all the same. At most 100. |
+| `PUT /admin/announcements` `{"announcement", "editLast"?}` | Changes the one with that `id`. With `editLast`, the copies of its last posting change too, and `edited` says how many did. |
+| `DELETE /admin/announcements?id=` | Deletes it. `{ok: true}`. Its copies stay posted. |
+| `POST /admin/announcements/pause` `{"id", "paused"}` | Stops it or starts it again. Answers as a change does. |
+| `POST /admin/announcements/test` `{"announcement"}` | Sends it to the admin alone, in their messages with the bot, saved or not. `{ok, warnings}`. 10 a minute. |
+| `POST /admin/announcements/now` `{"id"}` | Posts it now. `{copies}`. `409` while **Post announcements** is off. |
+| `GET /admin/announcements/history?id=` | `{copies, channelNames}`, its last 50, newest first. A copy is `{at, for?, how?, state, channel?, post?, note?, edited?, pinned?}`: when it was posted, the time it was due, `scheduled`, `late` or `now`, and `posted`, `failed`, `missed` or `removed`, with `note` saying why. `claimed` is one being posted now. |
+| `POST /admin/announcements/image` | A picture for a card as the body: PNG, JPEG, GIF or WebP, at most 2 MB. `{url}`, for the card's `image`, `thumb` or an icon. |
+| `GET /admin/announcements/channels?q=` | Channels to post in, by words of the name or `team/channel`. `{channels: [{id, name, private?}], note?}`, at most 20. |
+
+`400` says in `error` what about it cannot be saved, `404` is one that is not there, `409` what cannot
+be done now, and `503` the store or the bot.
+
+### History cleanup
+
+Old messages deleted by night, once an admin has counted what would go and confirmed it.
+`docs/history.md` says what it deletes and what it keeps. None of these routes deletes anything. What
+is deleted is decided in the settings, and only the nightly run deletes.
+
+`GET /admin/history` is the whole state:
+
+| Field | What it is |
+| --- | --- |
+| `on`, `paused`, `now` | The setting is on. An admin has paused it. The server's clock. |
+| `databaseProblem?`, `lineProblem?` | Why it cannot work here: the database, or a line of the channel list. |
+| `values` | The settings: `{days, scope, channels: [{line, id}], dms, keepPinnedThreads, files}`, with `scope` `all`, `listed` or `except`, and `files` `remove` or `keep`. |
+| `filesLocal` | Mattermost keeps its files on its own disk, the only place files are removed from. |
+| `hour`, `zone`, `zoneKnown` | When it runs, and where that hour is counted. |
+| `count?` | The last count: `{state, by, startedAt, endedAt?, values, tally?, error?}`, with `state` `counting`, `done` or `failed`. `countMatches` says whether it was made with the settings as they are now. |
+| `confirmation?`, `voided?` | `{values, by, byName, at, countAt, messages}`: who confirmed which count. `{reason, at}`: why the last confirmation no longer holds. |
+| `nextRun?`, `running?`, `runs` | When it next runs, the run under way, and the last ten: `{night, start, end, confirmedBy, confirmedAt?, values, tally, finished, stopped?, notStarted?, errors?}`. |
+
+A `tally` is `{messages, replies, files, fileBytes, filesKept?, keptPinned, keptNewer, keptChanged?,
+archived, archivedMessages, channelCount, channels: [{id, name, messages}]}`: how many messages go or
+went, replies among them, their files and the size of those, what stays and why, the archived
+channels left alone, and up to 50 of the channels. Direct and group messages are one line that names
+nobody.
+
+| Read | Does |
+| --- | --- |
+| `POST /admin/history/count` | Starts a count. `202` with the state; read it again until `count.state` is no longer `counting`. `409` while it is off, cannot work here, or is counting already. |
+| `POST /admin/history/confirm` `{"startedAt"}` | Confirms the count that started then, which lets the nightly run delete. Show the admin the count first, and ask. `409` when that is not the last count, it is not done, it is over a day old, or the settings changed since. |
+| `POST /admin/history/pause` `{"paused"}` | Pauses it or lets it go on. |
+| `GET /admin/history/runs` | Every run on record, as a file, `matty-history-runs.json`. |
+
+### Preview pictures
+
+The pictures people's own panels share of the streams they watch. `GET /admin/stills` is
+`{stills, blocked}`: each still `{handle, title, version, at, byUserId, byUsername, byDisplayName}`,
+its picture at `GET /stills?handle=&v=<version>`, and each person blocked from sharing them
+`{userId, username, displayName, blockedAt}`. Here `at` and `blockedAt` are text, such as
+`2026-12-01T19:30:00Z`. `DELETE /admin/stills?handle=` removes one, `POST /admin/stills/block
+{"userId"}` stops somebody sharing them and `DELETE /admin/stills/block?userId=` lets them again, all
+`{ok: true}`. `404` when there is no such picture or person, `500` when the list could not be read or
+saved.
+
+### Sounds
+
+`GET /admin/sounds` is `{on, readable, bot, totals, sounds, blocked}`. It is answered only to a request
+with `X-Requested-With`, as a client's own requests are.
+
+- `bot` is `{ok, line?}`: whether the plugin's Mumble user can play, and a sentence that says so.
+  `POST /admin/sounds/check` looks now and answers the same.
+- `totals` is `{sounds, bytes, people}`.
+- `sounds` are `{id, name, emoji, ownerId, owner, ms, bytes, level, at, ok}`; `ok` is `false` for one
+  whose sound is missing.
+- `blocked` are `{userId, username, name, by, at}`, with `by` a name.
+- `POST /admin/sounds/remove?id=` removes anybody's sound: `{ok: true}`. `GET /admin/sounds/audio?id=`
+  is any sound, as `GET /sounds/audio`, header included.
+- `POST /admin/sounds/block` `{"username", "blocked"}` turns the soundboard off for somebody, or on
+  again: `{ok, userId}`. `404 no_such_user`, `409 full` at 50 people.
+- `POST /admin/sounds/restart` begins an empty board when the stored one cannot be read (`readable`
+  is `false`), and is `409 readable` when it can.
+
+### Connected accounts
+
+Each of `GET /admin/twitch`, `GET /admin/steam` and `GET /admin/hytale` says how that service is set up
+and who has connected it. None carries a secret, and none says what anybody is doing on Steam.
+
+| | Twitch | Steam | Hytale |
+| --- | --- | --- | --- |
+| Set up | `enabled`, `embed`, `credentials`, `callbackUrl`, `callbackProblem`, `embedProblem` | `enabled`, `keySet`, `keyProblem`, `callbackUrl`, `realm`, `callbackProblem` | `enabled`, `credentials`, `callbackUrl`, `callbackProblem` |
+| How it goes | `problem`, `lastTry`, `lastGood`, `hours` `{channels, seconds, halted, purging, quarantined}` | `problem`, `lastTry`, `lastGood`, `callsToday`, `asked`, `answered`, `quarantined` | `problem`, `quarantined` |
+| `people` | `{userId, name, login, twitchName, since, live, allDay}` | `{userId, name, steamName, url, since, active, deleted}` | `{userId, name, hytaleName, since, active, deleted}` |
+| `blocked` | `{userId, name, since}` | the same | the same |
+
+A problem is `""` or a sentence to show, and `callbackUrl` is the address to register with the
+service. `quarantined` says that a stored list could not be read and was set aside: deleting all of
+that service's data clears it. The changes, for `twitch`, `steam` and `hytale` alike, are all
+`{ok: true}`:
+
+| Read | Does |
+| --- | --- |
+| `DELETE /admin/twitch?user=` | Disconnects somebody. With `&block=1`, stops them connecting again too. |
+| `DELETE /admin/twitch?all=1` | Deletes everything kept of that service. |
+| `POST /admin/twitch/block` `{"userId", "blocked"}` | Blocks somebody, which also disconnects them, or unblocks them. `{"all": true, "blocked": false}` unblocks everybody. `409` at 500 people. |
+| `POST /admin/twitch/allday` `{"userId", "allDay"}` | Twitch only: says that a channel is on the air around the clock, or that it is not. `404` for somebody who has not connected. |
 
 ## Levels
 

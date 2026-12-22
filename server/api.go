@@ -123,9 +123,14 @@ type meResponse struct {
 	// What the app check found for the caller's session, as on /access.
 	App appWord `json:"app"`
 
-	UserID    string `json:"userId"`
-	Username  string `json:"username"`
-	StreamKey string `json:"streamKey"`
+	UserID   string `json:"userId"`
+	Username string `json:"username"`
+
+	// The caller's own stream key, "" for somebody not linked. Left out
+	// altogether when they asked for the answer without it (GET
+	// /api/v1/me?key=no, from 4.11.0): a client that only needs the rest is
+	// better off never holding it.
+	StreamKey *string `json:"streamKey,omitempty"`
 
 	// What the panel may be for this person: "linked", "letIn", "locked", or
 	// "unknown" when the store did not answer. The panel decides from this,
@@ -500,7 +505,7 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 			return
 		}
-		p.handleMeIn(w, userID, sessionOf(c), r.UserAgent())
+		p.handleMeIn(w, userID, sessionOf(c), r.UserAgent(), r.URL.Query().Get("key") != "no")
 
 	case "/api/v1/access":
 		if r.Method != http.MethodGet {
@@ -1008,6 +1013,21 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 		p.handleTwitchTicket(c, w, userID)
 
+	// Matty's own sign-in window, from 4.11.0, as for Steam and Hytale below.
+	case "/api/v1/twitch/app-connect":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleTwitchAppConnect(c, w, userID)
+
+	case "/api/v1/twitch/app-finish":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleTwitchAppFinish(c, w, r, userID)
+
 	case "/api/v1/twitch/link":
 		if r.Method != http.MethodDelete {
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
@@ -1239,12 +1259,15 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 
 // handleMe is /me for a caller with no session to speak of, as tests ask.
 func (p *Plugin) handleMe(w http.ResponseWriter, userID string) {
-	p.handleMeIn(w, userID, "", "")
+	p.handleMeIn(w, userID, "", "", true)
 }
 
 // handleMeIn answers GET /api/v1/me for the caller's session, asked with
-// the User-Agent agent.
-func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent string) {
+// the User-Agent agent, with their stream key or without it (?key=no). Without
+// it the stream name is still read here, since the two link entries are what
+// says they are linked and which clips and stream are theirs; it only never
+// goes into the answer.
+func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent string, withKey bool) {
 	cfg := p.getConfiguration()
 
 	w.Header().Set("Cache-Control", "no-store")
@@ -1285,8 +1308,11 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		response.Whip = whipFor(level, cfg)
 	}
 
+	if withKey {
+		response.StreamKey = &key
+	}
+
 	if err == nil && level == accessLinked {
-		response.StreamKey = key
 		response.LinkedLive = p.linkedKeyIsLive(key)
 		response.ClipsStreamer = p.clipsStreamerFor(key)
 		response.PopOut = cfg.PublicSiteURL != ""

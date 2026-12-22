@@ -469,8 +469,9 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   Hytale's cookies, Cloudflare's analytics, and report to Hytale's Sentry; Hytale's page may also
   offer signing in with Google, Microsoft, Discord, Twitch or Epic Games, and a person who picks one
   reaches that service too. For (3) and (4), these are examples from each page's own policy, not a
-  complete list. In Matty, (3) and (4) happen in Matty's own sign-in window. The Steam profile button
-  in a profile popover is an ordinary link, opened only when pressed, like Watch on Twitch.
+  complete list. In Matty, (3) and (4) happen in Matty's own sign-in window, and from 4.11.0 so does
+  (1) in a Matty that has it. The Steam profile button in a profile popover is an ordinary link,
+  opened only when pressed, like Watch on Twitch.
 - With **Show people live on Twitch** on, the server also asks `api.twitch.tv` once a minute who of
   the connected people is live (only while somebody is connected), once a day for their names, and
   once per connection who connected; it gets the application's token, and exchanges and revokes each
@@ -551,7 +552,8 @@ an older version than the minimum, or none, is refused with `app_unverified` too
 and `GET /me` say `none` to its Matty while that Matty says a version that meets the minimum, so
 that it proves itself again ([A minimum Matty version](security.md#a-minimum-matty-version)).
 
-The rest of this section is the part about people's Steam and Hytale accounts, new in 3.4.0.
+The rest of this section is the part about people's Steam and Hytale accounts, new in 3.4.0, and,
+from 4.11.0, about connecting Twitch the same way.
 
 **Ground rules.**
 
@@ -578,7 +580,7 @@ The rest of this section is the part about people's Steam and Hytale accounts, n
 | Method and path | Who | Body | Answer | Refusal codes |
 | --- | --- | --- | --- | --- |
 | `GET /access` | anybody signed in | — | `{"access", "configured", "contract", "version", "name", "artwork", "release", "app"}`, from 4.1.0 `"push"`, from 4.3.0 `"voice"`, and from 4.4.0 `"minimum"` in `"app"` and, for system admins, `"update"` | — |
-| `GET /me` | anybody signed in | — | 3.3.0's fields, plus `steam` and `hytale` (below), and from 4.0.0 `name`, `artwork`, `release` and `app`; from 4.1.0, for system admins, `pushAlert`; from 4.3.0, `voiceTalkAlert`; from 4.4.0, `updateAlert` | `store` |
+| `GET /me` | anybody signed in | — | 3.3.0's fields, plus `steam` and `hytale` (below), and from 4.0.0 `name`, `artwork`, `release` and `app`; from 4.1.0, for system admins, `pushAlert`; from 4.3.0, `voiceTalkAlert`; from 4.4.0, `updateAlert`; from 4.11.0, `?key=no` leaves `streamKey` out (`contract/README.md`, "The reader's own document") | `store` |
 | `GET /banners` | anybody signed in | — | from 3.7.0, `{"version", "people": {"<user id>": {"v", "type", "crop"?}}}`, everybody's profile banner, and from 3.8.0 the part of it that shows (`contract/README.md`, "Profile banners"); `304` to a client that sends back the `ETag` of the answer it holds | `store` |
 | `GET /banner?user=&v=` | anybody signed in, loaded as a picture | — | the picture's bytes, as they were sent | `not_found` |
 | `POST /me/banner` | regular members (not guests, not bots), 6 in 10 minutes | the picture, `Content-Type: image/jpeg`, `image/png` or `image/gif`; from 3.8.0 `?crop=x,y,w,h` may say the part to show | `201 {"v", "type", "crop"?}` | `bad_image`, `too_large`, `bad_crop`, `forbidden`, `rate_limited`, `store` |
@@ -596,14 +598,17 @@ The rest of this section is the part about people's Steam and Hytale accounts, n
 | `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, and from 3.6.0 what each person is doing (`activity`), in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
 | `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}` | `{"url", "finishAt", "expiresIn": 600}` | `locked`, `watch_only`, `interactive_only`, `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
 | `POST /steam/app-finish`, `POST /hytale/app-finish` | linked | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's>}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `busy`, `scope`, `no_profile`, `off`, `blocked`, `full`, `store` |
+| `POST /twitch/app-connect` | linked, from 4.11.0 | `{}` | `{"url", "finishAt", "expiresIn": 600}` | the same as Steam's |
+| `POST /twitch/app-finish` | linked, from 4.11.0 | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's "twitch">}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `off`, `blocked`, `full`, `purging`, `store` |
 | `DELETE /steam/link`, `DELETE /hytale/link` | anybody signed in | — | `{"ok": true}`, also when nothing was connected | `store` |
 | `POST /steam/notice`, `POST /hytale/notice` | anybody signed in | — | `{"ok": true}`: the takeover notice is read | `store` |
 
 `POST …/connect-ticket` and the `connect` and `callback` pages are the panel's, for its browser
 window, and of no use to an app: the connect page needs the browser's own Mattermost session.
 
-**Codes** (Steam's words; Hytale's are the same with its name). Where a sentence says Matty, a
-server that has given the plugin a name of its own says that name instead:
+**Codes** (Steam's words; Hytale's and Twitch's are the same with their own names, but for `full`,
+which is 500 people for Twitch). Where a sentence says Matty, a server that has given the plugin a
+name of its own says that name instead:
 
 | Code | Status | `error` |
 | --- | --- | --- |
@@ -623,6 +628,7 @@ server that has given the plugin a name of its own says that name instead:
 | `busy` | 503 | Steam asked Matty to wait. Try again in a couple of minutes. |
 | `scope` | 502 | Hytale has not approved this server's application to read game profiles yet. (Hytale only) |
 | `no_profile` | 409 | That Hytale account has no game profile to show. (Hytale only) |
+| `purging` | 409 | That Twitch channel's hours are still being removed after it was disconnected. Try again in a minute. (Twitch only) |
 | `store` | 503 | Matty could not save that just now. Try again in a moment. |
 
 Two refusals can come from any of these routes but `GET /access` and `GET /me`: from 4.4.0
@@ -676,7 +682,10 @@ people, served from the server's memory:
 session, so the panel's way of connecting cannot be used from it; instead the app hosts the sign-in
 itself:
 
-1. `POST /{steam,hytale}/app-connect` → `url` and `finishAt`.
+1. `POST /{steam,hytale}/app-connect`, or from 4.11.0 `/twitch/app-connect` → `url` and `finishAt`.
+   `finishAt` is the Site URL with `/plugins/ceo.villa.matty/api/v1/{steam,hytale,twitch}/callback`
+   after it. An app opens no sign-in that ends at any other path, since it would otherwise hand the
+   server the answer to a sign-in for another site.
 2. Open `url` in a sign-in window inside the app (a WebView): https only, certificate errors refused,
    no file or content access, no mixed content, no JavaScript interface, no extra windows, the
    current host shown in its top bar, and plain `loadUrl(url)` with **no headers**, so no Mattermost
@@ -685,17 +694,17 @@ itself:
    too, for one a POST starts): an address whose scheme, host, port and path equal `finishAt`
    exactly is **never loaded**. Take its raw query, close the window, and wipe its cookies and
    storage.
-4. `POST /{steam,hytale}/app-finish {"query": "<raw query>"}` → the account, or a code to word.
+4. `POST /{steam,hytale,twitch}/app-finish {"query": "<raw query>"}` → the account, or a code to word.
 5. If the person closes the window instead, do nothing: the sign-in lapses in ten minutes.
 
 A sign-in started this way can be finished only by the same session through `app-finish`. A browser
 that reaches the callback with it is refused and the sign-in is spent, so somebody who starts one
 and sends its address to someone else gets nothing, and nobody can finish anybody else's. Nothing
-more is registered with Steam or Hytale for this: the app catches the same return address the web
-uses, and Hytale's client secret and the sign-in's PKCE verifier stay on the server. A browser-based
-alternative, a link the phone's browser opens with no Mattermost session behind it, was looked at
-and not built: anybody could post such a link and attach the account of whoever opened it to their
-own.
+more is registered with Steam, Hytale or Twitch for this: the app catches the same return address
+the web uses, and Hytale's and Twitch's client secrets and the PKCE verifier of Hytale's sign-in stay
+on the server. A browser-based alternative, a link the phone's browser opens with no Mattermost
+session behind it, was looked at and not built: anybody could post such a link and attach the account
+of whoever opened it to their own.
 
 **Events** (the names after `custom_ceo.villa.matty_`):
 

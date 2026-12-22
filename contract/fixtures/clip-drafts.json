@@ -1,0 +1,79 @@
+{
+  "drafts": [
+    {
+      "id": "000000000000002d",
+      "handle": "953be3163193b9e7d07a18d291d6b21b",
+      "source": "live",
+      "state": "ready",
+      "createdAt": 1790942470000,
+      "expiresAt": 1790949670000,
+      "startAt": 1790942440000,
+      "durationMs": 30000,
+      "requestedMs": 30000,
+      "partial": false,
+      "truncated": false,
+      "width": 320,
+      "height": 180,
+      "codecs": "avc1.640015,opus",
+      "bytes": 317551,
+      "hasThumb": false,
+      "streamer": {
+        "userId": "uid-dave",
+        "username": "dave",
+        "displayName": "Dave",
+        "name": "Dave"
+      },
+      "streamNote": "Arma night",
+      "tag": {
+        "category": "game",
+        "title": "Arma 3",
+        "media": {
+          "ref": "steam:107410",
+          "kind": "game",
+          "title": "Arma 3",
+          "year": "2013",
+          "link": "https://store.steampowered.com/app/107410",
+          "source": "Steam"
+        }
+      }
+    },
+    {
+      "id": "000000000000001d",
+      "handle": "953be3163193b9e7d07a18d291d6b21b",
+      "source": "live",
+      "state": "published",
+      "createdAt": 1790942460000,
+      "expiresAt": 1790949660000,
+      "startAt": 1790942430000,
+      "durationMs": 30000,
+      "requestedMs": 30000,
+      "partial": false,
+      "truncated": false,
+      "width": 320,
+      "height": 180,
+      "codecs": "avc1.640015,opus",
+      "bytes": 317551,
+      "hasThumb": false,
+      "streamer": {
+        "userId": "uid-dave",
+        "username": "dave",
+        "displayName": "Dave",
+        "name": "Dave"
+      },
+      "streamNote": "Arma night",
+      "tag": {
+        "category": "game",
+        "title": "Arma 3",
+        "media": {
+          "ref": "steam:107410",
+          "kind": "game",
+          "title": "Arma 3",
+          "year": "2013",
+          "link": "https://store.steampowered.com/app/107410",
+          "source": "Steam"
+        }
+      },
+      "clipId": "000000000000001d"
+    }
+  ]
+}

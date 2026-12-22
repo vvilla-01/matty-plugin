@@ -1235,3 +1235,57 @@ func TestRefusedClipWritesAreMeteredBeforeTheyCostAnything(t *testing.T) {
 	d.move(d.now().Add(time.Minute))
 	requireClipError(t, share("uid-dan"), http.StatusGone, clipErrClipGone, "a minute on")
 }
+
+// The drafts as a client is given them (contract/README.md, "Clips"):
+// the answer to a click, which is a draft ready to trim; the list, with one
+// already published; and the two refusals a click is given while there is no
+// recording to cut from, just after a stream starts and when the recording
+// has failed. A draft's id is random, so the files hold one of its length in
+// its place.
+func TestContractClipDrafts(t *testing.T) {
+	d := newDraftsWorld(t)
+	stream := d.streams[0]
+	stream.NowPlaying = &apiNowPlaying{Category: "game", Title: "Arma 3", Media: &scheduleMedia{
+		Ref: "steam:107410", Kind: "game", Title: "Arma 3", Year: "2013", Overview: "Not kept with a clip.", Facts: "Nor these.",
+		Link: "https://store.steampowered.com/app/107410", Source: "Steam",
+	}}
+	d.goLive(stream)
+
+	fixture := func(name string, response *httptest.ResponseRecorder, ids ...string) {
+		t.Helper()
+
+		raw := response.Body.Bytes()
+		for i, id := range ids {
+			raw = bytes.ReplaceAll(raw, []byte(id), fmt.Appendf(nil, "%015xd", i+1))
+		}
+		contractFixture(t, name, raw)
+	}
+
+	click := d.cut(t, "uid-bob", d.dave, clipSourceLive)
+	first := decodeDraft(t, click, http.StatusCreated)
+	require.Equal(t, draftReady, first.State, "a draft is ready in the answer that made it")
+	require.NotNil(t, first.Tag)
+	fixture("clip-draft.json", click, first.ID)
+
+	published := d.publish(t, "uid-bob", first.ID, publishBody("that jump", 2000, 12000))
+	require.Equal(t, http.StatusCreated, published.Code, published.Body.String())
+
+	d.at(t, 70*time.Second)
+	d.watch("sess-bob", "uid-bob", d.dave)
+	second := d.makeDraft(t, "uid-bob")
+
+	list := d.call(t, "uid-bob", clipCall{method: http.MethodGet, target: clipsPath + "/drafts"})
+	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
+	require.Contains(t, list.Body.String(), `"clipId":"`+first.ID+`"`)
+	fixture("clip-drafts.json", list, first.ID, second.ID)
+
+	d.rec.setLive(d.dave, fakeLive{state: clipStateStarting})
+	starting := d.cut(t, "uid-bob", d.dave, clipSourceLive)
+	requireClipError(t, starting, http.StatusConflict, clipErrWarmingUp, "just started")
+	fixture("refusal-clip-warming-up.json", starting)
+
+	d.rec.setLive(d.dave, fakeLive{state: clipStateFailed})
+	failed := d.cut(t, "uid-bob", d.dave, clipSourceLive)
+	requireClipError(t, failed, http.StatusServiceUnavailable, clipErrRecordingFailed, "no recording")
+	fixture("refusal-clip-recording-failed.json", failed)
+}
