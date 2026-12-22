@@ -893,6 +893,10 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/admin/settings":
 		p.handleSettings(w, r, userID)
 
+	// The same settings, for Matty Plasma's admin page: see settings_form.go.
+	case "/api/v1/admin/settings/form":
+		p.handleSettingsForm(w, r, c, userID)
+
 	case "/api/v1/admin/brand":
 		p.handleBrand(w, r, userID)
 

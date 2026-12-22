@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/mattermost/mattermost/server/public/model"
 )
 
 // The settings page, out to a JSON file and back in again. Rebuilding a server,
@@ -285,6 +287,9 @@ func (p *Plugin) importSettings(w http.ResponseWriter, r *http.Request, userID s
 
 	canonical := settingKeys()
 
+	p.settingsSaveLock.Lock()
+	defer p.settingsSaveLock.Unlock()
+
 	before, err := settingsMap(p.getConfiguration())
 	if err != nil {
 		p.API.LogWarn("The current settings could not be read for an import", "error", err.Error())
@@ -357,6 +362,41 @@ func (p *Plugin) importSettings(w http.ResponseWriter, r *http.Request, userID s
 		return
 	}
 
+	// Counted from the typed map rather than the saved one: both sides are then
+	// in the same casing, and a recasing is not a change anybody made.
+	for key, value := range typed {
+		if _, known := canonical[strings.ToLower(key)]; !known {
+			continue
+		}
+		if !reflect.DeepEqual(before[key], value) {
+			result.Changed++
+		}
+	}
+
+	if appErr := p.savePluginSettings(typed); appErr != nil {
+		p.API.LogWarn("The imported settings could not be saved", "user_id", userID, "error", appErr.Error())
+		writeError(w, http.StatusInternalServerError, "Mattermost refused to save the imported settings. The server log has the reason.")
+
+		return
+	}
+
+	result.OK = true
+	result.Warning = importWarning(&file, next)
+
+	p.API.LogWarn("A system admin restored the plugin settings from a backup",
+		"user_id", userID,
+		"written_by", file.PluginVersion,
+		"changed", result.Changed,
+		"unknown", len(result.Unknown))
+
+	writeJSON(w, http.StatusOK, result)
+}
+
+// savePluginSettings hands Mattermost a whole set of settings, as settingsMap
+// makes one.
+func (p *Plugin) savePluginSettings(typed map[string]any) *model.AppError {
+	canonical := settingKeys()
+
 	// LOWERCASED, and this is load-bearing rather than tidy.
 	//
 	// settingsMap marshals the configuration struct, whose fields are named
@@ -368,7 +408,7 @@ func (p *Plugin) importSettings(w http.ResponseWriter, r *http.Request, userID s
 	// Saving the struct's own casing therefore looks like it worked and is not.
 	// The plugin keeps running, because LoadPluginConfiguration lowercases on
 	// read; the settings PAGE comes up with every box blank and every switch
-	// off, directly after a panel saying the settings were restored. Which is
+	// off, directly after a panel saying the settings were saved. Which is
 	// precisely how this hid: nothing fails, the wrong thing is merely invisible
 	// to the only screen anybody looks at.
 	saved := make(map[string]any, len(typed))
@@ -393,34 +433,7 @@ func (p *Plugin) importSettings(w http.ResponseWriter, r *http.Request, userID s
 		saved[lowered] = value
 	}
 
-	// Counted from the typed map rather than the saved one: both sides are then
-	// in the same casing, and a recasing is not a change anybody made.
-	for key, value := range typed {
-		if _, known := canonical[strings.ToLower(key)]; !known {
-			continue
-		}
-		if !reflect.DeepEqual(before[key], value) {
-			result.Changed++
-		}
-	}
-
-	if appErr := p.API.SavePluginConfig(saved); appErr != nil {
-		p.API.LogWarn("The imported settings could not be saved", "user_id", userID, "error", appErr.Error())
-		writeError(w, http.StatusInternalServerError, "Mattermost refused to save the imported settings. The server log has the reason.")
-
-		return
-	}
-
-	result.OK = true
-	result.Warning = importWarning(&file, next)
-
-	p.API.LogWarn("A system admin restored the plugin settings from a backup",
-		"user_id", userID,
-		"written_by", file.PluginVersion,
-		"changed", result.Changed,
-		"unknown", len(result.Unknown))
-
-	writeJSON(w, http.StatusOK, result)
+	return p.API.SavePluginConfig(saved)
 }
 
 // typedConfiguration validates the merged map by putting it through the struct

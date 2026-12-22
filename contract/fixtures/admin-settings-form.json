@@ -1,0 +1,98 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef",
+  "sections": [
+    {
+      "key": "origin",
+      "title": "Broadcast Box",
+      "subtitle": "Where the streams come from. The URL is the one setting Matty needs.",
+      "settings": [
+        {
+          "key": "BroadcastBoxURL",
+          "name": "Broadcast Box URL",
+          "type": "text",
+          "help": "The address this Mattermost server uses to reach Broadcast B",
+          "placeholder": "http://192.168.1.20:8080",
+          "value": "http://192.168.1.20:8080"
+        },
+        {
+          "key": "BasicAuthPassword",
+          "name": "Basic Auth password",
+          "type": "text",
+          "help": "The proxy's Basic Auth password, if it has one. Kept as plai",
+          "secret": true,
+          "set": true
+        },
+        {
+          "key": "PollIntervalSeconds",
+          "name": "Refresh interval (seconds)",
+          "type": "number",
+          "help": "How often Matty asks Broadcast Box who is live.",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "key": "access",
+      "title": "Access",
+      "subtitle": "Locked until each person enters their own bearer token, and who may watch without one.",
+      "settings": [
+        {
+          "key": "LetEverybodyIn",
+          "name": "Let everybody in",
+          "type": "bool",
+          "help": "While this is on, everybody signed in who is not a guest or",
+          "value": false
+        }
+      ],
+      "console": [
+        "Let in without a token"
+      ]
+    },
+    {
+      "key": "appcheck",
+      "title": "App check",
+      "subtitle": "Whether a phone's Matty is the official signed build, on Android's own word, which computers may use Matty, and the oldest Matty this server answers.",
+      "settings": [
+        {
+          "key": "AppCheck",
+          "name": "Check the Matty app",
+          "type": "dropdown",
+          "help": "When Matty opens, it asks the phone for a key attestation: t",
+          "options": [
+            {
+              "name": "Check, and show the result",
+              "value": "report"
+            },
+            {
+              "name": "Off",
+              "value": "off"
+            },
+            {
+              "name": "Check, and refuse a Matty that fails",
+              "value": "require"
+            }
+          ],
+          "value": "report"
+        },
+        {
+          "key": "AppCheckComputers",
+          "name": "Approved computers",
+          "type": "longtext",
+          "help": "The fingerprints of the computers that pass while **Matty on",
+          "placeholder": "12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0",
+          "value": ""
+        },
+        {
+          "key": "MinimumAppVersion",
+          "name": "Minimum Matty version",
+          "type": "minimum",
+          "help": "The oldest Matty this server answers. **No minimum:** none.",
+          "value": ""
+        }
+      ],
+      "console": [
+        "Results"
+      ]
+    }
+  ]
+}
