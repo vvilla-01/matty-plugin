@@ -1,7 +1,8 @@
 import {coverCrop} from './clipLogic';
 
-// A clip's picture, taken in the browser from the clip's own video: the server
-// cannot decode one. The editor takes it as a clip is published, and clips.ts
+// A clip's picture, taken in the browser from the clip's own video, so that a
+// clip has one at once; the server makes one within minutes for a clip that
+// has none (server/clips_frame.go). The editor takes it as a clip is published, and clips.ts
 // for a clip that was left without.
 //
 // 640 × 360, filled edge to edge: a frame of another shape is cropped from the

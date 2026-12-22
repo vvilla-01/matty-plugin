@@ -109,6 +109,7 @@ func (p *Plugin) startClips() {
 	// Each pass run safely, and the next comes on the clock (recovery.go).
 	housekeeping := s.every(clipsHousekeepEvery, func() {
 		p.safely("the clips housekeeping", func() { p.housekeepClips(s.now()) })
+		p.safely("the clips' pictures", func() { p.fillClipPictures(run, s.now()) })
 	})
 	s.runLock.Lock()
 	s.runCtx, s.runCancel, s.housekeeping = run, stopRun, housekeeping

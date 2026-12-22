@@ -26,8 +26,8 @@ import (
 //
 // A picture goes through this once: a new one as it is uploaded, and one from
 // before this existed at the next sweep (fitClipPictures). A clip left with no
-// picture can be given one by its clipper's browser, or an admin's, from the
-// clip's own video (handleClipPicture), since this server cannot decode video.
+// picture is given one from its own video by the server (clips_frame.go), or by
+// its clipper's browser, or an admin's, where that is first (handleClipPicture).
 
 const (
 	// A pixel is black up to this luma: true black, and the noise a video
@@ -397,21 +397,12 @@ func (p *Plugin) handleClipPicture(w http.ResponseWriter, r *http.Request, userI
 	writeJSON(w, http.StatusOK, clipOKResponse{OK: true})
 }
 
-// giveClipPicture puts a picture on a clip that has none. Whether it may is
-// decided on the document as stored, before the file is written and again in
-// the write that names it.
+// giveClipPicture puts a picture from userID's browser on a clip that has
+// none. One that has a picture by now keeps it.
 func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Time) error {
-	s := p.clips()
-
-	root := s.writableRoot()
-	if root == "" {
-		return refuseClip(http.StatusServiceUnavailable, clipErrStorageUnavailable)
-	}
 	admin := p.isSystemAdmin(userID)
 
-	// may is nil when the clip is to have this picture, and errClipPictured
-	// when it already has one.
-	may := func(doc *clipsDoc, entry *clipEntry) error {
+	err := p.placeClipPicture(clipID, data, now, func(doc *clipsDoc, entry *clipEntry) error {
 		_, blocked := doc.Blocked[userID]
 		switch {
 		case entry == nil:
@@ -427,6 +418,30 @@ func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Ti
 		}
 
 		return nil
+	})
+	if errors.Is(err, errClipPictured) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	p.API.LogInfo("A clip was given a picture", "user_id", userID, "clip_id", clipID, "bytes", len(data))
+
+	return nil
+}
+
+// placeClipPicture writes a picture for a published clip and names it in the
+// document. may decides whether the clip is to have it, on the document as
+// stored, before the file is written and again in the write: nil when it is,
+// and errClipPictured, which is answered with as it is, when the clip needs
+// none.
+func (p *Plugin) placeClipPicture(clipID string, data []byte, now time.Time, may func(*clipsDoc, *clipEntry) error) error {
+	s := p.clips()
+
+	root := s.writableRoot()
+	if root == "" {
+		return refuseClip(http.StatusServiceUnavailable, clipErrStorageUnavailable)
 	}
 
 	s.pictureLock.Lock()
@@ -440,10 +455,6 @@ func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Ti
 	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
 	entry := doc.liveClip(clipID, kept, nowMS)
 	if err := may(doc, entry); err != nil {
-		if errors.Is(err, errClipPictured) {
-			return nil
-		}
-
 		return err
 	}
 	clipperID := entry.ClipperID
@@ -466,16 +477,13 @@ func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Ti
 	})
 	if errors.Is(err, errClipPictured) {
 		// Another node gave it one in between, in the same file.
-		return nil
+		return err
 	}
 	if err != nil {
 		s.removeClipThumb(clipID, clipperID)
-		return err
 	}
 
-	p.API.LogInfo("A clip was given a picture", "user_id", userID, "clip_id", clipID, "bytes", len(data))
-
-	return nil
+	return err
 }
 
 // errClipPictured is a clip that already has a picture: nothing to do.
