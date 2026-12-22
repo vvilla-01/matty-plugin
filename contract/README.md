@@ -592,8 +592,9 @@ off if the reader still has a connection or a notice, so that Disconnect can alw
 
 1. `POST /twitch/app-connect` `{}` answers `{url, finishAt, expiresIn}`
    (`fixtures/twitch-app-connect.json`): the address to open in the sign-in window, always on
-   `https://id.twitch.tv`; the address Twitch sends the person back to; and how long the sign-in
-   lasts, in seconds, 600.
+   `https://id.twitch.tv`; the address Twitch sends the person back to, whose path always ends in
+   `/plugins/ceo.villa.matty/api/v1/twitch/callback` (a client opens no sign-in that ends anywhere
+   else); and how long the sign-in lasts, in seconds, 600.
 2. When the window is about to go to `finishAt` (the same scheme, host, port and path), the client
    does not load it. It takes the raw query, closes the window and clears it.
 3. `POST /twitch/app-finish` `{"query": "<that raw query>"}` answers `{ok: true, account}`

@@ -683,6 +683,9 @@ session, so the panel's way of connecting cannot be used from it; instead the ap
 itself:
 
 1. `POST /{steam,hytale}/app-connect`, or from 4.11.0 `/twitch/app-connect` → `url` and `finishAt`.
+   `finishAt` is the Site URL with `/plugins/ceo.villa.matty/api/v1/{steam,hytale,twitch}/callback`
+   after it. An app opens no sign-in that ends at any other path, since it would otherwise hand the
+   server the answer to a sign-in for another site.
 2. Open `url` in a sign-in window inside the app (a WebView): https only, certificate errors refused,
    no file or content access, no mixed content, no JavaScript interface, no extra windows, the
    current host shown in its top bar, and plain `loadUrl(url)` with **no headers**, so no Mattermost
