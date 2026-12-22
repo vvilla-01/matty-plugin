@@ -1,0 +1,5 @@
+{
+  "expiresIn": 600,
+  "finishAt": "https://chat.example.com/mm/plugins/ceo.villa.matty/api/v1/twitch/callback",
+  "url": "https://id.twitch.tv/oauth2/authorize?response_type=code\u0026client_id=testclientid0123456789abcdefgh\u0026redirect_uri=https%3A%2F%2Fchat.example.com%2Fmm%2Fplugins%2Fceo.villa.matty%2Fapi%2Fv1%2Ftwitch%2Fcallback\u0026scope=openid\u0026state=0000000000000000000000000000000000000000000000000000000000000000\u0026nonce=0000000000000000000000000000000000000000000000000000000000000000\u0026force_verify=true"
+}

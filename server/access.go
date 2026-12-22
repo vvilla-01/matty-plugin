@@ -549,13 +549,16 @@ var routeClasses = map[string]map[string]routeClass{
 	// take back.
 	"/api/v1/watch/popout": {http.MethodGet: routeLinked},
 
-	// Connecting Twitch is for linked people: a connection makes somebody a
-	// streamer whom everybody sees, which is more than watching.
+	// Connecting Twitch, from the panel or from Matty's own sign-in window,
+	// is for linked people: a connection makes somebody a streamer whom
+	// everybody sees, which is more than watching.
 	// Disconnecting and dismissing the takeover notice are takebacks, open to
 	// everybody, the lock screen included, because Twitch's agreement says
 	// to delete a person's data when they ask. A Twitch card's picture is
 	// watching.
 	"/api/v1/twitch/connect-ticket": {http.MethodPost: routeLinked},
+	"/api/v1/twitch/app-connect":    {http.MethodPost: routeLinked},
+	"/api/v1/twitch/app-finish":     {http.MethodPost: routeLinked},
 	"/api/v1/twitch/link":           {http.MethodDelete: routeOpen},
 	"/api/v1/twitch/notice":         {http.MethodPost: routeOpen},
 	"/api/v1/twitch/preview":        {http.MethodGet: routeWatch},

@@ -41,6 +41,17 @@ import (
 //     nonce, asks Twitch whose the token is, writes the link, and revokes
 //     the token. VillaNET keeps no Twitch token of anybody's.
 //
+// Matty, the Android app, has no cookie for that window, so from 4.10.0 it
+// finishes inside its own sign-in window, exactly as it does for Steam and
+// Hytale (accounts.go): POST app-connect makes a state marked "app" for the
+// caller's own Bearer session and says where to go, Matty catches Twitch's
+// return in its window without loading it, and POST app-finish hands the query
+// over with the same session. No ticket: a ticket protects a GET that a page
+// could fire with somebody's cookie. The callback spends an "app" state and
+// links nothing, and app-finish refuses a state of the panel's, so a sign-in
+// address somebody passed on attaches nobody's channel to anybody. The rest,
+// from the offer to the revoked token, is the same code for both.
+//
 // connect and callback answer in HTML and sit above ServeHTTP's user check,
 // each with its own session and access checks. Connecting is for linked
 // people only (the lock screen's rule): a Twitch connection makes somebody a
@@ -53,6 +64,10 @@ const (
 	twitchLinkPath          = "/api/v1/twitch/link"
 	twitchNoticePath        = "/api/v1/twitch/notice"
 	twitchPreviewRoute      = "/api/v1/twitch/preview"
+
+	// Matty's own sign-in window, from 4.10.0.
+	twitchAppConnectPath = "/api/v1/twitch/app-connect"
+	twitchAppFinishPath  = "/api/v1/twitch/app-finish"
 
 	adminTwitchPath       = "/api/v1/admin/twitch"
 	adminTwitchBlockPath  = "/api/v1/admin/twitch/block"
@@ -195,7 +210,42 @@ type twitchState struct {
 	At       int64  `json:"at"`
 	Redirect string `json:"r"`
 	Nonce    string `json:"n"`
+
+	// Only on a state made for Matty: accountModeApp, and the session that
+	// asked for it, the only one that may finish it. The panel's has neither.
+	Mode    string `json:"m,omitempty"`
+	Session string `json:"s,omitempty"`
 }
+
+// twitchRefusal is why a connection was not started, or not finished: the
+// page a browser is shown and its status, and the problem behind a setup
+// refusal, for system admins only. Matty is given the page's code word
+// (twitchPageCodes) with the sentence that goes with it.
+type twitchRefusal struct {
+	page    string
+	status  int
+	problem string
+}
+
+// twitchPageCodes is the code word Matty is given where the browser would have
+// been given a page. The words are Steam's and Hytale's, and one of Twitch's
+// own.
+var twitchPageCodes = map[string]string{
+	twitchPageCancelled:   accountCodeCancelled,
+	twitchPageExpired:     accountCodeExpired,
+	twitchPageBlocked:     accountCodeBlocked,
+	twitchPageOff:         accountCodeOff,
+	twitchPageSetup:       accountCodeSetup,
+	twitchPageFull:        accountCodeFull,
+	twitchPagePurging:     accountCodePurging,
+	twitchPageTwitchError: accountCodeProviderError,
+	twitchPageStore:       accountCodeStore,
+}
+
+// twitchWords is Twitch for writeAccountCode and accountCodeText, which read
+// the service's name and how many accounts it keeps, and nothing else of it.
+// It is no provider: nothing of accounts.go's own flow ever sees it.
+var twitchWords = &accountProvider{id: "twitch", name: "Twitch", maxLinks: maxTwitchLinks}
 
 // connectTwitchLinks is the link document for a step of connecting. Bytes
 // that will not decode are set aside by whoever finds them first, here as in
@@ -349,55 +399,71 @@ func (p *Plugin) serveTwitchConnect(c *plugin.Context, w http.ResponseWriter, r 
 	}
 
 	cfg := p.getConfiguration()
-	if !cfg.twitchLiveOn() {
-		p.writeTwitchPage(w, http.StatusNotFound, twitchPageOff, twitchPageData{})
+
+	redirectURI, refusal := p.twitchOffer(cfg, userID)
+	if refusal != nil {
+		p.writeTwitchRefusal(w, refusal, userID)
 		return
+	}
+
+	location, refusal := p.startTwitchState(cfg, twitchState{User: userID, Redirect: redirectURI})
+	if refusal != nil {
+		p.writeTwitchRefusal(w, refusal, userID)
+		return
+	}
+
+	w.Header().Set("Location", location)
+	w.WriteHeader(http.StatusFound)
+}
+
+// twitchOffer is whether userID can start connecting right now: the switch,
+// an address for Twitch to send people back to, which it answers with, the
+// link document, the block and the room. It asks Twitch nothing.
+func (p *Plugin) twitchOffer(cfg *configuration, userID string) (redirectURI string, refusal *twitchRefusal) {
+	if !cfg.twitchLiveOn() {
+		return "", &twitchRefusal{page: twitchPageOff, status: http.StatusNotFound}
 	}
 
 	redirectURI, problem := twitchCallbackURL(p.siteURL())
 	if problem != "" {
-		data := twitchPageData{}
-		if p.isSystemAdmin(userID) {
-			data.Problem = problem
-		}
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageSetup, data)
-
-		return
+		return "", &twitchRefusal{page: twitchPageSetup, status: http.StatusServiceUnavailable, problem: problem}
 	}
 
 	doc, err := p.connectTwitchLinks()
 	if err != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+		return "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
 	if _, blocked := doc.Blocked[userID]; blocked {
-		p.writeTwitchPage(w, http.StatusForbidden, twitchPageBlocked, twitchPageData{})
-		return
+		return "", &twitchRefusal{page: twitchPageBlocked, status: http.StatusForbidden}
 	}
 	if _, connected := doc.Users[userID]; !connected && len(doc.Users) >= maxTwitchLinks {
-		p.writeTwitchPage(w, http.StatusConflict, twitchPageFull, twitchPageData{})
-		return
+		return "", &twitchRefusal{page: twitchPageFull, status: http.StatusConflict}
 	}
 
+	return redirectURI, nil
+}
+
+// startTwitchState makes a state for a connection starting now, from a record
+// that says whose it is and where Twitch sends them back to, and says where
+// the browser, or Matty's window, goes next.
+func (p *Plugin) startTwitchState(cfg *configuration, record twitchState) (location string, refusal *twitchRefusal) {
 	state, stateErr := randomHex(32)
 	nonce, nonceErr := randomHex(32)
 	if stateErr != nil || nonceErr != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+		return "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
 
-	record, err := json.Marshal(twitchState{User: userID, At: p.twitchLive().now().UnixMilli(), Redirect: redirectURI, Nonce: nonce})
+	record.At, record.Nonce = p.twitchLive().now().UnixMilli(), nonce
+
+	encoded, err := json.Marshal(record)
 	if err != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+		return "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
-	if appErr := p.API.KVSetWithExpiry(kvTwitchStatePrefix+state, record, twitchTicketSeconds); appErr != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+	if appErr := p.API.KVSetWithExpiry(kvTwitchStatePrefix+state, encoded, twitchTicketSeconds); appErr != nil {
+		return "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
 
-	w.Header().Set("Location", twitchAuthorizeURL(cfg.TwitchClientID, redirectURI, state, nonce))
-	w.WriteHeader(http.StatusFound)
+	return twitchAuthorizeURL(cfg.TwitchClientID, record.Redirect, state, nonce), nil
 }
 
 // twitchAuthorizeURL is where Continue on Twitch goes, its parameters in a
@@ -452,45 +518,20 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 	}
 
 	query := r.URL.Query()
-	s := p.twitchLive()
-	now := s.now()
-	nowMS := now.UnixMilli()
+	now := p.twitchLive().now()
 
-	state := query.Get("state")
-	if !twitchHexToken.MatchString(state) {
-		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageExpired, twitchPageData{})
+	record, refusal := p.spendTwitchState(query, now.UnixMilli())
+	if refusal != nil {
+		p.writeTwitchRefusal(w, refusal, "")
 		return
 	}
 
-	key := kvTwitchStatePrefix + state
-	raw, appErr := p.API.KVGet(key)
-	if appErr != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
-	}
-	if len(raw) == 0 {
-		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageExpired, twitchPageData{})
-		return
-	}
-
-	// Checked again here, because a compare-and-delete does not look at
-	// whether a key has expired.
-	var record twitchState
-	if json.Unmarshal(raw, &record) != nil || record.User == "" || nowMS-record.At > twitchStateMS || record.At > nowMS+twitchStateMS {
-		_, _ = p.API.KVCompareAndDelete(key, raw)
-		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageExpired, twitchPageData{})
-
-		return
-	}
-
-	// Used up, whatever happens next.
-	spent, appErr := p.API.KVCompareAndDelete(key, raw)
-	if appErr != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
-	}
-	if !spent {
-		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageExpired, twitchPageData{})
+	// A sign-in started by Matty can only be finished by Matty, as for Steam
+	// and Hytale. A browser that arrives here with such a state, by accident
+	// or because somebody sent it a link, links nothing, and the state is
+	// gone.
+	if record.Mode == accountModeApp {
+		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageApp, twitchPageData{})
 		return
 	}
 
@@ -516,10 +557,70 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 		return
 	}
 
+	who, previous, refusal := p.finishTwitch(r.Context(), userID, record, query, now)
+	if refusal != nil {
+		p.writeTwitchRefusal(w, refusal, userID)
+		return
+	}
+
+	p.writeTwitchPage(w, http.StatusOK, twitchPageConnected, twitchPageData{
+		Close:     true,
+		Name:      who.DisplayName,
+		Login:     who.Login,
+		TakenOver: previous != "",
+	})
+}
+
+// spendTwitchState finds the state a query names, and uses it up, whatever
+// happens next. Nothing here asks Twitch anything, so nobody can make the
+// server call it without a live state of their own.
+func (p *Plugin) spendTwitchState(query url.Values, nowMS int64) (twitchState, *twitchRefusal) {
+	expired := &twitchRefusal{page: twitchPageExpired, status: http.StatusBadRequest}
+	store := &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
+
+	state := query.Get("state")
+	if !twitchHexToken.MatchString(state) {
+		return twitchState{}, expired
+	}
+
+	key := kvTwitchStatePrefix + state
+	raw, appErr := p.API.KVGet(key)
+	if appErr != nil {
+		return twitchState{}, store
+	}
+	if len(raw) == 0 {
+		return twitchState{}, expired
+	}
+
+	// Checked again here, because a compare-and-delete does not look at
+	// whether a key has expired.
+	var record twitchState
+	if json.Unmarshal(raw, &record) != nil || record.User == "" || nowMS-record.At > twitchStateMS || record.At > nowMS+twitchStateMS {
+		_, _ = p.API.KVCompareAndDelete(key, raw)
+		return twitchState{}, expired
+	}
+
+	// Used up, whatever happens next.
+	spent, appErr := p.API.KVCompareAndDelete(key, raw)
+	if appErr != nil {
+		return twitchState{}, store
+	}
+	if !spent {
+		return twitchState{}, expired
+	}
+
+	return record, nil
+}
+
+// finishTwitch is the rest of a connection, shared by the browser's callback
+// and Matty's app-finish once each has spent the state and checked who is
+// asking: Twitch's own no, the switch and the block, the proof, the link, and
+// telling everybody who needs to know. previous is whoever the account was
+// taken from, or "".
+func (p *Plugin) finishTwitch(ctx context.Context, userID string, record twitchState, query url.Values, now time.Time) (who twitchUser, previous string, refusal *twitchRefusal) {
 	if twitchError := query.Get("error"); twitchError != "" {
 		if twitchError == "access_denied" {
-			p.writeTwitchPage(w, http.StatusOK, twitchPageCancelled, twitchPageData{Close: true})
-			return
+			return twitchUser{}, "", &twitchRefusal{page: twitchPageCancelled, status: http.StatusOK}
 		}
 
 		// Whoever completes a callback chooses this, so it reaches the log
@@ -529,56 +630,47 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 			logged = twitchError
 		}
 		p.twitchApp().warnOnce("twitch-callback", "Twitch sent somebody back without connecting their account.", "error", logged)
-		p.writeTwitchPage(w, http.StatusBadGateway, twitchPageTwitchError, twitchPageData{})
 
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageTwitchError, status: http.StatusBadGateway}
 	}
 
 	code := query.Get("code")
 	if code == "" || len(code) > maxTwitchCodeBytes {
-		p.writeTwitchPage(w, http.StatusBadRequest, twitchPageExpired, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageExpired, status: http.StatusBadRequest}
 	}
 
 	cfg := p.getConfiguration()
 	if !cfg.twitchLiveOn() {
-		p.writeTwitchPage(w, http.StatusNotFound, twitchPageOff, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageOff, status: http.StatusNotFound}
 	}
 	creds, _ := cfg.twitchCredentials()
 
 	doc, err := p.connectTwitchLinks()
 	if err != nil {
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
 	if _, blocked := doc.Blocked[userID]; blocked {
-		p.writeTwitchPage(w, http.StatusForbidden, twitchPageBlocked, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageBlocked, status: http.StatusForbidden}
 	}
 
-	who, err := p.proveTwitchAccount(r.Context(), creds, code, record, now)
+	who, err = p.proveTwitchAccount(ctx, creds, code, record, now)
 	if err != nil {
-		p.writeTwitchPage(w, http.StatusBadGateway, twitchPageTwitchError, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageTwitchError, status: http.StatusBadGateway}
 	}
 
-	doc, previous, purging, err := p.setTwitchLink(userID, who, nowMS)
+	doc, previous, purging, err := p.setTwitchLink(userID, who, now.UnixMilli())
 	switch {
 	case errors.Is(err, errTwitchFull):
-		p.writeTwitchPage(w, http.StatusConflict, twitchPageFull, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageFull, status: http.StatusConflict}
 	case errors.Is(err, errTwitchPurging):
-		p.writeTwitchPage(w, http.StatusConflict, twitchPagePurging, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPagePurging, status: http.StatusConflict}
 	case errors.Is(err, errTwitchBlocked):
-		p.writeTwitchPage(w, http.StatusForbidden, twitchPageBlocked, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageBlocked, status: http.StatusForbidden}
 	case err != nil:
-		p.writeTwitchPage(w, http.StatusServiceUnavailable, twitchPageStore, twitchPageData{})
-		return
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageStore, status: http.StatusServiceUnavailable}
 	}
 
+	s := p.twitchLive()
 	s.noteLinks(doc)
 	s.kick()
 	if purging {
@@ -593,12 +685,95 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 
 	p.API.LogInfo("Somebody connected their Twitch account", "user_id", userID)
 
-	p.writeTwitchPage(w, http.StatusOK, twitchPageConnected, twitchPageData{
-		Close:     true,
-		Name:      who.DisplayName,
-		Login:     who.Login,
-		TakenOver: previous != "",
-	})
+	return who, previous, nil
+}
+
+// handleTwitchAppConnect answers POST /api/v1/twitch/app-connect, Matty's
+// start of a connection in its own sign-in window. The gate has already found
+// the caller linked.
+func (p *Plugin) handleTwitchAppConnect(c *plugin.Context, w http.ResponseWriter, userID string) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	if !p.interactiveSession(c, userID) {
+		p.writeAccountCode(w, twitchWords, accountCodeInteractiveOnly, "", userID)
+		return
+	}
+
+	cfg := p.getConfiguration()
+	redirectURI, refusal := p.twitchOffer(cfg, userID)
+	if refusal != nil {
+		p.writeAccountCode(w, twitchWords, twitchPageCodes[refusal.page], refusal.problem, userID)
+		return
+	}
+
+	// The same meter as the panel's ticket: one person's tries, wherever
+	// they are made.
+	s := p.twitchLive()
+	if now := s.now(); !s.connectLimiter.allowAt(userID, now) {
+		writeTooMany(w, accountCodeText(twitchWords, accountCodeRateLimited, p.brandName()), s.connectLimiter, userID, now)
+		return
+	}
+
+	location, refusal := p.startTwitchState(cfg, twitchState{User: userID, Redirect: redirectURI, Mode: accountModeApp, Session: c.SessionId})
+	if refusal != nil {
+		p.writeAccountCode(w, twitchWords, twitchPageCodes[refusal.page], refusal.problem, userID)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"url": location, "finishAt": redirectURI, "expiresIn": twitchTicketSeconds})
+}
+
+// handleTwitchAppFinish answers POST /api/v1/twitch/app-finish: Matty hands
+// over the raw query of the address its window caught and did not load.
+func (p *Plugin) handleTwitchAppFinish(c *plugin.Context, w http.ResponseWriter, r *http.Request, userID string) {
+	w.Header().Set("Cache-Control", "no-store")
+
+	if !p.interactiveSession(c, userID) {
+		p.writeAccountCode(w, twitchWords, accountCodeInteractiveOnly, "", userID)
+		return
+	}
+
+	query, readable := readAppFinish(r)
+	if !readable {
+		p.writeAccountCode(w, twitchWords, accountCodeBadRequest, "", userID)
+		return
+	}
+
+	now := p.twitchLive().now()
+
+	record, refusal := p.spendTwitchState(query, now.UnixMilli())
+	if refusal != nil {
+		p.writeAccountCode(w, twitchWords, twitchPageCodes[refusal.page], "", userID)
+		return
+	}
+
+	// A state of the panel's can never be finished here, and one made by a
+	// session can never be finished by another, somebody else's or their own.
+	if record.Mode != accountModeApp || record.User != userID ||
+		subtle.ConstantTimeCompare([]byte(record.Session), []byte(c.SessionId)) != 1 {
+		p.writeAccountCode(w, twitchWords, accountCodeOtherSession, "", userID)
+		return
+	}
+
+	// Asked again, as the callback asks: a let-out or an unlink inside the
+	// ten minutes must still stop the connection.
+	if refusal, level := p.accountAccessRefusal(userID); refusal != nil {
+		code := refusal.code
+		if level.letIn() {
+			code = accessCodeWatchOnly
+		}
+		p.writeAccountCode(w, twitchWords, code, "", userID)
+
+		return
+	}
+
+	if _, _, refusal := p.finishTwitch(r.Context(), userID, record, query, now); refusal != nil {
+		p.writeAccountCode(w, twitchWords, twitchPageCodes[refusal.page], refusal.problem, userID)
+		return
+	}
+
+	account := p.meTwitchFor(userID, p.getConfiguration(), p.isSystemAdmin(userID))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "account": account})
 }
 
 // proveTwitchAccount trades the code, checks the ID token carries the
@@ -766,6 +941,7 @@ const (
 	twitchPageStale        = "stale"
 	twitchPageSignIn       = "signin"
 	twitchPageOtherAccount = "otheraccount"
+	twitchPageApp          = "app"
 	twitchPageBlocked      = "blocked"
 	twitchPageLocked       = "locked"
 	twitchPageOff          = "off"
@@ -796,6 +972,7 @@ func twitchPageWords(name string) map[string][2]string {
 		twitchPageStale:        {"Start from " + name, "This window was not opened by Connect Twitch in the " + name + " panel, or it was opened twice. Close it and press Connect Twitch in the panel."},
 		twitchPageSignIn:       {"Sign in first", "Sign in to Mattermost in this browser, then press Connect Twitch in the " + name + " panel again. Do not share this page's address."},
 		twitchPageOtherAccount: {"Started by another account", "This connection was started while signed in to Mattermost as someone else. Close this window and press Connect Twitch again while signed in as yourself. Do not share this page's address."},
+		twitchPageApp:          {"Finish in Matty", "This sign-in was started in the Matty app, so it can only be finished there. Close this window and press Connect Twitch in Matty again. Do not share this page's address."},
 		twitchPageBlocked:      {"Not allowed", twitchBlockedText},
 		twitchPageLocked:       {"Not allowed", "Connect Twitch is for people who have unlocked " + name + " with their bearer token. Unlock it in the " + name + " panel, then press Connect Twitch again."},
 		twitchPageOff:          {"Twitch is switched off", twitchSwitchedOff},
@@ -854,6 +1031,19 @@ func twitchPageHeaders(w http.ResponseWriter) {
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"+twitchPageScriptHash+
 		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
+// writeTwitchRefusal answers with a refusal's page. A system admin is told the
+// problem behind it, where there is one; userID is "" before the caller is
+// known. Cancelling on Twitch is the one refusal where the person is done, so
+// that window closes itself.
+func (p *Plugin) writeTwitchRefusal(w http.ResponseWriter, refusal *twitchRefusal, userID string) {
+	data := twitchPageData{Close: refusal.page == twitchPageCancelled}
+	if refusal.problem != "" && userID != "" && p.isSystemAdmin(userID) {
+		data.Problem = refusal.problem
+	}
+
+	p.writeTwitchPage(w, refusal.status, refusal.page, data)
 }
 
 func (p *Plugin) writeTwitchPage(w http.ResponseWriter, status int, page string, data twitchPageData) {

@@ -109,9 +109,11 @@ What that produced, beyond the fixes themselves:
   server-side, and bound to the user who started it; the return must carry that same user's
   interactive session (a bot, a personal access token or an OAuth app cannot connect); and Twitch's
   ID token must carry the nonce issued with that state, so a code that leaks cannot be redeemed by
-  anyone else. No Twitch token outlives the request that received it. Only people who have unlocked
-  the panel with their bearer token can connect, checked again when Twitch sends them back, and a
-  Twitch connection unlocks nothing.
+  anyone else. No Twitch token outlives the request that received it. From 4.10.0 a sign-in can also
+  be started by Matty, in a window of its own: it can only be finished by the same session through
+  the app's own route, never by a browser, and one started in the panel can never be finished there.
+  Only people who have unlocked the panel with their bearer token can connect, checked again when
+  Twitch sends them back, and a Twitch connection unlocks nothing.
 - **Connecting Steam or Hytale cannot be started by a link, an image in a post or another site, and
   cannot attach somebody else's account**: the same single-use ticket, ten-minute state and
   own-session check as Connect Twitch. Steam's signature covers the state, its sign-in is checked

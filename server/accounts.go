@@ -21,10 +21,11 @@ import (
 // Connect Steam and Connect Hytale (design/3.4.0.md §2): a linked person proves
 // a Steam or Hytale account is theirs by signing in on that service's own page,
 // and everybody who may watch the panel then sees their Steam status or their
-// Hytale username. Twitch's connecting (twitch_oauth.go) is the template, and
-// is not touched: this file serves Steam and Hytale only, each through one
-// accountProvider, so that a ticket, a state or a notice of one service can
-// never be spent, read or shown as another's.
+// Hytale username. Twitch's connecting (twitch_oauth.go) is the template and
+// stays in its own file: this one serves Steam and Hytale only, each through
+// one accountProvider, so that a ticket, a state or a notice of one service can
+// never be spent, read or shown as another's. (What Twitch borrows from here
+// is the words and codes of a JSON refusal, and how app-finish's body is read.)
 //
 // Three requests make a connection in the panel, and each one guards the next:
 //
@@ -231,6 +232,10 @@ const (
 	accountCodeScope           = "scope"
 	accountCodeNoProfile       = "no_profile"
 	accountCodeStore           = "store"
+
+	// Twitch's alone (twitch_oauth.go): the channel's hours are still being
+	// removed after somebody disconnected it.
+	accountCodePurging = "purging"
 )
 
 // accountPageStatus is each page's status when no step says otherwise.
@@ -294,6 +299,7 @@ var accountCodeStatus = map[string]int{
 	accountCodeScope:           http.StatusBadGateway,
 	accountCodeNoProfile:       http.StatusConflict,
 	accountCodeStore:           http.StatusServiceUnavailable,
+	accountCodePurging:         http.StatusConflict,
 }
 
 // accountRefused is a refusal with its page's own status and code.
@@ -345,6 +351,8 @@ func accountCodeText(prov *accountProvider, code, name string) string {
 		return "Hytale has not approved this server's application to read game profiles yet."
 	case accountCodeNoProfile:
 		return "That Hytale account has no game profile to show."
+	case accountCodePurging:
+		return "That " + prov.name + " channel's hours are still being removed after it was disconnected. Try again in a minute."
 	default:
 		return name + " could not save that just now. Try again in a moment."
 	}
@@ -1494,6 +1502,23 @@ func (p *Plugin) handleAccountAppConnect(c *plugin.Context, w http.ResponseWrite
 	writeJSON(w, http.StatusOK, map[string]any{"url": location, "finishAt": finishAt, "expiresIn": accountTicketSeconds})
 }
 
+// readAppFinish is app-finish's body, Twitch's too: the raw query of the
+// address Matty's window caught, read as the callback would have read it. Not
+// readable when it is longer than any real one, not JSON, or not a query.
+func readAppFinish(r *http.Request) (query url.Values, readable bool) {
+	var body struct {
+		Query string `json:"query"`
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAccountAppFinishBytes+1))
+	if err != nil || len(raw) > maxAccountAppFinishBytes || json.Unmarshal(raw, &body) != nil {
+		return nil, false
+	}
+
+	query, err = url.ParseQuery(body.Query)
+
+	return query, err == nil
+}
+
 // handleAccountAppFinish answers POST /api/v1/{steam,hytale}/app-finish
 // (AF1-AF11): Matty hands over the raw query of the address its window caught
 // and did not load.
@@ -1505,16 +1530,8 @@ func (p *Plugin) handleAccountAppFinish(c *plugin.Context, w http.ResponseWriter
 		return
 	}
 
-	var body struct {
-		Query string `json:"query"`
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAccountAppFinishBytes+1))
-	if err != nil || len(raw) > maxAccountAppFinishBytes || json.Unmarshal(raw, &body) != nil {
-		p.writeAccountCode(w, prov, accountCodeBadRequest, "", userID)
-		return
-	}
-	query, err := url.ParseQuery(body.Query)
-	if err != nil {
+	query, readable := readAppFinish(r)
+	if !readable {
 		p.writeAccountCode(w, prov, accountCodeBadRequest, "", userID)
 		return
 	}

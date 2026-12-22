@@ -157,6 +157,8 @@ func TestWhatAMemberMayDo(t *testing.T) {
 		{http.MethodPost, "/api/v1/schedule"},
 		{http.MethodPost, "/api/v1/stills"},
 		{http.MethodPost, "/api/v1/twitch/connect-ticket"},
+		{http.MethodPost, "/api/v1/twitch/app-connect"},
+		{http.MethodPost, "/api/v1/twitch/app-finish"},
 		{http.MethodGet, "/api/v1/watch/popout"},
 	} {
 		passes, recorder := s.gate(route[0], route[1], sceneLocked, nil)
