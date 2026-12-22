@@ -350,6 +350,7 @@ func TestStandInMumbleIsReadLikeAnyMumble(t *testing.T) {
 		}
 	}).Maybe()
 	api.On("LogWarn", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
+	api.On("LogWarn", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 
 	p := &Plugin{}
 	p.SetAPI(api)

@@ -135,14 +135,16 @@ var sectionDefaults = map[string]any{
 	"EnableHytale": false,
 
 	// Mumble
-	"EnableVoice":         false,
-	"MumbleServer":        "",
-	"MumbleUsername":      "Matty",
-	"MumblePassword":      "",
-	"VoiceHiddenNames":    "Mattermost",
-	"VoiceMatchUsernames": true,
-	"VoiceNameMap":        "",
-	"VoiceChannelsShown":  "",
+	"EnableVoice":           false,
+	"MumbleServer":          "",
+	"MumbleUsername":        "Matty",
+	"MumblePassword":        "",
+	"MumbleCertificate":     "report",
+	"MumbleCertificateName": "",
+	"VoiceHiddenNames":      "Mattermost",
+	"VoiceMatchUsernames":   true,
+	"VoiceNameMap":          "",
+	"VoiceChannelsShown":    "",
 
 	// Talking from Matty. VoiceTalkStatus is a component with no value, so
 	// it has no default.

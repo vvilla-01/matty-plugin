@@ -170,11 +170,13 @@ func TestOnlyMumbleSettingsRebuildTheConnection(t *testing.T) {
 	require.True(t, sameMumbleConnection(base, same), "none of that changes where it dials")
 
 	for name, changed := range map[string]func(*configuration){
-		"a different server":   func(c *configuration) { c.MumbleServer = "10.0.0.9" },
-		"a different name":     func(c *configuration) { c.MumbleUsername = "Something Else" },
-		"a different password": func(c *configuration) { c.MumblePassword = "hunter2" },
-		"switched off":         func(c *configuration) { c.EnableVoice = false; c.EnableChatBridge = false },
-		"no server at all":     func(c *configuration) { c.MumbleServer = "" },
+		"a different server":         func(c *configuration) { c.MumbleServer = "10.0.0.9" },
+		"a different name":           func(c *configuration) { c.MumbleUsername = "Something Else" },
+		"a different password":       func(c *configuration) { c.MumblePassword = "hunter2" },
+		"refusing a bad certificate": func(c *configuration) { c.MumbleCertificate = mumbleCertificateRefuse },
+		"another certificate name":   func(c *configuration) { c.MumbleCertificateName = "mumble.example.com" },
+		"switched off":               func(c *configuration) { c.EnableVoice = false; c.EnableChatBridge = false },
+		"no server at all":           func(c *configuration) { c.MumbleServer = "" },
 	} {
 		next := voiceConfig()
 		changed(next)

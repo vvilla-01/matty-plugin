@@ -169,10 +169,9 @@ readers and writers, the sound player and the clips' timers is logged with its s
 goes on, where before any of them ended the whole plugin (`server/recovery.go`). The System
 Console's 24/7 channel pictures are named by `?handle=`, not by the stream key in the address
 (`?key=` is still taken from a page opened before the upgrade, and goes in a later version).
-Left for Victor to decide: the Mumble connection accepts any certificate (findings 2 and 4), so an
-attacker on the network between the two servers could take the Mumble password and feed the
-bridge; pinning the certificate needs either a new System Console setting or trusting the first
-certificate seen, and both change how an admin runs it.
+The Mumble connection's certificate (findings 2 and 4) is checked from 4.10.0, by authority and name
+and not by a pin, which a Let's Encrypt renewal would break; it is refused only once an admin says
+so (`server/voice_certificate.go`).
 
 **3.6.1 adds one rule to 3.6.0** (16 November). Victor asked: "When I'm streaming a movie, and in the
 plugin on Mattermost I select/tag the movie, it still shows 'Live Now' on Matty's member list. It

@@ -8,6 +8,12 @@
   ],
   "talking": 1,
   "noBudget": false,
+  "certificate": {
+    "name": "mumble.example.com",
+    "passed": true,
+    "refuse": false,
+    "until": 1803945600000
+  },
   "refused": "The voice server did not let you into that channel.",
   "refusedAt": 1795392000000
 }

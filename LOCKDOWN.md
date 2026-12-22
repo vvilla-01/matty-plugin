@@ -283,8 +283,8 @@ most 40 KB a sound), never on disk.
   check names no join's connection, after 10 seconds. Open it to the same phones, TCP. Off, the
   port is not listened on.
 - **Towards the Mumble server, one more client connection for each person talking**, from the
-  Mattermost server's address, as the roster connection is made (TLS, the certificate not checked,
-  **Server password**). What goes there: the name `<username> (Matty)`, the person's voice as their
+  Mattermost server's address, as the roster connection is made (TLS, the certificate checked, and
+  refused when it fails only if an admin says so, **Server password**). What goes there: the name `<username> (Matty)`, the person's voice as their
   phone encoded it (Opus, inside the TLS connection), their own mute and deafen, and their moves
   between channels. No Mattermost credential and no stream key. The voice is passed on as it is:
   never decoded, recorded or kept, here or on the disk. At most 8 such connections are opened in

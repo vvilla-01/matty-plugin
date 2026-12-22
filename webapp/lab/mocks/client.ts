@@ -1504,6 +1504,7 @@ export const fetchAdminVoice = (): Promise<AdminVoice> => answer(() => ({
     addresses: ['203.0.113.7'],
     talking: 2,
     noBudget: false,
+    certificate: {name: 'mumble.example.com', passed: true, refuse: false, until: Date.now() + (60 * 86400000)},
     refused: 'That channel is full.',
     refusedAt: Date.now() - 3600000,
 }));

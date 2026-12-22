@@ -124,6 +124,9 @@ type voiceMumbleDial struct {
 
 	// The name to connect under.
 	Name string
+
+	// How the voice server's certificate is checked.
+	Certificate voiceCertificateCheck
 }
 
 // voiceMumbleSelf is what the voice server says about a phone session.
@@ -278,16 +281,15 @@ func (c voiceWriteDeadline) Write(b []byte) (int, error) {
 
 // dialVoiceMumble connects a phone session and waits until the voice server
 // has let it in, at most voiceMumbleSyncTimeout. The connection and its TLS
-// handshake have until ctx's deadline, or voiceMumbleDialTimeout when ctx
-// has none. A refusal is a *voiceMumbleRejected; anything else is the voice
-// server not reached or not answering. The handler is called from the
+// handshake, in which the certificate is checked, have until ctx's deadline,
+// or voiceMumbleDialTimeout when ctx has none. A refusal is a
+// *voiceMumbleRejected; anything else is the voice server not reached, not
+// answering, or refused for its certificate. The handler is called from the
 // moment the connection is up, and never after close.
 func dialVoiceMumble(ctx context.Context, dial voiceMumbleDial, handler voiceMumbleHandler, safely func(string, func()) bool) (*voiceMumble, error) {
-	// The voice server's certificate is not checked, for the reason the
-	// roster connection gives (voice.go): Mumble servers sign their own.
 	dialer := &tls.Dialer{
 		NetDialer: &net.Dialer{},
-		Config:    &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // see voice.go
+		Config:    dial.Certificate.tlsConfig(),
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		dialer.NetDialer.Timeout = voiceMumbleDialTimeout

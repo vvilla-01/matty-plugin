@@ -414,6 +414,7 @@ func (p *Plugin) handleVoiceJoin(c *plugin.Context, w http.ResponseWriter, r *ht
 	}
 
 	dial := voiceTalkDialOf(cfg)
+	dial.Certificate = p.voiceCertificateCheckOf(cfg)
 	matty, version := mattyOf(r.UserAgent())
 
 	var answer string
@@ -553,6 +554,10 @@ type voiceAdminView struct {
 	TCPOpen    bool   `json:"tcpOpen,omitempty"`
 	TCPProblem string `json:"tcpProblem,omitempty"`
 
+	// The voice server's certificate, from 4.10.0, whether talk is on or
+	// not.
+	Certificate *voiceCertificateView `json:"certificate,omitempty"`
+
 	// The voice server's last refusal of somebody joining from Matty, and
 	// when, in milliseconds.
 	Refused   string `json:"refused,omitempty"`
@@ -600,6 +605,8 @@ func (p *Plugin) voiceAdminNow() voiceAdminView {
 		Addresses: []string{},
 		Talking:   talk.count(),
 		NoBudget:  cfg.VoiceTalkNoBudget,
+
+		Certificate: p.voiceCertificateNow(cfg),
 	}
 	if view.On {
 		view.Open = state.up

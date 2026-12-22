@@ -584,6 +584,9 @@ type voiceTalkDial struct {
 	Address  string
 	Password string
 
+	// How its certificate is checked.
+	Certificate voiceCertificateCheck
+
 	// The roster connection's own name, and the hidden names (lowered),
 	// which a phone session never takes.
 	Own    string
@@ -1047,7 +1050,7 @@ func (r *voiceSessions) open(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 		}
 
 		s := r.newSession(ask, name)
-		m, err := r.dial(ctx, voiceMumbleDial{Address: dial.Address, Password: dial.Password, Name: name}, s, r.safely)
+		m, err := r.dial(ctx, voiceMumbleDial{Address: dial.Address, Password: dial.Password, Name: name, Certificate: dial.Certificate}, s, r.safely)
 		if err != nil {
 			var rejected *voiceMumbleRejected
 			if errors.As(err, &rejected) {

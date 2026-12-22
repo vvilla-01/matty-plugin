@@ -126,19 +126,45 @@ Channels to show are used; 3 more are not.").
 
 ### What the connection costs you
 
-Mumble servers use a self-signed certificate as a matter of course — the desktop client trusts them
-on first use and remembers the fingerprint. There is no certificate authority to check one against,
-so the plugin does not verify it, and that is worth stating plainly: on a network where somebody can
-already intercept traffic, they could impersonate the voice server and collect the **Mumble server
-password** if you have set one. Nothing else of yours crosses that connection — no Mattermost
-credential, no stream key — and no audio goes out on it but, with the soundboard on, the sounds
-people play.
+Until you have the plugin refuse a Mumble server whose certificate does not pass its check, somebody
+who can intercept traffic between the two servers could impersonate the Mumble server: collect the
+**Server password** if you have set one, and hear and answer the people talking from Matty. No
+Mattermost credential and no stream key crosses that connection. See
+[The Mumble server's certificate](#the-mumble-servers-certificate).
 
 The name matching marks your own row, puts the headphones by your name and, with the soundboard on,
 decides into which Mumble channel your sounds play. It lets nobody act as anybody else in Mattermost,
 which is why a name match is good enough here and is emphatically not good enough for stream keys;
 what a name proves, and what it does not, is under
 [What a Mumble name proves](#what-a-mumble-name-proves).
+
+### The Mumble server's certificate
+
+From 4.10.0 every connection to the Mumble server, the roster's and each person's from Matty, is
+checked as a browser checks a website, before the password is sent: the certificate must be in date,
+signed by an authority the Mattermost server trusts (Let's Encrypt is one), and for the right name.
+
+- **Check the Mumble server's certificate** is **Check, and show the result** unless you change it:
+  the **Talking from Matty** card says whether the certificate passed, until when it lasts, or why it
+  did not, and voice works either way. **Check, and refuse a server that fails** connects to no server
+  that fails. While it does, there is no roster, nobody can talk from Matty, and system admins see
+  why in the panel. Choose it once the card says the certificate passed.
+- **Name on the certificate** is the host name it must be for. Blank, that is the host under **Mumble
+  server**. If that is an address on your own network, such as `192.168.1.20`, write the name the
+  certificate has here: the plugin goes on connecting to the address, and checks for the name.
+
+A Mumble server signs its own certificate until you give it one, and that never passes. To give it
+one from Let's Encrypt, set `sslCert` (the full chain, `fullchain.pem`) and `sslKey` (`privkey.pem`)
+in the Mumble server's configuration.
+
+**After a renewal the Mumble server must load the new files**, or it goes on showing the old
+certificate until that ends, and is then refused. Restart it, or send it `SIGUSR1`, which reloads
+them without dropping anybody, whenever the certificate is renewed.
+
+**Behind a proxy**, such as a Stream in Nginx Proxy Manager, the connection is passed through as it
+is, so the certificate that counts is the Mumble server's, not the proxy's. Do not give the Stream a
+certificate of its own: the proxy would then take the encryption off, and the Mumble server takes no
+connection without it.
 
 ## Talking from Matty
 
@@ -342,7 +368,8 @@ connects every time. Leave it off while the Mumble server bans as it comes.
 
 **Talking from Matty**, at the end of the Mumble section, shows whether the voice port is open and
 the addresses phones are given, or why not; with **Also take voice over TCP** on, whether its TCP
-port is open, or why not; whether the Mumble server is connected; how many people
+port is open, or why not; whether the Mumble server is connected, and whether its
+certificate passed; how many people
 are talking from Matty through this server now (never who); whether the autoban is marked as off;
 the Mumble server's last refusal of somebody joining, with when (a move it did not answer is not
 one); and, whether talk is on or not,

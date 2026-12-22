@@ -767,11 +767,16 @@ func TestVoiceTalkCard(t *testing.T) {
 	require.Equal(t, http.StatusOK, card.Code, card.Body.String())
 	var view voiceAdminView
 	require.NoError(t, json.Unmarshal(card.Body.Bytes(), &view))
+	require.NotNil(t, view.Certificate, "the phone's connection was checked")
+	assert.Equal(t, "127.0.0.1", view.Certificate.Name)
+	assert.False(t, view.Certificate.Passed, "the stand-in signs its own")
+	view.Certificate = nil
 	assert.Equal(t, voiceAdminView{On: true, Connected: true, Port: s.port(), Open: true, Addresses: []string{"127.0.0.1"}, Talking: 1}, view)
 
 	// The fixture, with the port the contract's example has.
 	view.Port, view.Refused, view.RefusedAt = voiceTalkDefaultPort, voiceDeniedText, 1795392000000
 	view.Addresses = []string{"203.0.113.7"}
+	view.Certificate = &voiceCertificateView{Name: "mumble.example.com", Passed: true, Until: 1803945600000}
 	encoded, err := json.Marshal(view)
 	require.NoError(t, err)
 	contractFixture(t, "admin-voice.json", encoded)

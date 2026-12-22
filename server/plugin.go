@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"strings"
@@ -519,6 +520,13 @@ type Plugin struct {
 	voiceLock  sync.RWMutex
 	voice      voiceState
 	voiceEpoch uint64
+
+	// What the last handshake with the voice server found of its
+	// certificate, under voiceLock (voice_certificate.go); and the
+	// authorities it is checked against, nil for the machine's own, which
+	// only a test sets, before anything connects.
+	voiceCertificate *voiceCertificateVerdict
+	voiceRoots       *x509.CertPool
 
 	// Serialises every WRITE of the roster — building one and storing it, and
 	// the connection's own "dropped" and "stopped" states — so an older roster
