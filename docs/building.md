@@ -28,6 +28,12 @@ and MP4 libraries the Clips recorder is built on add about 6 MB to the server bi
 signs anything: a bundle is signed afterwards, by hand (see [Signing a release](#signing-a-release)),
 and an unsigned bundle installs and runs exactly as a signed one does.
 
+The panel's build tools come from npm exactly as `webapp/package-lock.json` lists them: the Makefile
+runs `npm ci --ignore-scripts`, which checks every package against its SHA-512 there, stops if
+`package.json` and the lock file disagree, and runs no package's install script. To change a version,
+run `npm install` in `webapp`, read the lock file's diff and commit both files; `npm audit` there says
+whether a tool has a known hole.
+
 ```bash
 make check                # both halves below
 make check-server         # go vet, go test -race (the server, the stand-ins and the release checker), gofmt, and that plugin.json and the server agree on the version
@@ -73,7 +79,8 @@ pins `react` and `react-dom` to exactly that, and `@types/react` 18.2.64 and `@t
 18.2.25 as Mattermost's own web app does, so `tsc` and the lab see what the server runs: an API
 React 18.2 lacks fails here rather than on the server. `build/check-react.py`, part of
 `make check-webapp`, holds the pin to what Mattermost ships at `min_server_version`, checks that
-`webapp/node_modules` matches the pin (run `npm install` in `webapp` after the pin changes), and
+`webapp/node_modules` matches the pin (run `npm install` in `webapp` after the pin changes, and
+commit the `package-lock.json` it writes), and
 fails if `min_server_version` moves before its row in the script has been filled in from
 Mattermost's source. Mattermost 11.11 mounts its page on a legacy root, `ReactDOM.render`, unless its
 `EnableConcurrentReact` feature flag is on; the lab mounts the same way, and its **React root ›

@@ -79,8 +79,12 @@ server-linux:
 	GOOS=linux GOARCH=amd64 $(GOBUILD) -o server/dist/plugin-linux-amd64 ./server
 	$(NO_STANDIN)
 
+# npm ci, never npm install: it takes exactly the versions and SHA-512 sums in
+# package-lock.json, and stops if package.json and the lock file disagree,
+# where install would quietly pick others and rewrite the lock file. No package
+# here needs an install script, so none is allowed to run.
 webapp:
-	cd webapp && $(NPM) install --no-audit --no-fund
+	cd webapp && $(NPM) ci --ignore-scripts --no-audit --no-fund
 	cd webapp && $(NPM) run build
 
 dist: server webapp
@@ -133,7 +137,7 @@ standin-linux: webapp
 # Mattermost ships at min_server_version, as the plugin does; see
 # build/check-react.py.
 lab:
-	cd webapp && $(NPM) install --no-audit --no-fund
+	cd webapp && $(NPM) ci --ignore-scripts --no-audit --no-fund
 	cd webapp && npx webpack --config lab/webpack.config.js
 	python3 build/build-lab.py
 
