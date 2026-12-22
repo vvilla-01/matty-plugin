@@ -274,6 +274,10 @@ type clipEntry struct {
 	ThumbFitted  bool `json:"thumbFitted,omitempty"`
 	ThumbRemoved bool `json:"thumbRemoved,omitempty"`
 
+	// The clipFrameMaker that looked for a frame to make its picture from and
+	// found none it could use; 0 for none yet (clips_frame.go).
+	ThumbTried int `json:"thumbTried,omitempty"`
+
 	// When each person voted for it, and reported it, in milliseconds.
 	Voters  map[string]int64 `json:"voters,omitempty"`
 	Reports map[string]int64 `json:"reports,omitempty"`

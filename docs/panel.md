@@ -229,7 +229,7 @@ only how many.
 
 ### Where the pictures come from
 
-Broadcast Box has no thumbnails, and the plugin's server does not decode video, so a still can only
+Broadcast Box has no thumbnails, and the plugin's server does not decode live video, so a still can only
 come from a browser that is playing the stream. The browsers share them through the plugin, so one
 picture serves every open panel:
 
@@ -431,8 +431,9 @@ A clip's picture always fills its 16:9 box. A stream of another shape, an ultraw
 cropped from the middle, and black bars that are part of the picture itself, as when an ultrawide
 game is streamed on a 16:9 canvas, are found by the server and cropped away. Pictures from before
 this are cropped at the first sweep after the upgrade, and one that is all black is taken off its
-clip. A clip left without a picture is given one from its own video the next time its clipper, or a
-linked system admin, opens Clips; never one whose picture an admin has taken down since.
+clip. A clip left without a picture, new or old, is given one by the server from the clip's own video,
+usually within a minute or two and with nobody opening anything; never one whose picture an admin has
+taken down since. A clip that is black from end to end stays without.
 
 ### Clips and voting
 
