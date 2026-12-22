@@ -142,7 +142,8 @@ them. **Post announcements** is in it.
 
 The System Console card uses these, under `/plugins/ceo.villa.matty`. Each needs a system admin's
 session (`manage_system`), like every route under `/api/v1/admin/`, and answers a refusal as
-`{"error": "<sentence>"}`. They are not part of the client contract.
+`{"error": "<sentence>", "code": "<a word>"}`. `contract/README.md`, "For system admins", describes
+them for a client that is not the System Console.
 
 - `GET /api/v1/admin/announcements`: `{"on", "zone", "announcements": [...]}`, each with `next`,
   `finished`, `last` and `channelNames`.

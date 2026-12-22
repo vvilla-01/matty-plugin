@@ -206,6 +206,34 @@ func (s *soundScene) seedSounds(t *testing.T, owners ...string) []string {
 	return ids
 }
 
+// GET /api/v1/sounds for somebody in Mumble, with a sound of theirs and one of
+// somebody else's, and for somebody who is not in it, who is told about the
+// waits and given no board (contract/README.md, "The soundboard"). The emoji
+// are one of Mattermost's own and one this server added.
+func TestContractSounds(t *testing.T) {
+	s := newSoundScene(t)
+	s.seedSounds(t, sceneLinked, sceneLinkedAdmin)
+
+	doc := s.board(t)
+	doc.Entries[0].Name = "Doorbell"
+	doc.Entries[1].Name, doc.Entries[1].Ms = "Sad trombone", 3100
+	doc.Entries[1].Emoji = soundEmoji{Kind: "custom", Name: "trombone", ID: "tromboneemoji0000000000000"}
+	encoded, err := json.Marshal(doc)
+	require.NoError(t, err)
+	s.setKV(kvSounds, encoded)
+	require.NoError(t, s.p.readSounds(true))
+
+	in := s.serve(http.MethodGet, "/api/v1/sounds", sceneLinked, "", nil)
+	require.Equal(t, http.StatusOK, in.Code, in.Body.String())
+	contractFixture(t, "sounds.json", in.Body.Bytes())
+
+	delete(s.client.Users, 2)
+	out := s.serve(http.MethodGet, "/api/v1/sounds", sceneLinked, "", nil)
+	require.Equal(t, http.StatusOK, out.Code, out.Body.String())
+	require.Contains(t, out.Body.String(), `"sounds":null`, "no board, which is not an empty one")
+	contractFixture(t, "sounds-not-in-voice.json", out.Body.Bytes())
+}
+
 func TestSoundRoutesAndClasses(t *testing.T) {
 	for path, class := range map[string]map[string]routeClass{
 		"/api/v1/sounds":             {http.MethodGet: routeLinked, http.MethodPost: routeLinked},

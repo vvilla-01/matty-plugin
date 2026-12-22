@@ -1,0 +1,14 @@
+{
+  "voice": {
+    "in": false,
+    "can": false,
+    "why": "not_in_voice"
+  },
+  "bot": {
+    "ok": true
+  },
+  "cooldownUntil": 0,
+  "busyUntil": 0,
+  "v": "bae69a016cd4",
+  "sounds": null
+}

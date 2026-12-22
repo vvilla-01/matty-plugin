@@ -1,0 +1,39 @@
+{
+  "show": [
+    "past",
+    "alltime"
+  ],
+  "readable": true,
+  "held": [
+    {
+      "id": "alltime",
+      "kind": "alltime",
+      "rank": 2,
+      "label": "2nd for airtime, all time",
+      "short": "2nd, all time"
+    },
+    {
+      "id": "clipper",
+      "kind": "clipper",
+      "label": "Best Clipper",
+      "short": "Best Clipper"
+    },
+    {
+      "id": "past",
+      "kind": "past",
+      "rank": 1,
+      "label": "Monthly champion, 2 months",
+      "wins": 2,
+      "months": 3,
+      "short": "Monthly champion ×2"
+    },
+    {
+      "id": "fan:u-bob",
+      "kind": "fan",
+      "label": "Biggest fan of Bob Turner",
+      "streamer": "Bob Turner",
+      "hours": 25,
+      "short": "Biggest fan of Bob Turner"
+    }
+  ]
+}

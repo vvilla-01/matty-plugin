@@ -337,6 +337,14 @@ func TestContractMeAndAccess(t *testing.T) {
 	require.Equal(t, http.StatusOK, linked.Code)
 	contractFixture(t, "me-linked.json", linked.Body.Bytes())
 
+	// From 4.10.0, asked without the stream key: the same answer with no
+	// streamKey in it at all.
+	noKey := s.serve(http.MethodGet, "/api/v1/me?key=no", sceneLinked, "", nil)
+	require.Equal(t, http.StatusOK, noKey.Code)
+	require.NotContains(t, noKey.Body.String(), "videokey-", "never a stream key")
+	require.NotContains(t, noKey.Body.String(), "streamKey", "left out, not empty")
+	contractFixture(t, "me-linked-no-key.json", noKey.Body.Bytes())
+
 	locked := s.serve(http.MethodGet, "/api/v1/me", sceneLocked, "", nil)
 	require.Equal(t, http.StatusOK, locked.Code)
 	contractFixture(t, "me-locked.json", locked.Body.Bytes())
@@ -484,6 +492,33 @@ func TestContractClips(t *testing.T) {
 	topCards := w.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/cards?ids=" + clipA})
 	require.Equal(t, http.StatusOK, topCards.Code, topCards.Body.String())
 	contractFixture(t, "clip-top-cards.json", topCards.Body.Bytes())
+}
+
+// GET /api/v1/awards/mine: somebody who chose what shows beside their name,
+// with a crown, the clapperboard, a past month's medal and a biggest fan to
+// choose from; and somebody on Automatic who holds nothing, whose choice is
+// null and not a list.
+func TestContractAwardsMine(t *testing.T) {
+	s := newAccessScene(t)
+	s.api.On("PublishWebSocketEvent", wsEventStreams, mock.Anything, mock.Anything).Return()
+
+	current := holding(2, 0, false, true)
+	current.AllTime[0].UserID, current.BestClipper.UserID = sceneLinked, sceneLinked
+	current.MonthMedals = []monthMedals{{UserID: sceneLinked, Username: "dave", DisplayName: "Dave", Gold: []string{"2026-08", "2026-03"}, Bronze: []string{"2026-02"}}}
+	current.Fans, current.FansOn = []fanView{{StreamerID: "u-bob", Streamer: "Bob Turner", FanID: sceneLinked, Fan: "Dave", FanUsername: "dave", Hours: 25}}, true
+	current.FetchedAt = 1000
+	s.p.publish(current)
+	require.NoError(t, s.p.setAwardChoice(sceneLinked, []string{awardPast, awardAllTime}, 1790971200000))
+
+	chose := s.serve(http.MethodGet, "/api/v1/awards/mine", sceneLinked, "", nil)
+	require.Equal(t, http.StatusOK, chose.Code, chose.Body.String())
+	require.Contains(t, chose.Body.String(), `"show":["past","alltime"]`)
+	contractFixture(t, "awards-mine.json", chose.Body.Bytes())
+
+	automatic := s.serve(http.MethodGet, "/api/v1/awards/mine", sceneLinkedAdmin, "", nil)
+	require.Equal(t, http.StatusOK, automatic.Code, automatic.Body.String())
+	require.JSONEq(t, `{"show":null,"readable":true,"held":[]}`, automatic.Body.String())
+	contractFixture(t, "awards-mine-automatic.json", automatic.Body.Bytes())
 }
 
 // From 4.6.0: when somebody was last on, and /access saying it answers

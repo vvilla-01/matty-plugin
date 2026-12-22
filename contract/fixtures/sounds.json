@@ -1,0 +1,48 @@
+{
+  "voice": {
+    "in": true,
+    "channel": "Lounge",
+    "can": true,
+    "why": ""
+  },
+  "bot": {
+    "ok": true
+  },
+  "cooldownUntil": 0,
+  "busyUntil": 0,
+  "v": "bae69a016cd4",
+  "sounds": [
+    {
+      "id": "0000000000000001",
+      "name": "Doorbell",
+      "emoji": {
+        "kind": "system",
+        "name": "bell",
+        "unified": "1f514"
+      },
+      "ms": 260,
+      "owner": "Dave",
+      "mine": true
+    },
+    {
+      "id": "0000000000000003",
+      "name": "Sad trombone",
+      "emoji": {
+        "kind": "custom",
+        "name": "trombone",
+        "id": "tromboneemoji0000000000000"
+      },
+      "ms": 3100,
+      "owner": "Bob",
+      "mine": false
+    }
+  ],
+  "limits": {
+    "maxMs": 6000,
+    "perPerson": 16,
+    "total": 120,
+    "name": 16,
+    "left": 15,
+    "cooldownMs": 10000
+  }
+}
