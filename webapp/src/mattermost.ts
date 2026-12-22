@@ -2,6 +2,7 @@ import type {Store} from 'redux';
 
 import {shareLabel} from './clipLogic';
 import type {ShareLabel} from './clipLogic';
+import {isDarkSurface} from './lookLogic';
 import {PLUGIN_ID} from './manifest';
 import {isPopoutWindow} from './popout';
 import type {MattermostChannel, MattermostUser} from './types';
@@ -202,6 +203,23 @@ export function displayNameOf(user: MattermostUser | undefined): string {
     }
 
     return name.trim() === '' ? (user.username || 'Someone') : name;
+}
+
+// Whether the reader has Mattermost's Colorize usernames on (Settings,
+// Display), whose default is on: a name in somebody's own colour is drawn
+// only then.
+export function colorfulNames(): boolean {
+    return preference('display_settings', 'colorize_usernames')?.value !== 'false';
+}
+
+// Whether the reader's theme is dark, by the contract's rule for a surface
+// (lookLogic.ts isDarkSurface), read from the theme's centre channel colour.
+export function themeIsDark(): boolean {
+    if (typeof document === 'undefined') {
+        return false;
+    }
+
+    return isDarkSurface(getComputedStyle(document.body).getPropertyValue('--center-channel-bg-rgb'));
 }
 
 // Collapsed Reply Threads, as isCollapsedThreadsEnabled decides it: allowed

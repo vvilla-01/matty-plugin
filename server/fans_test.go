@@ -364,12 +364,12 @@ func TestFansSnapshotSortedAndStable(t *testing.T) {
 	}, fans, "by streamer id; never yourself, a streamer or viewer who is not linked")
 }
 
-func TestFanRoutesAreOpenOrLinked(t *testing.T) {
+func TestFanRoutesAreOpenOrForLinkedPeopleAndMembers(t *testing.T) {
 	require.Equal(t, routeOpen, routeClasses["/api/v1/takebacks"][http.MethodGet])
-	require.Equal(t, routeLinked, routeClasses["/api/v1/awards/display"][http.MethodPost])
+	require.Equal(t, routeMember, routeClasses["/api/v1/awards/display"][http.MethodPost])
 	require.Equal(t, routeOpen, routeClasses["/api/v1/awards/display"][http.MethodDelete])
-	require.Equal(t, routeLinked, routeClasses["/api/v1/awards/mine"][http.MethodGet])
-	require.Equal(t, routeLinked, routeClasses["/api/v1/achievements/mine"][http.MethodGet])
+	require.Equal(t, routeMember, routeClasses["/api/v1/awards/mine"][http.MethodGet])
+	require.Equal(t, routeMember, routeClasses["/api/v1/achievements/mine"][http.MethodGet])
 }
 
 func TestTakebacksAreTheCallersOwnAndReadNothingPerRequest(t *testing.T) {

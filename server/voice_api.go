@@ -224,13 +224,9 @@ func (p *Plugin) runVoiceTalk(ctx context.Context, cfg *configuration, up bool, 
 		})
 		p.voiceTalkPasses.Add(1)
 
-		wait := voiceTalkResolveEvery
-		if up {
-			retry = 0
-		} else {
-			retry = voiceTalkRetry(retry)
-			wait = retry
-		}
+		tcp := p.voiceListener().state()
+		var wait time.Duration
+		wait, retry = voiceTalkPassWait(up, tcp.tcpWanted, tcp.tcpUp, retry)
 
 		select {
 		case <-ctx.Done():
@@ -238,6 +234,21 @@ func (p *Plugin) runVoiceTalk(ctx context.Context, cfg *configuration, up bool, 
 		case <-time.After(wait):
 		}
 	}
+}
+
+// voiceTalkPassWait is how long the loop waits before its next pass, and the
+// retry the pass after counts from. A listener that is up, with its TCP port
+// open or not wanted, waits for the next look-up. One that is down, or a TCP
+// port wanted and not open while UDP stays up, is tried again after
+// voiceTalkRetry.
+func voiceTalkPassWait(up, tcpWanted, tcpUp bool, retry time.Duration) (time.Duration, time.Duration) {
+	if up && (!tcpWanted || tcpUp) {
+		return voiceTalkResolveEvery, 0
+	}
+
+	retry = voiceTalkRetry(retry)
+
+	return retry, retry
 }
 
 // voiceTalkRetry is how long a listener that is down waits before it is
@@ -280,6 +291,17 @@ func (p *Plugin) bringVoiceTalkUp(ctx context.Context, cfg *configuration, wasUp
 		listener.down(problem, false)
 
 		return false, problem
+	}
+
+	// The TCP port of the same number, while voice over TCP is on: one that
+	// will not open leaves UDP as it is, and the card says why.
+	if cfg.VoiceTalkTCP {
+		listener.openTCP(cfg.VoiceTalkPort)
+		if problem := listener.state().tcpProblem; problem != "" {
+			p.API.LogWarn("Voice over TCP is down", "reason", problem)
+		}
+	} else {
+		listener.closeTCP(false)
 	}
 
 	addresses, problem := resolveVoiceAddresses(ctx, cfg.voiceTalkAddresses(), siteURL, p.voiceLookupNow())
@@ -525,6 +547,12 @@ type voiceAdminView struct {
 	// is lifted.
 	NoBudget bool `json:"noBudget"`
 
+	// With Also take voice over TCP on (tcp), whether phones are given the
+	// TCP port of the same number (tcpOpen), or why not (tcpProblem).
+	TCP        bool   `json:"tcp,omitempty"`
+	TCPOpen    bool   `json:"tcpOpen,omitempty"`
+	TCPProblem string `json:"tcpProblem,omitempty"`
+
 	// The voice server's last refusal of somebody joining from Matty, and
 	// when, in milliseconds.
 	Refused   string `json:"refused,omitempty"`
@@ -581,6 +609,11 @@ func (p *Plugin) voiceAdminNow() voiceAdminView {
 		}
 		if state.addresses != nil {
 			view.Addresses = state.addresses
+		}
+		view.TCP = cfg.VoiceTalkTCP
+		if view.TCP {
+			view.TCPOpen = state.tcpUp
+			view.TCPProblem = state.tcpProblem
 		}
 	}
 	if refused, at := talk.lastRefusal(); refused != "" {

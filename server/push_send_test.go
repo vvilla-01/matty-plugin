@@ -385,6 +385,7 @@ func TestARetryAfterRestsAPushServerOnlyForTwoPeople(t *testing.T) {
 	s.register(dave, sceneLinked, "sess-dave")
 	s.register(bob, sceneLinkedAdmin, "sess-bob")
 	s.register(erin, sceneLetIn, "sess-erin")
+	s.takenIn("the hellos are taken in")
 	resting := func(lane string) bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -404,6 +405,7 @@ func TestARetryAfterRestsAPushServerOnlyForTwoPeople(t *testing.T) {
 	eventually(t, "Dave's lane rests", func() bool { return resting("sess-dave") })
 	s.p.NotificationWillBePushed(message("post-2", "chan-2", "x"), sceneLetIn)
 	require.Equal(t, "post-2", erin.next(t)["post"])
+	s.takenIn("Erin's delivery is taken in")
 	server.answer(bob.id, fakeAnswer{status: http.StatusServiceUnavailable, retryAfter: "20"})
 	s.p.NotificationWillBePushed(message("post-3", "chan-3", "x"), sceneLinkedAdmin)
 	eventually(t, "Bob's lane rests", func() bool { return resting("sess-bob") })
@@ -514,6 +516,7 @@ func TestPhonesAtTheirOwnLimitDoNotKeepRestingAPushServer(t *testing.T) {
 		defer r.mu.Unlock()
 		return r.hostRest[server.host].After(s.clock())
 	}
+	s.takenIn("the hellos are taken in")
 	limit := fakeAnswer{status: http.StatusTooManyRequests, retryAfter: "60"}
 
 	// The first answers of both: the push server rests, once.
@@ -551,6 +554,7 @@ func TestPhonesAtTheirOwnLimitDoNotKeepRestingAPushServer(t *testing.T) {
 	r.pump(s.p)
 	require.Equal(t, "post-1", dave.next(t)["post"])
 	require.Equal(t, "post-2", bob.next(t)["post"])
+	s.takenIn("both deliveries are taken in")
 	server.answer(dave.id, limit)
 	server.answer(bob.id, limit)
 	s.p.NotificationWillBePushed(message("post-4", "chan-4", "x"), sceneLinkedAdmin)
@@ -2226,16 +2230,28 @@ func TestDroppingADeviceForgetsItsPushes(t *testing.T) {
 	require.NotContains(t, r.revived, "sess-dave")
 }
 
-// Clears are not metered by a phone's bucket.
+// Clears are not metered by a phone's bucket. More clears than the bucket
+// holds go in two runs, each shorter than a lane and each delivered before
+// the next, so that a lane the sender has not caught up with never loses
+// one. The scene's clock stands still, so the bucket never fills again.
 func TestClearsAreNotMetered(t *testing.T) {
 	s, _, phone := pushReady(t)
-	for i := range pushBucketBurst + 5 {
-		s.p.NotificationWillBePushed(&model.PushNotification{Type: model.PushTypeClear, ChannelId: "chan-" + strconv.Itoa(i)}, sceneLinked)
+	first, second := pushBucketBurst/2, pushBucketBurst/2+5
+	require.Less(t, second, pushLaneKept)
+
+	offer := func(from, count int) {
+		for i := from; i < from+count; i++ {
+			s.p.NotificationWillBePushed(&model.PushNotification{Type: model.PushTypeClear, ChannelId: "chan-" + strconv.Itoa(i)}, sceneLinked)
+		}
+		for range count {
+			require.Equal(t, "clear", phone.next(t)["type"])
+		}
 	}
-	for range pushBucketBurst + 5 {
-		require.Equal(t, "clear", phone.next(t)["type"])
-	}
+	offer(0, first)
+	offer(first, second)
+
 	require.Zero(t, s.p.pushes().droppedNow()["too many for one phone"])
+	require.Zero(t, s.p.pushes().droppedNow()["queue full"])
 }
 
 // The ended push is tried again like any other.

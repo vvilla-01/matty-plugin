@@ -115,13 +115,131 @@ export function theatreSize(innerW: number, innerH: number): {w: number; h: numb
     return w >= TWITCH_MIN_W && h >= TWITCH_MIN_H ? {w, h} : null;
 }
 
-// A tile's border, each side (.vntv-player in the stylesheet). A Twitch tile
-// spans the whole row of the grid, so its stage is the row less the two.
-// The player has no frame, so none.
+// A tile's border, each side (.vntv-player in the stylesheet): a tile's
+// stage is its column less the two. The player has no frame, so none.
 export const TWITCH_TILE_BORDER = 0;
 
 export function fullRowStage(rowWidth: number): number {
     return Math.max(0, rowWidth - (2 * TWITCH_TILE_BORDER));
+}
+
+// ---- The grid of players (the panel's stage) ----
+
+// The grid's gap (.vntv-grid), what a tile has besides its picture (a
+// Twitch tile's bar, 38 px, and a little), the share of the panel's height
+// the players may take between them, and the share one row may take, so the
+// streams' list still shows under it.
+export const GRID_GAP = 8;
+export const GRID_TILE_CHROME = 40;
+export const GRID_HEIGHT_SHARE = 0.86;
+export const GRID_ROW_SHARE = 0.55;
+export const GRID_MAX_COLS = 4;
+
+// The smallest a picture gets: at least its column's width up to 320 px, at
+// 16:9; and more columns only while each is at least 300 px wide. When the
+// panel is too short for that, every picture takes its column's width at
+// 16:9, at most 55%, 42% or 34% of the panel's height for one, two, or three
+// or more players (GRID_SCROLL_SHARES), never under the floor, and the panel
+// scrolls.
+export const GRID_FLOOR_W = 320;
+export const GRID_MIN_COL_W = 300;
+export const GRID_SCROLL_SHARES = [0.55, 0.42, 0.34];
+
+export type GridFit = {
+
+    // How many columns, and the tallest a picture may be, in px: every
+    // player's, Broadcast Box or Twitch, so the two kinds are the same size.
+    cols: number;
+    tileH: number;
+
+    // How wide one column is.
+    colW: number;
+};
+
+function columnWidth(width: number, cols: number): number {
+    return Math.floor((width - ((cols - 1) * GRID_GAP)) / cols);
+}
+
+function rowHeight(height: number, rows: number): number {
+    const shared = Math.floor(((height * GRID_HEIGHT_SHARE) - (rows * GRID_TILE_CHROME) - ((rows - 1) * GRID_GAP)) / rows);
+
+    return Math.max(0, Math.min(Math.floor(height * GRID_ROW_SHARE), shared));
+}
+
+// A fit whose pictures would be under the floor, sized instead as above.
+function withFloor(fit: GridFit, height: number, players: number): GridFit {
+    const floor = Math.floor((Math.min(fit.colW, GRID_FLOOR_W) * 9) / 16);
+    if (fit.tileH >= floor) {
+        return fit;
+    }
+
+    const share = GRID_SCROLL_SHARES[Math.min(players, GRID_SCROLL_SHARES.length) - 1];
+    const scrolled = Math.min(Math.floor((fit.colW * 9) / 16), Math.floor(height * share));
+
+    return {...fit, tileH: Math.max(floor, scrolled)};
+}
+
+// The columns that give each of count players the most picture in a stage
+// width wide, in a panel height high: side by side in a wide, short panel,
+// one above the other in a tall, narrow one; fewer columns when it is a tie.
+// With a Twitch player among them, a column is never under Twitch's 400 px
+// minimum: more columns start only at the 408 px a new Twitch player needs
+// to play in its column, and the gaps between, and stay down to 400 px a
+// column (wasCols, the columns the grid has now), so a panel dragged about
+// that width does not keep reloading Twitch's player. Below that every
+// player is full width, one above the other. Without Twitch a column is
+// never under 300 px. A picture is never under the floor (GRID_FLOOR_W):
+// in a panel too short for that, the panel scrolls. null before the panel
+// has been measured.
+export function gridFit(count: number, width: number, height: number, hasTwitch: boolean, wasCols = 1): GridFit | null {
+    if (!(width > 0) || !(height > 0)) {
+        return null;
+    }
+
+    const players = Math.max(1, Math.floor(count));
+    let best: GridFit = {cols: 1, tileH: rowHeight(height, players), colW: columnWidth(width, 1)};
+    let bestPicture = Math.min(best.colW, (best.tileH * 16) / 9);
+
+    for (let cols = 2; cols <= Math.min(players, GRID_MAX_COLS); cols++) {
+        if (hasTwitch) {
+            const column = TWITCH_MIN_W + (wasCols >= cols ? 0 : TWITCH_INLINE_HYSTERESIS);
+            const needs = (cols * column) + ((cols - 1) * GRID_GAP);
+            if (width < needs) {
+                break;
+            }
+        }
+
+        const colW = columnWidth(width, cols);
+        if (colW < GRID_MIN_COL_W) {
+            break;
+        }
+        const tileH = rowHeight(height, Math.ceil(players / cols));
+        const picture = Math.min(colW, (tileH * 16) / 9);
+        if (picture > bestPicture) {
+            best = {cols, tileH, colW};
+            bestPicture = picture;
+        }
+    }
+
+    return withFloor(best, height, players);
+}
+
+// The columns gridFit keeps to (its wasCols): the grid's own, while the same
+// players are in it, and otherwise one, so a player just added, or a panel
+// with one player fewer, is laid out afresh and a new Twitch player gets the
+// 408 px it needs to start playing in its column.
+export type GridKept = {players: string; cols: number};
+
+export function keptCols(was: GridKept, players: string): number {
+    return was.players === players ? was.cols : 1;
+}
+
+// How wide a Twitch tile's stage is in a column of the grid: the column,
+// but no wider than a picture of the grid's height, and never narrower than
+// the 408 px a new Twitch player needs to play there while the column has
+// it (.vntv-twitch-stage).
+export function twitchStageIn(fit: GridFit): number {
+    return fullRowStage(Math.min(fit.colW, Math.max(TWITCH_MIN_W + TWITCH_INLINE_HYSTERESIS, Math.floor((fit.tileH * 16) / 9))));
 }
 
 // What a Twitch tile shows, checked in this order (6.4): the switch off; a

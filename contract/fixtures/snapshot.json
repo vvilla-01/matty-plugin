@@ -114,6 +114,10 @@
   "banners": {
     "version": "a2435c1c505703a9"
   },
+  "looks": {
+    "version": "44136fa355b3678a",
+    "pictures": true
+  },
   "schedule": [
     {
       "id": "00000000000000d4",

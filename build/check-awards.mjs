@@ -428,7 +428,7 @@ check('the picker while the reader’s own answer is on its way: the last one ke
     assert.match(you, /kept=\{keptAwardsMine\(userId, boards\.version\)\}/);
     assert.match(you, /askAwardsMine\(userId, boards\.version\)\.then\(/);
     const card = readFileSync(new URL('../webapp/src/components/LeaderboardModal.tsx', import.meta.url), 'utf8');
-    assert.match(card, /if \(access === 'linked' && meUserId\) \{\n\s+readyAwardsMine\(meUserId, boards\.version\);/, 'asked as the card opens for a linked reader');
+    assert.match(card, /if \(ownAwards && meUserId\) \{\n\s+readyAwardsMine\(meUserId, boards\.version\);/, 'asked as the card opens for a linked reader or a member');
 });
 
 check('your achievements: no figures until yours arrive, only the steps the boards say you hold', () => {

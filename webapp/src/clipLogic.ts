@@ -1417,8 +1417,9 @@ export function topBadge(rank: number | undefined): string {
 
 // When something goes, as a phrase: "goes in 52 min", "goes in 5 hours",
 // "goes today", "goes tomorrow", "goes in 27 days". For a clip's expiry in
-// the viewer and a draft's two hours. A clip's expiresAt 0 is a kept clip,
-// which does not go by age: "Kept while in the top 3".
+// the viewer (viewerMetaLine, which leaves a kept clip's out) and a draft's
+// two hours. A clip's expiresAt 0 is a kept clip, which does not go by age:
+// "Kept while in the top 3", as the System Console's line says.
 export function goesWords(at: number, now: number): string {
     if (at === 0) {
         return TOP_KEPT;
@@ -1444,6 +1445,19 @@ export function goesWords(at: number, now: number): string {
     }
 
     return `goes in ${days} days`;
+}
+
+// The line under a clip in the viewer: its length, how long ago it was made,
+// and when it goes: "0:45 · 3 days ago · goes in 27 days". A kept clip
+// (expiresAt 0) does not go by age, and the line says nothing in that place:
+// its Top badge on the picture says it is kept.
+export function viewerMetaLine(clip: {durationMs: number; createdAt: number; expiresAt: number}, now: number): string {
+    const parts = [clipTime(clip.durationMs), agoWords(clip.createdAt, now)];
+    if (clip.expiresAt !== 0) {
+        parts.push(goesWords(clip.expiresAt, now));
+    }
+
+    return parts.join(' · ');
 }
 
 // The tag on a clip's picture once it has three days or less: "GOES IN 2D",

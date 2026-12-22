@@ -9,11 +9,15 @@ concurrency, and the webapp — with every finding checked against the code befo
 What that produced, beyond the fixes themselves:
 
 - **The panel is locked, and the lock is the server's.** Every route has a class (open, watch,
-  watch-or-admin, linked) checked by one gate in front of all of them, before any meter is spent or
+  watch-or-admin, member, linked) checked by one gate in front of all of them, before any meter is spent or
   anything the request carries is read; a route nobody has classified is linked-only, and a test fails
   if a route in `api.go` has no class or anything is dispatched above the gate without its own check.
   "Linked" means both of a link's entries agree, and a store that cannot be read is answered 503,
-  never as locked or unlocked. The let-in list is written only by compare-and-set and fails closed.
+  never as locked or unlocked. "Member" is linked people and, while
+  [Let everybody in](unlocking.md#let-everybody-in) is on, members too: any account that is not a
+  guest or a bot. A member may then also upvote clips, join plans, and see and choose their own
+  awards; somebody on the let-in list alone never may. The let-in list is written only by
+  compare-and-set and fails closed.
   The panel's lock screen is a courtesy on top. See
   [What the server holds to, and where it stops](unlocking.md#what-the-server-holds-to-and-where-it-stops).
 - **One address a user supplies reaches an outbound request: a phone's push address, and only
@@ -69,10 +73,12 @@ What that produced, beyond the fixes themselves:
   a post can do nothing with it; joins are held to 6 a minute a person and 50 people at once. A
   session ends when the person's access goes, and when the Mattermost session they joined from
   signs out, each looked at once a minute. The phone's voice reaches the server over DTLS-SRTP, on
-  the one UDP port, and goes on to Mumble over TLS; the server reads only each packet's audio level
-  and the first bytes that say how long it plays, and never decodes, records or keeps the sound. A
-  person's voice goes up only while they are talking by that level, and never while they, or a
-  Mumble admin, have muted them. The name a person has on the Mumble server is chosen by the server
+  the one UDP port (or, with **Also take voice over TCP** on, the TCP port of the same number, where
+  the server takes the phone's connection and never opens one of its own), and
+  goes on to Mumble over TLS; the server reads only each packet's audio level and the first bytes
+  that say how long it plays, and never decodes, records or keeps the sound. A person's voice goes
+  up only while they are talking by that level, and never while they, or a Mumble admin, have
+  muted them. The name a person has on the Mumble server is chosen by the server
   from their Mattermost username, never by the phone, and is never the plugin's own connection's
   name, one of the names left out, or another phone session's on this server. See
   [Talking from Matty](voice.md#talking-from-matty).
@@ -193,9 +199,10 @@ What that produced, beyond the fixes themselves:
   until 3.1.0 only the recorder's was cleaned, after the cut. The exception is configuration
   validation, which is deliberately specific so an admin can act on it, and contains no secrets.
 - **Writing to the schedule is for linked streamers, checked on the server.** Planning a stream,
-  changing one and joining one each need the caller's stream linked, and are refused with a 403
-  otherwise (planning and changing at the gate, joining in its handler, which also says `locked` or
-  `watch_only`) — before a title is looked up, so nobody who cannot plan can make the server call TMDB,
+  changing one and joining one each need the caller's stream linked, except that while
+  [Let everybody in](unlocking.md#let-everybody-in) is on a member may also join one. They are
+  refused with a 403 otherwise (planning and changing at the gate, joining in its handler, which also
+  says `locked` or `watch_only`), before a title is looked up, so nobody who cannot plan can make the server call TMDB,
   Steam or IGDB through it. Taking something back — cancelling your own plan, leaving one — never needs
   it, and an admin's cancel is unchanged. A link that cannot be read is answered as the store
   failing, not as "link your stream first". Reading the schedule is open to every signed-in user.
@@ -217,9 +224,11 @@ What that produced, beyond the fixes themselves:
   call, is still a `GET`, answered only with that header.
 - **Clips follow the lock, checked on the server.** Every route under `/api/v1/clips` asks first, before
   it reads anything the request carries. Looking (the list, a clip, the cards, a clip's video and its
-  picture) is for linked people and people let in; everything else — upvotes, reports, shares,
-  drafts, deleting, and the streamer's switch and wipe — is for linked people, and a let-in caller
-  there gets 403 `watch_only`, with every `can…` flag in what they can see set false. So somebody
+  picture) is for linked people and people let in. Upvotes are for linked people and, while
+  [Let everybody in](unlocking.md#let-everybody-in) is on, members, for whom `canVote` is true.
+  Everything else (reports, shares, drafts, deleting, and the streamer's switch and wipe) is for
+  linked people. A let-in caller on a route that is not theirs gets 403 `watch_only`, and every
+  `can…` flag for what they may not do is false in what they can see. So somebody
   locked gets the same 403 `locked` for a clip that exists, one that has gone, one that never did and
   an id that is not one, its own clipper included, and spends nothing metered. A yes is reused for ten
   seconds by the routes a playback or a channel of cards would otherwise ask dozens of times (a video,
@@ -228,6 +237,21 @@ What that produced, beyond the fixes themselves:
   answered as the store failing. System admins are asked like everybody else there. The System
   Console's `/api/v1/admin/clips` routes are the one exception: `manage_system`, and no link, so every
   admin can moderate.
+- **History cleanup reads Mattermost's database and deletes messages, only once an admin has
+  confirmed it.** It is off by default and works only on PostgreSQL. It reads Posts, Channels, Teams
+  and FileInfo through Mattermost's own connection to the database (the plugin driver), on the main
+  database server, in read-only transactions, with every value passed as a parameter, and writes
+  nothing with SQL. Each night it deletes old messages only through the plugin API's `DeletePost`. A
+  file is removed only when no kept message uses it, only under the Local storage directory
+  (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
+  [History cleanup](history.md).
+- **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
+  bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
+  at `/static/announce/<id>` with no session, to anybody who has the address, so that every
+  Mattermost app can draw them, and cached for a year. See [Announcements](announcements.md). With
+  levels on (off by default), the bot says when somebody reaches a level, as an admin chooses: in a
+  message only that person sees (the default), posted in the channel and thread where they wrote, or
+  posted in one channel the admin names. See [Levels](awards.md#levels).
 - **Drafts are their owner's alone**, their video included; anybody else asking for one is told it
   does not exist. Clip files are served only through the plugin's own routes, after that check, as
   `video/mp4` with `nosniff`, a sandboxing `Content-Security-Policy` and `private, no-cache`, with
@@ -421,9 +445,9 @@ one that travels with a release), and finds one of three things:
   look: System Console > Plugins > Matty > App check.
 
 The App check section of the System Console starts with a line on this: **This plugin** says "This
-plugin is a signed release of Matty Plugin 4.7.0.", "This plugin is not a signed release: a
-development build, or somebody’s own build of Matty Plugin 4.7.0." or, as an error, "This plugin’s
-files are altered. They are not as the signed release of Matty Plugin 4.7.0 has them:" and why.
+plugin is a signed release of Matty Plugin 4.8.0.", "This plugin is not a signed release: a
+development build, or somebody’s own build of Matty Plugin 4.8.0." or, as an error, "This plugin’s
+files are altered. They are not as the signed release of Matty Plugin 4.8.0 has them:" and why.
 Under it is the SHA-256 of the manifest the server sent, worked out in the browser, to compare with
 the one published with the release, and, for a release that is signed or altered, what the check
 does and does not show.
@@ -432,7 +456,7 @@ The plugin runs in every state. Any signed-in reader can ask for the manifest an
 (`GET /api/v1/release`), and **Matty checks them itself**, against its own copies of the two
 certificates, with the phone's own cryptography: both signatures first, then the manifest, whose
 version must be the one the server reports. It shows the result where it lists the plugin: "Matty
-Plugin 4.7.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
+Plugin 4.8.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
 verified:" and why. A phone that cannot verify ML-DSA-87 reads "not verified", never "signed" on the
 RSA signature alone. An unsigned or unverified release goes on working, in the app as in the panel.
 
@@ -476,8 +500,8 @@ derives it again from its own Site URL and the session's user, and passes the ap
   (`E5:52:50:BE:…:27:3C`) or one an admin lists in **More signing certificates** (for people who run
   a build of their own).
 
-**Check the Matty app** is **Off**, **Check, and show the result** (the default: the person and the
-admins are told what was found, and nothing is refused), or **Check, and refuse a Matty that fails**.
+**Check the Matty app** is **Check, and show the result** (the default: the person and the admins
+are told what was found, and nothing is refused), **Off**, or **Check, and refuse a Matty that fails**.
 With refusing on, a request that says it is Matty (by its User-Agent) from a session that has not
 passed is answered `403` on every route but the few its lock screen needs, taking its own push
 registration back (`DELETE /me/push`) and leaving voice (`POST /voice/leave`), with the reason: "Matty answers only the official Matty app,
@@ -674,8 +698,9 @@ yourself.
 - **The server's name and icon live in the panel and the App Bar, not the team sidebar.** Mattermost
   exposes no hook for the team sidebar header; putting it there would mean injecting global DOM, which would not cleanly
   revert when the plugin is disabled.
-- **No channel announcements.** This plugin shows who is live; it does not post "X went live"
-  messages. That is a natural next feature — Broadcast Box's `WEBHOOK_URL` would drive it
+- **No went-live posts.** This plugin shows who is live; it does not post "X went live"
+  messages. Announcements ([announcements.md](announcements.md)) are the admin's own posts, not live
+  alerts. Went-live posts are a natural next feature: Broadcast Box's `WEBHOOK_URL` would drive them
   event-driven rather than by polling, and the receiving endpoint would need to validate the
   source IP since the callback is unauthenticated.
 - **Twitch live polls; it does not subscribe.** EventSub would tell the plugin when somebody goes live
@@ -711,8 +736,9 @@ yourself.
 - **Talking from Matty has met no real phone on a real network here.** It is built on what WebRTC
   and Mumble's own sources say and tested with a WebRTC peer standing in for the phone against a
   stand-in Mumble server. One Mattermost server only: in a cluster it stays off. Four voices at
-  once reach a phone; a phone behind a network that blocks UDP cannot talk, since there is no TURN
-  or TCP fallback. See [Talking from Matty](voice.md#talking-from-matty).
+  once reach a phone; a phone behind a network that blocks UDP talks only with **Also take voice
+  over TCP** on, and one that allows neither the voice port's UDP nor its TCP cannot talk, since
+  there is no TURN. See [Talking from Matty](voice.md#talking-from-matty).
 - **A tile left open earns hours**, for biggest fans and the 24/7 channel achievements as for Top
   Snoopers; the panel disconnects tiles nobody can see after a minute.
 - **Live viewers may lose the sound after an OBS reconnect.** Found while Clips was designed: after a

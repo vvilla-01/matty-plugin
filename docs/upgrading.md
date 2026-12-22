@@ -2,6 +2,59 @@
 
 # Upgrading
 
+## Upgrading to 4.8.0
+
+4.8.0 adds announcements, a history cleanup, levels, colours and a picture behind people's names,
+letting everybody in, the WHIP address and voice over TCP, and goes with Matty 0.1.40. Every new
+setting is off or blank until an admin sets it, and until then the server does what 4.7.0 did,
+apart from steadier voice joins, names that follow Teammate Name Display and the two players
+sharing the panel (below).
+
+- **Announcements** (**Announcements**, **Post announcements**, off). Posts by the bot, once or on
+  a schedule, with a card under the message, made by system admins on the card below the switch.
+  See [Announcements](announcements.md).
+- **History cleanup** (**History cleanup**, **Delete old messages**, off). Deletes messages older
+  than a number of days every night, pinned messages kept, once an admin has counted and confirmed.
+  There is no undo, and it needs PostgreSQL. See [History cleanup](history.md).
+- **Levels** (**Levels**, **Let people earn levels by chatting**, off). Messages in channels earn XP,
+  "Lv N" shows beside names, a rank card on profiles and a Chat board on the Trophies card. Posts by
+  bots, the plugin's announcements included, never earn. See [Levels](awards.md#levels).
+- **Profile looks** (**Profile looks**, **Let people choose their colours** and **Let people put a
+  picture behind their name**, both off). Pictures behind names are kept on the server's disk, in
+  `looks/` beside `banners/`, so they need Local file system storage. See
+  [Profile looks](panel.md#profile-looks).
+- **Let everybody in** (**Access**, off). While it is on, everybody signed in who is not a guest or
+  a bot can use Matty without a token, as a member: watch, upvote clips, join plans and choose their
+  own awards. Their votes and their watching count. See
+  [Let everybody in](unlocking.md#let-everybody-in).
+- **WHIP address for streaming software** (**Broadcast Box**, blank). The https address people paste
+  into OBS, shown in the panel and in Matty to everybody who can open the panel. See
+  [Where to stream to](panel.md#where-to-stream-to).
+- **Also take voice over TCP** (**Mumble**, off). Phones that cannot reach the voice port over UDP
+  use TCP on the same port number. Open that port for TCP as well. See
+  [Voice over TCP](voice.md#voice-over-tcp).
+- **Set the Mumble server's autoban.** Phones that join and try again can trip the Mumble server's
+  autoban, which then bans this server's address for everybody. In the Mumble server's settings
+  file (`mumble-server.ini` or `murmur.ini`), set `autobanSuccessfulConnections=false` and restart
+  it. Then switch on **The voice server's autoban is off** (**Mumble**), and the **Talking from
+  Matty** card says "The voice server’s autoban is marked as off, so Matty connects to it as often
+  as people join." See [The autoban, and the two ways round it](voice.md#the-autoban-and-the-two-ways-round-it).
+- **Voice joins are steadier.** A join waits for the Mumble server at most 15 seconds; a move it
+  does not answer is a 503 the app tries again after 2 seconds; a phone that leaves says so as it
+  closes its connection. See [Talking from Matty](voice.md#talking-from-matty).
+- **Names follow Teammate Name Display.** Boards, medals and faces name people as Mattermost's posts
+  do (**Site Configuration > Users and Teams > Teammate Name Display**).
+- **Two players side by side.** A Broadcast Box stream and a Twitch stream share the panel's height,
+  side by side on a wide panel and one above the other on a narrow one. In a short or phone-sized
+  panel the pictures keep a usable size and the panel scrolls. See
+  [Watching more than one stream](panel.md#watching-more-than-one-stream).
+- **No contract change.** Everything is an addition to revision 4 (`contract/README.md`). Matty
+  0.1.39 and older go on working, and members let in by **Let everybody in** read as `letIn` there.
+- **Nothing to move.** Upgrade as usual, with `ceo.villa.matty-4.8.0-linux-amd64.tar.gz`.
+- **Going back to 4.7.0** locks members out again and stops announcements, the cleanup and levels.
+  What they kept stays in the plugin's store, and the pictures behind names on disk, unused, and
+  4.8.0 finds them again.
+
 ## Upgrading to 4.7.0
 
 4.7.0 can keep the three most upvoted clips past the retention, and goes with Matty 0.1.37, which

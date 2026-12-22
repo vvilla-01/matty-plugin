@@ -169,6 +169,12 @@ type voiceWord struct {
 
 	// Reason is why not, while off.
 	Reason string `json:"reason,omitempty"`
+
+	// TCP is whether this server also takes voice over TCP, on the TCP port
+	// of the voice port's number, from 4.8.0: while Also take voice over TCP
+	// is on and that port is open, and talk is on. Matty offers TCP
+	// candidates only while it is.
+	TCP bool `json:"tcp,omitempty"`
 }
 
 // voiceWordNow is /access's voice word, nil (left out) while voice is
@@ -184,7 +190,7 @@ func (p *Plugin) voiceWordNow(cfg *configuration) *voiceWord {
 		return &voiceWord{Talk: voiceTalkOff, Reason: reason}
 	}
 
-	return &voiceWord{Talk: voiceTalkOn}
+	return &voiceWord{Talk: voiceTalkOn, TCP: cfg.VoiceTalkTCP && p.voiceListener().state().tcpUp}
 }
 
 // beginVoiceEpoch marks the start of a connection attempt and returns its

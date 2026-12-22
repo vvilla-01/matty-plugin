@@ -329,6 +329,7 @@ func TestTurningKeepTopOffGivesEveryKeptClipADay(t *testing.T) {
 // Saving the setting changed starts the recompute on its own, without
 // waiting for a write.
 func TestSavingKeepTopRanksAtOnce(t *testing.T) {
+	restoreNameRule(t)
 	w, _ := startedClipsWorld(t, topPeople...)
 	seedFiveClips(t, w)
 	require.NoError(t, w.p.recomputeBestClipper(clipsNow))

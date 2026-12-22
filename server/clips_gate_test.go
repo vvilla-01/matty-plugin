@@ -945,6 +945,7 @@ func TestStoppingClipsForgetsDraftsAndViewers(t *testing.T) {
 // then, from OnConfigurationChange, before the poller is restarted; saving
 // with it still on takes nothing (spec §2.14, A§2.1).
 func TestSavingClipsOffInTheConsoleTakesTheDraftsAway(t *testing.T) {
+	restoreNameRule(t)
 	d := newDraftsWorld(t)
 	draft := d.makeDraft(t, "uid-bob")
 

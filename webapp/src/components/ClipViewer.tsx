@@ -6,15 +6,13 @@ import {
     CLIP_NOT_LOADED,
     DOWNLOAD_STARTED,
     actionAfterLoss,
-    agoWords,
     clipDownloadOffered,
     clipErrorCopy,
-    clipTime,
     deleteConfirm,
-    goesWords,
     streamLabel,
     tagLine,
     tagTitleOf,
+    viewerMetaLine,
 } from '../clipLogic';
 import {clipErrorCodeOf, clipErrorTextOf, deleteOn, downloadClip, getClip, isAccessRefusal, loadClip, reportOn, shownTitleOf, useClip} from '../clips';
 import {useAccess} from '../identity';
@@ -506,7 +504,7 @@ export const ClipViewer: React.FC<Props> = ({id, me, bestClipperId, version, now
                     />
                 </p>
                 <p className='vntv-clipview-meta'>
-                    {`${clipTime(clip.durationMs)} · ${agoWords(clip.createdAt, now)} · ${goesWords(clip.expiresAt, now)}`}
+                    {viewerMetaLine(clip, now)}
                 </p>
                 {clip.streamNote ? <p className='vntv-clipview-note'>{clip.streamNote}</p> : null}
 

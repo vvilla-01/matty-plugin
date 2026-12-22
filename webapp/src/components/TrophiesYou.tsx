@@ -11,10 +11,11 @@ import {AwardPicker} from './AwardPicker';
 import {AchievementBadge, glyphOf} from './badges';
 
 // The Trophies card's You tab (design/3.2.0.md 3.6, Victor's P2 pick), for
-// linked readers: what shows by your name, and how far you are along each
-// achievement. Everything in it is the reader's own; nothing here is about
-// anybody else. Until 3.2.1 it also held a switch for not being named as
-// somebody's biggest fan; there is no opt-out any more (design/3.2.1.md 2).
+// linked readers and members (memberLogic.ts mayChooseAwards): what shows by
+// your name, and how far you are along each achievement. Everything in it is
+// the reader's own; nothing here is about anybody else. Until 3.2.1 it also
+// held a switch for not being named as somebody's biggest fan; there is no
+// opt-out any more (design/3.2.1.md 2).
 //
 // Mounted only while the tab is the one showing, so what it asks for (GET
 // /awards/mine, GET /achievements/mine) is asked when it opens, and both

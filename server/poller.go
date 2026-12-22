@@ -995,19 +995,6 @@ func unnamedTitle(handle string) string {
 	return "Unnamed stream"
 }
 
-func displayNameOf(user *model.User) string {
-	if nickname := strings.TrimSpace(user.Nickname); nickname != "" {
-		return nickname
-	}
-
-	full := strings.TrimSpace(strings.TrimSpace(user.FirstName) + " " + strings.TrimSpace(user.LastName))
-	if full != "" {
-		return full
-	}
-
-	return user.Username
-}
-
 // reconcileBadges brings the set of badged users in line with who should be
 // wearing one: a cake on their birthday, a red dot while they are broadcasting.
 //
@@ -1166,6 +1153,13 @@ func (p *Plugin) publish(current *snapshot) {
 	// here republishes (setMyBanner), and one made on another node is seen
 	// within bannerListTTL.
 	current.Banners = p.banners().word()
+
+	// And the levels' word and the Chat board, while levels are on, as
+	// this node holds them (levels.go).
+	current.Levels, current.Chat, current.ChatTotal = p.levelsOnSnapshot()
+
+	// And the looks' word, while they are on (looks.go).
+	current.Looks = p.looksWord()
 
 	// And the awards are decided from exactly the boards it carries: each
 	// card's badges, what goes beside each name, and the boards themselves

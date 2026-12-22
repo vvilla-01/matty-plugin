@@ -157,6 +157,7 @@ func TestContractSnapshot(t *testing.T) {
 	g := newGoldenScene(t, &configuration{
 		TwitchClientID: testTwitchClientID, TwitchClientSecret: testTwitchClientSecret,
 		EnableAchievements: true, EnableBiggestFans: true,
+		EnableProfileLooks: true, LookPictures: true,
 	})
 
 	// A plan, with somebody in on it.
@@ -248,6 +249,8 @@ func TestContractSnapshot(t *testing.T) {
 		require.NotContains(t, string(encoded), `"`+gone+`":`, "the boards are not in the snapshot")
 	}
 
+	require.Contains(t, string(encoded), `"looks":{"version":"`+looksVersion(map[string]lookEntry{})+`","pictures":true}`, "looks and pictures behind names on, nobody's yet")
+
 	contractFixture(t, "snapshot.json", encoded)
 
 	encoded, err = json.Marshal(boards)
@@ -304,7 +307,7 @@ func TestContractQuietSnapshot(t *testing.T) {
 
 	encoded, err := json.Marshal(shown)
 	require.NoError(t, err)
-	for _, absent := range []string{"livePreviews", "twitchOn", "twitchEmbed", "voice", "soundboard"} {
+	for _, absent := range []string{"livePreviews", "twitchOn", "twitchEmbed", "voice", "soundboard", "looks"} {
 		require.NotContains(t, string(encoded), `"`+absent+`"`, "left out while off")
 	}
 	require.Contains(t, string(encoded), `"people":{`, "the index is always there")

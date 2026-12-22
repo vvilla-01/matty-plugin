@@ -507,9 +507,10 @@ func (p *Plugin) accountsChanged() {
 // UserHasBeenDeactivated takes a deactivated person out of everybody's view
 // at once and forgets their Steam status, so nobody here sees it and Steam is
 // not asked about them; the loop's next step, which this kicks, agrees. It
-// also deletes when they were last on (lastseen.go).
-// Nothing is deleted: their connections stay until they or an admin remove
-// them, and a step that finds the account active again shows them again.
+// also deletes when they were last on (lastseen.go) and takes them off the
+// levels (levels.go), which keep their XP. Nothing else is deleted: their
+// connections stay until they or an admin remove them, and a step that finds
+// the account active again shows them again.
 func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, user *model.User) {
 	if user == nil || user.Id == "" {
 		return
@@ -517,6 +518,10 @@ func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, user *model.User) {
 
 	// When they were last on is deleted, whatever the setting says.
 	p.forgetSeen(user.Id)
+
+	// And they leave the levels and the Chat board, keeping their XP
+	// (levels.go).
+	p.forgetLevels(user.Id)
 
 	s := p.accounts()
 

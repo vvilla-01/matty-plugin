@@ -21,8 +21,9 @@ import {
 import {widenWhileOpen} from '../rhsWidth';
 import {captureStillsWhileOpen} from '../stills';
 import {fitPopoutWindow} from '../popout';
-import {isTwitchHandle, measureStageRow, watchOrOpen} from '../twitch';
-import {liveCards, liveHandlesOf} from '../twitchLogic';
+import {isTwitchHandle, measureStageRow, noteStageRoom, watchOrOpen} from '../twitch';
+import {gridFit, keptCols, liveCards, liveHandlesOf} from '../twitchLogic';
+import type {GridKept} from '../twitchLogic';
 import {voiceOf} from '../voice';
 import {useFocusHome} from '../focusHome';
 import type {Me, NowPlaying, Profile, ScheduleItem, Stream} from '../types';
@@ -46,6 +47,8 @@ import {TokenBar} from './LockScreen';
 import {SheetHead} from './SheetHead';
 import {AccountsDisconnectKey} from './AccountsKey';
 import {AccountFlow, AccountsList, ProfileBannerSection, TwitchFlow} from './AccountSheet';
+import {ProfileLookSection} from './LookSheet';
+import {picturesOn} from '../lookLogic';
 import {mayHaveBanner} from '../bannerLogic';
 import {profileOf} from '../mattermost';
 import {AccountNotices} from './AccountNotices';
@@ -58,6 +61,8 @@ import {SoundboardSheet, SoundboardTool} from './Soundboard';
 import {TryAgain} from './TryAgain';
 import {BOOT_MS, CRT_OFF_MS, GLIDE_MS, LEAVE_MS, reducedMotion} from '../motion';
 import {useArtwork, useName} from '../name';
+import {isMember, accessAfterUnlink, letInWord, mayJoinPlans, unlinkConfirmWords, whipShown} from '../memberLogic';
+import {WhipLine} from './WhipLine';
 import {composing} from '../keys';
 import {cameBack} from '../away';
 
@@ -169,6 +174,14 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // theatre should open in the same click (twitch.ts stageWidth). Kept
     // after the panel goes, for a Watch from somebody's profile.
     React.useLayoutEffect(() => measureStageRow(stageRef.current), []);
+
+    // The room the players have: the stage's width and the body's height,
+    // for gridFit, which picks the grid's columns and how tall a picture may
+    // be (twitchLogic.ts). null until measured: the stylesheet's own columns
+    // until then. lastGrid is the players the grid has now and its columns,
+    // for gridFit's margin (keptCols).
+    const [room, setRoom] = React.useState<{w: number; h: number} | null>(null);
+    const lastGrid = React.useRef<GridKept>({players: '', cols: 1});
 
     // Which of the footer's sheets is open, if any. One at a time: opening one
     // closes whichever was open, so the footer never stacks two forms.
@@ -689,7 +702,9 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // bar no longer unlinks: now that unlinking locks the whole panel and stops
     // every stream, that would be one stray Enter too many. On success the
     // page follows the identity (access.ts): the lock, saying "You unlinked
-    // your stream.", or — for somebody also let in — the watch-only panel.
+    // your stream.", or, for somebody still let in (on the let-in list, or a
+    // member while Let everybody in is on), the panel with the streams still
+    // playing.
     const unlink = (event: React.MouseEvent<HTMLButtonElement>) => {
         if (unlinking || !unlinkTwice.press('unlink', event)) {
             return;
@@ -701,7 +716,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
         unlinkStream().then(() => {
             const base = getIdentity() || me;
             if (base) {
-                setIdentity({...base, streamKey: '', access: base.alsoLetIn ? 'letIn' : 'locked', clipsStreamer: undefined});
+                setIdentity({...base, streamKey: '', ...accessAfterUnlink(base), clipsStreamer: undefined});
             }
             void refreshIdentity();
         }).catch((reason: unknown) => {
@@ -944,6 +959,36 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // Asked after every render, on every scroll, and whenever the body or
     // anything in it changes size (a picture arriving, a card going).
     const bodyRef = React.useRef<HTMLDivElement | null>(null);
+
+    React.useLayoutEffect(() => {
+        const stage = stageRef.current;
+        const body = bodyRef.current;
+        if (!stage || !body) {
+            return undefined;
+        }
+
+        const take = () => {
+            const w = Math.floor(stage.getBoundingClientRect().width);
+            const h = Math.floor(body.clientHeight);
+            if (w > 0 && h > 0) {
+                setRoom((was) => (was && was.w === w && was.h === h ? was : {w, h}));
+            }
+        };
+        take();
+
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', take);
+
+            return () => window.removeEventListener('resize', take);
+        }
+
+        const observer = new ResizeObserver(take);
+        observer.observe(stage);
+        observer.observe(body);
+
+        return () => observer.disconnect();
+    }, []);
+
     const [moreBelow, setMoreBelow] = React.useState(false);
     const lookBelow = React.useCallback(() => {
         const body = bodyRef.current;
@@ -1398,7 +1443,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                 isAdmin={me?.isAdmin}
                 onChanged={refresh}
                 onEdit={editPlan}
-                canJoin={canPlan}
+                canJoin={mayJoinPlans(access, me)}
                 canPlan={canPlan}
                 canShare={canPlan}
             />
@@ -1435,13 +1480,24 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
             return 'Unlinking…';
         }
         if (unlinkTwice.armed === 'unlink') {
-            return me?.alsoLetIn ?
-                'Unlink? You will be able to watch only, until you enter your bearer token again.' :
-                `Unlink? ${name} locks for you until you enter your bearer token again.`;
+            return unlinkConfirmWords(me, name);
         }
 
         return 'Unlink';
     })();
+
+    // The grid's columns and the height of every picture in it, Broadcast Box
+    // or Twitch alike (gridFit), once the panel has been measured.
+    const gridHasTwitch = placedTiles.some(({handle, stream}) => (stream ? stream.source === 'twitch' : isTwitchHandle(handle)));
+    const gridPlayers = placedTiles.map(({handle}) => handle).join('|');
+    const fit = room ? gridFit(Math.max(1, placedTiles.length), room.w, room.h, gridHasTwitch, keptCols(lastGrid.current, gridPlayers)) : null;
+    const fitCols = fit ? fit.cols : 0;
+    React.useLayoutEffect(() => {
+        if (fitCols > 0) {
+            lastGrid.current = {players: gridPlayers, cols: fitCols};
+        }
+        noteStageRoom(room ? room.h : 0);
+    }, [fitCols, room, gridPlayers]);
 
     return (
         <div
@@ -1565,6 +1621,9 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                             className='vntv-grid'
                             ref={gridRef}
                             data-count={Math.max(1, placedTiles.length)}
+                            data-cols={fit ? fit.cols : undefined}
+                            data-twitch={gridHasTwitch ? 'true' : undefined}
+                            style={fit ? ({'--vntv-tile-max': `${fit.tileH}px`} as React.CSSProperties) : undefined}
                             data-leaving={placedTiles.length < tiles.length ? 'true' : undefined}
                         >
                             {tiles.map(({handle, title, seen, stream}) => {
@@ -1572,11 +1631,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                 const at = state === 'leaving' ? leavingAt[handle] : undefined;
 
                                 // Twitch's: a different player, a frame of
-                                // Twitch's own (TwitchPlayer.tsx), and a tile
-                                // that always spans the whole row, after the
-                                // Broadcast Box ones — by the stylesheet's
-                                // order, never by moving it in the page,
-                                // which would reload its frame.
+                                // Twitch's own (TwitchPlayer.tsx), in a tile
+                                // like any other, in its place in the grid.
+                                // It is never moved in the page, which would
+                                // reload its frame.
                                 const twitchTile = stream ? stream.source === 'twitch' : isTwitchHandle(handle);
 
                                 // A wrapper per tile, so the panel can lift one
@@ -1742,7 +1800,12 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
 
                     Let in to watch only, it is one quiet line, WATCH ONLY,
                     with the key that links a stream — nothing else prompts or
-                    explains (design/lock-screen.md 5).
+                    explains (design/lock-screen.md 5). For a member let in by
+                    Let everybody in the word is MEMBER (memberLogic.ts).
+
+                    The WHIP address, while an admin has set one, is one quiet
+                    line under the link sheet's head, and above the bearer
+                    token bar in the let-in one (WhipLine.tsx).
 
                     Each tool opens a sheet, one at a time. The sheets come
                     after the bar in the page, so the keyboard goes from a tool
@@ -2132,6 +2195,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                             onClose={closeLink}
                                             headingRef={linkHeadingRef}
                                         />
+                                        <WhipLine address={whipShown(me, access)}/>
                                         <TokenBar
                                             variant='relink'
                                             barRef={linkBarRef}
@@ -2175,6 +2239,16 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                             bot, as in Matty). */}
                                         {mayHaveBanner(profileOf(me.userId)) ? (
                                             <ProfileBannerSection userId={me.userId}/>
+                                        ) : null}
+
+                                        {/* Their colours and the picture
+                                            behind their name, under the
+                                            banner, while looks are on. */}
+                                        {snapshot.looks && mayHaveBanner(profileOf(me.userId)) ? (
+                                            <ProfileLookSection
+                                                userId={me.userId}
+                                                pictures={picturesOn(snapshot.looks)}
+                                            />
                                         ) : null}
                                     </>
                                 ) : null}
@@ -2221,11 +2295,11 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                         <div
                             className='vntv-bar vntv-bar-watchonly'
                             role='group'
-                            aria-label='Watch only'
+                            aria-label={letInWord(me)}
                         >
                             <span className='vntv-watchonly'>
                                 <EyeIcon size={12}/>
-                                <span className='vntv-watchonly-word'>{'Watch only'}</span>
+                                <span className='vntv-watchonly-word'>{letInWord(me)}</span>
                             </span>
                             <button
                                 ref={letInKeyRef}
@@ -2251,6 +2325,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                 aria-label='Link your stream'
                                 onKeyDown={(event) => linkSheetKeys(event, linkBarRef.current, closeLink)}
                             >
+                                <WhipLine address={whipShown(me, access)}/>
                                 <TokenBar
                                     variant='link'
                                     barRef={linkBarRef}
@@ -2258,6 +2333,22 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                     onLinked={linkedFromLetIn}
                                     onCancel={closeLink}
                                 />
+
+                                {/* Somebody let in by Let everybody in sets
+                                    their banner and their colours here, as
+                                    a linked person does under the link
+                                    key. */}
+                                {isMember(me) && mayHaveBanner(profileOf(me.userId)) ? (
+                                    <>
+                                        <ProfileBannerSection userId={me.userId}/>
+                                        {snapshot.looks ? (
+                                            <ProfileLookSection
+                                                userId={me.userId}
+                                                pictures={picturesOn(snapshot.looks)}
+                                            />
+                                        ) : null}
+                                    </>
+                                ) : null}
                             </div>
                         </Reveal>
                     </div>

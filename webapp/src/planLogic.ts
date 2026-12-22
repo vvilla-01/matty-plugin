@@ -45,6 +45,11 @@ export type PlanCardInput = {
     // (the snapshot's people index, read by twitchLogic.ts liveHandlesOf): never a 24/7 channel.
     liveHandles: Record<string, string>;
     reader: PlanReader;
+
+    // A member let in by Let everybody in whose "me" says they may join
+    // plans (memberLogic.ts mayJoinPlans): Join and Full as for a linked
+    // reader. Linked readers join whatever this says.
+    canJoin?: boolean;
     meUserId?: string;
     now: number;
     zone: string | undefined;
@@ -198,20 +203,21 @@ export function planCardView(input: PlanCardInput): PlanCardView {
         state = 'due';
     }
 
-    // Join by today's rules (V17): linked, not the host, room for twelve.
-    // Leaving is open, so In ✓ shows to anybody who is in but a locked
-    // reader, whose card offers nothing but Watch (6.2).
+    // Join by today's rules (V17): linked, or a member who may join, not the
+    // host, room for twelve. Leaving is open, so In ✓ shows to anybody who
+    // is in but a locked reader, whose card offers nothing but Watch (6.2).
     const mine = Boolean(input.meUserId && plan.userId === input.meUserId);
     const amIn = Boolean(input.meUserId && joined.some((person) => person.userId === input.meUserId));
     let join: PlanJoin | undefined;
+    const joins = input.reader === 'linked' || (input.reader === 'letIn' && input.canJoin === true);
     if (input.reader === 'linked' || input.reader === 'letIn') {
         if (mine) {
             join = {kind: 'mine', words: 'Your plan', label: 'Your plan', title: 'You planned this one'};
         } else if (amIn) {
             join = {kind: 'in', words: 'In ✓', label: `You are in on ${plan.title}. Leave it`, title: 'You are in — press to leave'};
-        } else if (input.reader === 'linked' && joined.length >= PLAN_ROOM) {
+        } else if (joins && joined.length >= PLAN_ROOM) {
             join = {kind: 'full', words: 'Full', label: `${plan.title} is full`, title: `${PLAN_ROOM} streamers are in already`};
-        } else if (input.reader === 'linked') {
+        } else if (joins) {
             join = {kind: 'join', words: 'Join', label: `Join ${plan.who} on ${plan.title}`, title: 'Say you are streaming in this too'};
         }
     }

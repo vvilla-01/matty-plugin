@@ -6,12 +6,15 @@ import {CLIPPER_LABEL, CLIPPER_TITLE, clipNameOf, clipperScore, upvotesInWords} 
 import {loadClip, openClips, shownTitleOf, useClip} from '../clips';
 import {fanTitleOf, fansHint} from '../fans';
 import {formatDuration, ordinal} from '../format';
-import {useAccess} from '../identity';
+import {getIdentity, useAccess} from '../identity';
+import {mayChooseAwards} from '../memberLogic';
 import {displayNameOf, profileOf} from '../mattermost';
+import {CHAT_HEADING, CHAT_NONE, CHAT_TAB, chatBoardSub, levelChip, levelLabel, xpWords} from '../levelsLogic';
 import {useName} from '../name';
 import {SNOOPER_TITLE} from '../snooper';
-import type {BestClipper, Boards, FanView, Leader, MonthMedals, Snapshot} from '../types';
+import type {BestClipper, Boards, ChatLeader, FanView, Leader, MonthMedals, Snapshot} from '../types';
 import {useBoardsWatched} from '../useBoards';
+import {useNameColor} from '../useLooks';
 
 import {AchievementsTab} from './AchievementsTab';
 import {countMonths, describeTally, newestFirst} from './AwardList';
@@ -53,6 +56,20 @@ type BoardProps = {
     // Across the whole card, for a board with no other beside it; see
     // .vntv-lb-wide.
     wide?: boolean;
+};
+
+// Somebody's name on a board, in their own colour for the theme for a reader
+// with colorful names on (useLooks.ts), and in the board's otherwise.
+const LookName: React.FC<{userId?: string; title?: string; className?: string; children: React.ReactNode}> = ({userId, title, className = 'vntv-lb-name', children}) => {
+    const color = useNameColor(userId);
+
+    return (
+        <span
+            className={className}
+            title={title}
+            style={color ? {color} : undefined}
+        >{children}</span>
+    );
 };
 
 // Every streamer's hours, not just the podium. The hours were always recorded
@@ -112,10 +129,10 @@ const Board: React.FC<BoardProps> = ({heading, hint, leaders, total, meUserId, n
 
                         <span className='vntv-lb-main'>
                             <span className='vntv-lb-line'>
-                                <span
-                                    className='vntv-lb-name'
+                                <LookName
+                                    userId={leader.userId}
                                     title={leader.username ? `@${leader.username}` : leader.title}
-                                >{leader.title}</span>
+                                >{leader.title}</LookName>
                                 <span
                                     className='vntv-lb-hours'
 
@@ -253,10 +270,10 @@ const MonthlyMedals: React.FC<{tally: MonthMedals[]; meUserId?: string}> = ({tal
                         className='vntv-lb-row'
                         data-me={Boolean(meUserId) && row.userId === meUserId}
                     >
-                        <span
-                            className='vntv-lb-name'
+                        <LookName
+                            userId={row.userId}
                             title={row.username ? `@${row.username}` : row.name}
-                        >{row.name}</span>
+                        >{row.name}</LookName>
 
                         <span className='vntv-lb-tallies'>
                             {row.places.map((list, index) => (
@@ -331,8 +348,9 @@ const StreamersTab: React.FC<{boards: Boards; meUserId?: string}> = ({boards, me
 // plain number for every place save one: first place all time wears the Top
 // Snooper's binoculars, as it does beside their name everywhere else, and
 // that is the board's only award. And a line saying what counts, because the
-// board only ever has people with a linked stream on it, and somebody who has
-// watched all week without one would otherwise think it had lost them.
+// board only has linked people on it, and members while an admin lets
+// everybody in, and somebody else who has watched all week would otherwise
+// think it had lost them.
 const WatchersTab: React.FC<{boards: Boards; meUserId?: string}> = ({boards, meUserId}) => {
     const month = boards.watchMonth || [];
     const allTime = boards.watchAllTime || [];
@@ -372,7 +390,7 @@ const WatchersTab: React.FC<{boards: Boards; meUserId?: string}> = ({boards, meU
             )}
 
             <p className='vntv-lb-note'>
-                {'Time spent watching other people’s streams here, for people who have linked their stream. Several at once count once; your own stream and 24/7 channels never count.'}
+                {'Time spent watching other people’s streams here, by people who have linked their stream and, while an admin lets everybody in, by every member. Several at once count once; your own stream and 24/7 channels never count.'}
             </p>
 
             {boards.fansOn ? (
@@ -429,7 +447,7 @@ const BiggestFans: React.FC<{fans: FanView[]; meUserId?: string}> = ({fans, meUs
                                     className='vntv-lb-fan-face'
                                     decorative={true}
                                 />
-                                <span className='vntv-lb-name'>{row.streamer}</span>
+                                <LookName userId={row.streamerId}>{row.streamer}</LookName>
                             </span>
                             <span
                                 className='vntv-lb-fan-said'
@@ -449,10 +467,10 @@ const BiggestFans: React.FC<{fans: FanView[]; meUserId?: string}> = ({fans, meUs
                                     />
                                     <span className='vntv-lb-fan-pip'><FanBadge size={12}/></span>
                                 </span>
-                                <span
-                                    className='vntv-lb-name'
+                                <LookName
+                                    userId={row.fanId}
                                     title={row.fanUsername ? `@${row.fanUsername}` : row.fan}
-                                >{row.fan}</span>
+                                >{row.fan}</LookName>
                             </span>
                             <span
                                 className='vntv-lb-hours'
@@ -532,10 +550,11 @@ const ClipperHolder: React.FC<Omit<ClippersProps, 'boards' | 'onClose'> & {holde
                     decorative={true}
                 />
                 <span className='vntv-lb-clipper-who'>
-                    <span
+                    <LookName
+                        userId={holder.userId}
                         className='vntv-lb-clipper-name'
                         title={holder.username ? `@${holder.username}` : name}
-                    >{name}</span>
+                    >{name}</LookName>
                     <span className='vntv-lb-clipper-score'>{clipperScore(holder.upvotes, holder.clips)}</span>
                 </span>
             </div>
@@ -616,9 +635,73 @@ const BestClipLine: React.FC<{id: string; showing: boolean; onWatch: (id: string
     );
 };
 
-type TabId = 'streamers' | 'watchers' | 'clippers' | 'achievements' | 'you';
+// The Chat board (contract/README.md, "Levels"): the ten with the most XP,
+// each with their level, as the server ranked them. The streamers' board's
+// rows, with a level chip where a medal goes and XP where hours go; no
+// medals, since a level is not a place.
+const ChatTab: React.FC<{leaders: ChatLeader[]; total: number; meUserId?: string}> = ({leaders, total, meUserId}) => {
+    if (leaders.length === 0) {
+        return <p className='vntv-lb-empty'>{CHAT_NONE}</p>;
+    }
 
-const TAB_IDS: readonly string[] = ['streamers', 'watchers', 'clippers', 'achievements', 'you'];
+    const top = leaders.reduce((most, leader) => Math.max(most, leader.xp), 0);
+
+    return (
+        <section className='vntv-lb-board vntv-lb-wide'>
+            <header className='vntv-lb-board-head'>
+                <h3 className='vntv-lb-board-heading'>{CHAT_HEADING}</h3>
+                <p className='vntv-lb-board-sub'>{chatBoardSub(total, leaders)}</p>
+            </header>
+
+            <ol className='vntv-lb-list'>
+                {leaders.map((leader) => (
+                    <li
+                        key={leader.userId}
+                        className='vntv-lb-row'
+                        data-me={Boolean(meUserId) && leader.userId === meUserId}
+                    >
+                        <span className='vntv-lb-place'>
+                            <span aria-label={ordinal(leader.rank)}>{leader.rank}</span>
+                        </span>
+
+                        <span className='vntv-lb-main'>
+                            <span className='vntv-lb-line'>
+                                <LookName
+                                    userId={leader.userId}
+                                    title={leader.username ? `@${leader.username}` : leader.title}
+                                >{leader.title}</LookName>
+                                <span
+                                    className='vntv-level-chip'
+                                    role='img'
+                                    aria-label={levelLabel(leader.level)}
+                                    title={levelLabel(leader.level)}
+                                >{levelChip(leader.level)}</span>
+                                <span className='vntv-lb-hours'>{xpWords(leader.xp)}</span>
+                            </span>
+                            <span
+                                className='vntv-lb-bar'
+                                aria-hidden={true}
+                            >
+                                <span
+                                    className='vntv-lb-fill'
+                                    style={{width: `${top > 0 ? Math.max(2, (leader.xp / top) * 100) : 0}%`}}
+                                />
+                            </span>
+                        </span>
+                    </li>
+                ))}
+            </ol>
+
+            {total > leaders.length && (
+                <p className='vntv-lb-more'>{`Showing the top ${leaders.length} of ${total}.`}</p>
+            )}
+        </section>
+    );
+};
+
+type TabId = 'streamers' | 'watchers' | 'clippers' | 'chat' | 'achievements' | 'you';
+
+const TAB_IDS: readonly string[] = ['streamers', 'watchers', 'clippers', 'chat', 'achievements', 'you'];
 
 type Tab = {
     id: TabId;
@@ -669,6 +752,7 @@ type Props = {
 // list, and the row has the room.
 export const LeaderboardModal: React.FC<Props> = ({snapshot, meUserId, onClose}) => {
     const access = useAccess();
+    const ownAwards = mayChooseAwards(access, getIdentity());
 
     // The boards are not in the snapshot: they are read as the card opens,
     // if this page's copy is a minute old, and once a minute for as long as
@@ -680,7 +764,7 @@ export const LeaderboardModal: React.FC<Props> = ({snapshot, meUserId, onClose})
     // this page has none yet, so the tab usually has them by the time it is
     // chosen (awardsMine.ts).
     React.useEffect(() => {
-        if (access === 'linked' && meUserId) {
+        if (ownAwards && meUserId) {
             readyAwardsMine(meUserId, boards.version);
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -758,12 +842,19 @@ export const LeaderboardModal: React.FC<Props> = ({snapshot, meUserId, onClose})
         tabs.push({id: 'clippers', label: 'Clippers'});
     }
 
+    // Chat whenever levels are on, with anybody on it or not, so the
+    // card can say nobody has XP yet.
+    if (snapshot.levels || (boards.chat || []).length > 0) {
+        tabs.push({id: 'chat', label: CHAT_TAB});
+    }
+
     // 3.2.0: Achievements whenever they are on, for everybody who may open
-    // the card; You for linked readers, whose own it is (design/3.2.0.md 3.6).
+    // the card; You for linked readers and members, whose own it is
+    // (memberLogic.ts).
     if ((boards.achievementKinds || []).length > 0) {
         tabs.push({id: 'achievements', label: 'Achievements'});
     }
-    if (access === 'linked' && meUserId) {
+    if (ownAwards && meUserId) {
         tabs.push({id: 'you', label: 'You'});
     }
 
@@ -878,6 +969,14 @@ export const LeaderboardModal: React.FC<Props> = ({snapshot, meUserId, onClose})
             return (
                 <WatchersTab
                     boards={boards}
+                    meUserId={meUserId}
+                />
+            );
+        case 'chat':
+            return (
+                <ChatTab
+                    leaders={boards.chat || []}
+                    total={boards.chatTotal || (boards.chat || []).length}
                     meUserId={meUserId}
                 />
             );

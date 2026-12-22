@@ -3,6 +3,8 @@ import React from 'react';
 import manifestJson from '../../plugin.json';
 import {ADMIN_SETTINGS} from '../src/adminSettings';
 
+import {change as changeWorld} from './world';
+
 // System Console > Plugins > Matty, the whole page, the way Mattermost draws
 // it from plugin.json: the header, one white card per section with its title
 // and subtitle, Bootstrap's label column and control column, the help text
@@ -220,6 +222,14 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
     // What System Console hands every custom setting as config: the SAVED
     // configuration, keys lowercased, never what is typed but unsaved.
     const config = React.useMemo(() => ({PluginSettings: {Plugins: {[manifest.id]: saved}}}), [saved]);
+
+    // The lab's server reads Let everybody in from the saved configuration,
+    // so the Access card's Unlink answers as the setting says.
+    React.useEffect(() => {
+        changeWorld((current) => {
+            current.letEverybodyIn = saved.leteverybodyin === true;
+        });
+    }, [saved]);
 
     const schema = manifest.settings_schema;
 

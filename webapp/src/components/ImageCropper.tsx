@@ -1,6 +1,7 @@
 import React from 'react';
 
-import {bannerOut, cropperStart, regionOf} from '../bannerLogic';
+import {BANNER_GIF_TOO_TALL, bannerOut, cropperStart, gifMaxZoom, gifTooTall, regionOf} from '../bannerLogic';
+import {LOOK_PICTURE_TOO_TALL, rowOut} from '../lookLogic';
 
 import {AdminPill} from './adminParts';
 
@@ -25,6 +26,11 @@ import {AdminPill} from './adminParts';
 // Matty sends one), and a GIF, which is never re-encoded, gives back the part
 // chosen instead, as fractions of the picture (onRegion), to be sent with
 // the GIF itself.
+//
+// And framed as the row behind somebody's name in Matty's member list, six
+// wide by one high: a still is saved as a JPEG of at most 600 × 100
+// (lookLogic.ts rowOut), a GIF gives back its part, and preview draws the row
+// as it will look while the part is chosen.
 
 type Props = {
     file: File;
@@ -47,8 +53,14 @@ type Props = {
 
     // 'circle' by default: a square, with the circle it will be seen in drawn
     // over it. 'wide': a 16:9 frame for a card picture. 'banner': three by
-    // one, for a profile banner.
-    shape?: 'circle' | 'wide' | 'banner';
+    // one, for a profile banner. 'row': six by one, for the picture behind a
+    // name.
+    shape?: 'circle' | 'wide' | 'banner' | 'row';
+
+    // Given, drawn beside the frame while the part is chosen, with the
+    // picture's address and the part inside the frame, as fractions of the
+    // picture: a live preview of where it goes.
+    preview?: (url: string, crop: number[]) => React.ReactNode;
 };
 
 // The frame the photo is chosen in, in CSS pixels, and what is saved.
@@ -56,6 +68,7 @@ const FRAMES = {
     circle: {stageW: 240, stageH: 240, outW: 512, outH: 512},
     wide: {stageW: 320, stageH: 180, outW: 960, outH: 540},
     banner: {stageW: 264, stageH: 88, outW: 1500, outH: 500},
+    row: {stageW: 288, stageH: 48, outW: 600, outH: 100},
 };
 
 const MAX_ZOOM = 4;
@@ -68,7 +81,7 @@ const WHEEL_RATE = Math.log(1.08) / 100;
 
 type Offset = {x: number; y: number};
 
-export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, onCrop, onRegion, initial, shape = 'circle'}) => {
+export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, onCrop, onRegion, initial, shape = 'circle', preview}) => {
     const {stageW, stageH, outW, outH} = FRAMES[shape];
 
     const [url, setUrl] = React.useState('');
@@ -108,6 +121,17 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
     const coverFor = React.useCallback((dims: {w: number; h: number}): number => Math.max(stageW / dims.w, stageH / dims.h), [stageW, stageH]);
     const cover = size ? coverFor(size) : 1;
 
+    // A GIF is sent with the part chosen, and the server takes no part under
+    // a twentieth of the picture across or down, so its zoom stops before
+    // that (bannerLogic.ts gifMaxZoom). Everything else zooms to MAX_ZOOM.
+    const gif = Boolean(onRegion);
+    const maxZoomFor = React.useCallback((dims: {w: number; h: number}): number => (gif ? gifMaxZoom({stageW, stageH, imageW: dims.w, imageH: dims.h, maxZoom: MAX_ZOOM}) : MAX_ZOOM), [gif, stageW, stageH]);
+
+    // A GIF so tall that even its whole width is too small a part for the
+    // server (bannerLogic.ts gifTooTall) has nothing to send: the server's
+    // sentence for it shows as soon as it is measured, and Use this stays off.
+    const tooTall = gif && size !== null && gifTooTall({stageW, stageH, imageW: size.w, imageH: size.h});
+
     // Kept covering the frame: the photo can be moved about under it but never
     // so far that an edge of it shows inside.
     const clamp = React.useCallback((next: Offset, scale: number, dims: {w: number; h: number}): Offset => ({
@@ -132,7 +156,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
         // The part chosen before, as near as this frame can show it
         // (bannerLogic.ts cropperStart).
         if (initial && initial.length === 4 && initial[2] > 0) {
-            const start = cropperStart({stageW, stageH, imageW: w, imageH: h, crop: initial, maxZoom: MAX_ZOOM});
+            const start = cropperStart({stageW, stageH, imageW: w, imageH: h, crop: initial, maxZoom: maxZoomFor({w, h})});
             setZoom(start.zoom);
             setOffset({x: start.x, y: start.y});
 
@@ -149,7 +173,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             return;
         }
 
-        const target = Math.min(MAX_ZOOM, Math.max(1, next));
+        const target = Math.min(maxZoomFor(dims), Math.max(1, next));
         const base = coverFor(dims);
         const before = base * was;
         const after = base * target;
@@ -159,7 +183,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
 
         setZoom(target);
         setOffset(clamp({x: (stageW / 2) - (middleX * after), y: (stageH / 2) - (middleY * after)}, after, dims));
-    }, [clamp, coverFor, stageW, stageH]);
+    }, [clamp, coverFor, maxZoomFor, stageW, stageH]);
 
     // The wheel zooms. Added by hand rather than through React, whose wheel
     // listener is passive and so cannot stop the console page scrolling at the
@@ -216,6 +240,9 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
         // A banner is saved at the size of what was cut from the picture, at
         // most 1500 × 500; everything else at its frame's size.
         const out = shape === 'banner' ? bannerOut(stageW / scale, stageH / scale) : {w: outW, h: outH};
+        if (shape === 'row') {
+            Object.assign(out, rowOut(stageW / scale, stageH / scale));
+        }
 
         // The whole picture, drawn where the preview has it and scaled up from
         // the preview's frame to the saved one; the canvas keeps what falls
@@ -256,7 +283,12 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             // which is the colour it is shown against anyway. A banner is
             // always a JPEG, a see-through part laid on Matty's dark grey.
             let type = shape === 'banner' || file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-            const ground = shape === 'banner' ? '#2e2e2e' : '#000000';
+            if (shape === 'row') {
+                // Drawn blurred under a scrim, and the server keeps no PNG
+                // behind a name.
+                type = 'image/jpeg';
+            }
+            const ground = shape === 'banner' || shape === 'row' ? '#2e2e2e' : '#000000';
             let blob = await encode(draw(type === 'image/jpeg' ? ground : undefined), type);
 
             if (blob.size > maxBytes && type === 'image/png') {
@@ -362,7 +394,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
                     <input
                         type='range'
                         min={1}
-                        max={MAX_ZOOM}
+                        max={size ? maxZoomFor(size) : MAX_ZOOM}
                         step={0.01}
                         value={zoom}
                         disabled={!size}
@@ -373,16 +405,20 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
                     {{
                         wide: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees on the card.',
                         banner: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees across your profile.',
+                        row: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame goes behind your name, blurred.',
                         circle: 'Drag the picture to move it, and zoom to bring a face up to size. What is inside the circle is what everybody sees.',
                     }[shape]}
                 </p>
 
+                {preview && size && url !== '' ? preview(url, regionOf({stageW, stageH, imageW: size.w, imageH: size.h, scale, x: offset.x, y: offset.y})) : null}
+
+                {tooTall && <p className='vntv-admin-line vntv-notice-error'>{shape === 'row' ? LOOK_PICTURE_TOO_TALL : BANNER_GIF_TOO_TALL}</p>}
                 {problem !== '' && <p className='vntv-admin-line vntv-notice-error'>{problem}</p>}
 
                 <div className='vntv-admin-actions'>
                     <AdminPill
                         tone='primary'
-                        off={!size}
+                        off={!size || tooTall}
                         waiting={busy}
                         working={busy}
                         workingWords='Saving…'

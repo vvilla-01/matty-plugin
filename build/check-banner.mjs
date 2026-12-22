@@ -179,6 +179,74 @@ await check('the cropper starts on the part already chosen: its zoom and place g
     assert.ok(past.x >= frame.stageW - 600 * 0.44 * past.zoom - 1e-9 && past.y >= frame.stageH - 600 * 0.44 * past.zoom - 1e-9, 'nor at the bottom right');
 });
 
+await check('a GIF is zoomed only as far as the server takes its part: a tall one at the slider’s end, and Adjust on a small part', () => {
+    const frameOf = (shape) => {
+        const found = CROPPER.match(new RegExp(`${shape}: \\{stageW: (\\d+), stageH: (\\d+),`));
+        assert.ok(found, `ImageCropper.tsx has the ${shape} frame`);
+
+        return {stageW: Number(found[1]), stageH: Number(found[2])};
+    };
+    const maxZoom = Number(CROPPER.match(/const MAX_ZOOM = ([\d.]+);/)[1]);
+    const frame = frameOf('banner');
+    const sent = (region) => region.map((n) => Number(banner.cropNumber(n)));
+    // 1200 by 64 is wide enough that the part across, not down, sets the ceiling.
+    for (const [imageW, imageH] of [[360, 640], [480, 480], [640, 360], [100, 640], [640, 64], [1200, 64]]) {
+        const image = {imageW, imageH};
+        const top = banner.gifMaxZoom({...frame, ...image, maxZoom});
+        assert.ok(top >= 1 && top <= maxZoom, `${imageW}x${imageH}: zoom ${top}`);
+        const scale = Math.max(frame.stageW / imageW, frame.stageH / imageH) * top;
+        const x = (frame.stageW - (imageW * scale)) / 2;
+        const y = (frame.stageH - (imageH * scale)) / 2;
+        const part = sent(banner.regionOf({...frame, ...image, scale, x, y}));
+        assert.ok(part[2] >= 0.05 && part[3] >= 0.05, `${imageW}x${imageH} at the slider’s end: ${part}`);
+        assert.notEqual(banner.usableCrop(part), null, `${imageW}x${imageH} at the slider’s end: ${part}`);
+
+        const start = banner.cropperStart({...frame, ...image, crop: [0.4, 0.4, 0.05, 0.05 / 3], maxZoom: top});
+        const adjusted = sent(banner.regionOf({...frame, ...image, scale: (scale / top) * start.zoom, x: start.x, y: start.y}));
+        assert.notEqual(banner.usableCrop(adjusted), null, `${imageW}x${imageH} on Adjust: ${adjusted}`);
+    }
+    assert.equal(banner.gifMaxZoom({...frame, imageW: 1500, imageH: 500, maxZoom}), maxZoom, 'a big GIF zooms as far as a still');
+    assert.equal(banner.gifMaxZoom({...frame, imageW: 64, imageH: 2400, maxZoom}), 1, 'a GIF with no part the server takes still zooms from 1 to 1');
+    assert.equal(banner.GIF_CROP_MIN_PART, 0.0502);
+});
+
+await check('a GIF too tall to have a part the server takes as a banner is said so at once, in the server’s words, and is not sent', () => {
+    const found = CROPPER.match(/banner: \{stageW: (\d+), stageH: (\d+),/);
+    const frame = {stageW: Number(found[1]), stageH: Number(found[2])};
+    const sentence = SERVER.match(/\bbannerTooTallText\s+= "([^"]+)"/);
+    assert.ok(sentence, 'server/banners.go names bannerTooTallText');
+    assert.equal(banner.BANNER_GIF_TOO_TALL, sentence[1]);
+
+    assert.equal(banner.gifTooTall({...frame, imageW: 64, imageH: 640}), true, '64 by 640');
+    assert.equal(banner.gifTooTall({...frame, imageW: 95, imageH: 640}), true, '95 by 640: its whole width is 0.0495 of it down');
+    assert.equal(banner.gifTooTall({...frame, imageW: 96, imageH: 640}), false, '96 by 640: 0.05 down');
+    assert.equal(banner.gifTooTall({...frame, imageW: 100, imageH: 640}), false, '100 by 640');
+    assert.equal(banner.gifTooTall({...frame, imageW: 2400, imageH: 64}), false, '2400 by 64');
+
+    // Over the sizes the server keeps: too tall exactly when the part at
+    // zoom 1, as it is sent, is no crop, and always when the server has no
+    // part of it at all (two and a half by one over a twentieth of it down).
+    const [low, lowOf] = SERVER.match(/low:\s+\[2\]int64\{(\d+), (\d+)\}/).slice(1).map(Number);
+    for (let imageW = 64; imageW <= 2400; imageW += 3) {
+        for (let imageH = 64; imageH <= 2400; imageH += 16) {
+            const image = {imageW, imageH};
+            const tall = banner.gifTooTall({...frame, ...image});
+            const cover = Math.max(frame.stageW / imageW, frame.stageH / imageH);
+            const x = (frame.stageW - (imageW * cover)) / 2;
+            const y = (frame.stageH - (imageH * cover)) / 2;
+            const part = banner.regionOf({...frame, ...image, scale: cover, x, y}).map((n) => Number(banner.cropNumber(n)));
+            assert.equal(tall, banner.usableCrop(part) === null, `${imageW}x${imageH}: ${part}`);
+            if (10000 * imageW * lowOf < low * 500 * imageH) {
+                assert.ok(tall, `${imageW}x${imageH} has no part the server keeps`);
+            }
+        }
+    }
+
+    assert.match(CROPPER, /const tooTall = gif && size !== null && gifTooTall\(\{stageW, stageH, imageW: size\.w, imageH: size\.h\}\);/);
+    assert.match(CROPPER, /\{tooTall && <p className='vntv-admin-line vntv-notice-error'>\{shape === 'row' \? LOOK_PICTURE_TOO_TALL : BANNER_GIF_TOO_TALL\}<\/p>\}/);
+    assert.match(CROPPER, /off=\{!size \|\| tooTall\}/, 'Use this stays off');
+});
+
 await check('after a refusal that says the banner changed (409, 404), the list is read again; never after another', async () => {
     globalThis.document = {cookie: 'MMCSRF=token-1'};
     const refusing = (status, text) => async () => new Response(JSON.stringify({error: text}), {status, headers: {'Content-Type': 'application/json'}});
@@ -379,8 +447,13 @@ await check('the cropper has the banner’s frame, three by one, and gives a GIF
     assert.match(CROPPER, /onRegion\?: \(crop: number\[\]\) => void;/);
     assert.match(CROPPER, /const coverFor = React\.useCallback\(\(dims: \{w: number; h: number\}\): number => Math\.max\(stageW \/ dims\.w, stageH \/ dims\.h\), \[stageW, stageH\]\);/,
         'the scale cropperStart starts from');
-    assert.match(CROPPER, /if \(initial && initial\.length === 4 && initial\[2\] > 0\) \{\n\s+const start = cropperStart\(\{stageW, stageH, imageW: w, imageH: h, crop: initial, maxZoom: MAX_ZOOM\}\);\n\s+setZoom\(start\.zoom\);\n\s+setOffset\(\{x: start\.x, y: start\.y\}\);/,
+    assert.match(CROPPER, /if \(initial && initial\.length === 4 && initial\[2\] > 0\) \{\n\s+const start = cropperStart\(\{stageW, stageH, imageW: w, imageH: h, crop: initial, maxZoom: maxZoomFor\(\{w, h\}\)\}\);\n\s+setZoom\(start\.zoom\);\n\s+setOffset\(\{x: start\.x, y: start\.y\}\);/,
         'the part chosen before, as cropperStart has it');
+    assert.match(CROPPER, /const gif = Boolean\(onRegion\);\n\s+const maxZoomFor = React\.useCallback\(\(dims: \{w: number; h: number\}\): number => \(gif \? gifMaxZoom\(\{stageW, stageH, imageW: dims\.w, imageH: dims\.h, maxZoom: MAX_ZOOM\}\) : MAX_ZOOM\), \[gif, stageW, stageH\]\);/,
+        'a GIF’s zoom stops where the server still takes its part');
+    assert.match(CROPPER, /const target = Math\.min\(maxZoomFor\(dims\), Math\.max\(1, next\)\);/, 'the slider, the wheel and + and - all zoom through zoomTo');
+    assert.match(CROPPER, /max=\{size \? maxZoomFor\(size\) : MAX_ZOOM\}/, 'the slider ends there');
+    assert.match(CROPPER, /zoomTo\(zoom \+ 0\.2\);/);
     assert.match(CROPPER, /onRegion\(regionOf\(\{stageW, stageH, imageW: size\.w, imageH: size\.h, scale, x: offset\.x, y: offset\.y\}\)\);/);
     assert.match(CROPPER, /const out = shape === 'banner' \? bannerOut\(stageW \/ scale, stageH \/ scale\) : \{w: outW, h: outH\};/);
     assert.match(CROPPER, /let type = shape === 'banner' \|\| file\.type === 'image\/jpeg' \? 'image\/jpeg' : 'image\/png';/, 'a still banner is always a JPEG');

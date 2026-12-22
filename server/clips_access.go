@@ -43,7 +43,9 @@ var clipWatchRoutes = map[string]map[string]bool{
 // requireClipsAccess is the gate in front of every clip route a person uses,
 // and it returns the caller's stream key for the handler behind it: their
 // key when they are linked, and "" only for somebody let in, on a route
-// watchOK says they may use. So a handler that acts never sees an empty key.
+// watchOK says they may use, or for a member on an upvote
+// (requireClipsAccessFor). So a handler that acts, but for an upvote, never
+// sees an empty key.
 // With seen, a yes is good for ten seconds (accessSeenOf), for the routes one
 // playback or one channel of cards calls many times.
 //
@@ -61,17 +63,25 @@ var clipWatchRoutes = map[string]map[string]bool{
 //
 // What a fresh read found about the link is also the freshest word there is on
 // whether the caller counts for Best Clipper, so the eligibility cache takes
-// it: the link, never the access, so somebody let in counts for nothing, as
-// somebody unlinked never did.
+// it: the link, or being a member while Let everybody in is on, never the
+// let-in list, so somebody on it counts for nothing, as somebody unlinked
+// never did.
 func (p *Plugin) requireClipsAccess(w http.ResponseWriter, userID string, watchOK, seen bool) (string, bool) {
-	c := p.accessCache()
-	s := p.clips()
-	now := c.now()
-
 	class := routeLinked
 	if watchOK {
 		class = routeWatch
 	}
+
+	return p.requireClipsAccessFor(w, userID, class, seen)
+}
+
+// requireClipsAccessFor is requireClipsAccess by the route's class:
+// routeWatch for looking, routeMember for an upvote, which a member let in by
+// Let everybody in may give (everybody.go), and routeLinked for the rest.
+func (p *Plugin) requireClipsAccessFor(w http.ResponseWriter, userID string, class routeClass, seen bool) (string, bool) {
+	c := p.accessCache()
+	s := p.clips()
+	now := c.now()
 
 	if refusal, recent := c.refusedRecently(userID, now); recent {
 		if level, refused := refusedFromMemory(class, refusal); refused {
@@ -92,13 +102,15 @@ func (p *Plugin) requireClipsAccess(w http.ResponseWriter, userID string, watchO
 	}
 
 	if fresh {
-		s.noteLinked(userID, level == accessLinked, s.now(), linkEpoch)
+		s.noteLinked(userID, level == accessLinked || level == accessMember, s.now(), linkEpoch)
 	}
 
 	switch {
 	case level == accessLinked:
 		return key, true
-	case level == accessLetIn && watchOK:
+	case level.letIn() && class == routeWatch:
+		return "", true
+	case level == accessMember && class == routeMember:
 		return "", true
 	}
 
@@ -110,7 +122,7 @@ func (p *Plugin) requireClipsAccess(w http.ResponseWriter, userID string, watchO
 
 // clipRefusalCode is the clip family's word for a refusal at this level.
 func clipRefusalCode(level access) clipErrorCode {
-	if level == accessLetIn {
+	if level.letIn() {
 		return clipErrWatchOnly
 	}
 
@@ -421,13 +433,23 @@ func (p *Plugin) askClipPerson(userID string, needUser, needLink bool) (clipLook
 
 	// Whether somebody who counts for nothing anyway is linked changes
 	// nothing, so nobody is asked. Linked as the gate means it: both entries
-	// agree (linkOf).
+	// agree (linkOf). While Let everybody in is on, a member counts as
+	// linked does (everybody.go).
 	if needLink && !inactive {
 		key, err := p.linkOf(userID)
-		if err != nil {
+		switch {
+		case err != nil:
 			found.failed = true
 			errs = append(errs, err.Error())
-		} else {
+		case key == "" && p.getConfiguration().LetEverybodyIn:
+			member, memberErr := p.memberOf(userID)
+			if memberErr != nil {
+				found.failed = true
+				errs = append(errs, memberErr.Error())
+			} else {
+				found.linked, found.linkSeen = member, true
+			}
+		default:
 			found.linked, found.linkSeen = key != "", true
 		}
 	}
@@ -577,6 +599,14 @@ func (p *Plugin) clipsLinkChanged(userID string) {
 	s := p.clips()
 	s.forgetLink(userID)
 	p.accessForget(userID)
+	p.recomputeBestClipperSoon()
+}
+
+// recomputeBestClipperSoon works Best Clipper and the kept clips out again on
+// a goroutine of the store's, once however many changes land before it
+// starts: after a link changed, or Let everybody in (everybody.go).
+func (p *Plugin) recomputeBestClipperSoon() {
+	s := p.clips()
 
 	s.runLock.Lock()
 	defer s.runLock.Unlock()

@@ -4,8 +4,9 @@
 // in top, 1 to 3; the snapshot's clips say keepTop while the setting is on.
 //
 // - A kept clip never reads as going: "Kept while in the top 3" where its
-//   time to go shows (the viewer, the System Console's line), no "GOES IN"
-//   tag on its picture, and it never counts as the oldest to go.
+//   time to go shows on the System Console's line, nothing in that place on
+//   the viewer's line, no "GOES IN" tag on its picture, and it never counts
+//   as the oldest to go.
 // - Its picture carries "Top 1" to "Top 3" with a trophy, in the grid and on
 //   a shared clip's card, and the card's name says it too.
 // - Top orders by upvotes, then by rank, then newest first, then id.
@@ -98,8 +99,14 @@ check('the System Console’s line says a kept clip is kept', () => {
     assert.doesNotMatch(admin, /clip\.expiresAt < soonest/, 'and not with its own arithmetic');
 });
 
-check('the viewer’s line goes through goesWords', () => {
-    assert.match(viewer, /goesWords\(clip\.expiresAt, now\)/);
+check('the viewer’s line leaves a kept clip’s time to go out, and says nothing in its place', () => {
+    assert.match(viewer, /viewerMetaLine\(clip, now\)/, 'the viewer’s line is viewerMetaLine');
+    assert.doesNotMatch(viewer, /goesWords\(/, 'and nothing else of the viewer words a time to go');
+    const kept = clips.viewerMetaLine({durationMs: 45000, createdAt: now - (3 * DAY), expiresAt: 0}, now);
+    assert.equal(kept, '0:45 · 3 days ago');
+    assert.doesNotMatch(kept, /Kept while in the top 3/);
+    assert.equal(clips.viewerMetaLine({durationMs: 45000, createdAt: now - (3 * DAY), expiresAt: now + (5 * 3600000)}, now),
+        '0:45 · 3 days ago · goes in 5 hours', 'a clip that goes still says when');
 });
 
 check('Top orders by upvotes, then by rank, then newest, then id; New ignores the rank', () => {

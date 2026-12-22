@@ -195,8 +195,9 @@ func earliestIn(set map[string]map[string]time.Time, group, viewer string, since
 // watchingNow is who this pass would pay, each with when they started
 // watching: everybody with a session the panel relayed on a stream this poll
 // lists, live and not paused, that is neither a 24/7 channel nor their own,
-// who has a linked stream right now. Somebody on several streams at once is
-// in snoopers once, from the earliest.
+// who has a linked stream right now, or is a member while Let everybody in is
+// on (everybody.go). Somebody on several streams at once is in snoopers once,
+// from the earliest.
 //
 // The same audiences, read in the same loop, give the other two ledgers: a
 // pair for each linked streamer such a viewer watches (only while fans are
@@ -223,14 +224,18 @@ func (p *Plugin) watchingNow(raw []bbStream, streams []apiStream, cfg *configura
 
 	// One lookup per person per pass, however many streams they have open.
 	type link struct {
-		key  string
-		read bool
+		key    string
+		member bool
+		read   bool
 	}
 
 	// Linked as the gate means it, both link entries agreeing (linkOf): a
 	// forward entry left behind by a race or a failed cleanup belongs to
-	// somebody locked or let in, and let-in watching never counts (lock-screen
-	// Q5). Such a person is forgotten like anybody unlinked.
+	// somebody locked or let in, and watching by somebody on the let-in list
+	// never counts (lock-screen Q5). Such a person is forgotten like anybody
+	// unlinked. While Let everybody in is on, a member's watching counts as a
+	// linked person's does, and their own stream is the one whose user id is
+	// theirs.
 	links := map[string]link{}
 	linkFor := func(userID string) link {
 		if known, looked := links[userID]; looked {
@@ -239,6 +244,10 @@ func (p *Plugin) watchingNow(raw []bbStream, streams []apiStream, cfg *configura
 
 		key, err := p.linkOf(userID)
 		found := link{key: normalizeKey(key), read: err == nil}
+		if found.read && found.key == "" && cfg.LetEverybodyIn {
+			member, memberErr := p.memberOf(userID)
+			found.member, found.read = member, memberErr == nil
+		}
 		links[userID] = found
 
 		return found
@@ -286,7 +295,7 @@ func (p *Plugin) watchingNow(raw []bbStream, streams []apiStream, cfg *configura
 				continue
 			}
 
-			if linked.key == "" {
+			if linked.key == "" && !linked.member {
 				if !cfg.ShowWatchers {
 					store.forget(userID)
 				}
@@ -294,7 +303,7 @@ func (p *Plugin) watchingNow(raw []bbStream, streams []apiStream, cfg *configura
 				continue
 			}
 
-			if userID == stream.UserID || linked.key == streamKey {
+			if userID == stream.UserID || (linked.key != "" && linked.key == streamKey) {
 				continue
 			}
 
@@ -586,10 +595,10 @@ func (p *Plugin) newPollPeople() *pollPeople {
 }
 
 // linkedNow answers whether somebody has a linked stream right now, both
-// link entries agreeing (hasLink), asking the store once per person however
-// many boards they are on. A link that cannot be read counts as none: a row
-// left off for one poll is a cheaper mistake than a name shown that should
-// not be.
+// link entries agreeing (hasLink), or is a member while Let everybody in is on
+// (countsAsPerson), asking once per person however many boards they are on. A
+// link that cannot be read counts as none: a row left off for one poll is a
+// cheaper mistake than a name shown that should not be.
 func (p *Plugin) linkedNow() func(userID string) bool {
 	known := map[string]bool{}
 
@@ -598,7 +607,7 @@ func (p *Plugin) linkedNow() func(userID string) bool {
 			return linked
 		}
 
-		linked := p.hasLink(userID)
+		linked := p.countsAsPerson(userID)
 		known[userID] = linked
 
 		return linked

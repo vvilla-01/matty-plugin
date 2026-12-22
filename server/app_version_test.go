@@ -387,6 +387,7 @@ func TestAMinimumSavedDuringAJoinEndsIt(t *testing.T) {
 // minimum of 0.1.32 saved afterwards ends the voice of the Matty 0.1.31 that
 // joined, with the refusal's sentence; a browser's join stays.
 func TestAMinimumEndsTheVoiceOfAMattyThatJoinedThroughTheRoute(t *testing.T) {
+	restoreNameRule(t)
 	s := newVoiceScene(t)
 
 	// The settings as saved: every one as the scene has it, and the

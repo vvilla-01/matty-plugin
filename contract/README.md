@@ -54,7 +54,19 @@ page it opens), each a row in the tables below. The clip download's three routes
 3.2.1, are listed there too. From 4.7.0, the three most upvoted clips can be kept past the
 retention: `top` on a kept clip and on its card, `expiresAt` `0` for it, and
 `snapshot.clips.keepTop`, in the rows for `GET /clips` and `GET /clips/cards`
-(`fixtures/clip-top.json`, `fixtures/clip-top-cards.json`).
+(`fixtures/clip-top.json`, `fixtures/clip-top-cards.json`). From 4.8.0, these additions. Members
+let in by **Let everybody in**: `everybody` and `can` on `GET /access` and `GET /me`, with `access`
+still `letIn`, where `can` names what such a member may do besides watching (`vote`, `join` and
+`awards`, and a client ignores a word it does not know), and the routes that take them, in the rows
+for those routes. `whip`, the address streaming software publishes to, on the same two routes.
+Voice over TCP (`voice.tcp` on `GET /access`), the phone's `{"type": "bye"}`, and a join whose move
+the voice server does not answer refused with `503` and `retryAfterMs`, in [voice](#voice). Levels
+for chatting: `snapshot.levels`, `GET /levels`, `GET /levels/person`, the Chat board in
+`GET /boards` and the bot's level-up message, in [levels](#levels). Profile looks, the colours
+people choose for their names and a picture behind them: `snapshot.looks` (with `pictures` while
+pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET /look/picture` and
+`DELETE /admin/look`, in [profile looks](#profile-looks). Announcements and history cleanup have
+routes for system admins only, used by the panel; they are described in `docs/`, not here.
 
 **Historical identifiers.** Some names were chosen when the plugin was VillaNET and stay as they are,
 because they are stored in posts and data that already exist and nobody is shown them: the post
@@ -97,7 +109,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 
 | Read | For | Notes |
 | --- | --- | --- |
-| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them. `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
+| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
 | `GET /release` | anybody signed in | `{state, version, reason?, manifest?, rsa?, mldsa87?}`: whether this plugin is a signed release, and the release's manifest and both signatures for a client to verify for itself. See "A signed release". |
 | `POST /app/challenge` | anybody signed in, 10 a minute | `{challenge, expires}`: a challenge for this session's app check, good for five minutes and for one answer. See "The app check". |
 | `POST /app/attest` `{challenge, origin, chain, claims}` | anybody signed in, 10 a minute | `{state, reason?, development?, versionCode?, expires}`: the verdict for this session. See "The app check". |
@@ -108,20 +120,29 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `PUT /me/banner/crop` | the same, 30 in 10 minutes, from 3.8.0 | `{"crop": [x, y, w, h]}` or `{"crop": null}`, and `"v"` may name the picture it was chosen for: the part of the banner one has now that shows. `200 {v, type, crop?}`; `409 conflict` when the banner is another picture now. |
 | `DELETE /me/banner` | anybody signed in, never metered | `{ok: true}`, also when there was none. |
 | `DELETE /admin/banner?user=` | a system admin, whatever the lock | `{ok: true}`, also when there was none. |
+| `GET /looks` | anybody signed in, from 4.8.0 | Everybody's profile look (see "Profile looks", `fixtures/looks.json`). `ETag` and `304` as above. `409 conflict` "Profile looks are off on this server." while they are off. |
+| `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`); `400 bad_look` with the server's sentence (`fixtures/refusal-bad-look.json`). |
+| `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while looks are off. |
+| `POST /me/look/picture` | anybody signed in who is a regular member, 6 in 10 minutes, from 4.8.0 | The picture behind the reader's name as the body, `image/jpeg` or `image/gif`, a GIF with `?crop=`. `201 {v, type, crop?}`, `type` as `image/jpeg` or `image/gif`. |
+| `PUT /me/look/picture/crop` | the same, 30 in 10 minutes, from 4.8.0 | As `PUT /me/banner/crop`, for the picture behind the reader's name. |
+| `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while pictures are off. |
+| `DELETE /admin/look?user=` | a system admin, whatever the lock and the settings, from 4.8.0 | Somebody's colours and picture taken away. `{ok: true}`, also when there were none. |
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when the setting was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
+| `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
+| `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
 | `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. A native app has no use for it. |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. A native app has no use for it. |
 | `GET /clips` | linked or let in | `{clips: [...]}`, newest first: each clip as `fixtures/clip.json`. `snapshot.clips.version` changes whenever a clip, a title, a picture, a count or when a clip goes does: a client keeps the list it has until that moves. From 4.7.0, while **Keep the 3 most upvoted clips** is on, `snapshot.clips.keepTop` is `true`, and absent otherwise. Each clip the server keeps then carries `top`, its rank from 1 to 3 by upvotes, and `expiresAt` `0`: it does not go by age while it stays among the three (`fixtures/clip-top.json`). `top` is absent on every other clip and while the setting is off. A clip that leaves the three goes 24 hours later or at its usual time, whichever comes last, and its `expiresAt` says when. The version moves when the ranking does. |
 | `GET /clips/clip?id=` | linked or let in | One clip. `410 clip_gone` once it has expired or been deleted, which is the only answer that means so. |
 | `GET /clips/cards?ids=` | linked or let in | Up to 25 ids, comma separated: `{cards: {id: card or null}}`, `null` for a clip that has gone. A card says when its clip goes (`expiresAt`). From 4.7.0 a kept clip's card has `expiresAt` `0` and its `top`, as in the list (`fixtures/clip-top-cards.json`). |
-| `POST /clips/vote?id=` `{up}` | linked | `{upvotes, voted}`. |
+| `POST /clips/vote?id=` `{up}` | linked; from 4.8.0 also a member let in by Let everybody in | `{upvotes, voted}`. A member's upvote counts as a linked person's while the setting is on, and stops counting when it goes off. |
 | `POST /clips/download-ticket` `{id}` | linked, while the clip says `canDownload`; 10 in 10 minutes | `{url}` (`fixtures/clip-download-ticket.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`, without the Site URL's subpath; a client takes the ticket from it and asks `<its server's base>/plugins/ceo.villa.matty/api/v1/clips/download?t=<ticket>`. The ticket is for this person and this clip, good for 60 seconds and once; a newer one replaces it. Refused with the clip routes' `{error, code}`: `403 downloads_off` (the admin's switch), `403 streamer_downloads_off` (the streamer turned downloads of their clips off), `403 locked` and `403 watch_only` (not linked), `410 clip_gone`, `400 bad_request`, `429 rate_limited` with `retryAfterMs`, `503 storage_unavailable` and `503 store`. Since 3.2.1. |
 | `GET /clips/download?t=` | linked, with the session (the same `Authorization` as every request) | Spends the ticket and answers `303 See Other` with `Location: download?d=<address>`, relative to the path of the request it answers (so resolved against that request's URL it is the same route with `?d=`). Never cached. A ticket that is not this person's, spent, older than 60 seconds or for a clip that may no longer be downloaded is a `text/plain` sentence to show as it is (`410`, `403`, `503`), never JSON. Since 3.2.1. |
 | `GET /clips/download?d=` | linked, with the session, for the person the address was made for | The clip: `200 video/mp4`, ranges too (`206`), with `Content-Disposition: attachment` naming the file ("<Streamer> - <title> - <YYYY-MM-DD HHMM>.mp4", in the reader's time zone; sanitise it before using it as a file name). The address is signed for that person, works on any node and lasts ten minutes, for any number of requests. Every rule is checked again on each; a refusal is a `text/plain` sentence (`410`, `403`, `404`, `503`). Since 3.2.1. |
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
-| `POST /schedule/join` `{id, join}` | joining: linked; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
+| `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
 | `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
@@ -148,6 +169,7 @@ clip (its picture's) or from `GET /banners`, there only to tell a cached copy fr
 | `GET /clips/thumb?id=&v=`, `GET /clips/video?id=` | linked or let in | A clip's picture, and its video (`HEAD` and ranges too). |
 | `GET /media/image?ref=&size=` | anybody signed in | A title's art (`size` is `thumb`, `cover` or `backdrop`). |
 | `GET /banner?user=&v=` | anybody signed in | Somebody's profile banner, `v` from `GET /banners`. Kept for a year: another picture is another `v`. |
+| `GET /look/picture?user=&v=` | anybody signed in, from 4.8.0 | The picture behind somebody's name, `v` from `GET /looks`, as `GET /banner` is. `409 conflict` while pictures behind names are off. |
 | `<plugin>/static/brand/icon`, `<plugin>/static/brand/logo`, `<plugin>/static/brand/ghost` | anybody, no session needed | The icon (always there: Matty's own unless an admin uploaded another), and the emblem and the No Signal ghost, which exist only when `artwork.emblem` and `artwork.ghost` say so and answer `404` otherwise. |
 
 ## A signed release
@@ -412,9 +434,12 @@ The codes a client of the routes above meets:
 | `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
 | `bad_crop` | `POST /me/banner`, `PUT /me/banner/crop` | The crop is not one: not four plain decimals, outside the picture, too thin, far from three wide by one high on the picture, or (for the `PUT`) a body that is not exactly `{"crop": …}` with at most a `"v"` beside it. The rules are under "Profile banners". Asking again with the same crop never works. |
 | `not_found` | `GET /banner`, `PUT /me/banner/crop` | Nobody's banner at that `user` and `v`: none, or not that one any more. For the `PUT`: the reader has no banner whose crop could change. |
+| `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 | No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
+| `bad_image`, `too_large`, `bad_crop`, `forbidden`, `conflict`, `not_found` | the picture behind a name's routes, from 4.8.0 | As for a banner, by the picture behind a name's own limits (see "Profile looks"); `conflict` also while pictures behind names are off. |
 | `conflict` | `PUT /me/banner/crop` | The body names, by its `v`, a picture that is not the reader's banner any more: another device set a new one while this part was being chosen. Nothing changed. Asking again with the same `v` never works; read `GET /banners` again and choose a part of the new picture. |
 | `clip_gone` | the clip routes | The clip has expired or been deleted (`410`). |
 | `conflict`, `bad_request`, `forbidden`, `store` | `GET /people/seen`, from 4.6.0 | Last seen is off; the `id` is not a user id; the reader is a guest; Mattermost did not answer. |
+| `off`, `bad_request`, `store` | `GET /levels` and `GET /levels/person`, from 4.8.0 | Levels are off; the `id` is not a user id; the levels could not be read. |
 | `conflict`, `bad_request`, `not_found`, `rate_limited`, `store` | `POST /twitch/watch`, from 4.6.0 | Playing Twitch inside Matty is off or cannot run at this Site URL (the sentence says which); not a Twitch login; a channel this server does not follow; too many; the store did not answer. |
 | `gone`, `full`, `own_plan`, `busy`, `not_yours` | the schedule routes | The plan is no longer there, has no room, is the caller's own, is being changed by too many at once, or is somebody else's to change. |
 | `unavailable`, `not_found`, `voice_denied`, `voice_refused`, `conflict`, `bad_request`, `too_large` | the voice routes, from 4.3.0 | Talk is off or the voice server cannot be reached; no such channel; the voice server kept the reader out of the channel; the voice server refused the reader's connection; not in voice. See [Talking from Matty](#talking-from-matty). |
@@ -586,7 +611,8 @@ nothing about who holds what.
 - It is open to everybody signed in, as the snapshot is: a profile outside the panel shows
   somebody's record to every reader, as it always has. Nothing in it is Steam's or Hytale's.
 
-`GET /awards/mine`, for a linked reader choosing what shows beside their own name, answers
+`GET /awards/mine`, for a linked reader choosing what shows beside their own name, and from 4.8.0
+for a member whose `can` holds `awards`, answers
 `{show, readable, held}`: `held` is everything they hold now, in the order a picker lists it, each
 as an award above with `short` (the words on its chip) and, where it applies, `wins` and `months`
 (a past month's medal) or `streamer` and `hours` (a biggest fan).
@@ -649,11 +675,15 @@ shows nobody else's.
   refused `400 bad_crop` when it is not four such numbers or is given twice, when `w` or `h` is
   under `0.05`, when `x + w` or `y + h` is over `1.0001`, or when the rectangle measured in the
   picture's own pixels (`w × width` by `h × height`) is under 2.5 or over 3.5 times as wide as it
-  is high (exactly 2.5 and 3.5 are accepted). What the numbers are is checked before the meter,
-  as the `Content-Type` is, and spends nothing; the shape is checked once the picture is read, and
-  that refusal is an upload like any other refused. A picture sent without `?crop=` has no crop,
-  also when the same picture had one: it is a change, as a new picture is. The answer carries the
-  `crop` it kept.
+  is high (exactly 2.5 and 3.5 are accepted). For a GIF so tall that it has no such part at all
+  (its whole width over a twentieth of its height is under 2.5 times as wide as it is high), a
+  crop whose `w` and `h` are each at least `0.05` is still refused `400 bad_crop`, and its sentence
+  says the GIF is too tall and to choose a wider one; a crop refused by its numbers alone has the
+  sentence about the part, since the picture is not read yet. What the numbers are is checked before
+  the meter, as the `Content-Type` is, and spends nothing; the shape is checked once the picture is
+  read, and that refusal is an upload like any other refused. A picture sent without `?crop=` has no
+  crop, also when the same picture had one: it is a change, as a new picture is. The answer carries
+  the `crop` it kept.
 - **`PUT /me/banner/crop`**, from 3.8.0: `{"crop": [x, y, w, h]}` changes the crop of the banner one
   has now, and `{"crop": null}` clears it, without sending the picture again. For a GIF above all,
   which a phone cannot cut; Matty cuts a still picture itself. The body may also name the picture
@@ -662,7 +692,9 @@ shows nobody else's.
   body is exactly that object: `crop`, written once, its numbers by the same rules as the query's,
   and at most a `v`, written once, nothing else and nothing after it, at most 1 KiB; anything else
   is `400 bad_crop`, and so is a `v` that is not 16 lower-case hex digits. The same rules as the
-  query's, measured on the stored picture's pixels. `200 {v, type, crop?}`, the banner as the list
+  query's, measured on the stored picture's pixels. When the banner kept is a GIF with no such part
+  at all, a crop refused for its shape, or only for a `w` or `h` under `0.05`, has the sentence
+  that the GIF is too tall. `200 {v, type, crop?}`, the banner as the list
   now says it. Asking for the crop it already has (or none when it has none) changes nothing and
   moves nothing. With a `v`, the crop is set only on that picture: when the reader's banner is
   another picture now (another device set it while the part was being chosen), nothing changes,
@@ -680,6 +712,98 @@ shows nobody else's.
 - Which plugin has banners: `GET /access` says the plugin's `version`; a client offers them from
   3.7.0, and the crop from 3.8.0. Both were additions to revision 3, and every 4.0.0 has them: a client that does not know
   `crop` keeps working, and shows the middle of the picture.
+
+## Profile looks
+
+An addition to revision 4, from 4.8.0, while **Let people choose their colours** (`EnableProfileLooks`)
+is on: the colour a person's name is drawn in, a background behind it in the member list, an accent
+for their profile, and, while **Let people put a picture behind their name** (`LookPictures`) is on
+as well, a picture behind their name in the member list. A client that does not read them loses
+nothing.
+
+**In the snapshot** (`fixtures/snapshot.json`), only while looks are on: when to read them again,
+and whether pictures behind names are on as well:
+
+```jsonc
+"looks": {                                    // absent while looks are off
+  "version": "74455fd390a4ff30",              // moves whenever anybody's look or picture does
+  "pictures": true                            // while LookPictures is on too; absent otherwise
+}
+```
+
+A client offers a picture behind the name only while `pictures` is there.
+
+**`GET /looks`** (`fixtures/looks.json`): Alice chose colours alone, Bob a name on a background, and
+Dave a GIF behind his name, with the part of it that shows:
+
+```jsonc
+{
+  "version": "74455fd390a4ff30",               // the same word as snapshot.looks.version
+  "people": {                                  // always there, {} when nobody has a look
+    "<Mattermost user id>": {
+      "name": "#2f6fdb",                       // as chosen; every field of an entry is optional
+      "nameOnDark": "#4e90ff",                 // the name on a dark surface
+      "nameOnLight": "#2665d1",                // the name on a light surface
+      "background": "#1d2b4f",                 // behind the name in the member list
+      "accent": "#e0802f",                     // the profile's accent, as chosen
+      "accentOnDark": "#e0802f",
+      "accentOnLight": "#a45500",
+      "text": "#ffffff",                       // with a background or a picture: every other text on the row
+      "picture": { "v": "5cc144555ee5fbbe", "type": "gif", "crop": [0, 0.4167, 1, 0.1667] }
+    }
+  }
+}
+```
+
+- Every colour is `#rrggbb` in lower case. The server works every one out; a client draws what it
+  is given and never works a colour out itself.
+- **Which name colour.** A client draws `nameOnDark` on a surface whose relative luminance (WCAG
+  2.1) is under 0.18, and `nameOnLight` otherwise. On a row with a `background`, the surface is the
+  background; on a row with a `picture`, it is the scrim's colour, the `background` or black
+  without one. Elsewhere it is the client's own surface. `nameOnDark` reads at least 6.7:1 on
+  black and `nameOnLight` at least 5.4:1 on white, and the one drawn on a row reads at least 4.5:1
+  on it. `accentOnDark` and `accentOnLight` are the same for the accent, chosen by the surface the
+  accent is drawn on. The name colour is shown only to a reader who has colorful names on; the
+  background and the picture show to every reader.
+- **`text`** is in every entry with a `background` or a `picture`: `#ffffff` or `#111114`, reading
+  at least 4.5:1 on the row. On such a row every text and chip but a coloured name (the second
+  line, a bot tag, a level chip, and the name of a reader who has colorful names off) is drawn in
+  `text`, and dimming for somebody offline applies to the avatar alone.
+- **The picture** is drawn to fill the row, its `crop` (as a banner's, see "Profile banners")
+  filling it, or its middle without one; blurred with a radius of 12 (dp in Matty, CSS pixels in
+  the panel); and under a scrim of the `background` (black without one) at an opacity of 0.7. The
+  scrim over any pixel lies, per channel in sRGB, between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 ×
+  255`, B the scrim's colour, and the server holds `text` and the name drawn on the row to 4.5:1
+  on both, so the words read whatever the picture is. `type` is `jpeg` or `gif`; a GIF plays only
+  while the row shows and the app is in front.
+- **`GET /look/picture?user=<id>&v=<v>`** is the picture, exactly as it was sent, with the headers
+  of `GET /banner`.
+- **`PUT /me/look`** `{"name"?: "#rrggbb" | null, "background"?: "#rrggbb" | null, "accent"?:
+  "#rrggbb" | null}`: each colour named is set, or cleared by `null`; the others are kept; `{}`
+  changes nothing. The body is exactly that object, each key once, at most 1 KiB, a colour in
+  either case; anything else is `400 bad_request` "Colours are written as #rrggbb.". A name or an
+  accent that does not read is not refused: it is lightened or darkened as above, and the answer
+  says how (`fixtures/look-saved.json`, the look as one `people` entry, `{}` for none). A
+  background no text can be read on is refused `400 bad_look` with one of the server's sentences
+  (`fixtures/refusal-bad-look.json`), checked against the picture the reader has now. `403
+  forbidden` for a guest account or a bot, `429 rate_limited` with `retryAfterMs` (30 in 10
+  minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
+- **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`**
+  are `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
+  reader's name, with these limits: a JPEG cut to the row, from 5 to 7.5 times as wide as it is
+  high, 80 to 600 pixels wide and 16 to 100 high, at most 256 KiB; or a GIF, each side of its
+  logical screen from 16 to 640, at most 150 frames covering at most 61,440,000 pixels, at most 1
+  MiB, with `?crop=` from 5 to 7.5 times as wide as it is high on the picture (a GIF with no such
+  part at all is too tall, in the sentence of its `bad_crop`). No PNG. A picture
+  is refused `400 bad_look` when the reader's colours could not be read over it, before anything
+  is spent. Its sentences are its own ("A picture behind your name must be …"). `409 conflict`
+  "Pictures behind names are off on this server." while `LookPictures` (or looks) is off, except
+  for the `DELETE`.
+- **`DELETE /admin/look?user=<id>`**: a system admin takes somebody's colours and picture away,
+  whatever the settings say. `{ok: true}`.
+- **When to read it.** When the member list or a profile is shown and `snapshot.looks.version` is
+  not the `version` of the copy in hand; with the tag of the copy in hand. A client stops drawing
+  looks when `snapshot.looks` goes.
 
 ## Plugin updates
 
@@ -730,6 +854,75 @@ the plugin on that node (left out when none). `POST /admin/update/check` looks n
 while the setting is off, `429 rate_limited` within a minute of the last look anybody asked for
 (`retryAfterMs` is what is left of that minute, at least 1000),
 `503 store` when the store did not answer. Both are for system admins alone.
+
+## Levels
+
+From 4.8.0, while an admin has turned on **Let people earn levels by chatting** (off until then),
+people earn XP for their messages, and XP makes a level. The server decides everything: who earns,
+how much, and each level. A client draws what it is given and works out no level itself.
+
+**In the snapshot** (`fixtures/snapshot-levels.json`), while levels are on:
+
+```jsonc
+"levels": { "version": "7d85…" }   // when to read GET /levels again; absent while levels are off
+```
+
+`version` moves whenever the list in `GET /levels` does: somebody's first XP, somebody taken off
+it, or a level changed. More XP inside the same level does not move it.
+
+**`GET /levels`** (`fixtures/levels.json`) is everybody's level, for everybody with any XP whose
+account is not deactivated:
+
+```jsonc
+{ "version": "7d85…", "people": { "<Mattermost user id>": 3 } }
+```
+
+A client shows "Lv N" beside the name of everybody listed, `Lv 0` included. While levels are on,
+an account that is not a bot or a guest and is not listed is `Lv 0` too. A bot or a guest that is
+not listed shows nothing.
+
+**`GET /levels/person?id=`** (`fixtures/levels-person.json`) is one person's rank card:
+
+```jsonc
+{ "level": 3, "xp": 600, "levelXP": 125, "nextXP": 295, "rank": 1, "messages": 2 }
+```
+
+The bar on a card is `levelXP` of `nextXP`. Read it when a profile opens, not before.
+
+**The Chat board** is in `GET /boards` while levels are on and anybody has XP
+(`fixtures/boards-chat.json`): `chat`, the ten with the most XP, and `chatTotal`, how many have any.
+
+```jsonc
+"chat": [ { "rank": 1, "title": "Bob Turner", "xp": 600, "level": 3, "userId": "…", "username": "bob", "displayName": "Bob Turner" } ],
+"chatTotal": 3
+```
+
+`title` is the name to show. `boards.version` moves when a place on it, a name or a level changes,
+and not for XP alone, as it does not for a board's seconds.
+
+**What earns.** A plain message somebody types in a channel, with a session, at most once a minute
+(the admin's cooldown), with at least 3 letters or digits once links, mentions, emoji and formatting
+are taken out, and not the same words as one of their last 10 that earned. Never a direct message, a
+post from a bot, a webhook or a plugin, a guest's, an imported or shared channel's post, or a
+message in a channel the admin listed. Group messages only while the admin allows them. More than 8
+messages in 30 seconds in channels that earn stops somebody earning for 5 minutes. A message earns a
+random whole number of XP between the admin's two settings (15 and 25 at first), times the rate.
+Level `n` takes `5n² + 50n + 100` XP to leave, so level 1 is at 100 XP and level 10 at 4,675.
+Deleting one of somebody's last 20 messages that earned, within 24 hours of posting it, takes its
+XP back; any other message keeps its XP. A deactivated account is taken off `GET /levels`, the Chat
+board and the ranks, and keeps its XP: once the account is active again, it is back with the level
+it had within ten minutes.
+
+**A level reached** is said by the plugin's bot as "<name> reached level N.": by default to that
+person only, in the channel they wrote in, or, as the admin chooses, posted there or in a channel
+the admin named, or not at all.
+
+Each node writes what it counted at most every 30 seconds, and at once when a level changes; a
+node reads what the others wrote every 30 seconds. So a level reached shows everywhere within
+moments, and XP inside a level on another node may be up to a minute behind. On a server with more
+than one node, an admin's Set, Reset and Reset everybody clear only XP already written, so XP
+another node counted in the 30 seconds before can come back; each node keeps its own cooldown, and
+the other nodes take a deactivated account off within ten minutes.
 
 ## Push notifications
 
@@ -942,23 +1135,33 @@ server is connected, and Mattermost is not a cluster. Otherwise `off`, with `rea
 A client offers joining only while it is `on`, and asks again after a `503 unavailable` from a
 voice route.
 
+From 4.8.0, `voice` also carries `tcp: true` while the server takes voice over TCP as well
+(**Also take voice over TCP** on, its TCP port open, and `talk` `on`; `fixtures/access-voice-tcp.json`);
+absent otherwise. A client offers TCP candidates (active, RFC 6544) only while it is `true`: the
+server counts them against the offer's limit (below), and before 4.8.0, or with it absent, takes
+none of them.
+
 | Route | For | Notes |
 | --- | --- | --- |
 | `POST /voice/join` `{channel, muted, deafened, sdp}` | linked or let in, 6 a minute | `200 {sdp, session, channel, name}` (`fixtures/voice-join.json`): the answer to the offer, with every candidate (no trickle); the reader's session number on the voice server; the channel they are in; and the name they have there, `"<username> (Matty)"` or, on a voice server that does not take it, `"<username>.matty"`. `channel` is required, `0` (the root) included; `muted` and `deafened` say how to join, deafened being muted too. A join by somebody who has a voice session takes it over, on the voice server's connection the session has, and the old phone is told `replaced`. From 4.4.0 the mute and deafen are answered at once, as asked, and a join that changes the channel can take up to a second longer than the voice server's answer: the move waits for its turn among the session's own messages. A join to the channel the reader's session already sits in is not refused, even one that **Channels to show** leaves out. |
 | `POST /voice/move` `{channel}` | linked or let in, 60 a minute with `/voice/state` | `200 {channel}` (`fixtures/voice-move.json`). From 4.4.0 a move can take up to a second longer than the voice server's answer, waiting for its turn as a join's move does, and a move to the channel the session is in answers at once, even one that **Channels to show** leaves out. |
 | `POST /voice/state` `{muted, deafened}` | the same | `200 {muted, deafened}` as asked (`fixtures/voice-state.json`), at once, without waiting for the voice server to take them: `self` says when it has. Deafened is muted too. From 4.4.0, asking again for what was asked while `self` still says otherwise sends it to the voice server again in the session's next turn. |
 | `POST /voice/leave` | anybody signed in, never metered | `200 {left}` (`fixtures/voice-leave.json`): whether there was a session to end. Answered whatever `talk` says, whatever the reader's access and whatever the app check found: leaving is never refused. |
-| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
+| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.8.0, while talk is on, `tcp` is whether **Also take voice over TCP** is on, `tcpOpen` whether phones are given its TCP port, and `tcpProblem` the sentence for why not, each absent while false or empty; from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
 
 **The offer** has exactly one audio section with `a=sendonly` offering Opus (the microphone, with
 the `urn:ietf:params:rtp-hdrext:ssrc-audio-level` header extension: without it the reader is never
 heard), one to eight audio sections with `a=recvonly`, one data channel section, and at most 16
-candidates in any one section; anything else, or a section with port 0, is `400 bad_request`. The server sends
-nothing to a candidate whose address is unspecified, multicast or broadcast. The phone opens the
+candidates in any one section (from 4.8.0, 16 TCP candidates and 16 others, counted apart);
+anything else, or a section with port 0, is `400 bad_request`. The server sends
+nothing to a candidate whose address is unspecified, multicast or broadcast. It never opens a TCP
+connection: the offer's passive TCP candidates are left out line by line, and an offer still
+holding one after that is `400 bad_request`. The phone opens the
 data channel `voice` itself, and no other: a second data channel, or one by another name, ends the
 connection at once. The
 server answers the first `min(4, recvonly sections)` with a track each, Opus at payload type 111,
 and the rest inactive. The server's candidates are host candidates on one UDP port, IPv4 only.
+From 4.8.0, while `voice.tcp`, also passive TCP host candidates on the same port number.
 
 **The tracks.** Each person the phone hears takes one track for as long as they talk: a spell of
 talking starts with the RTP marker set, timestamps follow the voice server's own sequence (960 a
@@ -972,8 +1175,12 @@ is not in `talking`, while the voice server holds the reader self muted or self 
 was asked. A mute stops the voice at once; after an unmute it goes up once the voice server has
 taken it.
 
-**The data channel `voice`**: the server speaks, JSON text, one message each; the phone sends
-nothing and closes it only by closing the connection.
+**The data channel `voice`**: the server speaks, JSON text, one message each; the phone closes it
+only by closing the connection. From 4.8.0 the phone may send one message, `{"type": "bye"}`
+(`fixtures/voice-phone-bye.json`), as text, right before it closes the connection on leaving: the
+session ends at once, as `POST /voice/leave` ends it, and the phone is told nothing. A bye from a
+phone whose session another join has taken over ends nothing. Anything else the phone sends is
+ignored. A client sends it only to a plugin of 4.8.0 or later.
 
 ```jsonc
 {"talking": [12, 15]}        // the sessions heard on this phone now, and its own while its voice goes up; on every change
@@ -1002,19 +1209,27 @@ back, gets no `end`.
 
 **A phone that loses its connection** (closed, failed, or disconnected for 5 seconds) leaves its
 session in place for 45 seconds, deafened on the voice server; a join in that time takes it over
-without a new connection to the voice server. After that the session ends.
+without a new connection to the voice server. After that the session ends. From 4.8.0 a phone whose
+connection has not come up 10 seconds after its join was answered has lost it too; and the 45
+seconds run on through joins that take the session over until one of their phones connects, so
+each session of a phone that cannot reach the voice port ends 45 seconds after its first connection
+went, however often it joins again in that time; a join after that makes a new one. A join that
+takes over a session whose phone has not connected leaves the voice server's mute and deafen as they
+were (deafened, for a session whose phone went) until that join's phone connects; then the voice
+server is asked for the mute and deafen the join asked for. So the first `self` on that phone's data
+channel may still say deafened, and a later one follows once the voice server takes the ask.
 
 **Refusals** (with the usual body):
 
 | Status and code | When |
 | --- | --- |
-| `503 unavailable` | `talk` is off (the sentence is `voice.reason`, `fixtures/refusal-voice-off.json`); the voice server could not be reached or did not answer; the connection to it was lost; 50 people already talk from Matty on this server; or the plugin's own limit of connections to the voice server is used up for now, with `retryAfterMs` (`fixtures/refusal-voice-budget.json`). Worth trying again, after `retryAfterMs` when there is one. |
+| `503 unavailable` | `talk` is off (the sentence is `voice.reason`, `fixtures/refusal-voice-off.json`); the voice server could not be reached or did not answer (from 4.8.0 also when it does not let a join in within 15 seconds, the other name included, or does not answer a join's move: "The voice server did not answer.", the latter with `retryAfterMs` 2000, and the session that join made then waits, deafened, as for a phone that lost its connection, for the next join to take it over); the connection to it was lost; 50 people already talk from Matty on this server; or the plugin's own limit of connections to the voice server is used up for now, with `retryAfterMs` (`fixtures/refusal-voice-budget.json`). Worth trying again, after `retryAfterMs` when there is one. |
 | `404 not_found` | No such channel on the voice server, or, from 4.4.0, one that **Channels to show** leaves out and the reader's session is not in (`fixtures/refusal-voice-not-found.json`). |
-| `403 voice_denied` | The voice server did not let the reader into that channel: "The voice server did not let you into that channel." (with its reason after a colon when it gave one), or "That channel is full." (`fixtures/refusal-voice-denied.json`); or a Mumble admin kicked or banned the reader while the join was under way, with the sentence the `end` of a kick or a ban has. |
+| `403 voice_denied` | The voice server did not let the reader into that channel: "The voice server did not let you into that channel." (with its reason after a colon when it gave one), or "That channel is full." (`fixtures/refusal-voice-denied.json`); or a Mumble admin kicked or banned the reader while the join was under way, with the sentence the `end` of a kick or a ban has. A move (`POST /voice/move`) the voice server does not answer is answered with the first sentence too; from 4.8.0 a join's is a `503` (above). |
 | `409 voice_refused` | The voice server refused the reader's connection: the server password, the server full, its Mumble version, a certificate needed, or the name (one it does not take, one in use, or one registered to somebody else) (`fixtures/refusal-voice-refused.json`). Asking again does not help until an admin changes something. |
 | `409 conflict` | A move or a change with no voice session. |
 | `400 bad_request` | No `channel`, an offer of another shape, a body that is not JSON, or an account with no username. |
-| `429 rate_limited` | More than 6 joins a minute, or 60 moves and changes; or a third join in two minutes that needs a new connection to the voice server ("You have joined voice too often just now. Try again in a moment."), with `retryAfterMs`. A join that takes over the reader's session needs none. |
+| `429 rate_limited` | More than 6 joins a minute, or 60 moves and changes; or a third join in two minutes that needs a new connection to the voice server ("You have joined voice too often just now. Try again in a moment."), with `retryAfterMs`. A join that takes over the reader's session needs none. From 4.8.0 a server whose admin marked the voice server's autoban as off never refuses a join for that. |
 | `403 locked`, `watch_only`, `app_outdated`, `app_unverified`, `503 store` | As everywhere. |
 
 ## What a client must do

@@ -4,6 +4,7 @@ import {adminUnlink, fetchLetIn, letIn, letOut} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {useFocusHome} from '../focusHome';
 import {currentUserId} from '../mattermost';
+import {adminUnlinkNote} from '../memberLogic';
 import {PRODUCT_NAME} from '../name';
 import type {LetInList, LetInPerson} from '../types';
 
@@ -386,13 +387,8 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         setNote('');
         setError('');
         adminUnlink(username).then((answer) => {
-            if (!answer.wasLinked) {
-                setNote(`@${username} had no linked stream.`);
-            } else if (answer.letIn) {
-                setNote(`Unlinked. @${username} is still let in to watch.`, username);
-            } else {
-                setNote(`Unlinked. ${PRODUCT_NAME} is locked for @${username}.`);
-            }
+            const said = adminUnlinkNote(answer, username, PRODUCT_NAME);
+            setNote(said.text, said.stillLetIn);
             setUnlinkName('');
         }).catch((reason: unknown) => {
             setError(errorText(reason));

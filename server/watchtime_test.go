@@ -490,6 +490,7 @@ func TestSwitchingTheBoardBackOnPaysNothingForTheTimeItWasOff(t *testing.T) {
 // so that no pass runs with the board off to forget the last one: the
 // settings change does it.
 func TestSwitchingTheBoardOffAndOnDuringAnOutagePaysNothingForTheTimeOff(t *testing.T) {
+	restoreNameRule(t)
 	p, _, _ := watchTimePlugin(t)
 	start := watchEpoch()
 

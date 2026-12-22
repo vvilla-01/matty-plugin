@@ -364,6 +364,7 @@ func TestVoiceTalkMoves(t *testing.T) {
 	t.Run("unanswered", func(t *testing.T) {
 		s.server.set(func(f *relayMumble) { f.silentMoves = true })
 		defer s.server.set(func(f *relayMumble) { f.silentMoves = false })
+		before, _ := s.r.lastRefusal()
 
 		started := time.Now()
 		_, err := s.r.move(context.Background(), talkAlice, 1)
@@ -371,6 +372,11 @@ func TestVoiceTalkMoves(t *testing.T) {
 		refused := refusal(t, err)
 		assert.Equal(t, codeVoiceDenied, refused.Code)
 		assert.Equal(t, "The voice server did not let you into that channel.", refused.Sentence)
+
+		// No word from the voice server is no refusal of its own: the card
+		// keeps the last one it made.
+		after, _ := s.r.lastRefusal()
+		assert.Equal(t, before, after)
 	})
 
 	t.Run("a channel the roster does not know", func(t *testing.T) {
@@ -409,7 +415,7 @@ func TestVoiceTalkMoves(t *testing.T) {
 
 	// The admins' card shows the voice server's latest refusal.
 	sentence, at := s.r.lastRefusal()
-	assert.Equal(t, "The voice server did not let you into that channel.", sentence)
+	assert.Equal(t, "The voice server did not let you into that channel: Ask an admin first.", sentence)
 	assert.Equal(t, s.clock.Now(), at)
 }
 
@@ -945,6 +951,39 @@ func TestVoiceTalkAPersonsShareOfTheBudget(t *testing.T) {
 	// And Alice once the first is two minutes old.
 	s.clock.advance(100 * time.Second)
 	s.join(talkAlice, 1)
+}
+
+// A person's share is part of the budget kept below the autoban: with the
+// voice server's autoban marked as off, a person who joins and leaves three
+// times in two minutes connects every time.
+func TestVoiceTalkAPersonsShareIsLiftedWithTheAutobanOff(t *testing.T) {
+	cycle := func(s *talkScene) error {
+		for range 2 {
+			s.join(talkAlice, 1)
+			s.r.leave(talkAlice)
+			s.clock.advance(20 * time.Second)
+		}
+		_, _, err := s.tryJoin(talkAlice, 1, false, false)
+
+		return err
+	}
+
+	t.Run("autoban off", func(t *testing.T) {
+		s := newTalkScene(t)
+		s.dial.NoBudget = true
+
+		require.NoError(t, cycle(s))
+		assert.Equal(t, 3, s.server.dialCount())
+	})
+
+	t.Run("autoban kept", func(t *testing.T) {
+		s := newTalkScene(t)
+
+		refused := refusal(t, cycle(s))
+		assert.Equal(t, http.StatusTooManyRequests, refused.Status)
+		assert.Equal(t, "You have joined voice too often just now. Try again in a moment.", refused.Sentence)
+		assert.Equal(t, 2, s.server.dialCount())
+	})
 }
 
 func TestVoiceTalkCountsTheRosterConnectionsDial(t *testing.T) {

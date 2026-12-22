@@ -29,6 +29,13 @@ const (
 	accessLocked access = iota // neither linked nor let in: the lock screen
 	accessLetIn                // let in by a system admin: watch only
 	accessLinked               // linked their own stream with their bearer token
+
+	// A member: let in by Let everybody in (everybody.go), as an active
+	// account that is neither a guest nor a bot. Watches, upvotes clips and
+	// joins plans; the word for it is "letIn" all the same, with everybody
+	// and can on /access and /me saying the rest, so an app that knows only
+	// the three words lets them watch.
+	accessMember
 )
 
 // String is the word /me uses: "locked", "letIn", "linked".
@@ -36,11 +43,17 @@ func (a access) String() string {
 	switch a {
 	case accessLinked:
 		return "linked"
-	case accessLetIn:
+	case accessLetIn, accessMember:
 		return "letIn"
 	default:
 		return "locked"
 	}
+}
+
+// letIn is whether this is somebody in without a link: by the list or by
+// Let everybody in.
+func (a access) letIn() bool {
+	return a == accessLetIn || a == accessMember
 }
 
 const (
@@ -115,6 +128,10 @@ type accessStore struct {
 	epoch   uint64
 	seen    map[string]accessSeen
 	refused map[string]accessRefusal
+
+	// What each account looked up for Let everybody in was: a member or not
+	// (everybody.go). Made on first use.
+	members map[string]memberSeen
 
 	// The clock, which a test replaces. By default the clip store's, so that
 	// the tests that move one clock move every cache that is about people.
@@ -232,8 +249,10 @@ func (c *accessStore) forget(userID string) {
 // accessOf reads both link entries first, fresh from the store: somebody is
 // linked only when link_user_<them> names a key whose link_key_ names them
 // back, so a write that failed or raced half way leaves nobody linked. Only
-// for somebody not linked does it look at the let-in list (this node's copy,
-// see letin.go). err != nil means the store did not answer: the caller is told
+// for somebody not linked does it look at Let everybody in, which lets in
+// every active account that is neither a guest nor a bot (everybody.go), and
+// then at the let-in list (this node's copy, see letin.go), which with the
+// setting on matters only for guests. err != nil means the store did not answer: the caller is told
 // 503 "store", never "locked" and never "let in", so a database blip neither
 // shuts out a linked person nor opens the door to anybody.
 //
@@ -246,6 +265,16 @@ func (p *Plugin) accessOf(userID string) (level access, key string, err error) {
 	}
 	if key != "" {
 		return accessLinked, key, nil
+	}
+
+	if p.getConfiguration().LetEverybodyIn {
+		member, err := p.memberOf(userID)
+		if err != nil {
+			return accessLocked, "", err
+		}
+		if member {
+			return accessMember, "", nil
+		}
 	}
 
 	in, err := p.letInHas(userID)
@@ -362,7 +391,7 @@ func writeCodedError(w http.ResponseWriter, status int, message, code string) {
 func (p *Plugin) writeAccessRefusal(w http.ResponseWriter, level access) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	if level == accessLetIn {
+	if level.letIn() {
 		writeCodedError(w, http.StatusForbidden, accessWatchOnlyText, accessCodeWatchOnly)
 		return
 	}
@@ -390,6 +419,11 @@ const (
 	// routeWatchOrAdmin is routeWatch, and system admins too, for the one
 	// panel route the System Console uses.
 	routeWatchOrAdmin
+
+	// routeMember is for linked people and members let in by Let everybody
+	// in, never for people on the let-in list: an upvote (clips_api.go's
+	// clipMemberRoutes), and a reader's own awards and achievements.
+	routeMember
 )
 
 // adminPathRoot is where the System Console's routes live. They skip the
@@ -437,6 +471,16 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/me/banner":      {http.MethodPost: routeOpen, http.MethodDelete: routeOpen},
 	"/api/v1/me/banner/crop": {http.MethodPut: routeOpen},
 
+	// Profile looks, which the member list and profiles show to every reader,
+	// as the banners are; choosing your own is about nobody else's stream
+	// (the handlers refuse guests and bots), and taking it away is a
+	// takeback.
+	"/api/v1/looks":                {http.MethodGet: routeOpen},
+	"/api/v1/look/picture":         {http.MethodGet: routeOpen},
+	"/api/v1/me/look":              {http.MethodPut: routeOpen, http.MethodDelete: routeOpen},
+	"/api/v1/me/look/picture":      {http.MethodPost: routeOpen, http.MethodDelete: routeOpen},
+	"/api/v1/me/look/picture/crop": {http.MethodPut: routeOpen},
+
 	// The lock screen's own two requests, and the one question a player asks
 	// while it plays: may I still watch.
 	"/api/v1/me":      {http.MethodGet: routeOpen},
@@ -446,6 +490,11 @@ var routeClasses = map[string]map[string]routeClass{
 	// When somebody was last on, which a profile outside the panel shows to
 	// every reader: open, and the handler refuses guests (lastseen.go).
 	"/api/v1/people/seen": {http.MethodGet: routeOpen},
+
+	// Levels, which every post header and profile shows to every reader,
+	// as the boards are (levels.go).
+	"/api/v1/levels":        {http.MethodGet: routeOpen},
+	"/api/v1/levels/person": {http.MethodGet: routeOpen},
 
 	// Whether this plugin is a signed release, with the manifest and its
 	// signatures: anybody signed in, as the version on /access is.
@@ -534,11 +583,11 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/hytale/notice":         {http.MethodPost: routeOpen},
 
 	// Awards by your name (design/3.2.0.md §3): choosing is for linked
-	// people, who are the only ones with the You tab; going back to
+	// people and members, who are the ones with the You tab; going back to
 	// Automatic is a takeback, open to everybody, so somebody who has
 	// unlinked can still clear what they chose.
-	"/api/v1/awards/mine":    {http.MethodGet: routeLinked},
-	"/api/v1/awards/display": {http.MethodPost: routeLinked, http.MethodDelete: routeOpen},
+	"/api/v1/awards/mine":    {http.MethodGet: routeMember},
+	"/api/v1/awards/display": {http.MethodPost: routeMember, http.MethodDelete: routeOpen},
 
 	// Your own takebacks, for the actions in your own profile popover,
 	// which is outside the panel and reached linked or not (§4.6): since
@@ -546,7 +595,7 @@ var routeClasses = map[string]map[string]routeClass{
 	// any more. From memory, so it costs nothing per request.
 	"/api/v1/takebacks": {http.MethodGet: routeOpen},
 
-	"/api/v1/achievements/mine": {http.MethodGet: routeLinked},
+	"/api/v1/achievements/mine": {http.MethodGet: routeMember},
 
 	// Sharing a plan into a channel is for streamers, as planning is.
 	"/api/v1/schedule/share": {http.MethodPost: routeLinked},
@@ -596,6 +645,8 @@ func refusedFromMemory(class routeClass, refusal accessRefusal) (access, bool) {
 		return accessLocked, refusal.level == accessLocked
 	case routeWatchOrAdmin:
 		return accessLocked, refusal.level == accessLocked && refusal.notAdmin
+	case routeMember:
+		return refusal.level, refusal.level == accessLocked || refusal.level == accessLetIn
 	default:
 		return refusal.level, refusal.level != accessLinked
 	}
@@ -663,6 +714,16 @@ func (p *Plugin) passAccessGate(w http.ResponseWriter, r *http.Request, userID s
 
 		c.noteRefusal(userID, accessLocked, notAdmin, now, epoch)
 		p.writeAccessRefusal(w, accessLocked)
+
+		return false
+
+	case routeMember:
+		if level == accessLinked || level == accessMember {
+			return true
+		}
+
+		c.noteRefusal(userID, level, false, now, epoch)
+		p.writeAccessRefusal(w, level)
 
 		return false
 

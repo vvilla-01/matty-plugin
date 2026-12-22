@@ -33,9 +33,11 @@ var sectionDefaults = map[string]any{
 	"PollIntervalSeconds": 15,
 	"OfflineGraceChecks":  2,
 	"PublicSiteURL":       "",
+	"WhipURL":             "",
 
-	// Access has none: AccessList is a component with no value, and it is
-	// the section's only setting since "Who to ask" went in 3.1.0.
+	// Access. AccessList is a component with no value, so it has no
+	// default; Show when people were last on is under Last seen below.
+	"LetEverybodyIn": false,
 
 	// App check
 	"AppCheck":             "report",
@@ -145,6 +147,7 @@ var sectionDefaults = map[string]any{
 	"VoiceTalkPort":     8445,
 	"VoiceTalkAddress":  "",
 	"VoiceTalkNoBudget": false,
+	"VoiceTalkTCP":      false,
 
 	// Soundboard. SoundsAdmin is a component with no value, so it has no
 	// default.
@@ -164,6 +167,37 @@ var sectionDefaults = map[string]any{
 
 	// Troubleshooting
 	"DebugLogSDP": false,
+
+	// Announcements
+	"EnableAnnouncements": false,
+
+	// History cleanup. HistoryCleanup is a component with no value, so it
+	// has no default.
+	"EnableHistoryCleanup":     false,
+	"HistoryDays":              30,
+	"HistoryScope":             "all",
+	"HistoryChannels":          "",
+	"HistoryDMs":               false,
+	"HistoryKeepPinnedThreads": true,
+	"HistoryFiles":             "remove",
+	"HistoryHour":              3,
+	"HistoryZone":              "",
+
+	// Levels. LevelsAdmin is a component with no value, so it has no
+	// default.
+	"EnableLevels":            false,
+	"LevelXPMin":              15,
+	"LevelXPMax":              25,
+	"LevelCooldownSeconds":    60,
+	"LevelRate":               "1",
+	"LevelNoXPChannels":       "",
+	"LevelCountGroupMessages": false,
+	"LevelAnnounce":           "person",
+	"LevelAnnounceChannel":    "",
+
+	// Profile looks
+	"EnableProfileLooks": false,
+	"LookPictures":       false,
 }
 
 // applySectionDefaults gives every setting that has never been saved the

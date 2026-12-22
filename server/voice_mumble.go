@@ -36,10 +36,13 @@ import (
 // connection (a "UDP tunnel"), so one TCP connection carries everything and
 // no UDP port is needed towards the voice server.
 
-const (
-	// How long a dial may take, as for the roster connection.
-	voiceMumbleDialTimeout = 10 * time.Second
+// How long the connection and its TLS handshake may take when the dial's
+// context has no deadline of its own, as for the roster connection. A join's
+// dial has one, its whole wait for the voice server (voiceJoinMumbleWait),
+// and takes that instead. A variable, so that a test can make it shorter.
+var voiceMumbleDialTimeout = 10 * time.Second
 
+const (
 	// How long the voice server may take to let a new connection in.
 	voiceMumbleSyncTimeout = 10 * time.Second
 
@@ -274,16 +277,20 @@ func (c voiceWriteDeadline) Write(b []byte) (int, error) {
 }
 
 // dialVoiceMumble connects a phone session and waits until the voice server
-// has let it in, at most voiceMumbleSyncTimeout. A refusal is a
-// *voiceMumbleRejected; anything else is the voice server not reached or not
-// answering. The handler is called from the moment the connection is up, and
-// never after close.
+// has let it in, at most voiceMumbleSyncTimeout. The connection and its TLS
+// handshake have until ctx's deadline, or voiceMumbleDialTimeout when ctx
+// has none. A refusal is a *voiceMumbleRejected; anything else is the voice
+// server not reached or not answering. The handler is called from the
+// moment the connection is up, and never after close.
 func dialVoiceMumble(ctx context.Context, dial voiceMumbleDial, handler voiceMumbleHandler, safely func(string, func()) bool) (*voiceMumble, error) {
 	// The voice server's certificate is not checked, for the reason the
 	// roster connection gives (voice.go): Mumble servers sign their own.
 	dialer := &tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: voiceMumbleDialTimeout},
+		NetDialer: &net.Dialer{},
 		Config:    &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // see voice.go
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		dialer.NetDialer.Timeout = voiceMumbleDialTimeout
 	}
 
 	raw, err := dialer.DialContext(ctx, "tcp", dial.Address)
@@ -624,16 +631,21 @@ func (m *voiceMumble) current() voiceMumbleSelf {
 	return m.self
 }
 
+// errVoiceMoveUnanswered is a move the voice server neither confirmed nor
+// refused within its wait: no refusal of its own, so the voice server's last
+// refusal on the admins' card is not it.
+var errVoiceMoveUnanswered = errors.New("the voice server did not answer the move")
+
 // move takes the session to a channel and waits, at most wait from when the
 // move goes out, for the voice server to confirm it. A session already there
 // is not moved: the voice server answers nothing to a move to the channel a
-// session is in. No answer is taken as a refusal, and a refused move is not
-// tried again. The move goes in a UserState of its own, sent by reconcile in
-// its turn, before any state. When ctx ends the move stops waiting, and one
-// that has not gone out yet never does; so does it when the session ends,
-// as when the plugin stops. Under Mattermost the context of a route's
-// request never ends, so a move a phone asked for waits its turn and the
-// answer.
+// session is in. No answer is errVoiceMoveUnanswered, and a refused or
+// unanswered move is not tried again. The move goes in a UserState of its
+// own, sent by reconcile in its turn, before any state. When ctx ends the
+// move stops waiting, and one that has not gone out yet never does; so does
+// it when the session ends, as when the plugin stops. Under Mattermost the
+// context of a route's request never ends, so a move a phone asked for waits
+// its turn and the answer.
 func (m *voiceMumble) move(ctx context.Context, channel uint32, wait time.Duration) error {
 	m.moveLock.Lock()
 	defer m.moveLock.Unlock()
@@ -692,7 +704,7 @@ func (m *voiceMumble) move(ctx context.Context, channel uint32, wait time.Durati
 		default:
 		}
 
-		return voiceDeniedRefusal(voiceDeniedText)
+		return errVoiceMoveUnanswered
 	}
 }
 

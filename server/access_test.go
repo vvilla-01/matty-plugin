@@ -1568,7 +1568,7 @@ func TestAdminUnlink(t *testing.T) {
 
 	response := unlink(sceneLockedAdmin, "@Dave")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":false}`, response.Body.String())
+	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":false,"member":false}`, response.Body.String())
 	require.Empty(t, s.kv(kvLinkByUserPrefix+sceneLinked))
 	require.Empty(t, s.kv(kvLinkByKeyPrefix+"videokey-dave"))
 	require.NotContains(t, string(s.kv(kvNowPlaying)), "uid-dave")
@@ -1578,8 +1578,8 @@ func TestAdminUnlink(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, accessLocked, level, "not remembered as linked any more")
 
-	require.JSONEq(t, `{"ok":true,"wasLinked":false,"letIn":false}`, unlink(sceneLockedAdmin, "dave").Body.String())
-	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":true}`, unlink(sceneLockedAdmin, "bob").Body.String())
+	require.JSONEq(t, `{"ok":true,"wasLinked":false,"letIn":false,"member":false}`, unlink(sceneLockedAdmin, "dave").Body.String())
+	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":true,"member":false}`, unlink(sceneLockedAdmin, "bob").Body.String())
 	level, _, err = s.p.accessOf(sceneLinkedAdmin)
 	require.NoError(t, err)
 	require.Equal(t, accessLetIn, level, "still let in to watch")

@@ -110,6 +110,13 @@ type configuration struct {
 	// (lastseen.go). Off unless an admin switches it on.
 	LastSeen bool
 
+	// 4.8.0: whether every active account that is neither a guest nor a bot
+	// is let in without a token, as a member (everybody.go), off unless an
+	// admin switches it on; and the WHIP address shown to everybody who may
+	// open the panel, blank for none (cleanWhipURL).
+	LetEverybodyIn bool
+	WhipURL        string
+
 	// 3.4.0: Steam and Hytale connections (design/3.4.0.md §2.10), each
 	// off unless an admin switches it on. The Steam Web API key and the
 	// Hytale client secret are secrets: masked on the settings page, never
@@ -150,6 +157,11 @@ type configuration struct {
 	VoiceTalkAddress  string
 	VoiceTalkNoBudget bool
 
+	// 4.8.0: whether phones may also reach the voice port over TCP, on the
+	// TCP port of the same number (ICE-TCP), for networks that let no UDP
+	// through. Off by default.
+	VoiceTalkTCP bool
+
 	// 4.4.0: whether this server looks for updates of the plugin itself
 	// (update.go), off unless an admin switches it on, and with it off
 	// nothing is asked of GitHub for the plugin. Then the oldest Matty this
@@ -158,6 +170,52 @@ type configuration struct {
 	// none.
 	EnableUpdates     bool
 	MinimumAppVersion string
+
+	// 4.8.0: whether announcements post (announce.go), off unless an admin
+	// switches it on. The announcements themselves live in the plugin's
+	// store and are made on their own card.
+	EnableAnnouncements bool
+
+	// 4.8.0: history cleanup (history.go, docs/history.md). Off unless an
+	// admin switches it on, and then nothing is deleted until an admin has
+	// counted and confirmed. How many days are kept (at least 7); which
+	// channels ("all", "listed" or "except", the list one team/channel a
+	// line); whether direct and group messages are cleaned too; whether a
+	// pinned message keeps its whole thread; whether the files of deleted
+	// messages are removed from disk ("remove" or "keep"); and the hour and
+	// the zone of the nightly run.
+	EnableHistoryCleanup     bool
+	HistoryDays              int
+	HistoryScope             string
+	HistoryChannels          string
+	HistoryDMs               bool
+	HistoryKeepPinnedThreads bool
+	HistoryFiles             string
+	HistoryHour              int
+	HistoryZone              string
+
+	// Levels for chatting (levels.go), off unless an admin switches
+	// them on: the XP a message earns, between the two, times the rate; the
+	// cooldown between two that earn; the channels that earn nothing;
+	// whether group messages earn; and how a level reached is said: "off",
+	// "person", "channel" or "named", in the channel named.
+	EnableLevels            bool
+	LevelXPMin              int
+	LevelXPMax              int
+	LevelCooldownSeconds    int
+	LevelRate               string
+	LevelNoXPChannels       string
+	LevelCountGroupMessages bool
+	LevelAnnounce           string
+	LevelAnnounceChannel    string
+
+	// 4.8.0: profile looks (looks.go). Whether people may choose the colour
+	// of their name, a background behind it in the member list and an
+	// accent for their profile; and whether they may also put a picture
+	// behind their name, which needs the first. Both off unless an admin
+	// switches them on.
+	EnableProfileLooks bool
+	LookPictures       bool
 
 	// No AccessContact any more. "Who to ask" fed only the lock screen's
 	// line telling people with no token whom to ask to be let in, and in
@@ -280,7 +338,7 @@ func sameBotIdentity(a, b *configuration) bool {
 
 // sameVoiceTalk reports whether talking from Matty would run the same way:
 // switched on or off, on the same port, giving phones the same addresses,
-// and under the same budget.
+// under the same budget, and over TCP too or not.
 func sameVoiceTalk(a, b *configuration) bool {
 	if a == nil || b == nil {
 		return false
@@ -290,7 +348,8 @@ func sameVoiceTalk(a, b *configuration) bool {
 		a.EnableVoiceTalk == b.EnableVoiceTalk &&
 		a.VoiceTalkPort == b.VoiceTalkPort &&
 		a.VoiceTalkAddress == b.VoiceTalkAddress &&
-		a.VoiceTalkNoBudget == b.VoiceTalkNoBudget
+		a.VoiceTalkNoBudget == b.VoiceTalkNoBudget &&
+		a.VoiceTalkTCP == b.VoiceTalkTCP
 }
 
 func sameMumbleConnection(a, b *configuration) bool {
@@ -792,6 +851,10 @@ func (c *configuration) normalize() {
 		}
 	}
 
+	// The WHIP address is shown to everybody who may open the panel, so
+	// only a plain https address is kept (everybody.go).
+	c.WhipURL = cleanWhipURL(c.WhipURL)
+
 	// TMDB's settings page shows the token bare, but people copy it out of a
 	// curl example as often as not, "Bearer " and all. Asterisks are what a
 	// secret looks like once Mattermost has hidden it, never the secret, and
@@ -865,6 +928,7 @@ func (c *configuration) normalize() {
 	c.VoiceTalkAddress = strings.Join(c.voiceTalkAddresses(), "\n")
 
 	c.normalizePushSettings()
+	c.normalizeLevels()
 
 	if c.OfflineGraceChecks < 1 {
 		c.OfflineGraceChecks = defaultOfflineGrace

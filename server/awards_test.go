@@ -234,14 +234,16 @@ func TestAwardPrefsCasRetries(t *testing.T) {
 	require.Equal(t, []string{"month"}, stored.Entries[sceneLinked].Show, "and this one lands on top of it")
 }
 
-// Choices are bounded: only linked people write them, and five hundred is
-// room for five hundred linked people.
+// Choices are bounded: five hundred linked people's choices leave no room
+// for another linked person's.
 func TestAwardPrefsAreBounded(t *testing.T) {
 	s := newAccessScene(t)
 
 	entries := map[string]awardPref{}
 	for i := range maxAwardPrefs {
-		entries[fmt.Sprintf("%026d", i)] = awardPref{Show: []string{}, At: 1}
+		owner := fmt.Sprintf("%026d", i)
+		entries[owner] = awardPref{Show: []string{}, At: 1}
+		linkForTest(s.store, owner, "videokey-"+owner)
 	}
 	full, err := json.Marshal(awardPrefsDoc{Version: awardDocsVersion, Entries: entries})
 	require.NoError(t, err)

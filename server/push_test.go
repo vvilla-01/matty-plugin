@@ -461,6 +461,22 @@ func eventually(t *testing.T, what string, condition func() bool) {
 	t.Fatalf("never: %s", what)
 }
 
+// takenIn waits until every send so far is answered and its answer taken
+// in. A push reaches its phone before its answer is taken in, and a
+// delivery taken in after a Retry-After ends the run that answer is part of
+// (afterPush), so a test of such runs waits for this before the next answer.
+func (s *pushScene) takenIn(what string) {
+	s.t.Helper()
+
+	r := s.p.pushes()
+	eventually(s.t, what, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+
+		return r.busy == 0
+	})
+}
+
 // message is a push Mattermost would make for a post.
 func message(post, channel, text string) *model.PushNotification {
 	return &model.PushNotification{

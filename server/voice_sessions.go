@@ -22,7 +22,12 @@ import (
 // A phone that drops off (a tunnel, a lift, a network change) does not end
 // the session at once. The Mumble connection stays for voiceTalkWait, self
 // deafened, and the phone's next join takes it over without a new
-// connection to the voice server. Every other ending is final: leaving, the
+// connection to the voice server. A phone whose connection never comes up
+// within voicePhoneConnectWait of its answer has dropped off too; and a wait
+// goes on through joins that take the session over until one of their phones
+// does connect, so that a phone that cannot reach this server's voice port
+// leaves the voice server once the wait is over. Every other ending is final:
+// leaving (by the route, or by the phone's "bye" on its data channel), the
 // voice server ending the connection, talk switched off, the voice server's
 // settings changed, the person's access gone, or the Mattermost session that
 // joined signed out.
@@ -31,6 +36,20 @@ const (
 	// How long a session whose phone has gone stays for the phone to come
 	// back.
 	voiceTalkWait = 45 * time.Second
+
+	// How long a phone's connection has to come up once its join is
+	// answered: one that has not is gone.
+	voicePhoneConnectWait = 10 * time.Second
+
+	// How long one join's work on the voice server may take in all, the
+	// connection and its sync for both names, and how much of it must be
+	// left for the other name to be tried.
+	voiceJoinMumbleWait    = 15 * time.Second
+	voiceJoinFallbackLeast = 5 * time.Second
+
+	// How long a join whose move the voice server did not answer asks the
+	// app to wait before it tries again.
+	voiceMoveRetry = 2 * time.Second
 
 	// How many sessions a node holds at once.
 	voiceTalkMost = 50
@@ -44,7 +63,9 @@ const (
 
 	// Each person's share of the budget: new connections to the voice
 	// server their joins may make, so that nobody can use up the node's
-	// alone. A join that takes over the person's session makes none.
+	// alone. A join that takes over the person's session makes none. Like
+	// the budget, it counts and refuses nothing while the voice server's
+	// autoban is off.
 	voicePersonDials  = 2
 	voicePersonWindow = 2 * time.Minute
 
@@ -213,6 +234,11 @@ type voicePeer interface {
 	// (closed, failed, or its port closed under it), which may happen
 	// before its session takes it.
 	isGone() bool
+
+	// connected is whether the phone's connection has come up (ICE
+	// connected) at any time. One that comes up later tells its session
+	// (peerConnected).
+	connected() bool
 }
 
 // The data channel's messages.
@@ -332,9 +358,27 @@ type voiceSession struct {
 	// Counts the decisions on whether voice may go up (blockLocked).
 	blockedAt uint64
 
-	// The wait for a phone that has gone, and its generation.
+	// The wait for a phone that has gone, and its generation. It runs on
+	// through joins that take the session over until one of their phones
+	// connects (waitOver).
 	wait   voiceTimer
 	waitAt uint64
+
+	// The current phone's time to connect (voicePhoneConnectWait), and its
+	// generation.
+	connecting   voiceTimer
+	connectingAt uint64
+
+	// The phone that said "bye" on its data channel, whose going ends the
+	// session rather than starting a wait; and the phone whose going the
+	// session waits on now.
+	leaving voicePeer
+	gone    voicePeer
+
+	// The phone whose connection coming up asks the voice server for the
+	// mute and deafen the person asked: one that took over the session
+	// while it had no connected phone (join).
+	selfOnConnect voicePeer
 
 	// Sweeps in a row that could not read the Mattermost session.
 	unread int
@@ -423,6 +467,18 @@ func (s *voiceSession) greet(peer voicePeer) {
 // long): the session waits voiceTalkWait for the phone to come back.
 func (s *voiceSession) peerGone(peer voicePeer) {
 	s.owner.peerGone(s, peer)
+}
+
+// peerConnected is the phone's connection come up: a wait that ran on through
+// takeovers is over.
+func (s *voiceSession) peerConnected(peer voicePeer) {
+	s.owner.peerConnected(s, peer)
+}
+
+// bye is the phone saying "bye" on its data channel: it is leaving, and the
+// session ends as the leave route ends it.
+func (s *voiceSession) bye(peer voicePeer) {
+	s.owner.bye(s, peer)
 }
 
 // selfLocked is the session's state as the data channel's "self" says it.
@@ -533,8 +589,8 @@ type voiceTalkDial struct {
 	Own    string
 	Hidden map[string]bool
 
-	// The voice server's autoban is off: the budget counts, and refuses
-	// nothing.
+	// The voice server's autoban is off: the budget and each person's share
+	// of it count, and refuse nothing.
 	NoBudget bool
 }
 
@@ -615,9 +671,15 @@ type voiceSessions struct {
 	// How a phone session connects: dialVoiceMumble, or a test's.
 	dial func(ctx context.Context, dial voiceMumbleDial, handler voiceMumbleHandler, safely func(string, func()) bool) (*voiceMumble, error)
 
-	wait     time.Duration
-	most     int
-	moveWait time.Duration
+	wait        time.Duration
+	connectWait time.Duration
+	most        int
+	moveWait    time.Duration
+
+	// One join's work on the voice server in all, and how much of it the
+	// other name needs left (voiceJoinMumbleWait, voiceJoinFallbackLeast).
+	mumbleWait   time.Duration
+	fallbackLeft time.Duration
 
 	budget voiceBudget
 
@@ -664,8 +726,11 @@ func newVoiceSessions(clock voiceClock, safely func(string, func()) bool) *voice
 		provenBelow:  func(string, string, string) string { return "" },
 		dial:         dialVoiceMumble,
 		wait:         voiceTalkWait,
+		connectWait:  voicePhoneConnectWait,
 		most:         voiceTalkMost,
 		moveWait:     voiceMoveWait,
+		mumbleWait:   voiceJoinMumbleWait,
+		fallbackLeft: voiceJoinFallbackLeast,
 		byUser:       map[string]*voiceSession{},
 		users:        map[string]*voiceUserLock{},
 		personal:     map[string][]time.Time{},
@@ -819,12 +884,17 @@ func (r *voiceSessions) checkChannel(channel uint32, here bool) error {
 // connection to the voice server within the budget; the move; mute and
 // deafen as asked, which gate the voice at once; then attach, which makes
 // the phone's peer for the session, and only then is the voice server asked
-// for the mute and deafen. A join that fails leaves nothing it made behind:
-// a session it took over keeps the mute and deafen it had, and the voice
-// server is asked for nothing new. On success the session's previous peer,
-// if it had one, is told it was replaced and closed. A Matty below the
-// minimum in force by then, by its own word or by what its phone proved,
-// has its session ended and is refused.
+// for the mute and deafen: at once, or, for a session taken over while it
+// had no connected phone, once this join's phone connects. A join that fails
+// leaves nothing it made behind: a session it took over keeps the mute and
+// deafen it had, and the voice server is asked for nothing new. A new
+// session whose move the voice server does not answer is the exception: it
+// is kept, deafened and waiting as for a phone that went (keepUnmoved), so
+// that the app's next join takes it over and tries the move again without a
+// new connection. On success the session's previous peer, if it had one, is
+// told it was replaced and closed. A Matty below the minimum in force by
+// then, by its own word or by what its phone proved, has its session ended
+// and is refused.
 func (r *voiceSessions) join(ctx context.Context, ask voiceJoinAsk, dial voiceTalkDial, attach func(s *voiceSession) (voicePeer, error)) (voiceJoined, error) {
 	unlock := r.lockUser(ask.UserID)
 	defer unlock()
@@ -844,12 +914,24 @@ func (r *voiceSessions) join(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 	}
 	before := s.wanted()
 
+	// A session taken over while it has no connected phone stays as it is
+	// on the voice server (deafened, once its phone went) until this join's
+	// phone connects.
+	s.lock.Lock()
+	hold := !made && (s.peer == nil || !s.peer.connected())
+	s.lock.Unlock()
+
 	fail := func(err error) (voiceJoined, error) {
 		// A kick or a ban that landed meanwhile is the voice server's word
 		// on this person, not a connection lost that is worth joining again
 		// after.
 		if ending := s.mumbleEnding(); ending.Code == voiceEndKicked || ending.Code == voiceEndBanned {
 			err = voiceDeniedRefusal(ending.Reason)
+		} else if errors.Is(err, errVoiceMoveUnanswered) {
+			err = voiceUnavailableRefusal(voiceNoAnswerText, voiceMoveRetry)
+			if made && r.keepUnmoved(s) {
+				return voiceJoined{}, err
+			}
 		}
 		if made {
 			r.finish(s, voiceEnding{}, nil)
@@ -860,7 +942,7 @@ func (r *voiceSessions) join(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 		return voiceJoined{}, voiceRefusalOf(err)
 	}
 
-	if err := r.moveSession(ctx, s, ask.Channel); err != nil {
+	if err := r.moveSession(ctx, s, ask.Channel, true); err != nil {
 		return fail(err)
 	}
 	m, err := r.holdState(s, ask.Muted, ask.Deafened)
@@ -880,7 +962,7 @@ func (r *voiceSessions) join(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 		r.closePeer(peer, voiceEnding{})
 		return fail(voiceLostRefusal())
 	}
-	if m.setSelf(ask.Muted, ask.Deafened, false) != nil {
+	if !r.selfOnConnect(s, peer, hold) && m.setSelf(ask.Muted, ask.Deafened, false) != nil {
 		return fail(voiceLostRefusal())
 	}
 
@@ -918,7 +1000,8 @@ func (r *voiceSessions) join(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 }
 
 // open makes a new session: its name, the person's share of the budget and
-// the node's, and its connection, with the other name when the voice server
+// the node's (neither refuses while the voice server's autoban is off), and
+// its connection, with the other name when the voice server
 // refuses the first as invalid or as a registered user's. Once the voice
 // server has refused "<username> (Matty)" as invalid and taken
 // "<username>.matty", the latter is asked for first.
@@ -929,13 +1012,19 @@ func (r *voiceSessions) open(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 	if r.count() >= r.most {
 		return nil, voiceUnavailableRefusal(voiceTalkFullText, 0)
 	}
-	if wait := r.personalWait(ask.UserID, r.clock.Now()); wait > 0 {
+	if wait := r.personalWait(ask.UserID, r.clock.Now()); wait > 0 && !dial.NoBudget {
 		return nil, &voiceRefusal{Status: http.StatusTooManyRequests, Code: codeRateLimited, Sentence: voicePersonBudgetText, RetryAfter: wait}
 	}
 
 	r.lock.Lock()
 	era, fallbackFirst := r.era, r.fallbackFirst
 	r.lock.Unlock()
+
+	// The connection and its sync, for both names together, within
+	// mumbleWait: what is left of it after a join answers stays well inside
+	// the app's own wait for the join.
+	ctx, cancel := context.WithTimeout(ctx, r.mumbleWait)
+	defer cancel()
 
 	first, fallback := voicePhoneNames(ask.Username)
 	names := []string{first, fallback}
@@ -964,8 +1053,16 @@ func (r *voiceSessions) open(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 			if errors.As(err, &rejected) {
 				nameRefused := rejected.Type == MumbleProto.Reject_InvalidUsername || rejected.Type == MumbleProto.Reject_WrongUserPW
 				if nameRefused && i+1 < len(names) {
-					invalid = rejected.Type == MumbleProto.Reject_InvalidUsername
-					continue
+					if voiceTimeLeft(ctx) >= r.fallbackLeft {
+						invalid = rejected.Type == MumbleProto.Reject_InvalidUsername
+						continue
+					}
+
+					// Too little time is left to ask for the other name:
+					// the voice server did not let the join in in time,
+					// which the app tries again after. It refused no
+					// name the join would have ended up with.
+					return nil, voiceUnavailableRefusal(voiceNoAnswerText, 0)
 				}
 
 				refusal := voiceRejectedRefusal(rejected, name)
@@ -973,7 +1070,7 @@ func (r *voiceSessions) open(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 
 				return nil, refusal
 			}
-			if errors.Is(err, errVoiceMumbleNoSync) {
+			if errors.Is(err, errVoiceMumbleNoSync) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, voiceUnavailableRefusal(voiceNoAnswerText, 0)
 			}
 
@@ -998,6 +1095,17 @@ func (r *voiceSessions) open(ctx context.Context, ask voiceJoinAsk, dial voiceTa
 
 	// Not reached: the last name's refusal is returned above.
 	return nil, voiceUnavailableRefusal(voiceUnreachableText, 0)
+}
+
+// voiceTimeLeft is how long a context has before its deadline, or an hour
+// for one with none.
+func voiceTimeLeft(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return time.Hour
+	}
+
+	return time.Until(deadline)
 }
 
 // nameRefusal refuses a name a phone session must never take: the roster
@@ -1087,8 +1195,13 @@ func (r *voiceSessions) insert(s *voiceSession, m *voiceMumble, era uint64) bool
 }
 
 // moveSession moves a session to a channel the roster connection knows, or
-// leaves it where it is. The move stops waiting when ctx ends.
-func (r *voiceSessions) moveSession(ctx context.Context, s *voiceSession, channel uint32) error {
+// leaves it where it is. The move stops waiting when ctx ends. A move the
+// voice server does not answer is no refusal of its own: during a join
+// (joining) it is errVoiceMoveUnanswered, the voice server not answering,
+// which the join answers and the app tries again after; a move on its own is
+// answered as before, and neither is the voice server's last refusal on the
+// admins' card.
+func (r *voiceSessions) moveSession(ctx context.Context, s *voiceSession, channel uint32, joining bool) error {
 	if err := r.checkChannel(channel, s.channel() == channel); err != nil {
 		return err
 	}
@@ -1102,6 +1215,13 @@ func (r *voiceSessions) moveSession(ctx context.Context, s *voiceSession, channe
 	}
 
 	err := m.move(ctx, channel, r.moveWait)
+	if errors.Is(err, errVoiceMoveUnanswered) {
+		if joining {
+			return err
+		}
+
+		return voiceDeniedRefusal(voiceDeniedText)
+	}
 
 	var refused *voiceRefusal
 	if errors.As(err, &refused) && refused.Code == codeVoiceDenied {
@@ -1165,11 +1285,14 @@ func (s *voiceSession) wanted() voiceSelfPair {
 }
 
 // attach gives a session its new peer, in place of any it had (which is told
-// it was replaced, and closed), and ends any wait. A session that had been
-// waiting was self deafened on the voice server for it; the join has already
-// asked for the mute and deafen it wants, and the session's connection sends
-// them once, when the voice server's word differs. False when the session
-// has ended.
+// it was replaced, and closed), and gives the phone voicePhoneConnectWait to
+// connect. A wait for a phone that went ends only once a phone has connected
+// since it began: here when this one already has, else when it does
+// (peerConnected); until then it runs on, so that a phone that cannot reach
+// the voice port, joining again and again, leaves the voice server once the
+// wait is over. A session that had been waiting was self deafened on the
+// voice server for it, and stays so until the new phone connects (join,
+// peerConnected). False when the session has ended.
 func (r *voiceSessions) attach(s *voiceSession, peer voicePeer) bool {
 	s.lock.Lock()
 	if s.ended {
@@ -1179,11 +1302,11 @@ func (r *voiceSessions) attach(s *voiceSession, peer voicePeer) bool {
 
 	old := s.peer
 	s.peer = peer
-	s.waitAt++
-	if s.wait != nil {
-		s.wait.Stop()
-		s.wait = nil
+	s.leaving, s.gone = nil, nil
+	if peer.connected() {
+		s.waitOverLocked()
 	}
+	r.connectingLocked(s, peer)
 	block := s.blockLocked()
 	s.lock.Unlock()
 
@@ -1202,12 +1325,169 @@ func (r *voiceSessions) attach(s *voiceSession, peer voicePeer) bool {
 	return true
 }
 
+// waitOverLocked ends the wait for a phone that went, if one runs: a phone
+// has connected since it began.
+func (s *voiceSession) waitOverLocked() {
+	if s.wait == nil {
+		return
+	}
+
+	s.wait.Stop()
+	s.wait = nil
+	s.waitAt++
+}
+
+// stopConnectingLocked stops the current phone's time to connect, if it runs.
+func (s *voiceSession) stopConnectingLocked() {
+	s.connectingAt++
+	if s.connecting != nil {
+		s.connecting.Stop()
+		s.connecting = nil
+	}
+}
+
+// connectingLocked gives a phone that has not connected yet
+// voicePhoneConnectWait to: one that has not by then is gone, as one whose
+// connection failed is.
+func (r *voiceSessions) connectingLocked(s *voiceSession, peer voicePeer) {
+	s.stopConnectingLocked()
+	if peer.connected() {
+		return
+	}
+
+	at := s.connectingAt
+	s.connecting = r.clock.AfterFunc(r.connectWait, func() {
+		r.safely("a phone's voice connection that never came up", func() { r.neverConnected(s, peer, at) })
+	})
+}
+
+// neverConnected is a phone's time to connect over: unless it connected, or
+// is no longer the session's, it is gone.
+func (r *voiceSessions) neverConnected(s *voiceSession, peer voicePeer, at uint64) {
+	s.lock.Lock()
+	due := !s.ended && s.connectingAt == at && s.peer == peer && !peer.connected()
+	s.lock.Unlock()
+
+	if due {
+		r.peerGone(s, peer)
+	}
+}
+
+// selfOnConnect leaves the voice server's word on a session's mute and
+// deafen as it is until the join's phone connects (hold), when peerConnected
+// asks for what the person asked. False when the voice server is to be asked
+// now: the session had a connected phone, or this one already is.
+func (r *voiceSessions) selfOnConnect(s *voiceSession, peer voicePeer, hold bool) bool {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	s.selfOnConnect = nil
+	if !hold || s.ended || s.peer != peer || peer.connected() {
+		return false
+	}
+	s.selfOnConnect = peer
+
+	return true
+}
+
+// peerConnected is the session's phone connected: its time to connect is
+// over, and so is any wait that ran on through takeovers. A phone that took
+// the session over while it had none connected has the voice server asked
+// now for the mute and deafen the person asked.
+func (r *voiceSessions) peerConnected(s *voiceSession, peer voicePeer) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	if s.ended || s.peer != peer {
+		return
+	}
+
+	s.stopConnectingLocked()
+	s.waitOverLocked()
+
+	if s.selfOnConnect == peer && s.mumble != nil {
+		s.selfOnConnect = nil
+		_ = s.mumble.setSelf(s.muted, s.deafened, false)
+	}
+}
+
+// bye is a phone saying it is leaving: the session's phone, or the one whose
+// going it waits on. The session ends at once, as the leave route ends it,
+// unless another join has taken it over meanwhile; and should the phone's
+// connection close before that, its going ends the session too
+// (peerGoneLocked).
+func (r *voiceSessions) bye(s *voiceSession, peer voicePeer) {
+	s.lock.Lock()
+	mine := !s.ended && peer != nil && (s.peer == peer || (s.peer == nil && s.gone == peer))
+	if mine {
+		s.leaving = peer
+	}
+	s.lock.Unlock()
+
+	if !mine {
+		return
+	}
+
+	go r.safely("a phone leaving voice", func() {
+		unlock := r.lockUser(s.userID)
+		defer unlock()
+
+		r.finish(s, voiceEnding{}, func(s *voiceSession) bool {
+			return s.leaving == peer && (s.peer == peer || s.peer == nil)
+		})
+	})
+}
+
+// keepUnmoved keeps a session a join made whose move the voice server did
+// not answer: deafened on the voice server and waiting, as for a phone that
+// went, so that the app's next join takes it over and tries the move again
+// without a new connection, and it ends once the wait is over. False when
+// the session has ended.
+func (r *voiceSessions) keepUnmoved(s *voiceSession) bool {
+	s.lock.Lock()
+	if s.ended {
+		s.lock.Unlock()
+		return false
+	}
+	r.waitLocked(s)
+	m, muted := s.mumble, s.muted
+	block := s.blockLocked()
+	s.lock.Unlock()
+
+	s.up.setBlockedAs(block)
+	if m != nil {
+		_ = m.setSelf(muted, true, false)
+	}
+
+	return true
+}
+
+// waitLocked starts the session's wait for a phone, unless one runs: the
+// session ends once it is over, unless a phone has connected by then.
+func (r *voiceSessions) waitLocked(s *voiceSession) {
+	if s.wait != nil {
+		return
+	}
+
+	s.waitAt++
+	at := s.waitAt
+	s.wait = r.clock.AfterFunc(r.wait, func() {
+		r.safely("the end of a voice session whose phone went", func() {
+			r.finish(s, voiceEnding{}, func(s *voiceSession) bool {
+				return s.waitAt == at && (s.peer == nil || !s.peer.connected())
+			})
+		})
+	})
+}
+
 // peerGone starts a session's wait for its phone: nothing goes up or down,
 // the session asks to be self deafened on the voice server (sent by its
 // connection as every state is), and it ends unless a join takes it over
-// within the wait. It takes the person's turn, so that it never runs in the
-// middle of a join: one that takes the session over first leaves this
-// nothing to do, as the session's peer is no longer this one.
+// and its phone connects within the wait. A wait that already runs (no
+// phone has connected since it began) goes on as it was. A phone that said
+// "bye" ends the session instead. It takes the person's turn, so that it
+// never runs in the middle of a join: one that takes the session over first
+// leaves this nothing to do, as the session's peer is no longer this one.
 func (r *voiceSessions) peerGone(s *voiceSession, peer voicePeer) {
 	unlock := r.lockUser(s.userID)
 	defer unlock()
@@ -1222,18 +1502,17 @@ func (r *voiceSessions) peerGoneLocked(s *voiceSession, peer voicePeer) {
 		s.lock.Unlock()
 		return
 	}
+	if s.leaving == peer {
+		s.lock.Unlock()
+		r.finish(s, voiceEnding{}, nil)
+
+		return
+	}
 
 	s.peer = nil
-	s.waitAt++
-	at := s.waitAt
-	if s.wait != nil {
-		s.wait.Stop()
-	}
-	s.wait = r.clock.AfterFunc(r.wait, func() {
-		r.safely("the end of a voice session whose phone went", func() {
-			r.finish(s, voiceEnding{}, func(s *voiceSession) bool { return s.waitAt == at && s.peer == nil })
-		})
-	})
+	s.gone = peer
+	s.stopConnectingLocked()
+	r.waitLocked(s)
 	m, muted := s.mumble, s.muted
 	block := s.blockLocked()
 	s.lock.Unlock()
@@ -1261,12 +1540,13 @@ func (r *voiceSessions) finish(s *voiceSession, ending voiceEnding, guard func(s
 
 	s.ended = true
 	peer, m, release := s.peer, s.mumble, s.release
-	s.peer = nil
+	s.peer, s.leaving, s.gone = nil, nil, nil
 	s.waitAt++
 	if s.wait != nil {
 		s.wait.Stop()
 		s.wait = nil
 	}
+	s.stopConnectingLocked()
 	block := s.blockLocked()
 	s.lock.Unlock()
 
@@ -1318,7 +1598,7 @@ func (r *voiceSessions) move(ctx context.Context, userID string, channel uint32)
 		return 0, &voiceRefusal{Status: http.StatusConflict, Code: codeConflict, Sentence: voiceNotInVoiceText}
 	}
 
-	if err := r.moveSession(ctx, s, channel); err != nil {
+	if err := r.moveSession(ctx, s, channel, false); err != nil {
 		return 0, voiceRefusalOf(err)
 	}
 
@@ -1524,7 +1804,7 @@ func (p *Plugin) voiceChannelKnown(channel uint32) (bool, bool) {
 func (p *Plugin) voiceAccessGone(userID string) (gone, answered bool) {
 	level, _, err := p.accessOf(userID)
 
-	return err == nil && level != accessLinked && level != accessLetIn, err == nil
+	return err == nil && level == accessLocked, err == nil
 }
 
 // voiceReadSession reads the Mattermost session a join came from: over when

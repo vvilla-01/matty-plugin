@@ -1,6 +1,8 @@
 import {cropNumber, cropQuery} from './bannerLogic';
+import type {LookEntry, LookList} from './lookLogic';
 import {PLUGIN_BASE} from './manifest';
 import {bundleProblem} from './updateAdmin';
+import type {HistoryStatus} from './historyAdmin';
 import type {
     AccountService,
     AppWord,
@@ -21,6 +23,9 @@ import type {
     ClipErrorCode,
     ClipSource,
     LetInList,
+    LevelPerson,
+    LevelsAdmin,
+    LevelsList,
     MattermostChannel,
     MattermostUser,
     Me,
@@ -282,7 +287,9 @@ export const fetchAdminPush = (): Promise<AdminPush> => requestJSON<AdminPush>('
 // what phones are told to reach; problem, the server's sentence for why it
 // does not; talking, how many people talk from Matty through it now;
 // noBudget, whether the plugin's own limit of connections to the voice
-// server is lifted; refused and refusedAt (ms), the voice server's last
+// server is lifted; tcp, whether Also take voice over TCP is on, with
+// tcpOpen, whether phones are given the TCP port of the same number, and
+// tcpProblem, the server's sentence for why not; refused and refusedAt (ms), the voice server's last
 // refusal of somebody joining from Matty; unmatched, the lines of Channels
 // to show that name no channel, and several, the ones that name more than
 // one with the paths of the first five channels each names and how many
@@ -299,6 +306,9 @@ export type AdminVoice = {
     problem?: string;
     talking: number;
     noBudget: boolean;
+    tcp?: boolean;
+    tcpOpen?: boolean;
+    tcpProblem?: string;
     refused?: string;
     refusedAt?: number;
     unmatched?: string[];
@@ -453,6 +463,31 @@ export const fetchStreamsIfChanged = (tag: string): Promise<Tagged<Snapshot> | n
 export const fetchBoardsIfChanged = (tag: string): Promise<Tagged<Boards> | null> =>
     requestIfChanged<Boards>('/api/v1/boards', tag);
 
+// Everybody's level, read by levels.ts when the snapshot's word for them
+// moves, with the tag of the copy in hand; and one person's rank card, as
+// their profile opens.
+export const fetchLevelsIfChanged = (tag: string): Promise<Tagged<LevelsList> | null> =>
+    requestIfChanged<LevelsList>('/api/v1/levels', tag);
+
+export const fetchLevelPerson = (userId: string): Promise<LevelPerson> =>
+    requestJSON<LevelPerson>(`/api/v1/levels/person?id=${encodeURIComponent(userId)}`);
+
+// Admin only: the System Console's Levels card. Every change answers with the
+// card as it stands after it, and a sentence saying what was done.
+export const fetchLevelsAdmin = (): Promise<LevelsAdmin> =>
+    requestJSON<LevelsAdmin>('/api/v1/admin/levels');
+
+export const changeLevels = (change: {action: 'reset' | 'resetAll' | 'set'; username?: string; xp?: number}): Promise<LevelsAdmin> =>
+    requestJSON<LevelsAdmin>('/api/v1/admin/levels', {method: 'POST', body: JSON.stringify(change)});
+
+export const exportLevels = (): Promise<void> =>
+    downloadJSON('/api/v1/admin/levels/export', 'matty-levels.json');
+
+// An export taken back in: each person keeps the larger XP, theirs or the
+// file's. The server says whether it is one.
+export const importLevels = (exported: string): Promise<LevelsAdmin> =>
+    requestJSON<LevelsAdmin>('/api/v1/admin/levels/import', {method: 'POST', body: exported});
+
 // ---- Profile banners (contract/README.md, "Profile banners") ----
 //
 // The web panel sets the reader's own, in the relink key's sheet: GET /banners
@@ -504,6 +539,64 @@ export async function fetchBannerPicture(userId: string, v: string): Promise<Blo
         const {text, code} = await readRefusal(response);
         heardRefusal(code);
         throw new RequestError(text || 'Your banner could not be opened just now. Try again in a moment.', response.status, code, text);
+    }
+
+    return response.blob();
+}
+
+// ---- Profile looks (contract/README.md, "Profile looks") ----
+//
+// GET /looks is everybody's, read when the snapshot's word for them moves
+// (looks.ts). The reader sets their own colours with PUT /me/look, one colour
+// at a time, and the server answers with the colours to draw; their picture
+// behind their name goes up as a banner does, by its own routes. Every
+// refusal is the server's own sentence.
+export const fetchLooksIfChanged = (tag: string): Promise<Tagged<LookList> | null> =>
+    requestIfChanged<LookList>('/api/v1/looks', tag);
+
+export const saveLook = (change: Record<string, string | null>): Promise<LookEntry> =>
+    requestJSON<LookEntry>('/api/v1/me/look', {method: 'PUT', body: JSON.stringify(change)});
+
+export const removeLook = (): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/me/look', {method: 'DELETE'});
+
+export const lookPictureURL = (userId: string, v: string): string =>
+    `${PLUGIN_BASE}/api/v1/look/picture?user=${encodeURIComponent(userId)}&v=${encodeURIComponent(v)}`;
+
+export async function uploadLookPicture(picture: Blob, crop?: number[]): Promise<BannerEntry> {
+    const query = crop ? `?crop=${cropQuery(crop)}` : '';
+    const response = await fetch(`${PLUGIN_BASE}/api/v1/me/look/picture${query}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {...baseHeaders(), 'Content-Type': picture.type || 'application/octet-stream'},
+        body: picture,
+    });
+
+    if (!response.ok) {
+        const {text, code} = await readRefusal(response);
+        heardRefusal(code);
+        throw new RequestError(text || `Your picture could not be saved (${response.status})`, response.status, code, text);
+    }
+
+    return response.json() as Promise<BannerEntry>;
+}
+
+export const setLookPictureCrop = (crop: number[], v: string): Promise<BannerEntry> =>
+    requestJSON<BannerEntry>('/api/v1/me/look/picture/crop', {
+        method: 'PUT',
+        body: JSON.stringify({crop: crop.map((value) => Number(cropNumber(value))), v}),
+    });
+
+export const removeLookPicture = (): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/me/look/picture', {method: 'DELETE'});
+
+// The reader's own GIF, for Adjust, as fetchBannerPicture.
+export async function fetchLookPicture(userId: string, v: string): Promise<Blob> {
+    const response = await fetch(lookPictureURL(userId, v), {credentials: 'same-origin', headers: baseHeaders()});
+    if (!response.ok) {
+        const {text, code} = await readRefusal(response);
+        heardRefusal(code);
+        throw new RequestError(text || 'Your picture could not be opened just now. Try again in a moment.', response.status, code, text);
     }
 
     return response.blob();
@@ -587,8 +680,8 @@ export const letIn = (username: string): Promise<{ok: boolean; added: boolean; l
 export const letOut = (userId: string): Promise<{ok: boolean; removed: boolean}> =>
     requestJSON<{ok: boolean; removed: boolean}>(`/api/v1/admin/let-in?userId=${encodeURIComponent(userId)}`, {method: 'DELETE'});
 
-export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean}> =>
-    requestJSON<{ok: boolean; wasLinked: boolean; letIn: boolean}>('/api/v1/admin/unlink', {
+export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}> =>
+    requestJSON<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}>('/api/v1/admin/unlink', {
         method: 'POST',
         body: JSON.stringify({username}),
     });
@@ -1721,3 +1814,24 @@ export async function exchangeWHEP(handle: string, offer: string, signal?: Abort
 
     return response.text();
 }
+
+// ---- History cleanup (System Console) ----
+
+// The card's view, and Count, Confirm and Pause, each answered with the view
+// as it is after: server/history_api.go. System admins only.
+export const fetchHistory = (): Promise<HistoryStatus> =>
+    requestJSON<HistoryStatus>('/api/v1/admin/history');
+
+export const countHistory = (): Promise<HistoryStatus> =>
+    requestJSON<HistoryStatus>('/api/v1/admin/history/count', {method: 'POST'});
+
+// startedAt names the count being confirmed: the one the card shows.
+export const confirmHistory = (startedAt: number): Promise<HistoryStatus> =>
+    requestJSON<HistoryStatus>('/api/v1/admin/history/confirm', {method: 'POST', body: JSON.stringify({startedAt})});
+
+export const pauseHistory = (paused: boolean): Promise<HistoryStatus> =>
+    requestJSON<HistoryStatus>('/api/v1/admin/history/pause', {method: 'POST', body: JSON.stringify({paused})});
+
+// The whole run log, the last 100 runs, as a file.
+export const downloadHistoryRuns = (): Promise<void> =>
+    downloadJSON('/api/v1/admin/history/runs', 'matty-history-runs.json');

@@ -98,11 +98,15 @@ while you have none, then **Choose a picture**, and, with one set, **Remove** (t
 a GIF, **Adjust**. A JPEG or a PNG is cut here: drag it and zoom in a frame three times as wide as it
 is high, and it is sent as a JPEG of at most 1500 by 500 pixels, as Matty sends one. A GIF is never
 changed: it is sent whole, with the part you chose in the same frame, and keeps playing; **Adjust**
-chooses the part of the GIF you have again without sending it again. What the server refuses, a
-picture that is too large or too small, too many banners in a short time, a server that keeps no
-banners, is said in its own words under the buttons. Guest accounts and bots cannot have a banner,
-and the section is not there for them. The link key is only for people who have linked their stream:
-somebody let in to watch, or who has not unlocked the panel, sets their banner in Matty.
+chooses the part of the GIF you have again without sending it again. For a GIF the zoom stops where
+the part would be under a twentieth of the picture across or down, the least the server takes. A GIF
+so tall that the frame, across its whole width, holds under a twentieth of its height has no part
+the server takes: the server's sentence for it shows at once, and **Use this** stays off. What
+the server refuses, a picture that is too large or too small, too many banners in a short time, a
+server that keeps no banners, is said in its own words under the buttons. Guest accounts and bots
+cannot have a banner, and the section is not there for them. The link key is only for people who
+have linked their stream: somebody let in to watch, or who has not unlocked the panel, sets their
+banner in Matty.
 
 Each of these sheets is drawn as Mattermost draws its own menus, in the theme's colours with a thin
 line and a soft shadow, and has a heading, a line under it when there is something worth saying,
@@ -122,11 +126,48 @@ Hytale account was connected to somebody else, with **OK**: one at a time, the n
 shows the next.
 
 **For somebody let in to watch**, the bar is the same box: **Watch only** in its top row, in quieter
-words, and **Link your stream** at the right of its bottom row, where Save would be. It opens the
+words, and **Link your stream** at the right of its bottom row, where Save would be. A member let in
+by [Let everybody in](unlocking.md#let-everybody-in) reads **Member** there instead. It opens the
 bearer token bar in a sheet, with **Link** and **Cancel**; Escape closes it too. Nothing else in the
 footer prompts or explains, with one exception: somebody who connected a Twitch, Steam or Hytale
 account while they were linked has a small Disconnect line over it, the same as the lock screen's
 (**Disconnect Twitch** for Twitch alone), because a person can always take that back.
+Somebody let in by **Let everybody in** also finds their **Profile banner** and, while looks are
+on, **Your colours** under the bearer token bar in that sheet, as they are under the link key.
+
+### Profile looks
+
+While an admin has **Let people choose their colours** on, **Your colours** follows the Profile
+banner in the link key's sheet, for whoever may set a banner. It starts with your row in Matty's
+member list as somebody with colorful names on sees it, once on a dark theme and once on a light
+one. Under it are **Name**, **Background** and **Accent**, each a colour picker, saved when you let
+go of it, and **None** beside a colour you have chosen; **Clear all** (two presses) clears the
+three. The server lightens or darkens a name or an accent until it reads on both themes, and the
+row shows the colour it chose. A background no words can be read on is refused, in the server's
+words.
+
+**Picture behind your name** chooses a picture for behind your name in the member list: a JPEG
+or a PNG is cut here in a frame six times as wide as it is high and sent as a JPEG of at most 600
+by 100 pixels; a GIF is sent whole with the part you chose, and **Adjust** chooses that part
+again. As for a banner, a GIF's zoom stops where the server would no longer take the part, and a
+GIF too tall to have any part the server takes is not sent. While
+you choose, the row is drawn beside the frame as it will look: the part blurred by 12 pixels
+under your background colour (black without one) at 70%, with a name colour the server would
+still lighten or darken drawn in the row's text colour until it answers. **Remove** takes two
+presses. This part shows only while an admin has **Let people put a picture behind their
+name** on as well.
+
+On the panel's own names, a live card, the boards and the biggest fan line in a profile, a name
+is drawn in its owner's colour for your theme, if you have **Colorize usernames** on in
+Mattermost's Display settings.
+
+### Where to stream to
+
+While an admin has set **WHIP address for streaming software**, the link key's sheet has one quiet
+line under its heading, **Stream to** and the address, with a small copy button ("Copy the WHIP
+address"; a screen reader hears "Copied"). The sheet that **Link your stream** opens for somebody let in
+has the same line above the bearer token bar. It is the address to paste into OBS as the **Server**
+under **Settings**, **Stream**, **Service** WHIP. The lock screen never shows it.
 
 ## Live now
 
@@ -167,9 +208,10 @@ signed-in Mattermost user, and Broadcast Box reports which of those connections 
   for the faces while the setting is off. Two other things do know whose connection is whose, and
   neither ever puts a face on a card:
   - the [Top Snoopers](awards.md#top-snoopers) board: while it is on, the plugin still remembers which
-    connection is whose for people who have **linked their stream**, because those are the hours
-    it counts. It remembers nothing for it about anybody else, and the board's figures then move
-    only on the hour, so they cannot be compared from one refresh to the next to tell who is
+    connection is whose for people who have **linked their stream**, and for members while
+    [Let everybody in](unlocking.md#let-everybody-in) is on, because those are the hours it counts.
+    It remembers nothing for it about anybody else, and the board's figures then move only on the
+    hour, so they cannot be compared from one refresh to the next to tell who is
     watching now;
   - [Clips](#clips), which lets only somebody watching a stream clip it, and so keeps a record of
     its own of which signed-in person has a playback session on which stream — everybody's, linked
@@ -513,10 +555,11 @@ In plain words:
 - **A clipper's or an admin's deletion takes the clip's upvotes with it.** Otherwise a clipper could
   delete a clip and keep its score, and an admin removing one for cause would leave its reward
   standing.
-- **Only votes from people who are linked count**, from accounts that are active and not bots.
-  Somebody who unlinks stops counting until they link again — and on a clip that expires, or that its
-  streamer deletes, meanwhile, only the votes counting at that moment are kept, so theirs is gone
-  for good.
+- **Only votes from linked people count**, and from members while
+  [Let everybody in](unlocking.md#let-everybody-in) is on, from accounts that are active and not bots.
+  Somebody who unlinks, or a member when the setting goes off, stops counting until they count again.
+  On a clip that expires, or that its streamer deletes, meanwhile, only the votes counting at that
+  moment are kept, so theirs is gone for good.
 - **The holder must be linked, active and not blocked.** A holder who unlinks loses it until they
   link again; the upvotes on their clips still standing come back with them.
 - **An admin can reset somebody's score**: the upvotes they had banked are cleared, and the votes on
@@ -552,7 +595,7 @@ vote does not go through, it goes back and says "Couldn’t count that. Try agai
 card shows in the dialog, and one from the dialog on the card. For somebody let in, and for a
 clip's own clipper, it is the count alone, drawn dashed, not a button ("Thumbs up on your clip").
 Somebody locked sees no count, and nothing is fetched for them. The rules are the dialog's: only
-linked people vote, a vote counts only while its voter is linked, nobody votes on their own clip.
+linked people and members vote, a vote counts only while its voter is one, nobody votes on their own clip.
 Somebody else's vote reaches a card on screen within about 30 seconds: when the clips change, the
 cards then on screen are asked again together, at most once every 30 seconds a page and never while
 the page is hidden, so a busy evening of votes costs each open page two requests a minute at most.
@@ -665,8 +708,8 @@ locked has no panel to be told in. An admin can wipe any stream's recording from
   until an admin turns it on), the three clips with the most thumbs up are not deleted when the
   retention runs out. They stay until they leave the top 3, or their clipper, their streamer or an
   admin deletes them. Each says "Top 1", "Top 2" or "Top 3" with a trophy on its picture, in the list
-  and on a shared clip's card, and "Kept while in the top 3" in the viewer and the System Console
-  where its time to go would be, and the list says "The 3 most upvoted clips are kept." under
+  and on a shared clip's card, and "Kept while in the top 3" in the System Console where its time
+  to go would be (the viewer leaves its time to go out), and the list says "The 3 most upvoted clips are kept." under
   **Top** and **New**. A tie keeps the clips already kept in their places. Reports do not move a
   clip out of the three. Kept clips count toward the storage limit.
 - **A restart keeps only published clips**: the recordings, the ends of streams and every draft are
@@ -1097,10 +1140,11 @@ screen:
 While a switch or the controls are up, the words on the screen (NO SIGNAL, TUNING) step back so the
 switch has the middle to itself.
 
-The sidebar can be popped out into its own window, so the video is capped at 55% of the window
-height (and centred, at most 1100px wide) rather than simply filling the width. Without that cap a
-16:9 video in a maximised ultrawide window computes to roughly 1900px tall and pushes its own
-controls, the stream list and the footer below the bottom of the screen.
+The sidebar can be popped out into its own window, so one video is capped at 55% of the panel's
+height rather than simply filling the width. Without that cap a 16:9 video in a maximised ultrawide
+window computes to roughly 1900px tall and pushes its own controls, the stream list and the footer
+below the bottom of the screen. The lists, cards and words stay at most 1100px wide and centred; in a
+panel popped out into its own window the players may use the whole width.
 
 ### Watching more than one stream
 
@@ -1114,10 +1158,19 @@ is turned off with the power switch on its picture.
   microphones in the same room half a second apart, and hearing both is worse than hearing neither.
   Nothing is ever unmuted except by a click, which also keeps the browser's autoplay policy happy.
 - **The grid sizes itself against the panel, not the window.** The sidebar is around 350px wide
-  inside a 2560px monitor, so a viewport media query is the wrong instrument — it would hand the
-  narrow panel the wide layout and produce four postage stamps. A container query on the panel
-  gives one column docked and two once there is room for two tiles worth looking at. Tile height is
-  capped by how many tiles there are (55%, 42%, 34% of the window) so two rows still fit on screen.
+  inside a 2560px monitor, so a viewport media query is the wrong instrument: it would hand the
+  narrow panel the wide layout and produce four postage stamps. The panel measures its own width and
+  height and picks the columns that give each picture the most room: side by side in a wide, short
+  panel, one above the other in a tall, narrow one. Every tile, Broadcast Box or Twitch, gets the
+  same height, so a Broadcast Box stream beside a Twitch one is as big as it. A column with a Twitch
+  tile is at least 400px wide, which Twitch's player needs; when two columns would be narrower, every
+  tile goes full width, one above the other, and they go back side by side only once there is a little
+  more than enough room, so a panel dragged about that width does not keep reloading Twitch's player.
+  Without Twitch a column is at least 300px wide. No picture is narrower than 320px, or than its
+  column where that is narrower: in a panel too short for every picture at that size, each takes its
+  column's width, at most 55%, 42% or 34% of the panel's height for one, two, or three and four
+  tiles, and the panel scrolls. Before the panel has been measured, one column docked and two from
+  620px wide, at 55%, 42% or 34% of the window's height for one, two, or three and four tiles.
 - **A tile does not vanish the moment its stream blinks.** It holds its place for 45 seconds
   on its No Signal screen, "Waiting for Dave", with a dashed line round it and its own power switch, because dropping it immediately
   reflows the grid and resizes every other POV over an OBS reconnect that will be over in ten

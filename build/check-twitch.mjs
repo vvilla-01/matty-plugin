@@ -3,7 +3,9 @@
 // it may be, the one way its address is made, which of a person's streams
 // stands for them in the lists that show one card per person, and when the
 // Disconnect Twitch line of somebody not linked is in the page, as Twitch's
-// own key and as Twitch's part of 3.4.0's Disconnect line (AccountsKey.tsx).
+// own key and as Twitch's part of 3.4.0's Disconnect line (AccountsKey.tsx),
+// and how the panel's grid lays out its players, Twitch's among them
+// (gridFit).
 //
 // webapp/src/twitchLogic.ts imports nothing, so it is transpiled with the
 // project's own TypeScript, imported from a data URL and run here, as
@@ -149,6 +151,223 @@ check('fullRowStage: the row less the tile’s borders, of which it has none now
     assert.equal(twitch.fullRowStage(440), 440);
     assert.equal(twitch.fullRowStage(1), 1);
     assert.equal(twitch.fullRowStage(-1), 0);
+});
+
+// ---- The grid of players ----
+
+const sourceOf = (path) => readFileSync(new URL(`../webapp/${path}`, import.meta.url), 'utf8');
+
+check('gridFit: nothing before the panel is measured', () => {
+    assert.equal(twitch.gridFit(2, 0, 600, true), null);
+    assert.equal(twitch.gridFit(2, 1140, 0, false), null);
+});
+
+check('gridFit: one player has the whole row, at most 55% of the panel’s height', () => {
+    for (const [width, height] of [[400, 600], [1140, 600], [1140, 1300], [3400, 1300]]) {
+        const fit = twitch.gridFit(1, width, height, true);
+        assert.equal(fit.cols, 1, `${width} × ${height}`);
+        assert.equal(fit.colW, width);
+        assert.equal(fit.tileH, Math.floor(height * 0.55), `${width} × ${height}`);
+    }
+});
+
+check('gridFit: a Broadcast Box player and a Twitch one side by side on a wide, short panel, one above the other on a tall one', () => {
+    assert.deepEqual(twitch.gridFit(2, 1140, 600, true), {cols: 2, tileH: 330, colW: 566}, '1140 × 600');
+    assert.equal(twitch.gridFit(2, 1140, 1300, true).cols, 1, '1140 × 1300: stacked, each picture bigger');
+    assert.equal(twitch.gridFit(2, 3400, 600, true).cols, 2, '3400 × 600');
+    assert.equal(twitch.gridFit(2, 3400, 1300, true).cols, 2, '3400 × 1300, a popped-out window: side by side');
+    assert.equal(twitch.gridFit(2, 3400, 1300, true).tileH, 715);
+});
+
+check('gridFit: with Twitch, two columns start at 408 px each and the gap, and stay down to 400 px each', () => {
+    for (const height of [600, 1300]) {
+        assert.equal(twitch.gridFit(2, 400, height, true).cols, 1, `400 × ${height}`);
+        assert.equal(twitch.gridFit(2, 776, height, true).cols, 1, `776 × ${height}`);
+    }
+    assert.equal(twitch.gridFit(2, 808, 600, true, 1).cols, 1, '808 from one column: not yet');
+    assert.equal(twitch.gridFit(2, 816, 600, true, 1).cols, 1, '816 from one column: not yet');
+    assert.equal(twitch.gridFit(2, 823, 600, true, 1).cols, 1, '823 from one column: not yet');
+    assert.equal(twitch.gridFit(2, 824, 600, true, 1).cols, 2, '824 from one column: side by side');
+    assert.equal(twitch.gridFit(2, 824, 600, true, 1).colW, 408, 'in columns a new Twitch player starts in');
+    assert.equal(twitch.gridFit(3, 1239, 600, true, 1).cols, 2, '1239 from one column: not yet three');
+    assert.equal(twitch.gridFit(3, 1240, 600, true, 1).cols, 3, '1240 from one column: three');
+    assert.equal(twitch.gridFit(3, 1216, 600, true, 3).cols, 3, '1216 from three columns: stays');
+    assert.equal(twitch.gridFit(2, 808, 600, true, 2).cols, 2, '808 from two columns: stays');
+    assert.equal(twitch.gridFit(2, 807, 600, true, 2).cols, 1, '807 from two columns: stacks');
+    assert.equal(twitch.gridFit(2, 808, 600, true, 2).colW, 400, 'the column is Twitch’s minimum, never less');
+});
+
+check('gridFit: dragging the panel from 830 down to 790 and back, in 2 px steps, with Twitch, switches once each way', () => {
+    let cols = twitch.gridFit(2, 830, 600, true, 1).cols;
+    assert.equal(cols, 2);
+    let changes = 0;
+    const widths = [];
+    for (let width = 830; width >= 790; width -= 2) {
+        widths.push(width);
+    }
+    for (const width of [...widths, ...widths.slice().reverse()]) {
+        const next = twitch.gridFit(2, width, 600, true, cols).cols;
+        if (next !== cols) {
+            changes++;
+            cols = next;
+        }
+    }
+    assert.equal(changes, 2);
+    assert.equal(cols, 2);
+});
+
+check('gridFit: without Twitch, two Broadcast Box players go side by side at 776 on a short panel', () => {
+    assert.equal(twitch.gridFit(2, 776, 600, false).cols, 2);
+    assert.equal(twitch.gridFit(2, 400, 600, false).cols, 1, 'never in the docked width');
+});
+
+check('gridFit: three and four players, and a column under 400 px never holds a Twitch player', () => {
+    for (const count of [3, 4]) {
+        for (const width of [304, 400, 776, 808, 816, 1140, 3400]) {
+            for (const height of [600, 1300]) {
+                for (const was of [1, 2, 3, 4]) {
+                    const fit = twitch.gridFit(count, width, height, true, was);
+                    assert.ok(fit.cols >= 1 && fit.cols <= count, `${count} at ${width} × ${height}`);
+                    assert.ok(fit.cols === 1 || fit.colW >= twitch.TWITCH_MIN_W, `${count} at ${width} × ${height} from ${was}: ${fit.colW}`);
+                    assert.ok(fit.tileH > 0 && fit.tileH <= Math.floor(height * 0.55));
+                }
+            }
+        }
+    }
+    assert.equal(twitch.gridFit(4, 1140, 600, false).cols, 2, 'four in two rows of two on a wide, short panel');
+    assert.equal(twitch.gridFit(4, 3400, 600, true).cols, 4, 'four in a row on a very wide, short window');
+    assert.equal(twitch.gridFit(3, 1140, 1000, true).cols, 2, 'three in two rows on 1140 × 1000');
+    assert.equal(twitch.gridFit(3, 1140, 1300, true).cols, 1, 'and one above the other on 1140 × 1300, where each picture is bigger so');
+});
+
+check('gridFit: in a phone-sized or docked panel the players stack, and no picture is under its floor: the panel scrolls', () => {
+    assert.equal(twitch.gridFit(4, 375, 550, false).cols, 1, '375 × 550, four Broadcast Box players: stacked');
+    assert.equal(twitch.gridFit(4, 400, 700, false).cols, 1, '400 × 700, docked, four players: stacked');
+    assert.ok(twitch.gridFit(4, 375, 550, true).tileH >= 180, '375 × 550, three Broadcast Box players and Twitch');
+    assert.ok(twitch.gridFit(3, 400, 700, false).tileH >= 225, '400 × 700, docked, three players: the column’s width');
+    for (const count of [1, 2, 3, 4]) {
+        for (const width of [304, 375, 400, 600, 776, 1140]) {
+            for (const height of [300, 550, 700, 1300]) {
+                for (const hasTwitch of [false, true]) {
+                    const fit = twitch.gridFit(count, width, height, hasTwitch);
+                    const at = `${count} at ${width} × ${height}${hasTwitch ? ' with Twitch' : ''}`;
+                    assert.ok(fit.cols === 1 || fit.colW >= 300, `${at}: a column of ${fit.colW}`);
+                    assert.ok(fit.tileH >= Math.floor((Math.min(fit.colW, 320) * 9) / 16), `${at}: ${fit.tileH}`);
+                }
+            }
+        }
+    }
+});
+
+check('gridFit: a wide panel still puts a Broadcast Box player and a Twitch one side by side at the same size', () => {
+    for (const [width, height] of [[3400, 1300], [1880, 940]]) {
+        const fit = twitch.gridFit(2, width, height, true);
+        assert.equal(fit.cols, 2, `${width} × ${height}`);
+        assert.equal(Math.min(fit.colW, Math.floor((fit.tileH * 16) / 9)), twitch.twitchStageIn(fit), `${width} × ${height}: the two the same width`);
+    }
+});
+
+check('twitchStageIn: the column, no wider than a picture the grid’s height, never narrower than 408 while the column has it', () => {
+    assert.equal(twitch.twitchStageIn({cols: 2, tileH: 330, colW: 566}), 566);
+    assert.equal(twitch.twitchStageIn({cols: 2, tileH: 715, colW: 1696}), 1271);
+    assert.equal(twitch.twitchStageIn({cols: 1, tileH: 150, colW: 1140}), 408, 'what a new Twitch player needs');
+    assert.equal(twitch.twitchStageIn({cols: 2, tileH: 150, colW: 404}), 404, 'a column a grid kept is the column');
+    assert.equal(twitch.twitchStageIn({cols: 1, tileH: 150, colW: 320}), 320, 'a column narrower than that is the column');
+});
+
+check('keptCols: the grid keeps its columns only while the same players are in it', () => {
+    assert.equal(twitch.keptCols({players: 'alice|bob', cols: 2}, 'alice|bob'), 2);
+    assert.equal(twitch.keptCols({players: 'alice', cols: 2}, 'alice|bob'), 1, 'a player added');
+    assert.equal(twitch.keptCols({players: 'alice|bob|carol', cols: 2}, 'alice|bob'), 1, 'a player gone');
+    assert.equal(twitch.keptCols({players: 'alice|bob', cols: 2}, 'alice|dave'), 1, 'one swapped for another');
+    assert.equal(twitch.keptCols({players: '', cols: 1}, ''), 1);
+});
+
+// A Twitch tile that has just come into the panel starts in its column only
+// at 408 px (inlineSize with wasInline false); wherever the row is that wide,
+// its stage is too.
+const newTileInline = (count, width, height, was) => {
+    const fit = twitch.gridFit(count, width, height, true, was);
+
+    return twitch.inlineSize(twitch.twitchStageIn(fit), false) !== null;
+};
+
+check('a new Twitch tile plays in its column in short and busy panels', () => {
+    assert.ok(newTileInline(2, 440, 600, 1), '440 × 600, under a Broadcast Box player');
+    assert.ok(newTileInline(2, 776, 600, 1), '776 × 600');
+    assert.ok(newTileInline(3, 776, 900, 1), 'three players at 776 × 900');
+    assert.ok(newTileInline(2, 816, 600, 1), '816 × 600 from one column');
+    assert.ok(newTileInline(2, 824, 600, 1), '824 × 600, side by side');
+    const kept = {players: 'alice|bob', cols: 2};
+    assert.ok(newTileInline(3, 816, 600, twitch.keptCols(kept, 'alice|bob|carol')), '816 × 600, two columns kept, a third player added');
+});
+
+check('a new Twitch tile plays in its column wherever the row has room for it', () => {
+    const lost = [];
+    for (const count of [2, 3, 4]) {
+        for (let width = 300; width <= 3440; width += 4) {
+            for (const height of [300, 400, 464, 500, 600, 640, 768, 900, 1000, 1300, 1440]) {
+                if (twitch.inlineSize(width, false) !== null && !newTileInline(count, width, height, 1)) {
+                    lost.push(`${count} at ${width} × ${height}`);
+                }
+            }
+        }
+    }
+    assert.deepEqual(lost.slice(0, 10), []);
+});
+
+check('the stylesheet: a Twitch tile is a tile like any other, and its stage keeps to the grid’s height', () => {
+    const styles = sourceOf('src/styles.ts');
+    assert.doesNotMatch(styles, /\.vntv-tile\[data-source="twitch"\]\s*\{[^}]*grid-column/, 'no longer spans the row');
+    assert.doesNotMatch(styles, /\.vntv-tile\[data-source="twitch"\]\s*\{[^}]*order:/, 'no longer sorts last');
+    assert.match(styles, /\.vntv-twitch-stage \{[^}]*max-width: max\(408px, calc\(var\(--vntv-tile-max, 55vh\) \* 16 \/ 9\)\);\n\s+margin: 0 auto;/);
+    for (const cols of [2, 3, 4]) {
+        assert.match(styles, new RegExp(`\\.vntv-grid\\[data-cols="${cols}"\\] \\{\\n\\s+grid-template-columns: repeat\\(${cols}, 1fr\\);`));
+    }
+    assert.match(styles, /@container \(min-width: 620px\) \{\n\s+\.vntv-grid:not\(\[data-cols\]\):not\(\[data-twitch\]\):not\(\[data-count="1"\]\)/, 'the container query only until measured, never with Twitch');
+    assert.match(styles, /@supports not \(container-type: inline-size\) \{[^@]*\.vntv-grid:not\(\[data-cols\]\):not\(\[data-twitch\]\):not\(\[data-count="1"\]\)/);
+    assert.match(styles, /\.rhs-popout \.vntv-body > \.vntv-stage \{\n\s+max-width: none;\n\}/, 'a popped-out panel gives the players its width');
+    assert.match(styles, /\.vntv-body > \* \{[^}]*max-width: 1100px;/, 'and everything else keeps 1100px');
+});
+
+check('the stylesheet: in a grid of more than one column that holds a Twitch player, every other tile starts its picture a Twitch bar lower, so the tops line up', () => {
+    const styles = sourceOf('src/styles.ts');
+    const bar = styles.match(/^\.vntv-twitch-bar \{[^}]*\n\s+height: (\d+)px;/m);
+    assert.ok(bar, 'the Twitch bar has a fixed height');
+    const rule = styles.match(/^\.vntv-grid\[data-cols\]:not\(\[data-cols="1"\]\):has\(> \.vntv-tile:not\(\[data-leaving\]\) \.vntv-twitch-bar\) > \.vntv-tile:not\(:has\(\.vntv-twitch-bar\)\) \{([^}]*)\}/m);
+    assert.ok(rule, 'only in a grid of more than one column with a Twitch bar in a tile that is not leaving, and only for the tiles without one');
+    assert.equal(rule[1].trim(), `padding-top: ${bar[1]}px;`, 'as far down as the bar is tall, and nothing else');
+    assert.doesNotMatch(styles, /\.vntv-tile:not\(:has\(\.vntv-twitch-bar\)\)[^{]*,/, 'a rule of its own');
+});
+
+check('a leaving Twitch tile no longer gives the other tiles its bar’s space: the panel marks the leaving tile as the stylesheet reads it', () => {
+    const styles = sourceOf('src/styles.ts');
+    assert.match(styles, /:has\(> \.vntv-tile:not\(\[data-leaving\]\) \.vntv-twitch-bar\) > \.vntv-tile:not\(:has\(\.vntv-twitch-bar\)\) \{\n\s+padding-top: \d+px;/);
+    assert.doesNotMatch(styles, /:has\(\.vntv-twitch-bar\) > \.vntv-tile/, 'not any Twitch bar in the grid, a leaving one included');
+    const sidebar = sourceOf('src/components/Sidebar.tsx');
+    assert.match(sidebar, /const at = state === 'leaving' \? leavingAt\[handle\] : undefined;/);
+    assert.match(sidebar, /className='vntv-tile'\n\s+data-handle=\{handle\}\n\s+data-source=\{twitchTile \? 'twitch' : undefined\}\n\s+data-leaving=\{at \? 'true' : undefined\}/);
+});
+
+check('the panel measures its room and lays the grid out by gridFit; a new Twitch tile’s width is its column’s', () => {
+    const sidebar = sourceOf('src/components/Sidebar.tsx');
+    assert.match(sidebar, /const gridPlayers = placedTiles\.map\(\(\{handle\}\) => handle\)\.join\('\|'\);/);
+    assert.match(sidebar, /gridFit\(Math\.max\(1, placedTiles\.length\), room\.w, room\.h, gridHasTwitch, keptCols\(lastGrid\.current, gridPlayers\)\)/);
+    assert.match(sidebar, /lastGrid\.current = \{players: gridPlayers, cols: fitCols\};/);
+    assert.match(sidebar, /data-cols=\{fit \? fit\.cols : undefined\}/);
+    assert.match(sidebar, /data-twitch=\{gridHasTwitch \? 'true' : undefined\}/);
+    assert.match(sidebar, /'--vntv-tile-max': `\$\{fit\.tileH\}px`/);
+    assert.match(sidebar, /const h = Math\.floor\(body\.clientHeight\);/, 'the body’s height');
+    assert.match(sidebar, /noteStageRoom\(/);
+    const live = sourceOf('src/twitch.ts');
+    assert.match(live, /export function stageWidth\(\): number \{[^}]*gridFit\(getWatching\(\)\.length, row, measuredHeight \?\? window\.innerHeight, true\);[^}]*twitchStageIn\(fit\)/);
+});
+
+check('the lab has the widths to look at two players in', () => {
+    const lab = sourceOf('lab/index.tsx');
+    for (const px of [400, 776, 900, 1140]) {
+        assert.match(lab, new RegExp(`px: ${px},`), `${px}`);
+    }
 });
 
 check('tileMode: off, blocked, theatre, small and inline, in that order', () => {

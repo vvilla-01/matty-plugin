@@ -106,8 +106,24 @@ export function voiceSeveralLines(several: AdminVoice['several']): VoiceAdminLin
     return lines;
 }
 
+// The card's line for voice over TCP, while it is on and the UDP port is
+// open: the TCP port of the same number open to phones, or why not.
+export function voiceTCPLine(view: AdminVoice): VoiceAdminLine | null {
+    if (!view.on || !view.open || !view.tcp) {
+        return null;
+    }
+    if (view.tcpOpen) {
+        return {text: `Phones on a network that lets no UDP through reach it on TCP port ${view.port}.`, tone: 'plain'};
+    }
+    if (view.tcpProblem) {
+        return {text: `Voice over TCP is not working: ${sentence(view.tcpProblem)}`, tone: 'error'};
+    }
+
+    return {text: `The TCP port ${view.port} is not open yet. Refresh in a moment.`, tone: 'quiet'};
+}
+
 // The card's lines: the switch, the port and the addresses phones are given
-// or why they are not, the voice server, who is talking from Matty now, the
+// or why they are not, the TCP port with voice over TCP on, the voice server, who is talking from Matty now, the
 // budget, the voice server's last refusal, and the lines of Channels to show
 // that name no channel, are not used, or name more than one (whether talk is
 // on or not: they decide what the app and the panel show). when is how the card says a time
@@ -126,6 +142,10 @@ export function voiceAdminLines(view: AdminVoice, when: (at: number) => string):
         lines.push({text: `Nobody can join from Matty: ${sentence(view.problem)}`, tone: 'error'});
     } else {
         lines.push({text: `The voice port ${view.port} is not open yet. Refresh in a moment.`, tone: 'quiet'});
+    }
+    const tcp = voiceTCPLine(view);
+    if (tcp) {
+        lines.push(tcp);
     }
 
     if (view.connected) {

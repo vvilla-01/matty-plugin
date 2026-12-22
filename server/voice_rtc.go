@@ -25,7 +25,8 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// Phones' voice, over WebRTC, on one UDP port.
+// Phones' voice, over WebRTC, on one UDP port, and with Also take voice over
+// TCP, on the TCP port of the same number too.
 //
 // A phone that joins voice opens one WebRTC connection to this server, audio
 // only: one section it sends its microphone on, a few it receives on (one
@@ -33,7 +34,9 @@ import (
 // server says who is talking and how the session stands. Every phone comes
 // in on the same UDP port, which the admin opens in the firewall; the
 // candidates this server gives a phone are the addresses the admin set (or
-// the Site URL's host) on that port, and nothing else.
+// the Site URL's host) on that port, and nothing else. With TCP on, it also
+// gives them as passive TCP candidates on the TCP port, for a phone on a
+// network that lets no UDP through (ICE-TCP, RFC 6544).
 //
 // Nothing is decoded here: the phone's Opus goes to its Mumble session
 // (voice_talk.go) as it came, and the voice server's comes back as RTP.
@@ -68,16 +71,28 @@ const (
 	// before it closes the port under them.
 	voiceTalkCloseWait = 2 * time.Second
 
-	// The data channel the phone opens.
+	// On the TCP port: how many packets a phone's connection holds unread,
+	// how much it holds unsent (some seconds of voice; past it packets are
+	// dropped rather than held), how long a connection has to send its first
+	// connection check, and how long one whose check names no phone's
+	// connection is kept.
+	voiceTCPReadPackets  = 64
+	voiceTCPWriteBuffer  = 64 << 10
+	voiceTCPFirstCheck   = 5 * time.Second
+	voiceTCPUnknownAlive = 10 * time.Second
+
+	// The data channel the phone opens, and the one message type it sends
+	// on it.
 	voiceDataChannelLabel = "voice"
+	voicePhoneBye         = "bye"
 
 	// How many receive-only sections an offer may have.
 	voiceMostReceiveSections = 8
 
-	// How many candidates any one section of an offer may carry: a phone has
-	// a few addresses, and this server checks every one it is given. A phone
-	// may repeat its candidates in every section, so the limit is a section's,
-	// and the limit on sections bounds the whole.
+	// How many candidates any one section of an offer may carry, of UDP and
+	// of TCP each: a phone has a few addresses, and this server checks every
+	// one it is given. A phone may repeat its candidates in every section, so
+	// the limit is a section's, and the limit on sections bounds the whole.
 	voiceMostCandidates = 16
 
 	// How long a data channel the phone should not have opened holds up
@@ -117,6 +132,18 @@ func voiceTalkPortText(port int, err error) string {
 	return fmt.Sprintf("The voice port %d (UDP) could not be opened: %s.", port, why)
 }
 
+// voiceTalkTCPPortText is the voice port's TCP side not opened, with the
+// system's reason.
+func voiceTalkTCPPortText(port int, err error) string {
+	why := "it is in use or not allowed"
+	var opError *net.OpError
+	if errors.As(err, &opError) && opError.Err != nil {
+		why = opError.Err.Error()
+	}
+
+	return fmt.Sprintf("The voice port %d (TCP) could not be opened: %s.", port, why)
+}
+
 // voiceTalkUnresolvedText is a host name for phones that leads nowhere.
 func voiceTalkUnresolvedText(name string) string {
 	return `The address for phones "` + name + `" leads to no IPv4 address.`
@@ -144,15 +171,15 @@ var voiceSilentLogs = &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultL
 // voiceOfferShape checks an offer as the contract has it: exactly one audio
 // section the phone sends on, with Opus; one to eight audio sections it only
 // receives on; one data channel section; nothing else; and at most
-// voiceMostCandidates candidates in any one section. It is how many
-// receive-only sections there are, or false.
+// voiceMostCandidates candidates in any one section, TCP ones counted apart
+// from the rest. It is how many receive-only sections there are, or false.
 func voiceOfferShape(offer string) (int, bool) {
 	var description sdp.SessionDescription
 	if description.UnmarshalString(offer) != nil {
 		return 0, false
 	}
 
-	if voiceCandidateCount(description.Attributes) > voiceMostCandidates {
+	if !voiceCandidatesAllowed(description.Attributes) {
 		return 0, false
 	}
 	send, receive, application := 0, 0, 0
@@ -160,7 +187,7 @@ func voiceOfferShape(offer string) (int, bool) {
 		if media.MediaName.Port.Value == 0 {
 			return 0, false
 		}
-		if voiceCandidateCount(media.Attributes) > voiceMostCandidates {
+		if !voiceCandidatesAllowed(media.Attributes) {
 			return 0, false
 		}
 
@@ -193,14 +220,93 @@ func voiceOfferShape(offer string) (int, bool) {
 
 // voiceCandidateCount is how many candidates a list of attributes carries.
 func voiceCandidateCount(attributes []sdp.Attribute) int {
-	count := 0
+	udp, tcp := voiceCandidateCounts(attributes)
+
+	return udp + tcp
+}
+
+// voiceCandidateCounts is how many candidates a list of attributes carries:
+// TCP ones, and the rest.
+func voiceCandidateCounts(attributes []sdp.Attribute) (other, tcp int) {
 	for _, attribute := range attributes {
-		if attribute.Key == "candidate" {
-			count++
+		if attribute.Key != "candidate" {
+			continue
+		}
+		if fields := strings.Fields(attribute.Value); len(fields) > 2 && strings.EqualFold(fields[2], "tcp") {
+			tcp++
+		} else {
+			other++
 		}
 	}
 
-	return count
+	return other, tcp
+}
+
+// voiceCandidatesAllowed is whether a list of attributes carries no more than
+// voiceMostCandidates candidates of TCP, and of the rest.
+func voiceCandidatesAllowed(attributes []sdp.Attribute) bool {
+	other, tcp := voiceCandidateCounts(attributes)
+
+	return other <= voiceMostCandidates && tcp <= voiceMostCandidates
+}
+
+// voiceWithoutPassiveTCP is an offer without its passive TCP candidates: a
+// phone's passive candidate asks this server to connect out to it, and this
+// server never opens a TCP connection; it only takes the phone's. Each line
+// is read without the carriage returns at its start, which pion's parser
+// skips, and without the carriage returns and newline at its end.
+func voiceWithoutPassiveTCP(offer string) string {
+	lines := strings.SplitAfter(offer, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if !voicePassiveTCPCandidate(strings.TrimLeft(strings.TrimRight(line, "\r\n"), "\r")) {
+			kept = append(kept, line)
+		}
+	}
+
+	return strings.Join(kept, "")
+}
+
+// voiceOfferHasPassiveTCP is whether pion's parser still finds a passive TCP
+// candidate in an offer, in the session or in any media section. An offer
+// the parser cannot read has none here; pion refuses it itself.
+func voiceOfferHasPassiveTCP(offer string) bool {
+	var description sdp.SessionDescription
+	if description.UnmarshalString(offer) != nil {
+		return false
+	}
+	sections := [][]sdp.Attribute{description.Attributes}
+	for _, media := range description.MediaDescriptions {
+		sections = append(sections, media.Attributes)
+	}
+	for _, attributes := range sections {
+		for _, attribute := range attributes {
+			if attribute.IsICECandidate() && voicePassiveTCPValue(attribute.Value) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// voicePassiveTCPCandidate is whether an offer's line is a TCP candidate of
+// the passive type, as pion reads it. A line pion cannot read is not one.
+func voicePassiveTCPCandidate(line string) bool {
+	value, found := strings.CutPrefix(line, "a=candidate:")
+
+	return found && voicePassiveTCPValue(value)
+}
+
+// voicePassiveTCPValue is whether a candidate attribute's value is a TCP
+// candidate of the passive type, as pion reads it.
+func voicePassiveTCPValue(value string) bool {
+	candidate, err := ice.UnmarshalCandidate(value)
+	if err != nil {
+		return false
+	}
+
+	return candidate.NetworkType().IsTCP() && candidate.TCPType() == ice.TCPTypePassive
 }
 
 // voiceRemoteAllowed is whether this server sends its connection checks to
@@ -323,7 +429,8 @@ func resolveVoiceAddress(ctx context.Context, line string, lookup voiceLookup) (
 
 // ---------------------------------------------------------------- the listener
 
-// voiceListener is the one UDP port and what answers phones on it.
+// voiceListener is the one UDP port, and the TCP port of the same number
+// while voice over TCP is on, and what answers phones on them.
 type voiceListener struct {
 	safely func(where string, f func()) bool
 
@@ -333,6 +440,14 @@ type voiceListener struct {
 	port int
 	conn *net.UDPConn
 	mux  ice.UDPMux
+
+	// Voice over TCP: whether it is wanted, the port and pion's mux on it
+	// while it is open, why it is not, and the mux the API was built with.
+	tcpWanted  bool
+	tcpPort    int
+	tcpMux     ice.TCPMux
+	tcpProblem string
+	apiTCP     ice.TCPMux
 
 	// This start's DTLS certificate, made once and kept while the plugin
 	// runs, and the API built on the mux for the addresses below.
@@ -353,13 +468,19 @@ func newVoiceListener(safely func(string, func()) bool) *voiceListener {
 	return &voiceListener{safely: safely, peers: map[*voicePhonePeer]struct{}{}}
 }
 
-// voiceListenerState is the listener as the card and the voice word see it.
+// voiceListenerState is the listener as the card and the voice word see it:
+// with voice over TCP wanted, whether new phones are given the TCP port, or
+// why not.
 type voiceListenerState struct {
 	up        bool
 	port      int
 	addresses []string
 	problem   string
 	cluster   bool
+
+	tcpWanted  bool
+	tcpUp      bool
+	tcpProblem string
 }
 
 func (l *voiceListener) state() voiceListenerState {
@@ -367,11 +488,14 @@ func (l *voiceListener) state() voiceListenerState {
 	defer l.lock.Unlock()
 
 	state := voiceListenerState{
-		up:        l.api != nil,
-		port:      l.port,
-		addresses: slices.Clone(l.addresses),
-		problem:   l.problem,
-		cluster:   l.cluster,
+		up:         l.api != nil,
+		port:       l.port,
+		addresses:  slices.Clone(l.addresses),
+		problem:    l.problem,
+		cluster:    l.cluster,
+		tcpWanted:  l.tcpWanted,
+		tcpUp:      l.api != nil && l.tcpMux != nil && l.apiTCP == l.tcpMux,
+		tcpProblem: l.tcpProblem,
 	}
 	if l.conn != nil {
 		if address, ok := l.conn.LocalAddr().(*net.UDPAddr); ok {
@@ -420,14 +544,69 @@ func (l *voiceListener) open(port int) error {
 	l.port = port
 	l.conn = conn
 	l.mux = webrtc.NewICEUDPMux(voiceSilentLogs.NewLogger("voice-udp"), conn)
-	l.api = nil
+	l.api, l.apiTCP = nil, nil
 	l.addresses = nil
 
 	return nil
 }
 
-// serve builds the API for new phones on the open socket, giving them these
-// addresses. Phones already connected keep theirs.
+// openTCP makes sure the TCP port of this number is open, for voice over
+// TCP: kept when it already is, else opened on every interface, IPv4 only,
+// with pion's ICE-TCP mux over it. One that cannot be opened is kept as a
+// problem for the card; UDP goes on without it.
+func (l *voiceListener) openTCP(port int) {
+	l.lock.Lock()
+	l.tcpWanted = true
+	if l.tcpMux != nil && l.tcpPort == port {
+		l.lock.Unlock()
+		return
+	}
+	l.lock.Unlock()
+
+	l.closeTCP(true)
+
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{Port: port})
+
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if err != nil {
+		l.tcpProblem = voiceTalkTCPPortText(port, err)
+		return
+	}
+
+	l.tcpPort, l.tcpProblem = port, ""
+	l.tcpMux = voiceTCPMux{ice.NewTCPMuxDefault(ice.TCPMuxParams{
+		Listener:                     voiceOneAddressListener{listener},
+		Logger:                       voiceSilentLogs.NewLogger("voice-tcp"),
+		ReadBufferSize:               voiceTCPReadPackets,
+		WriteBufferSize:              voiceTCPWriteBuffer,
+		FirstStunBindTimeout:         voiceTCPFirstCheck,
+		AliveDurationForConnFromStun: voiceTCPUnknownAlive,
+	})}
+}
+
+// closeTCP closes the TCP port, if it is open; with wanted false, voice over
+// TCP is no longer wanted either. New phones are given UDP alone once the API
+// is built again (serve); a phone connected over TCP loses its connection and
+// joins again.
+func (l *voiceListener) closeTCP(wanted bool) {
+	l.lock.Lock()
+	mux := l.tcpMux
+	l.tcpMux, l.tcpPort = nil, 0
+	if !wanted {
+		l.tcpWanted, l.tcpProblem = false, ""
+	}
+	l.lock.Unlock()
+
+	if mux != nil {
+		_ = mux.Close()
+	}
+}
+
+// serve builds the API for new phones on the open socket, and the TCP port
+// while it is open, giving them these addresses. Phones already connected
+// keep theirs.
 func (l *voiceListener) serve(addresses []string) error {
 	l.lock.Lock()
 	defer l.lock.Unlock()
@@ -435,17 +614,17 @@ func (l *voiceListener) serve(addresses []string) error {
 	if l.mux == nil {
 		return errors.New("the voice port is not open")
 	}
-	if l.api != nil && slices.Equal(l.addresses, addresses) {
+	if l.api != nil && slices.Equal(l.addresses, addresses) && l.apiTCP == l.tcpMux {
 		l.problem = ""
 		return nil
 	}
 
-	api, err := newVoiceAPI(l.mux, addresses)
+	api, err := newVoiceAPI(l.mux, l.tcpMux, addresses)
 	if err != nil {
 		return err
 	}
 
-	l.api, l.addresses, l.problem = api, slices.Clone(addresses), ""
+	l.api, l.apiTCP, l.addresses, l.problem = api, l.tcpMux, slices.Clone(addresses), ""
 
 	return nil
 }
@@ -454,6 +633,7 @@ func (l *voiceListener) serve(addresses []string) error {
 // on it sent into its wait.
 func (l *voiceListener) down(problem string, cluster bool) {
 	l.closeSocket(true)
+	l.closeTCP(false)
 
 	l.lock.Lock()
 	l.problem, l.cluster = problem, cluster
@@ -469,6 +649,7 @@ func (l *voiceListener) shut() {
 	}
 
 	l.closeSocket(true)
+	l.closeTCP(false)
 
 	l.lock.Lock()
 	l.problem, l.cluster = "", false
@@ -480,7 +661,7 @@ func (l *voiceListener) shut() {
 func (l *voiceListener) closeSocket(gone bool) {
 	l.lock.Lock()
 	conn, mux := l.conn, l.mux
-	l.conn, l.mux, l.api, l.addresses = nil, nil, nil, nil
+	l.conn, l.mux, l.api, l.apiTCP, l.addresses = nil, nil, nil, nil, nil
 	peers := make([]*voicePhonePeer, 0, len(l.peers))
 	for peer := range l.peers {
 		peers = append(peers, peer)
@@ -522,10 +703,11 @@ func (l *voiceListener) forget(peer *voicePhonePeer) {
 }
 
 // newVoiceAPI is pion as voice uses it: Opus alone, the audio level header
-// extension, RTCP reports, on the one port, IPv4 only, no mDNS, loopback
+// extension, RTCP reports, on the one port (UDP, and TCP when tcp is given,
+// taking connections and never opening one), IPv4 only, no mDNS, loopback
 // included, every candidate given as the admin's addresses, and none of the
 // phone's taken that this server should not send to.
-func newVoiceAPI(mux ice.UDPMux, addresses []string) (*webrtc.API, error) {
+func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string) (*webrtc.API, error) {
 	media := &webrtc.MediaEngine{}
 	if err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: voiceOpusCapability, PayloadType: voiceOpusPayloadType}, webrtc.RTPCodecTypeAudio); err != nil {
 		return nil, err
@@ -541,7 +723,13 @@ func newVoiceAPI(mux ice.UDPMux, addresses []string) (*webrtc.API, error) {
 
 	settings := webrtc.SettingEngine{LoggerFactory: voiceSilentLogs}
 	settings.SetICEUDPMux(mux)
-	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	networks := []webrtc.NetworkType{webrtc.NetworkTypeUDP4}
+	if tcp != nil {
+		settings.SetICETCPMux(tcp)
+		settings.DisableActiveTCP(true)
+		networks = append(networks, webrtc.NetworkTypeTCP4)
+	}
+	settings.SetNetworkTypes(networks)
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetRemoteIPFilter(voiceRemoteAllowed)
@@ -554,6 +742,54 @@ func newVoiceAPI(mux ice.UDPMux, addresses []string) (*webrtc.API, error) {
 	}
 
 	return webrtc.NewAPI(webrtc.WithMediaEngine(media), webrtc.WithInterceptorRegistry(registry), webrtc.WithSettingEngine(settings)), nil
+}
+
+// voiceTCPMux is pion's ICE-TCP mux with every phone's connection kept under
+// one local address, whichever of this server's addresses it came in on.
+// pion keys a connection by its ufrag and the local address it came in on,
+// and gives one candidate for each local address; every local address here
+// becomes the same candidates (the admin's addresses), so all but the first
+// are dropped as repeats, with their connections, and a phone that comes in
+// on another of them (behind a router, on the LAN address) would find none.
+// Kept under one, every local address shares one connection, and a phone
+// finds it whichever address it came in on.
+type voiceTCPMux struct {
+	ice.TCPMux
+}
+
+// voiceTCPLocal is the one local address voiceTCPMux keys connections under.
+var voiceTCPLocal = net.IPv4zero
+
+func (m voiceTCPMux) GetConnByUfrag(ufrag string, isIPv6 bool, _ net.IP) (net.PacketConn, error) {
+	return m.TCPMux.GetConnByUfrag(ufrag, isIPv6, voiceTCPLocal)
+}
+
+// voiceOneAddressListener hands pion's ICE-TCP mux each connection as come in
+// on voiceTCPLocal, the port kept.
+type voiceOneAddressListener struct {
+	net.Listener
+}
+
+func (l voiceOneAddressListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+
+	return voiceOneAddressConn{conn}, nil
+}
+
+type voiceOneAddressConn struct {
+	net.Conn
+}
+
+func (c voiceOneAddressConn) LocalAddr() net.Addr {
+	address, ok := c.Conn.LocalAddr().(*net.TCPAddr)
+	if !ok {
+		return c.Conn.LocalAddr()
+	}
+
+	return &net.TCPAddr{IP: voiceTCPLocal, Port: address.Port}
 }
 
 // answer makes a phone's connection for a session from its offer, already
@@ -582,6 +818,12 @@ func (l *voiceListener) answer(ctx context.Context, offer string, receive int, s
 		return nil, "", refusal
 	}
 
+	// A passive TCP candidate still there after its lines are left out, where
+	// pion's parser reads a line differently, refuses the offer.
+	offer = voiceWithoutPassiveTCP(offer)
+	if voiceOfferHasPassiveTCP(offer) {
+		return fail(&voiceRefusal{Status: http.StatusBadRequest, Code: codeBadRequest, Sentence: voiceBadOfferText})
+	}
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return fail(&voiceRefusal{Status: http.StatusBadRequest, Code: codeBadRequest, Sentence: voiceBadOfferText})
 	}
@@ -670,6 +912,7 @@ type voicePhonePeer struct {
 	channels     int
 	open         bool
 	gone         bool
+	reached      bool
 	disconnected *time.Timer
 
 	closeOnce sync.Once
@@ -709,10 +952,23 @@ func (p *voicePhonePeer) wire() {
 					go p.safely("greeting a phone", func() { p.session.greet(p) })
 				})
 			})
-			// A phone closes the channel only by closing the connection
-			// (it sends nothing on it), so a channel that closes is the
-			// phone gone, at once rather than once its connection times
-			// out.
+			// The one message a phone sends: "bye", as it leaves. pion
+			// hands a channel's messages over in order, and its closing
+			// after them, so a bye is taken before the channel closes.
+			channel.OnMessage(func(message webrtc.DataChannelMessage) {
+				p.safely("a phone's message", func() {
+					p.lock.Lock()
+					current := p.channel == channel
+					p.lock.Unlock()
+
+					if current && voicePhoneSaidBye(message) {
+						p.session.bye(p)
+					}
+				})
+			})
+			// A phone closes the channel only by closing the connection,
+			// so a channel that closes is the phone gone, at once rather
+			// than once its connection times out.
 			channel.OnClose(func() {
 				p.safely("a phone's data channel closing", func() {
 					p.lock.Lock()
@@ -747,7 +1003,15 @@ func (p *voicePhonePeer) wire() {
 					p.disconnected.Stop()
 					p.disconnected = nil
 				}
+				first := state != webrtc.ICEConnectionStateChecking && !p.reached
+				if first {
+					p.reached = true
+				}
 				p.lock.Unlock()
+
+				if first {
+					go p.safely("a phone's voice connection up", func() { p.session.peerConnected(p) })
+				}
 			case webrtc.ICEConnectionStateFailed, webrtc.ICEConnectionStateClosed:
 				p.goneNow()
 			}
@@ -842,6 +1106,32 @@ func (p *voicePhonePeer) goneNow() {
 }
 
 func (p *voicePhonePeer) slots() int { return len(p.tracks) }
+
+// connected is whether the connection has come up at any time.
+func (p *voicePhonePeer) connected() bool {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+
+	return p.reached
+}
+
+// voicePhoneByeMost is the longest message read as a bye; anything longer,
+// or anything else, is not one, and nothing else a phone sends does anything.
+const voicePhoneByeMost = 256
+
+// voicePhoneSaidBye is whether a data channel message is the phone's
+// {"type":"bye"}.
+func voicePhoneSaidBye(message webrtc.DataChannelMessage) bool {
+	if !message.IsString || len(message.Data) > voicePhoneByeMost {
+		return false
+	}
+
+	var said struct {
+		Type string `json:"type"`
+	}
+
+	return json.Unmarshal(message.Data, &said) == nil && said.Type == voicePhoneBye
+}
 
 func (p *voicePhonePeer) isGone() bool {
 	p.lock.Lock()

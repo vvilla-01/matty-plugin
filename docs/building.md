@@ -31,7 +31,7 @@ and an unsigned bundle installs and runs exactly as a signed one does.
 ```bash
 make check                # both halves below
 make check-server         # go vet, go test -race (the server, the stand-ins and the release checker), gofmt, and that plugin.json and the server agree on the version
-make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs and build/check-banner.mjs
+make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs, build/check-banner.mjs and build/check-looks.mjs
 make e2e                  # the real-time WebRTC tests that make check leaves out
 make e2e E2EFLAGS=-race   # the same under the race detector
 ```
@@ -132,13 +132,13 @@ identity, and the SHA-256 of the two certificates.
 as a command, so a bundle, or an unpacked plugin folder, can be checked before it is installed:
 
 ```bash
-go run ./build/checkrelease dist/ceo.villa.matty-4.7.0-linux-amd64.tar.gz
+go run ./build/checkrelease dist/ceo.villa.matty-4.8.0-linux-amd64.tar.gz
 ```
 
 It checks both signatures before it reads anything in the manifest, then the product, the kind, the
 version and the platforms, then every listed file's size and SHA-256, and that what Mattermost loads
 (`plugin.json`, the executables and the web panel's bundle) is listed. It prints
-`signed: ceo.villa.matty 4.7.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
+`signed: ceo.villa.matty 4.8.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
 `altered:` and why; then the manifest's SHA-256, the two certificates it checked against, and any
 files in the folder that nobody signed. It exits 0 for a signed release, 1 for anything else and 2
 when it was not asked properly. `-rsa-cert` and `-mldsa-cert` check against other certificates,
@@ -558,6 +558,14 @@ The rest of this section is the part about people's Steam and Hytale accounts, n
 | `PUT /me/banner/crop` | regular members (not guests, not bots), 30 in 10 minutes, from 3.8.0 | `{"crop": [x, y, w, h]}` or `{"crop": null}`, with an optional `"v"`: the picture the part was chosen for (`contract/README.md`, "Profile banners") | `{"v", "type", "crop"?}`, the banner one has now with its new crop | `bad_crop`, `not_found`, `conflict` (the `v` is not the banner now; nothing changed), `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/banner` | anybody signed in | — | `{"ok": true}`, also when there was none | `store` |
 | `DELETE /admin/banner?user=` | system admins | — | `{"ok": true}`, also when there was none | `forbidden`, `bad_request`, `store` |
+| `GET /looks` | anybody signed in, from 4.8.0 | — | `{"version", "people": {"<user id>": {"name"?, "nameOnDark"?, "nameOnLight"?, "background"?, "accent"?, "accentOnDark"?, "accentOnLight"?, "text"?, "picture"?: {"v", "type", "crop"?}}}}` (`contract/README.md`, "Profile looks"); `304` to a client that sends back the `ETag` of the answer it holds | `conflict` (looks are off), `store` |
+| `PUT /me/look` | regular members (not guests, not bots), 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null` | the look as one `people` entry | `bad_look`, `bad_request`, `conflict`, `forbidden`, `rate_limited`, `store` |
+| `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or looks are off | `store` |
+| `POST /me/look/picture` | regular members, 6 in 10 minutes, from 4.8.0 | the picture, `Content-Type: image/jpeg` or `image/gif`; `?crop=x,y,w,h` for a GIF | `201 {"v", "type", "crop"?}` | `bad_look`, `bad_image`, `too_large`, `bad_crop`, `conflict` (pictures are off), `forbidden`, `rate_limited`, `store` |
+| `PUT /me/look/picture/crop` | regular members, 30 in 10 minutes, from 4.8.0 | as `PUT /me/banner/crop` | `{"v", "type", "crop"?}` | `bad_crop`, `not_found`, `conflict`, `forbidden`, `rate_limited`, `store` |
+| `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or pictures are off | `store` |
+| `GET /look/picture?user=&v=` | anybody signed in, loaded as a picture, from 4.8.0 | — | the picture's bytes, as they were sent | `conflict` (pictures are off), `not_found` |
+| `DELETE /admin/look?user=` | system admins, whatever the settings, from 4.8.0 | — | `{"ok": true}`: the colours and the picture taken away, also when there were none | `forbidden`, `bad_request`, `store` |
 | `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, and from 3.6.0 what each person is doing (`activity`), in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
 | `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}` | `{"url", "finishAt", "expiresIn": 600}` | `locked`, `watch_only`, `interactive_only`, `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
 | `POST /steam/app-finish`, `POST /hytale/app-finish` | linked | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's>}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `busy`, `scope`, `no_profile`, `off`, `blocked`, `full`, `store` |

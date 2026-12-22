@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
@@ -42,7 +43,8 @@ type testVoicePhone struct {
 	connected     chan struct{}
 	connectedOnce sync.Once
 
-	// Closed once its data channel "voice" has closed.
+	// Its data channel "voice", and closed once that has closed.
+	channel       *webrtc.DataChannel
 	channelClosed chan struct{}
 
 	lock      sync.Mutex
@@ -56,6 +58,14 @@ type testVoicePhone struct {
 func newTestVoicePhone(t *testing.T, receive int) *testVoicePhone {
 	t.Helper()
 
+	return newTestVoicePhoneOver(t, receive, webrtc.NetworkTypeUDP4)
+}
+
+// newTestVoicePhoneOver is a phone that connects over the networks given
+// alone: TCP only, say, as on a network that lets no UDP through.
+func newTestVoicePhoneOver(t *testing.T, receive int, networks ...webrtc.NetworkType) *testVoicePhone {
+	t.Helper()
+
 	media := &webrtc.MediaEngine{}
 	require.NoError(t, media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: voiceOpusCapability, PayloadType: voiceOpusPayloadType}, webrtc.RTPCodecTypeAudio))
 	require.NoError(t, media.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: sdp.AudioLevelURI}, webrtc.RTPCodecTypeAudio))
@@ -63,7 +73,7 @@ func newTestVoicePhone(t *testing.T, receive int) *testVoicePhone {
 	require.NoError(t, webrtc.ConfigureRTCPReports(registry))
 
 	settings := webrtc.SettingEngine{LoggerFactory: voiceSilentLogs}
-	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	settings.SetNetworkTypes(networks)
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetIPFilter(func(ip net.IP) bool { return ip.IsLoopback() })
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(media), webrtc.WithInterceptorRegistry(registry), webrtc.WithSettingEngine(settings))
@@ -88,6 +98,7 @@ func newTestVoicePhone(t *testing.T, receive int) *testVoicePhone {
 
 	channel, err := pc.CreateDataChannel(voiceDataChannelLabel, nil)
 	require.NoError(t, err)
+	phone.channel = channel
 	channel.OnClose(func() { close(phone.channelClosed) })
 	channel.OnMessage(func(message webrtc.DataChannelMessage) {
 		var decoded map[string]json.RawMessage
@@ -995,6 +1006,7 @@ func TestVoiceTalkSettingsAreTidied(t *testing.T) {
 		"port":    func(c *configuration) { c.VoiceTalkPort = 9000 },
 		"address": func(c *configuration) { c.VoiceTalkAddress = "203.0.113.9" },
 		"budget":  func(c *configuration) { c.VoiceTalkNoBudget = true },
+		"tcp":     func(c *configuration) { c.VoiceTalkTCP = true },
 	} {
 		other := base.Clone()
 		edit(other)
@@ -1242,4 +1254,61 @@ func TestLeavingVoicePassesTheAppCheck(t *testing.T) {
 	left := a.call(http.MethodPost, "/api/v1/voice/leave", sceneLinked, davesPhone, mattyAgent, nil)
 	require.Equal(t, http.StatusOK, left.Code, left.Body.String())
 	assert.JSONEq(t, `{"left":false}`, left.Body.String())
+}
+
+// A phone's passive TCP candidates are left out of its offer exactly as pion
+// reads them: by pion's own parser, where the last tcptype counts, the key
+// is lower case and carriage returns at the start of a line are skipped. A
+// line pion cannot read stays, for pion to treat as it does.
+func TestVoicePassiveTCPCandidateReadsAsPionDoes(t *testing.T) {
+	host := "1518280447 127.0.0.1 5432 typ host"
+	head := "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n"
+	cases := []struct {
+		name    string
+		lead    string
+		line    string
+		passive bool
+		parses  bool
+	}{
+		{"passive", "", "a=candidate:1 1 tcp " + host + " tcptype passive", true, true},
+		{"after a carriage return", "\r", "a=candidate:1 1 tcp " + host + " tcptype passive", true, true},
+		{"after two carriage returns", "\r\r", "a=candidate:1 1 tcp " + host + " tcptype passive", true, true},
+		{"the last tcptype counts", "", "a=candidate:1 1 tcp " + host + " tcptype active tcptype passive", true, true},
+		{"a key before the tcptype", "", "a=candidate:1 1 tcp " + host + " foo tcptype tcptype passive", true, true},
+		{"upper case", "", "a=candidate:1 1 TCP " + host + " tcptype PASSIVE", true, true},
+		{"an empty foundation", "", "a=candidate: 1 tcp " + host + " tcptype passive", true, true},
+		{"an upper case key", "", "a=candidate:1 1 tcp " + host + " TCPTYPE passive", false, true},
+		{"active", "", "a=candidate:1 1 tcp " + host + " tcptype active", false, true},
+		{"so", "", "a=candidate:1 1 tcp " + host + " tcptype so", false, true},
+		{"udp", "", "a=candidate:1 1 udp 2130706431 127.0.0.1 5432 typ host", false, true},
+		{"udp naming passive", "", "a=candidate:1 1 udp 2130706431 127.0.0.1 5432 typ host tcptype passive", false, true},
+		{"no candidate", "", "a=mid:0", false, false},
+		{"unreadable", "", "a=candidate:1 1 tcp 1518280447 127.0.0.1 port typ host tcptype passive", false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.passive, voicePassiveTCPCandidate(c.line))
+			offer := head + c.lead + c.line + "\r\na=end-of-candidates\r\n"
+			assert.Equal(t, c.passive, voiceOfferHasPassiveTCP(offer), "pion's parser reads the whole offer the same")
+			if c.passive {
+				assert.Equal(t, head+"a=end-of-candidates\r\n", voiceWithoutPassiveTCP(offer))
+			} else {
+				assert.Equal(t, offer, voiceWithoutPassiveTCP(offer))
+			}
+			assert.False(t, voiceOfferHasPassiveTCP(voiceWithoutPassiveTCP(offer)))
+
+			value, isCandidate := strings.CutPrefix(c.line, "a=candidate:")
+			if !isCandidate {
+				require.False(t, c.parses)
+				return
+			}
+			candidate, err := ice.UnmarshalCandidate(value)
+			if !c.parses {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, c.passive, candidate.NetworkType().IsTCP() && candidate.TCPType() == ice.TCPTypePassive, "pion reads it the same")
+		})
+	}
 }

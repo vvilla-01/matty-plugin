@@ -191,8 +191,9 @@ const WIDTHS: Array<{label: string; px: number; note: string}> = [
     {label: 'Default', px: 400, note: 'what almost everybody sees, and the widest below a 1201 px window'},
     {label: '464', px: 464, note: 'Mattermost’s widest in a 1201–1680 px window: the narrowest where Twitch’s player plays in the panel'},
     {label: 'Wide', px: 560, note: 'dragged out'},
-    {label: '776', px: 776, note: 'Mattermost’s widest from a 1681 px window: two tiles a row'},
+    {label: '776', px: 776, note: 'Mattermost’s widest from a 1681 px window: two Broadcast Box tiles a row where the panel is short; with a Twitch one, one above the other'},
     {label: 'Popped out', px: 900, note: 'its own window'},
+    {label: '1140', px: 1140, note: 'the widest the panel is widened to (rhsWidth.ts): a Broadcast Box player and a Twitch one side by side where the panel is short, one above the other where it is tall'},
 ];
 
 function useWorld() {

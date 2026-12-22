@@ -28,6 +28,13 @@ func (p *Plugin) serveStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Pictures uploaded for announcements' cards (announce_api.go).
+	if id, ok := strings.CutPrefix(name, "static/announce/"); ok {
+		p.serveAnnounceImage(w, r, id)
+
+		return
+	}
+
 	// embed.FS has no notion of "..", but reject traversal attempts anyway so
 	// the intent of this handler is unambiguous.
 	if strings.Contains(name, "..") {

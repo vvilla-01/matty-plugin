@@ -7,23 +7,30 @@
 #                      and the plugin's against them, too, and the release
 #                      checker's), gofmt, and that plugin.json and the server
 #                      agree on the version
-#   make check-webapp  the React rule, TypeScript, the stylesheet and its
-#                      build-time squeeze (build/check-squeeze.mjs), the
-#                      side-panel rules (build/check-away.mjs), Twitch's
-#                      pure rules (build/check-twitch.mjs), the awards and
-#                      the plan card (build/check-awards.mjs), the
-#                      soundboard (build/check-sounds.mjs), @names in
-#                      titles (build/check-mentions.mjs), the clip
-#                      player (build/check-player.mjs), the panel's
-#                      reads of the server (build/check-reads.mjs), the
-#                      In voice row (build/check-voice.mjs), the
-#                      Updates card (build/check-update.mjs), the
-#                      Minimum Matty version editor and the App check
-#                      card's lines (build/check-appcheck.mjs), the clips'
-#                      thumbs up (build/check-thumbs.mjs), the birthday
-#                      list's card (build/check-birthdays.mjs), the
-#                      profile banner (build/check-banner.mjs) and the
-#                      kept clips (build/check-top.mjs)
+#   make check-webapp  the React rule (build/check-react.py), TypeScript, the
+#                      stylesheet (build/check-styles.py), its build-time
+#                      squeeze (build/check-squeeze.mjs), the side-panel rules
+#                      (build/check-away.mjs), Twitch's pure rules and the
+#                      players' grid (build/check-twitch.mjs), Steam and
+#                      Hytale's rows (build/check-accounts.mjs), the awards
+#                      and the plan card (build/check-awards.mjs), the
+#                      soundboard (build/check-sounds.mjs), @names in titles
+#                      (build/check-mentions.mjs), the clip player
+#                      (build/check-player.mjs), the panel's reads of the
+#                      server (build/check-reads.mjs), the In voice row
+#                      (build/check-voice.mjs), the Updates card
+#                      (build/check-update.mjs), the Minimum Matty version
+#                      editor and the App check card's lines
+#                      (build/check-appcheck.mjs), the clips' thumbs up
+#                      (build/check-thumbs.mjs), the birthday list's card
+#                      (build/check-birthdays.mjs), the profile banner
+#                      (build/check-banner.mjs), the kept clips
+#                      (build/check-top.mjs), members and the WHIP address
+#                      (build/check-people.mjs), the announcements
+#                      (build/check-announce.mjs), the History cleanup card
+#                      (build/check-history.mjs), levels
+#                      (build/check-levels.mjs) and profile looks
+#                      (build/check-looks.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
 #                      make e2e E2EFLAGS=-race runs them under the race detector
 #   make fakebb        build build/fakebb/fakebb, a stand-in for Broadcast Box
@@ -166,6 +173,11 @@ check-webapp:
 	node build/check-birthdays.mjs
 	node build/check-banner.mjs
 	node build/check-top.mjs
+	node build/check-people.mjs
+	node build/check-announce.mjs
+	node build/check-history.mjs
+	node build/check-levels.mjs
+	node build/check-looks.mjs
 
 # Real WebRTC in real time, which under the race detector is flaky rather than
 # wrong, so it is not part of check. Each such test skips itself unless

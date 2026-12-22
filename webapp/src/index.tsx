@@ -7,6 +7,8 @@ import {nameNow, onNameChange, useName} from './name';
 import {injectCodeStyles, injectStyles, removeStyles} from './styles';
 import {refreshSnapshot, setPushedSnapshot} from './store';
 import {installBoards} from './boards';
+import {installLevels} from './levels';
+import {installLooks} from './looks';
 import {followSignIn, refreshIdentity, setIdentity} from './identity';
 import {installReconciler, resetWatching, setSidebarOpener} from './watching';
 import {installSessions, stopAllSessions} from './sessions';
@@ -166,6 +168,8 @@ export default class Plugin {
     private uninstallAccess: (() => void) | null = null;
     private uninstallTwitch: (() => void) | null = null;
     private uninstallBoards: (() => void) | null = null;
+    private uninstallLevels: (() => void) | null = null;
+    private uninstallLooks: (() => void) | null = null;
     private unfollowAccounts: (() => void) | null = null;
     private unfollowName: (() => void) | null = null;
 
@@ -188,6 +192,14 @@ export default class Plugin {
         // read once the first snapshot says there are any, and again when it
         // says they have changed (boards.ts).
         this.uninstallBoards = installBoards();
+
+        // Everybody's level, while levels are on: read when the snapshot's
+        // word for them moves (levels.ts).
+        this.uninstallLevels = installLevels();
+
+        // People's name colours, read while the snapshot says looks are on
+        // and again when it says they have changed (looks.ts).
+        this.uninstallLooks = installLooks();
 
         // Everybody's Steam status and Hytale names, read as soon as "me"
         // says the reader may watch, and emptied as soon as it says not
@@ -487,6 +499,10 @@ export default class Plugin {
         this.uninstallTwitch = null;
         this.uninstallBoards?.();
         this.uninstallBoards = null;
+        this.uninstallLevels?.();
+        this.uninstallLevels = null;
+        this.uninstallLooks?.();
+        this.uninstallLooks = null;
         this.unfollowAccounts?.();
         this.unfollowAccounts = null;
         this.unfollowName?.();

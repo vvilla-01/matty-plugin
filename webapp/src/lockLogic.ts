@@ -233,14 +233,30 @@ export const RELINK_EMPTY = 'Paste a bearer token to relink.';
 export const TOKEN_CHECKING = 'Checking your token…';
 export const UNLOCKED_WORDS = 'Unlocked.';
 export const LET_IN_WORDS = 'An admin let you in to watch.';
+export const LET_IN_MEMBER_WORDS = 'An admin let you in as a member.';
+
+// What a screen reader hears when an admin lets the reader in: the member
+// words for a member let in by Let everybody in, the watch-only words for
+// somebody let in by name.
+export function letInWords(member: boolean): string {
+    return member ? LET_IN_MEMBER_WORDS : LET_IN_WORDS;
+}
 
 // Said, from PanelGate's own live region, when the panel changes under the
-// reader without their asking — a screen reader would otherwise hear only
+// reader without their asking. A screen reader would otherwise hear only
 // that it arrived in the panel again, or, with focus in the message box,
 // nothing at all: the panel locking (with the lock's line, which says why),
 // a let-in panel becoming a linked one, and the other way round.
 export const LINKED_WORDS = 'Linked.';
 export const WATCH_ONLY_WORDS = 'Unlinked. You can still watch.';
+export const STILL_MEMBER_WORDS = 'Unlinked. You are still a member.';
+
+// What a screen reader hears when a linked panel becomes a let-in one: the
+// member words for a member let in by Let everybody in, the watch-only words
+// for somebody let in by name.
+export function unlinkedWords(member: boolean): string {
+    return member ? STILL_MEMBER_WORDS : WATCH_ONLY_WORDS;
+}
 
 export function lockedWords(line: string, name: string): string {
     return line === '' ? `${name} is locked.` : `${name} is locked. ${line}`;

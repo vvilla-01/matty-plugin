@@ -864,6 +864,11 @@ func TestSettingsNotIncludedNamesEveryStore(t *testing.T) {
 		kvPushUserPrefix:  "Which phones get push notifications, and the push key",
 		kvPushPeople:      "Which phones get push notifications, and the push key",
 		kvPushKey:         "Which phones get push notifications, and the push key",
+		kvHistoryConfirm:  "History cleanup's count, its confirmation and its run log",
+		kvHistoryCount:    "History cleanup's count, its confirmation and its run log",
+		kvHistoryRuns:     "History cleanup's count, its confirmation and its run log",
+		kvLevels:          "Everybody's XP from levels",
+		kvLooks:           "Name colours and pictures behind names",
 	}
 
 	for key, phrase := range named {

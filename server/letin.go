@@ -647,8 +647,10 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 		p.API.LogInfo("A system admin unlinked somebody's stream", "user_id", adminID, "unlinked_user_id", user.Id)
 	}
 
-	// Whether they can still watch, so the card does not promise a lock.
+	// Whether they can still watch, so the card does not promise a lock: on
+	// the let-in list, or a member while Let everybody in is on.
 	letIn, letInErr := p.letInHas(user.Id)
+	member := p.memberNow(user.Id)
 
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "wasLinked": key != "", "letIn": letInErr == nil && letIn})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "wasLinked": key != "", "letIn": (letInErr == nil && letIn) || member, "member": member})
 }

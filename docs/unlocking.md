@@ -39,6 +39,10 @@ whatever a browser does.
 | Badges, medals, the profile popover, shared clip cards | Shown; Watch opens the lock | As before | As before |
 | System Console, for system admins | Yes | Yes | Yes |
 
+With [Let everybody in](#let-everybody-in) on, everybody who is not a guest or a bot is a member,
+between Let in and Linked: what the Let in column says, and also upvoting clips, joining plans,
+choosing their own awards and being counted on Top Snoopers.
+
 A system admin who can open the panel, linked or let in, can still cancel anybody's plan from Up
 next. Being matched to a stream only by username (*Match stream keys to usernames*), or (from
 3.1.0) a Twitch account or (from 3.4.0) a Steam or Hytale account connected, never unlocks anything.
@@ -93,8 +97,9 @@ from one browser is what the fail2ban jail in front of Mattermost looks for.
 
 **Unlocking** looks like this: the padlocks swing open, the glass over the emblem clears on a server
 that has one, the lock fades, and the panel boots with its usual scan line. With less motion asked for, the panel replaces the
-lock at once. Either way a screen reader hears "Unlocked.", or "An admin let you in to watch." when that
-is what happened.
+lock at once. Either way a screen reader hears "Unlocked.", or "An admin let you in to watch." when an
+admin let them in by name, or "An admin let you in as a member." when
+[Let everybody in](#let-everybody-in) did.
 
 What the status line over the bar says:
 
@@ -223,6 +228,39 @@ as links are. A backup restored later must never let back in somebody an admin h
 Somebody who is let in and then links stays on the list. If they unlink later, they drop back to
 watching rather than to the lock. An admin can take them off at any time.
 
+### Let everybody in
+
+**Let everybody in**, under **Access** in the plugin's settings, is off until an admin switches it on.
+While it is on, every account signed in to Mattermost that is not a guest, a bot or deactivated uses
+the panel and Matty without a token, as a **member**, with their Mattermost name and picture. A
+member can do everything somebody let in can, and also:
+
+- upvote clips, and their upvotes count for Best Clipper and the 3 most upvoted clips;
+- join plans in Up next and on shared plan cards;
+- see their own awards and achievements on the Trophies card's **You** tab, and choose which awards
+  show beside their name;
+- be counted on Top Snoopers, for biggest fans and for the watching achievements, as a linked person
+  is (never for a stream that is their own).
+
+What's on?, the stream title, clipping, planning, preview pictures, Pop out and connecting Twitch,
+Steam or Hytale stay for people who have linked a stream. A linked person is linked whatever the
+setting says, and one who unlinks while it is on becomes a member, unless they are a guest.
+
+Guests are never members: the let-in list above still lets a guest in to watch, and with the setting
+on that is all the list does. Somebody who is not a guest and is on the list is a member like
+everybody else.
+
+At the bottom of a member's panel the quiet word is **Member** where somebody let in reads
+**Watch only**, with the same **Link your stream** button beside it.
+
+Switching it off locks members out again at once, unless the list lets them in to watch. Their
+upvotes stop counting, the 3 most upvoted clips are worked out again, and a clip that drops out of
+them goes at its usual time. Their hours on Top Snoopers stay stored, as an unlinked person's do,
+and come back if it is switched on again.
+
+Names everywhere the plugin writes them (faces, boards, medals, plans) follow Mattermost's own
+**Teammate Name Display**, as posts do.
+
 ### Unlinking somebody
 
 Revoking or rotating a token in Broadcast Box **does not unlink anybody here**: the plugin never checks a
@@ -236,13 +274,15 @@ anybody here."
 It does exactly what the person's own Unlink would do:
 
 - the link goes, and so does their What's on?;
-- their streamer rights over clips of that stream go, and their votes stop counting;
+- their streamer rights over clips of that stream go, and their votes stop counting, unless they
+  are still a member under **Let everybody in**;
 - their open windows are told at once.
 
 The card then says one of these (the System Console calls the plugin Matty, whatever its name on
 the server):
 
 - "Unlinked. Matty is locked for @alice."
+- "Unlinked. @alice is still a member.", while **Let everybody in** is on and they are not a guest.
 - "Unlinked. @alice is still let in to watch.", with a **Remove @alice** pill under it to take them off
   the list too.
 - "@alice had no linked stream."
@@ -266,9 +306,12 @@ somebody who came to connect Steam is not dropped into the box for their bearer 
   to relink."
 - **Unlink takes two presses.** The first press changes the pill to "Unlink? Matty locks for you
   until you enter your bearer token again.". For somebody also let in, it reads "Unlink? You will be
-  able to watch only, until you enter your bearer token again."
-- **Unlinking locks the panel at once**, or leaves it watch only for somebody who is let in. Every
-  stream stops in the locked case. The lock then says "You unlinked your stream."
+  able to watch only, until you enter your bearer token again." While Let everybody in is on, for
+  somebody who would be a member, it reads "Unlink? You stay a member: you can still watch, upvote
+  clips and join plans."
+- **Unlinking locks the panel at once**, or leaves it open for somebody who is still let in: watch
+  only from the let-in list, or as a member while Let everybody in is on, with their streams still
+  playing. Every stream stops in the locked case. The lock then says "You unlinked your stream."
 - **Somebody else can take your link.** If another account links the same token, the stream becomes
   theirs, and the lock comes back for you with "Your stream was unlinked here, by an admin or because
   another account linked it."
@@ -332,8 +375,10 @@ seconds.
 - **Losing access** (an unlink, another account linking the same token, a let-out): every stream stops, the watch list empties,
   the Clips dialog and the editor close, and the lock comes back with its line. A screen reader hears
   "Matty is locked." and why.
-- **Linked to let in**: the streams keep playing. The clip editor closes, and the panel comes back
-  watch only. A screen reader hears "Unlinked. You can still watch."
+- **Linked to let in**: the streams keep playing and the clip editor closes. Somebody let in by name
+  gets the watch-only panel, and a screen reader hears "Unlinked. You can still watch." A member,
+  while [Let everybody in](#let-everybody-in) is on, gets the member's panel, and a screen reader
+  hears "Unlinked. You are still a member."
 - **Let in to linked**: the full panel takes the watch-only one's place ("Linked." for a screen
   reader). **Unlocked in another window, or let in by an admin** while the lock is showing: the lock
   opens as it does for Unlock. Either way, focus moves with the swap only if it was in the panel or
@@ -351,6 +396,8 @@ is read:
 - **Open to anybody signed in:**
   - the stream list and the boards, which the badges and popover need;
   - profile banners, seeing them and setting or removing your own;
+  - profile looks: all of them, a look's picture, and setting, cropping and removing your own;
+  - levels: the list, and one person's;
   - who you are, and whether you may still watch;
   - the link route itself;
   - the signed release's manifest and signatures (see [Signed releases](security.md#signed-releases));
@@ -366,15 +413,22 @@ is read:
   - the preview pictures, which system admins also get for the System Console, and a Twitch card's
     picture;
   - the five clip routes that only look: the list, a clip, the cards, a clip's video and its picture.
-- **Linked**: everything else, connecting Twitch, choosing your awards, sharing a plan, the
-  soundboard and downloading a clip included. That includes a route nobody has
+- **Member** (linked people, and members while [Let everybody in](#let-everybody-in) is on; never
+  somebody on the let-in list alone, a guest or a bot):
+  - upvoting a clip;
+  - your own awards and achievements, and choosing which awards show beside your name.
+
+  Joining a plan follows the same rule, checked by its own route.
+- **Linked**: everything else, connecting Twitch, sharing a plan, the soundboard and downloading a
+  clip included. That includes a route nobody has
   classified, so anything added later is refused until somebody decides otherwise. Connect Twitch's
   window and Twitch's return to it are web pages rather than routes the panel calls, so they come
   before the gate, and each makes the same check itself, after its session checks.
 - **System Console routes** skip the gate. Each asks for a system admin first, which is why the
   console works without a token.
 
-A locked caller is answered 403 `locked`, and a let-in caller on a linked route 403 `watch_only`. If
+A locked caller is answered 403 `locked`, and a let-in caller on a member or linked route that is
+not theirs 403 `watch_only`. If
 the store cannot be read, the answer is 503 `store`, never a guess either way. The checks the routes
 had before (planning, joining, What's on?, clips) all stay behind the gate.
 
@@ -416,10 +470,11 @@ while; its tooltip says which stream they are linked as. The plugin sends that t
 which resolves it to the stream it belongs to and hands back the stream key.
 
 The link is also what makes somebody a streamer to the rest of the panel. Planning a stream in
-[Up next](up-next.md#up-next), changing one, and joining somebody else's are for linked people only, checked by
-the server. People let in can read the row but not add to it. The same goes for [Clips](panel.md#clips):
-making, upvoting and sharing clips are for linked people only, and watching them is for linked people
-and people let in.
+[Up next](up-next.md#up-next) and changing one are for linked people only, checked by the server, and so
+is joining somebody else's, except that while [Let everybody in](#let-everybody-in) is on a member
+may join too. People let in by the list can read the row but not add to it. The same goes for
+[Clips](panel.md#clips): making and sharing clips are for linked people only, upvoting is for linked
+people and members, and watching them is for linked people and people let in.
 
 That resolution is the ownership check. In Broadcast Box v2.0.2 a reserved profile is stored as
 a file named `<streamKey>_<token>`, and `getProfileFileNameByBearerToken` matches **only the

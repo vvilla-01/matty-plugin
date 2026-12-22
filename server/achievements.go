@@ -536,9 +536,9 @@ type achievementsMineResponse struct {
 	Progress []achievementProgress `json:"progress"`
 }
 
-// handleAchievementsMine is GET /api/v1/achievements/mine, for linked people:
-// their own progress along every family that is on, from memory. Per reader,
-// so never cached.
+// handleAchievementsMine is GET /api/v1/achievements/mine, for linked people
+// and members: their own progress along every family that is on, from
+// memory. Per reader, so never cached.
 func (p *Plugin) handleAchievementsMine(w http.ResponseWriter, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 

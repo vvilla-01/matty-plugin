@@ -4,7 +4,7 @@ import {widestFor} from './rhsWidth';
 import {getSnapshot, subscribe} from './store';
 import type {Snapshot, Stream} from './types';
 import {embedHost, openOutside} from './twitchEmbed';
-import {channelURL, fullRowStage, inlineSize, theatreSize, validLogin} from './twitchLogic';
+import {channelURL, fullRowStage, gridFit, inlineSize, theatreSize, twitchStageIn, validLogin} from './twitchLogic';
 import {getWatching, isWatching, onWatchingChange, setAudio, toggleWatching, watchOnly, watchStream} from './watching';
 
 // Twitch streams in the panel (design/twitch-live.md 6): which handles are
@@ -107,6 +107,16 @@ export function isTwitchHandle(handle: string | null): boolean {
 // closed, goes by the panel as it last was. null until it has been seen.
 let measuredRow: number | null = null;
 
+// The panel's height for its players (Sidebar), as last measured. null
+// until seen.
+let measuredHeight: number | null = null;
+
+export function noteStageRoom(height: number): void {
+    if (height > 0) {
+        measuredHeight = height;
+    }
+}
+
 // The handles whose tile is playing inline right now: a tile already inline
 // stays so down to 400, below the 408 a new one needs.
 const inlineHandles = new Set<string>();
@@ -146,16 +156,18 @@ export function measureStageRow(element: HTMLElement | null): () => void {
     return () => observer.disconnect();
 }
 
-// What a Twitch tile, which spans the whole row, would get: the row less its
-// border. Before the panel has ever been seen, the width the panel would open
-// at in a window this wide, less its padding — 400 below 1201 px, where
-// Mattermost allows no wider, and Twitch therefore always plays bigger.
+// What the Twitch tile just added would get: its column of the grid, as
+// gridFit lays out the players now watched (this one among them) afresh, as
+// the panel does when its players change (keptCols), no wider than the
+// grid's height allows. Before the panel has ever been seen, the
+// width the panel would open at in a window this wide, less its padding,
+// 400 below 1201 px, where Mattermost allows no wider, and Twitch therefore
+// always plays bigger; and the window's height.
 export function stageWidth(): number {
-    if (measuredRow !== null) {
-        return fullRowStage(measuredRow);
-    }
+    const row = measuredRow ?? ((widestFor(window.innerWidth) ?? 400) - 24);
+    const fit = gridFit(getWatching().length, row, measuredHeight ?? window.innerHeight, true);
 
-    return fullRowStage((widestFor(window.innerWidth) ?? 400) - 24);
+    return fit ? twitchStageIn(fit) : fullRowStage(row);
 }
 
 // ---- Starting to watch (6.9) ----
@@ -264,5 +276,6 @@ export function installTwitch(): () => void {
         theatre = null;
         theatreChanged();
         measuredRow = null;
+        measuredHeight = null;
     };
 }

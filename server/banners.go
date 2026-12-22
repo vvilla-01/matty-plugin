@@ -125,10 +125,116 @@ const (
 	bannerWhoseText    = "Say whose banner to take away."
 	bannerAdminText    = "Only a system admin can take somebody's banner away."
 	bannerBadCropText  = "That part of the picture cannot be a banner. Choose a part inside the picture, about three times as wide as it is high."
+	bannerTooTallText  = "This GIF is too tall to be a banner. Choose a wider one."
 	bannerCropManyText = "Too many changes in a short time. Wait a few minutes, then try again."
 	bannerNoneText     = "You have no banner to adjust."
 	bannerStaleText    = "Your banner has changed since you chose that part. Adjust the new one instead."
 )
+
+// pictureKind is one sort of picture a person keeps here, each in a directory
+// of its own and by the same rules but for its limits and its words: the
+// profile banner, and the picture behind somebody's name in the member list
+// (looks.go). Everything in this file serves either, through the store it is
+// given; the banner's names below are the banner's own, kept as they were.
+type pictureKind struct {
+	// The directory under the plugin's data root.
+	dir string
+
+	// What may be kept, by type: a type that is not here is not this kind of
+	// picture.
+	limits map[string]pictureLimit
+
+	// A GIF's frames and the pixels they may cover between them.
+	gifFrames int
+	gifPixels int
+
+	// The shape the part that shows is held to, measured in the picture's
+	// pixels: from low[0]/low[1] to high[0]/high[1] times as wide as high,
+	// both ends included.
+	low  [2]int64
+	high [2]int64
+
+	// Whether a still picture must itself be of that shape, because it was
+	// cut to it before it was sent.
+	stillShaped bool
+
+	// Uploads and crop changes a person may make in their windows.
+	uploads int
+	crops   int
+
+	// What a log line calls one, and many.
+	what  string
+	whats string
+
+	texts pictureTexts
+}
+
+// pictureLimit is the most a picture of one type may be, in bytes, and the
+// least and the most each side may be, in pixels (a GIF's logical screen).
+type pictureLimit struct {
+	bytes      int
+	minW, minH int
+	maxW, maxH int
+}
+
+// pictureTexts are a kind's sentences for people, one for each refusal.
+type pictureTexts struct {
+	badImage string
+	tooLarge string
+	notYours string
+	tooMany  string
+	store    string
+	take     string
+	list     string
+	notFound string
+	whose    string
+	admin    string
+	badCrop  string
+	tooTall  string
+	cropMany string
+	none     string
+	stale    string
+}
+
+// bannerPictures is the profile banner's kind, by the limits above.
+var bannerPictures = &pictureKind{
+	dir: bannersDir,
+	limits: map[string]pictureLimit{
+		bannerTypeJPEG: {bytes: maxBannerBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
+		bannerTypePNG:  {bytes: maxBannerBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
+		bannerTypeGIF:  {bytes: maxBannerGIFBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
+	},
+	gifFrames: maxBannerGIFFrames,
+	gifPixels: maxBannerGIFPixels,
+	low:       [2]int64{5, 2},
+	high:      [2]int64{7, 2},
+	uploads:   bannerUploads,
+	crops:     bannerCrops,
+	what:      "banner",
+	whats:     "Banners",
+	texts: pictureTexts{
+		badImage: bannerBadImageText,
+		tooLarge: bannerTooLargeText,
+		notYours: bannerNotYoursText,
+		tooMany:  bannerTooManyText,
+		store:    bannerStoreText,
+		take:     bannerTakeText,
+		list:     bannerListText,
+		notFound: bannerNotFoundText,
+		whose:    bannerWhoseText,
+		admin:    bannerAdminText,
+		badCrop:  bannerBadCropText,
+		tooTall:  bannerTooTallText,
+		cropMany: bannerCropManyText,
+		none:     bannerNoneText,
+		stale:    bannerStaleText,
+	},
+}
+
+// limit is the most a picture of a type may be, in bytes.
+func (k *pictureKind) limit(kind string) int {
+	return k.limits[kind].bytes
+}
 
 // bannerExtensions is the only place a stored type becomes part of a name.
 var bannerExtensions = map[string]string{
@@ -215,6 +321,12 @@ func cropNumber(text string) (int, bool) {
 // cropOf is a crop from its four numbers as written, when they are four
 // numbers and lie inside the picture.
 func cropOf(texts []string) (bannerCrop, bool) {
+	return cropAtLeast(texts, minCropSide)
+}
+
+// cropAtLeast is cropOf with least as the narrowest and the shortest the crop
+// may be.
+func cropAtLeast(texts []string, least int) (bannerCrop, bool) {
 	var crop bannerCrop
 	if len(texts) != len(crop) {
 		return crop, false
@@ -228,12 +340,18 @@ func cropOf(texts []string) (bannerCrop, bool) {
 		crop[i] = value
 	}
 
-	return crop, crop.inside()
+	return crop, crop.within(least)
 }
 
 // inside is whether the crop lies inside the picture, with the slack that
 // rounding needs, and is no thinner or shorter than a banner can show.
 func (c bannerCrop) inside() bool {
+	return c.within(minCropSide)
+}
+
+// within is inside with least as the narrowest and the shortest the crop may
+// be.
+func (c bannerCrop) within(least int) bool {
 	for _, value := range c {
 		if value < 0 || value > cropWhole {
 			return false
@@ -242,7 +360,7 @@ func (c bannerCrop) inside() bool {
 
 	x, y, w, h := c[0], c[1], c[2], c[3]
 
-	return w >= minCropSide && h >= minCropSide && x+w <= cropWhole+cropSlack && y+h <= cropWhole+cropSlack
+	return w >= least && h >= least && x+w <= cropWhole+cropSlack && y+h <= cropWhole+cropSlack
 }
 
 // fits is whether the crop is inside a picture of these pixels and, measured
@@ -250,14 +368,39 @@ func (c bannerCrop) inside() bool {
 // high: the banner is three by one, and a crop far from that would be drawn
 // stretched or cut again.
 func (c bannerCrop) fits(width, height int) bool {
+	return c.fitsKind(bannerPictures, width, height)
+}
+
+// fitsKind is fits by a kind's own shape.
+func (c bannerCrop) fitsKind(k *pictureKind, width, height int) bool {
 	if !c.inside() || width <= 0 || height <= 0 {
 		return false
 	}
 
-	across := int64(c[2]) * int64(width)
-	down := int64(c[3]) * int64(height)
+	return k.shaped(int64(c[2])*int64(width), int64(c[3])*int64(height))
+}
 
-	return 2*across >= 5*down && 2*across <= 7*down
+// shaped is whether a part so many across by so many down, in any one unit,
+// is of the kind's shape.
+func (k *pictureKind) shaped(across, down int64) bool {
+	return across*k.low[1] >= k.low[0]*down && across*k.high[1] <= k.high[0]*down
+}
+
+// tooTall is whether a GIF of these pixels has no part of the kind's shape at
+// all: even its whole width over a twentieth of its height is narrower than
+// the shape allows, so every crop of it is refused.
+func (k *pictureKind) tooTall(kind string, width, height int) bool {
+	return kind == bannerTypeGIF && int64(cropWhole)*int64(width)*k.low[1] < k.low[0]*int64(minCropSide)*int64(height)
+}
+
+// badCropText is the kind's sentence for a crop refused on a picture of
+// these pixels: that the GIF is too tall when it has no part to keep.
+func (k *pictureKind) badCropText(kind string, width, height int) string {
+	if k.tooTall(kind, width, height) {
+		return k.texts.tooTall
+	}
+
+	return k.texts.badCrop
 }
 
 // cropText is one of a crop's numbers as the list writes it: the shortest
@@ -368,6 +511,12 @@ func cropFromQuery(raw string) (*bannerCrop, bool) {
 // written once, with numbers as cropNumber reads them, a v as the list writes
 // one and nothing after the object, is a crop.
 func cropFromBody(raw []byte) (*bannerCrop, string, bool) {
+	return cropFromBodyAtLeast(raw, minCropSide)
+}
+
+// cropFromBodyAtLeast is cropFromBody with least as the narrowest and the
+// shortest the crop may be.
+func cropFromBodyAtLeast(raw []byte, least int) (*bannerCrop, string, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 
@@ -398,7 +547,7 @@ func cropFromBody(raw []byte) (*bannerCrop, string, bool) {
 		switch {
 		case key == "crop" && !hasCrop:
 			hasCrop = true
-			if crop, ok = cropValue(next); !ok {
+			if crop, ok = cropValue(next, least); !ok {
 				return nil, "", false
 			}
 		case key == "v" && !hasV:
@@ -425,8 +574,9 @@ func cropFromBody(raw []byte) (*bannerCrop, string, bool) {
 }
 
 // cropValue is the value of a body's crop field: null for none, or four
-// numbers as cropNumber reads them.
-func cropValue(next func() (json.Token, bool)) (*bannerCrop, bool) {
+// numbers as cropNumber reads them, with least as the narrowest and the
+// shortest the crop may be.
+func cropValue(next func() (json.Token, bool), least int) (*bannerCrop, bool) {
 	value, ok := next()
 	switch {
 	case !ok:
@@ -451,7 +601,7 @@ func cropValue(next func() (json.Token, bool)) (*bannerCrop, bool) {
 			texts = append(texts, number.String())
 		}
 
-		parsed, ok := cropOf(texts)
+		parsed, ok := cropAtLeast(texts, least)
 		if !ok {
 			return nil, false
 		}
@@ -478,12 +628,15 @@ type bannersRef struct {
 	Version string `json:"version"`
 }
 
-// bannerStore is where this node keeps banners, and what it last read of
-// them.
-type bannerStore struct {
+// pictureStore is where this node keeps one kind of picture, banners or the
+// pictures behind names, and what it last read of them.
+type pictureStore struct {
 	lock sync.Mutex
 
-	// dir is <root>/banners, or "" before activation or when Mattermost's
+	// Which pictures these are: their limits, their shape and their words.
+	kind *pictureKind
+
+	// dir is <root>/banners (or the kind's own), or "" before activation or when Mattermost's
 	// files are not on this server's own disk; problem says why, for the log.
 	dir     string
 	problem string
@@ -520,18 +673,24 @@ type bannerStore struct {
 	renameFile func(string, string) error
 }
 
-func (p *Plugin) banners() *bannerStore {
+func (p *Plugin) banners() *pictureStore {
 	p.bannersOnce.Do(func() {
-		p.bannersState = &bannerStore{
-			limiter:     newRateLimiter(bannerUploads, bannerUploadWindow),
-			cropLimiter: newRateLimiter(bannerCrops, bannerCropWindow),
-			now:         time.Now,
-			removeFile:  os.Remove,
-			renameFile:  os.Rename,
-		}
+		p.bannersState = newPictureStore(bannerPictures)
 	})
 
 	return p.bannersState
+}
+
+// newPictureStore is a store of one kind, with nowhere to keep anything yet.
+func newPictureStore(kind *pictureKind) *pictureStore {
+	return &pictureStore{
+		kind:        kind,
+		limiter:     newRateLimiter(float64(kind.uploads), bannerUploadWindow),
+		cropLimiter: newRateLimiter(float64(kind.crops), bannerCropWindow),
+		now:         time.Now,
+		removeFile:  os.Remove,
+		renameFile:  os.Rename,
+	}
 }
 
 // startBanners works out where banners are kept, from OnActivate. It makes
@@ -550,9 +709,16 @@ func (p *Plugin) startBanners() {
 	}
 
 	p.banners().setDir(dir, problem)
+
+	// The pictures behind names, beside them, by the same reasoning.
+	lookDir := ""
+	if dir != "" {
+		lookDir = filepath.Join(root, lookPicturesDir)
+	}
+	p.lookPictures().setDir(lookDir, problem)
 }
 
-func (s *bannerStore) setDir(dir, problem string) {
+func (s *pictureStore) setDir(dir, problem string) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -563,7 +729,7 @@ func (s *bannerStore) setDir(dir, problem string) {
 
 // directory is where banners are, or "" with the reason, which is said in the
 // log the first time somebody is refused for it.
-func (s *bannerStore) directory() (string, string, bool) {
+func (s *pictureStore) directory() (string, string, bool) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -583,7 +749,7 @@ func (s *bannerStore) directory() (string, string, bool) {
 }
 
 // forget drops the list as last read, after a change on this node.
-func (s *bannerStore) forget() {
+func (s *pictureStore) forget() {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -615,7 +781,7 @@ func bannersVersion(people map[string]bannerEntry) string {
 // changed on this node while it was read: this caller asked before the change
 // and may be answered with the list from before it, but the next one reads
 // again.
-func (s *bannerStore) current() (*bannersView, error) {
+func (s *pictureStore) current() (*bannersView, error) {
 	s.lock.Lock()
 	dir, list, listed, gen := s.dir, s.list, s.listed, s.gen
 	s.lock.Unlock()
@@ -653,7 +819,7 @@ func (s *bannerStore) current() (*bannersView, error) {
 
 // word is what the snapshot says of the banners. Never an error: a list that
 // cannot be read is the last one there was, or nobody's.
-func (s *bannerStore) word() bannersRef {
+func (s *pictureStore) word() bannersRef {
 	list, err := s.current()
 	if err != nil {
 		list = emptyBanners()
@@ -792,7 +958,7 @@ func filesOf(dir, userID string, sweep bool) ([]bannerFile, error) {
 // the old one: an old picture that cannot be taken away is said as the error
 // beside the version, and stays on the disk, never served, until their next
 // upload or takeback clears it.
-func (s *bannerStore) put(dir, userID, kind string, data []byte) (string, bool, error) {
+func (s *pictureStore) put(dir, userID, kind string, data []byte) (string, bool, error) {
 	return s.putCropped(dir, userID, kind, data, nil)
 }
 
@@ -800,7 +966,7 @@ func (s *bannerStore) put(dir, userID, kind string, data []byte) (string, bool, 
 // crop is part of the new name, so the same picture with another crop, or
 // with none, is a change, and the name it had before goes as any old picture
 // does.
-func (s *bannerStore) putCropped(dir, userID, kind string, data []byte, crop *bannerCrop) (string, bool, error) {
+func (s *pictureStore) putCropped(dir, userID, kind string, data []byte, crop *bannerCrop) (string, bool, error) {
 	s.writes.Lock()
 	defer s.writes.Unlock()
 
@@ -855,7 +1021,7 @@ func (s *bannerStore) putCropped(dir, userID, kind string, data []byte, crop *ba
 
 // remove takes somebody's banner away, and says whether they had one. With
 // none, nothing is written.
-func (s *bannerStore) remove(dir, userID string) (bool, error) {
+func (s *pictureStore) remove(dir, userID string) (bool, error) {
 	if !filepath.IsAbs(dir) {
 		return false, nil
 	}
@@ -896,7 +1062,7 @@ func (s *bannerStore) remove(dir, userID string) (bool, error) {
 
 // removeAll takes files of the banner directory away, and says whether any
 // was gone already, which is fine.
-func (s *bannerStore) removeAll(dir string, files []bannerFile) (bool, error) {
+func (s *pictureStore) removeAll(dir string, files []bannerFile) (bool, error) {
 	gone := false
 	for _, file := range files {
 		removeErr := s.removeFile(filepath.Join(dir, file.name))
@@ -916,6 +1082,10 @@ func (s *bannerStore) removeAll(dir string, files []bannerFile) (bool, error) {
 // with.
 var errCropShape = errors.New("the crop does not fit the picture")
 
+// errCropTooTall is a crop refused because the picture it would be kept with
+// is a GIF with no part of the kind's shape at all.
+var errCropTooTall = errors.New("the picture has no part of the shape")
+
 // errCropStale is a crop chosen for a picture that is not somebody's banner
 // any more: another device of theirs set a new one while it was being chosen.
 var errCropStale = errors.New("the crop was chosen for another picture")
@@ -929,7 +1099,7 @@ var errCropStale = errors.New("the crop was chosen for another picture")
 // is not the file about to be renamed, nothing is written and the answer is
 // errCropStale. A rename for a crop keeps the version, so only a new picture
 // makes one stale.
-func (s *bannerStore) setCrop(dir, userID string, crop *bannerCrop, version string) (bannerEntry, bool, bool, error) {
+func (s *pictureStore) setCrop(dir, userID string, crop *bannerCrop, version string) (bannerEntry, bool, bool, error) {
 	if !filepath.IsAbs(dir) {
 		return bannerEntry{}, false, false, nil
 	}
@@ -964,14 +1134,17 @@ func (s *bannerStore) setCrop(dir, userID string, crop *bannerCrop, version stri
 		entry.Crop = crop
 
 		if crop != nil {
-			width, height, sizeErr := storedBannerSize(filepath.Join(dir, file.name), file.kind)
+			width, height, sizeErr := s.kind.storedSize(filepath.Join(dir, file.name), file.kind)
 			if errors.Is(sizeErr, fs.ErrNotExist) {
 				continue
 			}
 			if sizeErr != nil {
 				return bannerEntry{}, false, true, sizeErr
 			}
-			if !crop.fits(width, height) {
+			if s.kind.tooTall(file.kind, width, height) {
+				return bannerEntry{}, false, true, errCropTooTall
+			}
+			if !crop.fitsKind(s.kind, width, height) {
 				return bannerEntry{}, false, true, errCropShape
 			}
 		}
@@ -995,17 +1168,52 @@ func (s *bannerStore) setCrop(dir, userID string, crop *bannerCrop, version stri
 	}
 }
 
-// storedBannerSize is a kept picture's sides, read from its header alone.
-func storedBannerSize(path, kind string) (int, int, error) {
+// refusedCropText is the sentence for a change's body that is not a crop.
+// When the body is a crop in every way but a side under a twentieth of the
+// picture, and the picture kept is a GIF too tall to have any part of the
+// kind's shape, it says the GIF is too tall, as for a crop refused for its
+// shape; otherwise, and when the body names another version than the one
+// kept, it is the sentence about the part.
+func (s *pictureStore) refusedCropText(dir, userID string, body []byte) string {
+	thin, version, ok := cropFromBodyAtLeast(body, 0)
+	if !ok || thin == nil {
+		return s.kind.texts.badCrop
+	}
+
+	mine, err := filesOf(dir, userID, false)
+	if err != nil || len(mine) == 0 {
+		return s.kind.texts.badCrop
+	}
+
+	file := mine[0]
+	for _, other := range mine[1:] {
+		if other.newerThan(file) {
+			file = other
+		}
+	}
+	if version != "" && file.version != version {
+		return s.kind.texts.badCrop
+	}
+
+	width, height, err := s.kind.storedSize(filepath.Join(dir, file.name), file.kind)
+	if err != nil {
+		return s.kind.texts.badCrop
+	}
+
+	return s.kind.badCropText(file.kind, width, height)
+}
+
+// storedSize is a kept picture's sides, read from its header alone.
+func (k *pictureKind) storedSize(path, kind string) (int, int, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer file.Close()
 
-	shape, ok := bannerHeader(io.LimitReader(file, int64(bannerLimit(kind))), kind)
+	shape, ok := bannerHeader(io.LimitReader(file, int64(k.limit(kind))), kind)
 	if !ok {
-		return 0, 0, errors.New("a kept banner's header could not be read")
+		return 0, 0, errors.New("a kept " + k.what + "'s header could not be read")
 	}
 
 	return shape.Width, shape.Height, nil
@@ -1013,22 +1221,24 @@ func storedBannerSize(path, kind string) (int, int, error) {
 
 // bannerLimit is the most a banner of a kind may be.
 func bannerLimit(kind string) int {
-	if kind == bannerTypeGIF {
-		return maxBannerGIFBytes
-	}
-
-	return maxBannerBytes
+	return bannerPictures.limit(kind)
 }
 
 // bannerKindOf is the type a request says its body is, when it is one of the
 // three; never the client's own string.
 func bannerKindOf(r *http.Request) (string, bool) {
+	return bannerPictures.kindOf(r)
+}
+
+// kindOf is the type a request says its body is, when the kind keeps that
+// type; never the client's own string.
+func (k *pictureKind) kindOf(r *http.Request) (string, bool) {
 	declared, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
 		return "", false
 	}
 
-	_, known := bannerExtensions[declared]
+	_, known := k.limits[declared]
 	if !known {
 		return "", false
 	}
@@ -1052,7 +1262,15 @@ func checkBanner(data []byte, kind string) bool {
 // bannerShape is checkBanner that also says the picture's sides, which a crop
 // is measured on.
 func bannerShape(data []byte, kind string) (image.Config, bool) {
-	if http.DetectContentType(data) != kind {
+	return bannerPictures.shape(data, kind)
+}
+
+// shape is whether the bytes are a picture of the type declared, of a size
+// this kind may be, and its sides. A still that was cut to the kind's shape
+// before it was sent is held to that shape too.
+func (k *pictureKind) shape(data []byte, kind string) (image.Config, bool) {
+	limit, known := k.limits[kind]
+	if !known || http.DetectContentType(data) != kind {
 		return image.Config{}, false
 	}
 
@@ -1061,12 +1279,16 @@ func bannerShape(data []byte, kind string) (image.Config, bool) {
 		return image.Config{}, false
 	}
 
-	if shape.Width < minBannerSide || shape.Height < minBannerSide ||
-		shape.Width > maxBannerSide || shape.Height > maxBannerSide {
+	if shape.Width < limit.minW || shape.Height < limit.minH ||
+		shape.Width > limit.maxW || shape.Height > limit.maxH {
 		return image.Config{}, false
 	}
 
-	if kind == bannerTypeGIF && !gifWithinBudget(data, shape.Width, shape.Height) {
+	if kind == bannerTypeGIF && !gifWithin(data, shape.Width, shape.Height, k.gifFrames, k.gifPixels) {
+		return image.Config{}, false
+	}
+
+	if k.stillShaped && kind != bannerTypeGIF && !k.shaped(int64(shape.Width), int64(shape.Height)) {
 		return image.Config{}, false
 	}
 
@@ -1099,6 +1321,11 @@ func bannerHeader(reader io.Reader, kind string) (image.Config, bool) {
 // steps over the compressed data's sub-blocks, so its cost is the file's
 // length, whatever the frames would come to.
 func gifWithinBudget(data []byte, screenWidth, screenHeight int) bool {
+	return gifWithin(data, screenWidth, screenHeight, maxBannerGIFFrames, maxBannerGIFPixels)
+}
+
+// gifWithin is gifWithinBudget with the frames and pixels a kind allows.
+func gifWithin(data []byte, screenWidth, screenHeight, maxFrames, maxPixels int) bool {
 	// The header and the logical screen descriptor, then the global colour
 	// table if there is one.
 	at := 13
@@ -1147,7 +1374,7 @@ func gifWithinBudget(data []byte, screenWidth, screenHeight int) bool {
 			}
 			frames++
 			area += width * height
-			if frames > maxBannerGIFFrames || area > maxBannerGIFPixels {
+			if frames > maxFrames || area > maxPixels {
 				return false
 			}
 
@@ -1195,20 +1422,27 @@ func (p *Plugin) handleBanners(w http.ResponseWriter, r *http.Request) {
 // another picture is another address. Loaded as a picture, so it asks for no
 // X-Requested-With.
 func (p *Plugin) handleBanner(w http.ResponseWriter, r *http.Request) {
+	p.servePicture(p.banners(), w, r)
+}
+
+// servePicture answers a request for one of a kind's pictures, as handleBanner
+// says.
+func (p *Plugin) servePicture(store *pictureStore, w http.ResponseWriter, r *http.Request) {
 	userID := r.URL.Query().Get("user")
 	version := r.URL.Query().Get("v")
+	texts := store.kind.texts
 
-	dir, _, _ := p.banners().directory()
+	dir, _, _ := store.directory()
 	if dir == "" || !validBannerUser(userID) || !bannerVersionPattern.MatchString(version) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeError(w, http.StatusNotFound, bannerNotFoundText)
+		writeError(w, http.StatusNotFound, texts.notFound)
 
 		return
 	}
 
-	// Only the person's banner now: a picture they replaced may still be on
-	// the disk, and is not theirs any more.
-	entry, current := p.banners().currentEntry(dir, userID, version)
+	// Only the person's picture now: a picture they replaced may still be
+	// on the disk, and is not theirs any more.
+	entry, current := store.currentEntry(dir, userID, version)
 	if current {
 		data, err := os.ReadFile(filepath.Join(dir, bannerName(userID, entry)))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -1220,7 +1454,7 @@ func (p *Plugin) handleBanner(w http.ResponseWriter, r *http.Request) {
 				data, err = os.ReadFile(filepath.Join(dir, bannerName(userID, entry)))
 			}
 		}
-		if err == nil && len(data) <= bannerLimit(entry.Type) {
+		if err == nil && len(data) <= store.kind.limit(entry.Type) {
 			w.Header().Set("Content-Type", entry.Type)
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -1233,14 +1467,14 @@ func (p *Plugin) handleBanner(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeError(w, http.StatusNotFound, bannerNotFoundText)
+	writeError(w, http.StatusNotFound, texts.notFound)
 }
 
-// currentEntry is somebody's banner, when the version is theirs now: from the
-// list as last read, or, when that does not say so, from the directory
+// currentEntry is somebody's picture, when the version is theirs now: from
+// the list as last read, or, when that does not say so, from the directory
 // itself, since another node may have taken the upload a moment ago and this
 // node's list is believed for a while.
-func (s *bannerStore) currentEntry(dir, userID, version string) (bannerEntry, bool) {
+func (s *pictureStore) currentEntry(dir, userID, version string) (bannerEntry, bool) {
 	if list, err := s.current(); err == nil {
 		if entry, found := list.People[userID]; found && entry.V == version {
 			return entry, true
@@ -1250,8 +1484,8 @@ func (s *bannerStore) currentEntry(dir, userID, version string) (bannerEntry, bo
 	return freshBannerEntry(dir, userID, version)
 }
 
-// freshBannerEntry is somebody's banner as the directory has it now, when the
-// version is theirs.
+// freshBannerEntry is somebody's picture as the directory has it now, when
+// the version is theirs.
 func freshBannerEntry(dir, userID, version string) (bannerEntry, bool) {
 	fresh, err := readBanners(dir)
 	if err != nil {
@@ -1285,17 +1519,22 @@ func (p *Plugin) handleMyBanner(w http.ResponseWriter, r *http.Request, userID s
 // why. A regular member's only: a guest account is somebody let into a
 // channel or two, and a bot has no profile anybody opens.
 func (p *Plugin) mayHaveBanner(w http.ResponseWriter, userID string) bool {
+	return p.mayHavePicture(w, userID, bannerPictures)
+}
+
+// mayHavePicture is mayHaveBanner for any kind, in its words.
+func (p *Plugin) mayHavePicture(w http.ResponseWriter, userID string, kind *pictureKind) bool {
 	user, appErr := p.API.GetUser(userID)
 	if appErr != nil || user == nil {
 		if appErr != nil {
-			p.API.LogWarn("Could not look somebody up to set their banner", "error", appErr.Error())
+			p.API.LogWarn("Could not look somebody up to set their "+kind.what, "error", appErr.Error())
 		}
-		writeCodedError(w, http.StatusServiceUnavailable, bannerStoreText, accessCodeStore)
+		writeCodedError(w, http.StatusServiceUnavailable, kind.texts.store, accessCodeStore)
 
 		return false
 	}
 	if user.IsBot || user.IsGuest() || !validBannerUser(user.Id) {
-		writeCodedError(w, http.StatusForbidden, bannerNotYoursText, codeForbidden)
+		writeCodedError(w, http.StatusForbidden, kind.texts.notYours, codeForbidden)
 		return false
 	}
 
@@ -1305,92 +1544,102 @@ func (p *Plugin) mayHaveBanner(w http.ResponseWriter, userID string) bool {
 // setMyBanner keeps the body as the caller's banner, with the part of it to
 // show when ?crop= says one.
 func (p *Plugin) setMyBanner(w http.ResponseWriter, r *http.Request, userID string) {
-	if !p.mayHaveBanner(w, userID) {
-		return
-	}
+	p.setMyPicture(p.banners(), w, r, userID)
+}
 
-	store := p.banners()
+// setMyPicture keeps the body as the caller's picture of the store's kind,
+// with the part of it to show when ?crop= says one, and says whether it was
+// kept.
+func (p *Plugin) setMyPicture(store *pictureStore, w http.ResponseWriter, r *http.Request, userID string) bool {
+	kind := store.kind
+	texts := kind.texts
+
+	if !p.mayHavePicture(w, userID, kind) {
+		return false
+	}
 
 	dir, problem, first := store.directory()
 	if dir == "" {
 		if first {
-			p.API.LogWarn("Banners cannot be kept on this server", "problem", problem)
+			p.API.LogWarn(kind.whats+" cannot be kept on this server", "problem", problem)
 		}
-		writeCodedError(w, http.StatusServiceUnavailable, bannerStoreText, accessCodeStore)
+		writeCodedError(w, http.StatusServiceUnavailable, texts.store, accessCodeStore)
 
-		return
+		return false
 	}
 
-	kind, known := bannerKindOf(r)
+	declared, known := kind.kindOf(r)
 	if !known {
-		writeCodedError(w, http.StatusBadRequest, bannerBadImageText, codeBadImage)
-		return
+		writeCodedError(w, http.StatusBadRequest, texts.badImage, codeBadImage)
+		return false
 	}
 
 	// What the crop says is read before anything is spent, as the type is;
 	// whether it fits the picture, once the picture is read.
 	crop, cropOK := cropFromQuery(r.URL.RawQuery)
 	if !cropOK {
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
-		return
+		writeCodedError(w, http.StatusBadRequest, texts.badCrop, codeBadCrop)
+		return false
 	}
 
 	// Before the body is read: an upload past the meter costs nothing.
 	now := store.now()
 	if !store.limiter.allowAt(userID, now) {
-		writeTooMany(w, bannerTooManyText, store.limiter, userID, now)
-		return
+		writeTooMany(w, texts.tooMany, store.limiter, userID, now)
+		return false
 	}
 
 	// A length said up front that is too much is refused without reading
 	// anything, and one that was not said is read to the limit and a byte,
 	// and no further.
-	limit := bannerLimit(kind)
+	limit := kind.limit(declared)
 	if r.ContentLength > int64(limit) {
-		writeCodedError(w, http.StatusRequestEntityTooLarge, bannerTooLargeText, codeTooLarge)
-		return
+		writeCodedError(w, http.StatusRequestEntityTooLarge, texts.tooLarge, codeTooLarge)
+		return false
 	}
 
 	data, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	if err != nil {
-		writeCodedError(w, http.StatusBadRequest, bannerBadImageText, codeBadImage)
-		return
+		writeCodedError(w, http.StatusBadRequest, texts.badImage, codeBadImage)
+		return false
 	}
 	if len(data) > limit {
-		writeCodedError(w, http.StatusRequestEntityTooLarge, bannerTooLargeText, codeTooLarge)
-		return
+		writeCodedError(w, http.StatusRequestEntityTooLarge, texts.tooLarge, codeTooLarge)
+		return false
 	}
 
-	shape, isBanner := bannerShape(data, kind)
-	if !isBanner {
-		writeCodedError(w, http.StatusBadRequest, bannerBadImageText, codeBadImage)
-		return
+	shape, isPicture := kind.shape(data, declared)
+	if !isPicture {
+		writeCodedError(w, http.StatusBadRequest, texts.badImage, codeBadImage)
+		return false
 	}
-	if crop != nil && !crop.fits(shape.Width, shape.Height) {
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
-		return
+	if crop != nil && !crop.fitsKind(kind, shape.Width, shape.Height) {
+		writeCodedError(w, http.StatusBadRequest, kind.badCropText(declared, shape.Width, shape.Height), codeBadCrop)
+		return false
 	}
 
-	version, changed, err := store.putCropped(dir, userID, kind, data, crop)
+	version, changed, err := store.putCropped(dir, userID, declared, data, crop)
 	if err != nil && version == "" {
-		p.API.LogWarn("Could not keep a banner", "user_id", userID, "error", err.Error())
-		writeCodedError(w, http.StatusServiceUnavailable, bannerStoreText, accessCodeStore)
+		p.API.LogWarn("Could not keep a "+kind.what, "user_id", userID, "error", err.Error())
+		writeCodedError(w, http.StatusServiceUnavailable, texts.store, accessCodeStore)
 
-		return
+		return false
 	}
 	if err != nil {
-		// The new picture is their banner; the old one is only left behind.
-		p.API.LogWarn("Could not take an old banner away", "user_id", userID, "error", err.Error())
+		// The new picture is theirs; the old one is only left behind.
+		p.API.LogWarn("Could not take an old "+kind.what+" away", "user_id", userID, "error", err.Error())
 	}
 
 	if changed {
 		// Who put which picture on their profile, so one that should not be
 		// there can be traced to an account.
-		p.API.LogInfo("A banner was set", "user_id", userID, "version", version, "type", kind)
+		p.API.LogInfo("A "+kind.what+" was set", "user_id", userID, "version", version, "type", declared)
 		p.publishRosterSoon()
 	}
 
-	writeJSON(w, http.StatusCreated, bannerEntry{V: version, Type: kind, Crop: crop})
+	writeJSON(w, http.StatusCreated, bannerEntry{V: version, Type: declared, Crop: crop})
+
+	return true
 }
 
 // handleMyBannerCrop is PUT /api/v1/me/banner/crop: changing or clearing the
@@ -1406,64 +1655,74 @@ func (p *Plugin) handleMyBannerCrop(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	if !p.mayHaveBanner(w, userID) {
+	p.setMyPictureCrop(p.banners(), w, r, userID)
+}
+
+// setMyPictureCrop is handleMyBannerCrop for any kind, once the method is
+// known to be PUT.
+func (p *Plugin) setMyPictureCrop(store *pictureStore, w http.ResponseWriter, r *http.Request, userID string) {
+	kind := store.kind
+	texts := kind.texts
+
+	if !p.mayHavePicture(w, userID, kind) {
 		return
 	}
-
-	store := p.banners()
 
 	dir, problem, first := store.directory()
 	if dir == "" {
 		if first {
-			p.API.LogWarn("Banners cannot be kept on this server", "problem", problem)
+			p.API.LogWarn(kind.whats+" cannot be kept on this server", "problem", problem)
 		}
-		writeCodedError(w, http.StatusServiceUnavailable, bannerStoreText, accessCodeStore)
+		writeCodedError(w, http.StatusServiceUnavailable, texts.store, accessCodeStore)
 
 		return
 	}
 
 	now := store.now()
 	if !store.cropLimiter.allowAt(userID, now) {
-		writeTooMany(w, bannerCropManyText, store.cropLimiter, userID, now)
+		writeTooMany(w, texts.cropMany, store.cropLimiter, userID, now)
 		return
 	}
 
 	if r.ContentLength > maxBannerCropBody {
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
+		writeCodedError(w, http.StatusBadRequest, texts.badCrop, codeBadCrop)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBannerCropBody+1))
 	if err != nil || len(body) > maxBannerCropBody {
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
+		writeCodedError(w, http.StatusBadRequest, texts.badCrop, codeBadCrop)
 		return
 	}
 
 	crop, version, ok := cropFromBody(body)
 	if !ok {
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
+		writeCodedError(w, http.StatusBadRequest, store.refusedCropText(dir, userID, body), codeBadCrop)
 		return
 	}
 
 	entry, changed, found, err := store.setCrop(dir, userID, crop, version)
 	switch {
 	case errors.Is(err, errCropShape):
-		writeCodedError(w, http.StatusBadRequest, bannerBadCropText, codeBadCrop)
+		writeCodedError(w, http.StatusBadRequest, texts.badCrop, codeBadCrop)
+		return
+	case errors.Is(err, errCropTooTall):
+		writeCodedError(w, http.StatusBadRequest, texts.tooTall, codeBadCrop)
 		return
 	case errors.Is(err, errCropStale):
-		writeError(w, http.StatusConflict, bannerStaleText)
+		writeError(w, http.StatusConflict, texts.stale)
 		return
 	case err != nil:
-		p.API.LogWarn("Could not change a banner's crop", "user_id", userID, "error", err.Error())
-		writeCodedError(w, http.StatusServiceUnavailable, bannerStoreText, accessCodeStore)
+		p.API.LogWarn("Could not change a "+kind.what+"'s crop", "user_id", userID, "error", err.Error())
+		writeCodedError(w, http.StatusServiceUnavailable, texts.store, accessCodeStore)
 
 		return
 	case !found:
-		writeError(w, http.StatusNotFound, bannerNoneText)
+		writeError(w, http.StatusNotFound, texts.none)
 		return
 	}
 
 	if changed {
-		p.API.LogInfo("A banner's crop was changed", "user_id", userID, "version", entry.V)
+		p.API.LogInfo("A "+kind.what+"'s crop was changed", "user_id", userID, "version", entry.V)
 		p.publishRosterSoon()
 	}
 
@@ -1474,24 +1733,35 @@ func (p *Plugin) handleMyBannerCrop(w http.ResponseWriter, r *http.Request, user
 // A takeback, so never metered, and with nothing to take away, nothing is
 // written and nobody is told.
 func (p *Plugin) takeBanner(w http.ResponseWriter, userID, adminID, failed string) {
-	dir, _, _ := p.banners().directory()
-
-	removed, err := p.banners().remove(dir, userID)
-	if err != nil {
-		p.API.LogWarn("Could not take a banner away", "user_id", userID, "error", err.Error())
+	if _, err := p.takePicture(p.banners(), userID, adminID); err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, failed, accessCodeStore)
-
 		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// takePicture takes somebody's picture of the store's kind away, says
+// whether they had one, and asks for a republish when they did. A failure is
+// logged here; the caller says it.
+func (p *Plugin) takePicture(store *pictureStore, userID, adminID string) (bool, error) {
+	dir, _, _ := store.directory()
+
+	removed, err := store.remove(dir, userID)
+	if err != nil {
+		p.API.LogWarn("Could not take a "+store.kind.what+" away", "user_id", userID, "error", err.Error())
+
+		return false, err
 	}
 
 	if removed {
 		if adminID != "" {
-			p.API.LogInfo("A system admin took a banner away", "user_id", adminID, "banner_user_id", userID)
+			p.API.LogInfo("A system admin took a "+store.kind.what+" away", "user_id", adminID, strings.ReplaceAll(store.kind.what, " ", "_")+"_user_id", userID)
 		}
 		p.publishRosterSoon()
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return removed, nil
 }
 
 // handleAdminBanner is DELETE /api/v1/admin/banner?user=…: a system admin

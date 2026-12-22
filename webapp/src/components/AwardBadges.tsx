@@ -1,7 +1,10 @@
 import React from 'react';
 
 import {besideName} from '../awardLogic';
+import {levelChip, levelLabel, levelShown} from '../levelsLogic';
+import {profileOf} from '../mattermost';
 import {useSnapshot} from '../store';
+import {useLevels} from '../useLevels';
 import {voiceLabel, voiceOf} from '../voice';
 
 import {AwardBeside} from './AwardMark';
@@ -14,6 +17,10 @@ type Props = {
     // Adds the ordering rule that pulls the badges in front of the post
     // timestamp. Only meaningful inside Mattermost's post header.
     inPost?: boolean;
+
+    // The "Lv N" chip in front of the awards, while levels are on: drawn in
+    // a post's header.
+    level?: number | null;
 };
 
 // Someone's awards, wherever their name appears — and, in front of them,
@@ -47,7 +54,7 @@ type Props = {
 // Scoped under .vntv like everything else, with the panel shell undone by
 // .vntv-inline, because this is rendered inside Mattermost's own furniture
 // rather than inside the sidebar.
-export const AwardBadges: React.FC<Props> = ({userId, size = 16, inPost}) => {
+export const AwardBadges: React.FC<Props> = ({userId, size = 16, inPost, level = null}) => {
     const snapshot = useSnapshot();
 
     if (!userId) {
@@ -57,12 +64,20 @@ export const AwardBadges: React.FC<Props> = ({userId, size = 16, inPost}) => {
     const voice = voiceOf(snapshot, userId);
     const shown = besideName(snapshot, userId);
 
-    if (!voice && shown.length === 0) {
+    if (!voice && shown.length === 0 && level === null) {
         return null;
     }
 
     return (
         <span className={`vntv vntv-inline vntv-awards${inPost ? ' vntv-awards-post' : ''}`}>
+            {level === null ? null : (
+                <span
+                    className='vntv-level-chip'
+                    role='img'
+                    aria-label={levelLabel(level)}
+                    title={levelLabel(level)}
+                >{levelChip(level)}</span>
+            )}
             {voice ? (
                 <span
                     role='img'
@@ -98,9 +113,19 @@ type PostProps = {
 // person — the ones where it hides the timestamp too — so a run of messages
 // shows the award once at the top rather than on every line. That is the
 // behaviour of the hook, and it happens to be the right amount of it.
-export const PostAwardBadges: React.FC<PostProps> = ({post}) => (
-    <AwardBadges
-        userId={post?.user_id}
-        inPost={true}
-    />
-);
+//
+// While levels are on, "Lv N" goes first: for everybody GET /api/v1/levels
+// lists, and Lv 0 for any other account that is not a bot's or a guest's
+// (levelsLogic.ts levelShown). The server decides the level.
+export const PostAwardBadges: React.FC<PostProps> = ({post}) => {
+    const levels = useLevels();
+    const userId = post?.user_id;
+
+    return (
+        <AwardBadges
+            userId={userId}
+            inPost={true}
+            level={levelShown(levels, userId, userId ? profileOf(userId) : undefined)}
+        />
+    );
+};

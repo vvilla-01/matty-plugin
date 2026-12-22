@@ -295,6 +295,12 @@ export type Boards = {
     achievementKinds?: AchievementKind[];
     achievements?: AchievementHolder[];
 
+    // The Chat board (contract/README.md, "Levels"): the ten
+    // with the most XP, and how many have any. Absent while levels are off
+    // or nobody has XP.
+    chat?: ChatLeader[];
+    chatTotal?: number;
+
     // Everybody's record, by user id, for everybody who holds anything. {}
     // when nobody does.
     people: Record<string, {rows: AwardRow[]}>;
@@ -376,6 +382,16 @@ export type Snapshot = {
     // banners"), from 3.7.0. The panel shows nobody's banner; it reads the
     // list only for the reader's own, as the relink key's sheet opens.
     banners?: {version: string};
+
+    // When to read GET /api/v1/levels again (levels.ts): there
+    // while levels are on, and absent while they are off.
+    levels?: {version: string};
+
+    // When to read GET /api/v1/looks again (contract/README.md, "Profile
+    // looks"), from 4.8.0, and only while looks are on: the panel draws
+    // people's name colours on its own cards and boards (looks.ts).
+    // pictures is true while pictures behind names are on as well.
+    looks?: {version: string; pictures?: boolean};
     schedule?: ScheduleItem[];
     voice?: Voice;
 
@@ -639,9 +655,12 @@ export type Me = {
     // exists for them (GET /api/v1/watch/popout).
     popOut?: boolean;
 
-    // Linked people only: whether they are on the let-in list too, so that
-    // Unlink can say they would still be able to watch.
+    // Linked people only: whether they would still be let in after unlinking
+    // (on the let-in list, or a member while Let everybody in is on), so that
+    // Unlink can say they would still be able to watch; and alsoMember, true
+    // only when they would be a member, so that it can say they stay one.
     alsoLetIn?: boolean;
+    alsoMember?: boolean;
 
     // Everybody with a linked stream: whether clips may be made of it. Absent
     // for everybody else, who has no stream of their own to switch — and also
@@ -684,6 +703,15 @@ export type Me = {
     // System admins only, from 4.4.0: a newer release of the plugin is
     // out, while Look for updates is on, and its page.
     updateAlert?: {version: string; url: string};
+
+    // From 4.8.0 (server/everybody.go): a member let in by Let everybody in,
+    // whose access still reads 'letIn', and what they may do beyond
+    // watching ('vote', 'join', 'awards'); and the address streaming software
+    // publishes to, for a reader who may open the panel, while an admin has
+    // set one. memberLogic.ts reads them.
+    everybody?: boolean;
+    can?: string[];
+    whip?: string;
 };
 
 // The two services connected the 3.4.0 way, through one core on the server
@@ -1348,4 +1376,45 @@ export type AdminSounds = {
     totals: {sounds: number; bytes: number; people: number};
     sounds: AdminSound[];
     blocked: Array<{userId: string; username: string; name: string; by: string; at: number}>;
+};
+
+// ---- Levels (contract/README.md, "Levels") ----
+
+// A row of the Chat board: XP and a level where the other boards have
+// seconds.
+export type ChatLeader = {
+    rank: number;
+    title: string;
+    xp: number;
+    level: number;
+    userId: string;
+    username?: string;
+    displayName?: string;
+};
+
+// GET /api/v1/levels: everybody with any XP, by user id, with their level.
+export type LevelsList = {
+    version: string;
+    people: Record<string, number>;
+};
+
+// GET /api/v1/levels/person: what a rank card shows. rank is 0 for somebody
+// with no XP.
+export type LevelPerson = {
+    level: number;
+    xp: number;
+    levelXP: number;
+    nextXP: number;
+    rank: number;
+    messages: number;
+};
+
+// The System Console's Levels card.
+export type LevelsAdmin = {
+    enabled: boolean;
+    people: number;
+    xp: number;
+    messages: number;
+    top: ChatLeader[];
+    message?: string;
 };

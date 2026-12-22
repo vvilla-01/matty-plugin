@@ -574,6 +574,7 @@ func TestDeactivatingSomebodyIsNeverWrittenBack(t *testing.T) {
 // through OnConfigurationChange as Mattermost calls it.
 func (s *seenScene) saveLastSeen(t *testing.T, on bool) {
 	t.Helper()
+	restoreNameRule(t)
 
 	s.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{
 		manifestID: {"lastseen": true},

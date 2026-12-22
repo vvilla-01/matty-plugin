@@ -1538,7 +1538,7 @@ func (p *Plugin) handleAccountAppFinish(c *plugin.Context, w http.ResponseWriter
 
 	if refusal, level := p.accountAccessRefusal(userID); refusal != nil {
 		code := refusal.code
-		if level == accessLetIn {
+		if level.letIn() {
 			code = accessCodeWatchOnly
 		}
 		p.writeAccountCode(w, prov, code, "", userID)

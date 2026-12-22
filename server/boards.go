@@ -70,6 +70,12 @@ type boardsView struct {
 	AchievementKinds []boardsKind        `json:"achievementKinds,omitempty"`
 	Achievements     []achievementHolder `json:"achievements,omitempty"`
 
+	// The Chat board, the ten with the most XP, and how many have any, while
+	// levels are on and anybody has (levels.go). Its XP, like the seconds,
+	// does not move the version; a place, a name or a level does.
+	Chat      []chatEntry `json:"chat,omitempty"`
+	ChatTotal int         `json:"chatTotal,omitempty"`
+
 	// Everybody's record as their profile shows it, by user id, for
 	// everybody who holds anything. Always there, {} when nobody does.
 	People map[string]boardsPerson `json:"people"`
@@ -147,6 +153,8 @@ func decideAwards(current *snapshot) *boardsView {
 		FansOn:            current.FansOn,
 		AchievementKinds:  boardsKindsOf(current.AchievementKinds),
 		Achievements:      current.Achievements,
+		Chat:              current.Chat,
+		ChatTotal:         current.ChatTotal,
 		People:            map[string]boardsPerson{},
 	}
 
@@ -182,6 +190,10 @@ func boardsVersion(view *boardsView) string {
 	still.Month = withoutSeconds(view.Month)
 	still.WatchAllTime = withoutSeconds(view.WatchAllTime)
 	still.WatchMonth = withoutSeconds(view.WatchMonth)
+	still.Chat = slices.Clone(view.Chat)
+	for i := range still.Chat {
+		still.Chat[i].XP = 0
+	}
 
 	still.People = make(map[string]boardsPerson, len(view.People))
 	for userID, person := range view.People {

@@ -396,6 +396,12 @@ button.vntv-pill:disabled {
     align-self: center;
 }
 
+/* A panel popped out into its own window gives the players its whole width;
+   the lists, cards and words keep 1100px, so lines stay readable. */
+.rhs-popout .vntv-body > .vntv-stage {
+    max-width: none;
+}
+
 .vntv-section-title {
     text-align: center;
     font-family: var(--vntv-display);
@@ -407,8 +413,13 @@ button.vntv-pill:disabled {
 }
 
 /* ---- Tile grid ----
-   One column in the docked sidebar, two once there is room for two tiles that
-   are still worth looking at.
+   Once the panel has been measured, the panel says how many columns
+   (data-cols) and how tall every picture may be (--vntv-tile-max, in px), by
+   gridFit in twitchLogic.ts: side by side in a wide, short panel, one above
+   the other in a tall, narrow one, a Twitch column never under 400px.
+
+   Before that, the rules after these: one column in the docked sidebar, two
+   once there is room for two tiles that are still worth looking at.
 
    The width that matters is the PANEL's, not the window's: the sidebar is
    ~350px inside a 2560px monitor, so a viewport media query would hand it the
@@ -462,8 +473,33 @@ button.vntv-pill:disabled {
     display: block;
 }
 
+.vntv-grid[data-cols="2"] {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.vntv-grid[data-cols="3"] {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.vntv-grid[data-cols="4"] {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+/* In a grid of more than one column that holds a Twitch player, whose bar is
+   above its picture, every tile without that bar starts its picture as far
+   down, so the pictures in the Twitch player's row line up at the top. It is
+   every such tile in the grid, in that row or not. A Twitch tile that is
+   leaving no longer counts, so the others lose the space as they glide and
+   not after. A rule of its own, because a browser that does not know :has()
+   drops every selector in a rule that uses it. */
+.vntv-grid[data-cols]:not([data-cols="1"]):has(> .vntv-tile:not([data-leaving]) .vntv-twitch-bar) > .vntv-tile:not(:has(.vntv-twitch-bar)) {
+    padding-top: 38px;
+}
+
+/* Until measured, a grid with a Twitch tile stays one column: a column under
+   Twitch's 400px minimum cannot hold its player. */
 @container (min-width: 620px) {
-    .vntv-grid:not([data-count="1"]) {
+    .vntv-grid:not([data-cols]):not([data-twitch]):not([data-count="1"]) {
         grid-template-columns: 1fr 1fr;
     }
 }
@@ -472,7 +508,7 @@ button.vntv-pill:disabled {
     /* min(300px, 100%) rather than a bare 300px: a track has a floor it cannot
        go below, so in a sidebar narrower than that the grid would overflow and
        the whole panel would scroll sideways. */
-    .vntv-grid:not([data-count="1"]) {
+    .vntv-grid:not([data-cols]):not([data-twitch]):not([data-count="1"]) {
         grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     }
 }
@@ -6008,6 +6044,56 @@ button.vntv-pill.vntv-pill-on {
     line-height: 1.45;
 }
 
+/* The WHIP address: one quiet line under a sheet's heading, the words in the
+   sheet note's tone, the address free to wrap, a small copy button after it. */
+.vntv-whip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    margin: 0 0 8px;
+    color: var(--vntv-second);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.vntv-whip-label {
+    white-space: nowrap;
+}
+
+.vntv-whip-address {
+    min-width: 0;
+    color: var(--vntv-fg);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+.vntv-whip-copy {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-second);
+    cursor: pointer;
+}
+
+.vntv-whip-copy:hover,
+.vntv-whip-copy[data-copied="true"] {
+    color: var(--vntv-fg);
+}
+
+.vntv-whip-copy:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--vntv-focus);
+}
+
 /* The bearer token bar's buttons in a sheet: Link or Save, Cancel, Unlink. */
 .vntv-token-actions {
     display: flex;
@@ -6165,6 +6251,97 @@ button.vntv-pill.vntv-pill-on {
 
 .vntv-awards svg {
     display: block;
+}
+
+/* ---- Levels ----
+   "Lv N" beside a name in a post's header, on the Chat board and on the
+   levels card, while levels are on: a small pill in the theme's accent, as
+   quiet as a tag, so a post header full of them still reads as names. */
+.vntv-level-chip {
+    display: inline-block;
+    flex: 0 0 auto;
+    border: 1px solid rgba(var(--vntv-accent-rgb), 0.45);
+    border-radius: 8px;
+    padding: 0 5px;
+    color: var(--vntv-accent);
+    background: rgba(var(--vntv-accent-rgb), 0.08);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 14px;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The rank card's mark: the same pill, in the mark's column. */
+.vntv-level-chip-big {
+    padding: 0 3px;
+    font-size: 9px;
+}
+
+.vntv-factrow-level .vntv-factrow-mark {
+    width: 30px;
+}
+
+/* The bar to the next level, under the rank and XP. */
+.vntv-level-bar {
+    display: block;
+    overflow: hidden;
+    height: 4px;
+    margin: 4px 0 2px;
+    border-radius: 2px;
+    background: rgba(var(--vntv-accent-rgb), 0.15);
+}
+
+.vntv-level-fill {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--vntv-accent);
+}
+
+.vntv-level-words {
+    opacity: 0.7;
+    font-size: 11px;
+    line-height: 15px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* On the Chat board, the chip sits between the name and the XP. */
+.vntv-lb-line .vntv-level-chip {
+    align-self: center;
+    margin-left: auto;
+}
+
+/* The levels card in the System Console: the top ten, and the username and
+   XP to set. */
+.vntv-levels-rank {
+    flex: 0 0 auto;
+    min-width: 18px;
+    color: var(--vntv-admin-quiet);
+    font-variant-numeric: tabular-nums;
+}
+
+.vntv-levels-entry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: 520px;
+    margin: 10px 0 4px;
+}
+
+.vntv-levels-entry .vntv-input {
+    flex: 1 1 140px;
+    min-width: 0;
+}
+
+.vntv-levels-entry .vntv-levels-xp {
+    flex: 0 1 110px;
+}
+
+.vntv-admin .vntv-levels-top {
+    margin-top: 8px;
 }
 
 /* ---- Profile popover badge ---- */
@@ -10463,6 +10640,13 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     height: 88px;
 }
 
+/* The picture behind a name: six wide by one high, as the row in Matty's
+   member list. */
+.vntv-crop-stage[data-shape="row"] {
+    width: 288px;
+    height: 48px;
+}
+
 .vntv-crop-stage[data-dragging="true"] {
     cursor: grabbing;
 }
@@ -10493,7 +10677,8 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 }
 
 .vntv-crop-stage[data-shape="wide"] .vntv-crop-ring,
-.vntv-crop-stage[data-shape="banner"] .vntv-crop-ring {
+.vntv-crop-stage[data-shape="banner"] .vntv-crop-ring,
+.vntv-crop-stage[data-shape="row"] .vntv-crop-ring {
     border-radius: 6px;
 }
 
@@ -10743,6 +10928,397 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 .vntv-admin-row[data-gone="true"] .vntv-admin-thumb,
 .vntv-admin-row[data-gone="true"] .vntv-admin-row-main {
     opacity: 0.55;
+}
+
+/* ---- The System Console: Announcements ----
+   The list (AdminAnnouncements.tsx) is the shared card pieces. The editor
+   (AnnounceEditor.tsx) is a dialog over the whole window: the form on the
+   left, and on the right the preview, drawn as Mattermost draws a bot's post
+   with a message attachment (AnnouncePreview.tsx). On a narrow window the
+   preview goes under the form. */
+.vntv-announce-history {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.vntv-admin.vntv-announce-backdrop {
+    position: fixed;
+    display: flex;
+    inset: 0;
+    z-index: 1060;
+    align-items: stretch;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.vntv-announce-dialog {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 1400px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--center-channel-bg, #ffffff);
+    color: var(--vntv-admin-text);
+    box-shadow: 0 20px 32px rgba(0, 0, 0, 0.12);
+}
+
+.vntv-announce-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-announce-heading {
+    flex: 1 1 auto;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 24px;
+}
+
+.vntv-announce-columns {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 0;
+}
+
+.vntv-announce-form,
+.vntv-announce-side {
+    min-height: 0;
+    padding: 16px 20px 24px;
+    overflow: auto;
+}
+
+.vntv-announce-side {
+    border-left: 1px solid var(--vntv-admin-rule);
+    background: var(--vntv-admin-wash);
+}
+
+@media (max-width: 900px) {
+    .vntv-announce-columns {
+        grid-template-columns: minmax(0, 1fr);
+        overflow: auto;
+    }
+
+    .vntv-announce-form,
+    .vntv-announce-side {
+        overflow: visible;
+    }
+
+    .vntv-announce-side {
+        border-top: 1px solid var(--vntv-admin-rule);
+        border-left: 0;
+    }
+}
+
+.vntv-announce-group {
+    min-width: 0;
+    margin: 16px 0 0;
+    padding: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-announce-group > legend {
+    padding: 0 8px 0 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.vntv-announce-row {
+    margin: 0 0 10px;
+}
+
+.vntv-announce-label {
+    display: block;
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.vntv-announce-input {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border: 1px solid var(--vntv-admin-edge);
+    border-radius: 4px;
+    background: var(--center-channel-bg, #ffffff);
+    color: var(--vntv-admin-text);
+    font: inherit;
+    font-weight: 400;
+}
+
+textarea.vntv-announce-input {
+    resize: vertical;
+}
+
+.vntv-announce-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 14px;
+    font-weight: 400;
+}
+
+.vntv-announce-kinds,
+.vntv-announce-days {
+    margin: 0 0 10px;
+}
+
+.vntv-announce-colour {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 240px;
+}
+
+.vntv-announce-colour input[type="color"] {
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--vntv-admin-edge);
+    border-radius: 4px;
+}
+
+.vntv-announce-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+
+.vntv-announce-chips > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 12px;
+    background: rgba(var(--vntv-admin-accent-rgb), 0.12);
+    font-size: 13px;
+}
+
+.vntv-announce-chip-remove,
+.vntv-announce-found-pick {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.vntv-announce-found {
+    margin: -4px 0 10px;
+    padding: 0;
+    border: 1px solid var(--vntv-admin-rule);
+    border-radius: 4px;
+    list-style: none;
+}
+
+.vntv-announce-found-pick {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    text-align: left;
+}
+
+.vntv-announce-found-pick:hover,
+.vntv-announce-found-pick:focus-visible {
+    background: var(--vntv-admin-wash);
+}
+
+.vntv-announce-fieldrow {
+    margin: 0 0 12px;
+    padding: 8px 0 0 12px;
+    border-left: 3px solid var(--vntv-admin-rule);
+}
+
+.vntv-announce-picture {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.vntv-announce-picture > .vntv-announce-row {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.vntv-announce-upload {
+    position: relative;
+    margin-bottom: 10px;
+}
+
+.vntv-announce-upload > input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+/* The file box is hidden in its pill, so the pill shows where focus is. */
+.vntv-announce-upload:focus-within {
+    outline: 2px solid rgb(var(--vntv-admin-accent-rgb));
+    outline-offset: 2px;
+}
+
+/* The preview: a bot's post, as Mattermost draws one in a channel. */
+.vntv-announce-post {
+    display: flex;
+    gap: 10px;
+    margin: 12px 0;
+    padding: 12px;
+    border-radius: 4px;
+    background: var(--center-channel-bg, #ffffff);
+}
+
+.vntv-announce-avatar {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgb(var(--vntv-admin-accent-rgb));
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.vntv-announce-post-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.vntv-announce-who {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+
+.vntv-announce-bot {
+    padding: 0 4px;
+    border-radius: 2px;
+    background: var(--vntv-admin-wash);
+    color: var(--vntv-admin-small);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+}
+
+.vntv-announce-message,
+.vntv-announce-pretext,
+.vntv-announce-text {
+    overflow-wrap: anywhere;
+}
+
+.vntv-announce-post [data-plain="true"] {
+    white-space: pre-wrap;
+}
+
+.vntv-announce-message p,
+.vntv-announce-pretext p,
+.vntv-announce-text p,
+.vntv-announce-field-value p {
+    white-space: pre-wrap;
+}
+
+.vntv-announce-attachment {
+    margin-top: 6px;
+    max-width: 700px;
+}
+
+.vntv-announce-card {
+    display: flex;
+    gap: 12px;
+    margin-top: 4px;
+    padding: 12px;
+    border: 1px solid var(--vntv-admin-rule);
+    border-left: 4px solid var(--vntv-admin-edge);
+    border-radius: 4px;
+}
+
+.vntv-announce-card-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.vntv-announce-author,
+.vntv-announce-footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--vntv-admin-quiet);
+    font-size: 13px;
+}
+
+.vntv-announce-footer {
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.vntv-announce-author-icon,
+.vntv-announce-footer-icon {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    object-fit: cover;
+}
+
+.vntv-announce-title {
+    margin: 4px 0;
+    font-weight: 600;
+}
+
+.vntv-announce-link {
+    color: rgb(var(--link-color-rgb, 56, 111, 229));
+}
+
+.vntv-announce-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-top: 8px;
+}
+
+.vntv-announce-field-shown {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.vntv-announce-field-shown[data-short="true"] {
+    flex: 1 1 calc(50% - 8px);
+}
+
+.vntv-announce-field-title {
+    font-weight: 600;
+}
+
+.vntv-announce-image {
+    display: block;
+    max-width: 100%;
+    max-height: 350px;
+    margin-top: 8px;
+    border-radius: 4px;
+}
+
+.vntv-announce-thumb {
+    flex: 0 0 auto;
+    width: 75px;
+    height: 75px;
+    border-radius: 4px;
+    object-fit: cover;
 }
 
 /* ---- Clips: Share ----
@@ -11228,13 +11804,7 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 }
 
 /* ---- Twitch: the tile ----
-   Spanning the whole row of the grid, whatever its columns, so Twitch's
-   player gets the panel's full width; and after the Broadcast Box tiles, by
-   order only: moving a frame in the page reloads it. */
-.vntv-tile[data-source="twitch"] {
-    grid-column: 1 / -1;
-    order: 1;
-}
+   A tile like any other, in its place in the grid and its column's width. */
 
 /* A container, so the bar can give up its count on a narrow tile. */
 .vntv-twitch-tile {
@@ -11346,10 +11916,15 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 }
 
 /* The stage: the player, as wide as the tile, at 16:9 and never under
-   Twitch's 300; or a plate in its place. */
+   Twitch's 300; or a plate in its place. No wider than a picture as tall as
+   the grid lets every player be, so it is the size of a Broadcast Box one
+   beside it, but never under the 408px a new Twitch player needs to start
+   playing here. */
 .vntv-twitch-stage {
     position: relative;
     width: 100%;
+    max-width: max(408px, calc(var(--vntv-tile-max, 55vh) * 16 / 9));
+    margin: 0 auto;
     min-width: 0;
     overflow: hidden;
     background: #000000;
@@ -11921,6 +12496,134 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 
 .vntv-banner-edit .vntv-crop-stage:focus-visible {
     outline: 2px solid var(--vntv-focus);
+}
+
+/* ---- Profile looks, under the banner ----
+   A row of Matty's member list on a dark and on a light theme, drawn in
+   the colours the server gave, then the three colours and the picture. The
+   preview's grounds and words are literal: they are Matty's themes, not
+   this one. */
+.vntv-look-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.vntv-look-theme {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px 8px;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px var(--vntv-line);
+}
+
+.vntv-look-theme-word {
+    color: #8a8a93;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 12px;
+    text-transform: uppercase;
+}
+
+.vntv-look-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 48px;
+    padding: 0 10px;
+    overflow: hidden;
+    border-radius: 6px;
+}
+
+.vntv-look-picture,
+.vntv-look-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* Blurred past the row's edges and cut there, so its edges stay full. */
+.vntv-look-picture {
+    background-repeat: no-repeat;
+    transform: scale(1.15);
+}
+
+.vntv-look-face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #6b6b75;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.vntv-look-words {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.vntv-look-name {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vntv-look-line {
+    font-size: 12px;
+    line-height: 16px;
+    opacity: 0.85;
+}
+
+.vntv-look-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.vntv-look-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 32px;
+}
+
+.vntv-look-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.vntv-look-color {
+    width: 32px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--vntv-line);
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+}
+
+.vntv-look-edit .vntv-crop-side .vntv-look-preview {
+    margin: 0 0 8px;
 }
 
 .vntv-account-row {

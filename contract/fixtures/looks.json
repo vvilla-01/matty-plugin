@@ -1,0 +1,36 @@
+{
+  "version": "74455fd390a4ff30",
+  "people": {
+    "alicelook00000000000000000": {
+      "name": "#2f6fdb",
+      "nameOnDark": "#4e90ff",
+      "nameOnLight": "#2665d1",
+      "accent": "#e0802f",
+      "accentOnDark": "#e0802f",
+      "accentOnLight": "#a45500"
+    },
+    "boblook0000000000000000000": {
+      "name": "#f2c14e",
+      "nameOnDark": "#f2c14e",
+      "nameOnLight": "#866500",
+      "background": "#1d2b4f",
+      "text": "#ffffff"
+    },
+    "davelook000000000000000000": {
+      "name": "#7a3fb0",
+      "nameOnDark": "#d2adff",
+      "nameOnLight": "#7a3fb0",
+      "text": "#ffffff",
+      "picture": {
+        "v": "5cc144555ee5fbbe",
+        "type": "gif",
+        "crop": [
+          0,
+          0.4167,
+          1,
+          0.1667
+        ]
+      }
+    }
+  }
+}

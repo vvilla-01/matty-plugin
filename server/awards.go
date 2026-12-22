@@ -45,8 +45,11 @@ const (
 	// header gets any wider than it was.
 	maxAwardsShown = 4
 
-	// Only linked people write a choice, and clearing one removes it, so
-	// this is reached only by five hundred linked people.
+	// Only linked people and members write a choice, and clearing one
+	// removes it. When the list is full, the choices of people who no
+	// longer count make room first, and a linked person's then takes the
+	// place of the oldest member's (awardRoom), so members never keep a
+	// linked person from choosing.
 	maxAwardPrefs = 500
 
 	maxAwardBody = 2 << 10
@@ -433,30 +436,171 @@ func (p *Plugin) changeAwardPrefs(change func(entries map[string]awardPref) (boo
 }
 
 // setAwardChoice stores somebody's choice, or with show nil puts them back on
-// Automatic.
+// Automatic. A new choice that finds the list full is tried once more, after
+// awardRoomFor has looked up whose choices may make room for it: the store's
+// callback does no reads of its own.
 func (p *Plugin) setAwardChoice(userID string, show []string, nowMS int64) error {
-	return p.changeAwardPrefs(func(entries map[string]awardPref) (bool, error) {
-		if show == nil {
-			if _, chose := entries[userID]; !chose {
+	var owners []string
+
+	change := func(room *awardRoom) func(entries map[string]awardPref) (bool, error) {
+		return func(entries map[string]awardPref) (bool, error) {
+			if show == nil {
+				if _, chose := entries[userID]; !chose {
+					return false, nil
+				}
+				delete(entries, userID)
+
+				return true, nil
+			}
+
+			if previous, chose := entries[userID]; chose && sameIDs(previous.Show, show) {
 				return false, nil
 			}
-			delete(entries, userID)
+
+			if _, chose := entries[userID]; !chose && len(entries) >= maxAwardPrefs {
+				room.makeIn(entries)
+				if len(entries) >= maxAwardPrefs {
+					owners = owners[:0]
+					for owner := range entries {
+						owners = append(owners, owner)
+					}
+
+					return false, errAwardFull
+				}
+			}
+
+			entries[userID] = awardPref{Show: append([]string{}, show...), At: nowMS}
 
 			return true, nil
 		}
+	}
 
-		if previous, chose := entries[userID]; chose && sameIDs(previous.Show, show) {
-			return false, nil
+	err := p.changeAwardPrefs(change(nil))
+	if !errors.Is(err, errAwardFull) {
+		return err
+	}
+
+	return p.changeAwardPrefs(change(p.awardRoomFor(userID, owners)))
+}
+
+// awardRoom is whose choices may go to make room in a full list, looked up
+// before the store is asked to change it.
+type awardRoom struct {
+	// Whether the person choosing is linked: only a linked person's choice
+	// takes the place of a member's.
+	callerLinked bool
+
+	// The choices of people who no longer count: not linked, and not a
+	// member while Let everybody in is on.
+	gone map[string]bool
+
+	// The choices of members, who count only while Let everybody in is on.
+	members map[string]bool
+}
+
+// awardRoomFor looks up each owner of a choice in a full list. Somebody whose
+// link or account cannot be read is left where they are.
+func (p *Plugin) awardRoomFor(callerID string, owners []string) *awardRoom {
+	room := &awardRoom{callerLinked: p.hasLink(callerID), gone: map[string]bool{}, members: map[string]bool{}}
+	everybody := p.getConfiguration().LetEverybodyIn
+
+	for _, owner := range owners {
+		key, err := p.linkOf(owner)
+		if err != nil || key != "" {
+			continue
+		}
+		if !everybody {
+			room.gone[owner] = true
+			continue
 		}
 
-		if _, chose := entries[userID]; !chose && len(entries) >= maxAwardPrefs {
-			return false, errAwardFull
+		member, err := p.memberOf(owner)
+		switch {
+		case err != nil:
+		case member:
+			room.members[owner] = true
+		default:
+			room.gone[owner] = true
+		}
+	}
+
+	return room
+}
+
+// makeIn drops from a full list the choices of people who no longer count,
+// and then, for a linked person, the oldest choice of a member.
+func (room *awardRoom) makeIn(entries map[string]awardPref) {
+	if room == nil {
+		return
+	}
+
+	for owner := range room.gone {
+		delete(entries, owner)
+	}
+	if len(entries) < maxAwardPrefs || !room.callerLinked {
+		return
+	}
+
+	oldest := ""
+	for owner, pref := range entries {
+		if !room.members[owner] {
+			continue
+		}
+		if oldest == "" || pref.At < entries[oldest].At || (pref.At == entries[oldest].At && owner < oldest) {
+			oldest = owner
+		}
+	}
+	if oldest != "" {
+		delete(entries, oldest)
+	}
+}
+
+// dropMemberAwardChoices removes the choice of everybody who is not linked,
+// once Let everybody in is off: only linked people choose then, and their
+// badges go back to Automatic. Somebody whose link cannot be read keeps
+// theirs.
+func (p *Plugin) dropMemberAwardChoices() {
+	if p.getConfiguration().LetEverybodyIn {
+		return
+	}
+
+	raw, appErr := p.API.KVGet(kvAwardPrefs)
+	if appErr != nil {
+		p.API.LogWarn("Could not read who chose which awards to show, to remove members' choices", "error", appErr.Error())
+		return
+	}
+	doc, ok := decodeAwardPrefs(raw)
+	if !ok {
+		return
+	}
+
+	gone := map[string]bool{}
+	for owner := range doc.Entries {
+		if key, err := p.linkOf(owner); err == nil && key == "" {
+			gone[owner] = true
+		}
+	}
+	if len(gone) == 0 {
+		return
+	}
+
+	err := p.changeAwardPrefs(func(entries map[string]awardPref) (bool, error) {
+		changed := false
+		for owner := range gone {
+			if _, chose := entries[owner]; chose {
+				delete(entries, owner)
+				changed = true
+			}
 		}
 
-		entries[userID] = awardPref{Show: append([]string{}, show...), At: nowMS}
-
-		return true, nil
+		return changed, nil
 	})
+	if err != nil {
+		p.API.LogWarn("Could not remove members' choices of awards", "error", err.Error())
+		return
+	}
+
+	p.refreshSoon()
 }
 
 func sameIDs(a, b []string) bool {
@@ -517,20 +661,21 @@ type awardDisplayResponse struct {
 	Show []string `json:"show"`
 }
 
-// handleAwardsMine is GET /api/v1/awards/mine, linked, from memory.
+// handleAwardsMine is GET /api/v1/awards/mine, linked or a member, from
+// memory.
 func (p *Plugin) handleAwardsMine(w http.ResponseWriter, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, p.awardsMineOf(userID))
 }
 
 // handleAwardDisplay is POST /api/v1/awards/display, a choice, for linked
-// people; and DELETE, back to Automatic, for anybody. The caller is always
-// Mattermost's header, never anything in the body, so a choice can only ever
-// be one's own.
+// people and members; and DELETE, back to Automatic, for anybody. The caller
+// is always Mattermost's header, never anything in the body, so a choice can
+// only ever be one's own.
 func (p *Plugin) handleAwardDisplay(w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	if r.Method == http.MethodPost && !p.requireLinkedStream(w, userID, awardNeedsLink) {
+	if r.Method == http.MethodPost && !p.requireLinkedOr(w, userID, awardNeedsLink, true) {
 		return
 	}
 
@@ -555,11 +700,18 @@ func (p *Plugin) handleAwardDisplay(w http.ResponseWriter, r *http.Request, user
 		if request.Show != nil {
 			families := p.achievementFamilyIDs(p.getConfiguration())
 			p.loadAwardDocsOnce()
-			stored, _ := p.choiceOf(userID)
+			stored, chose := p.choiceOf(userID)
 			show = withoutRetiredFamilies(*request.Show, families, stored)
 			if !validAwardChoice(show, families) {
 				writeCodedError(w, http.StatusBadRequest, awardBadChoice, "bad_choice")
 				return
+			}
+
+			// An empty choice from somebody who has not chosen and holds
+			// nothing draws what Automatic draws, so it stays Automatic and
+			// takes no place in the list.
+			if len(show) == 0 && !chose && len(awardFactsOf(p.getSnapshot()).held(userID, nil)) == 0 {
+				show = nil
 			}
 		}
 	} else {

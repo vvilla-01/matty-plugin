@@ -5,7 +5,7 @@
     "homepage_url": "https://github.com/vvilla-01/matty-plugin",
     "support_url": "https://github.com/vvilla-01/matty-plugin/issues",
     "icon_path": "assets/icon.svg",
-    "version": "4.7.0",
+    "version": "4.8.0",
     "min_server_version": "11.11.0",
     "server": {
         "executables": {
@@ -71,6 +71,14 @@
                         "help_text": "Broadcast Box's public page, used only for the panel's **Pop out**, which only people who have linked a stream get. It goes through Matty, so no stream key is in what other browsers receive, but the page it opens has the key in its address, and that key keeps working after an unlink. Leave blank unless you need it, and when Broadcast Box runs with `DISABLE_FRONTEND` or its public site is publish-only.",
                         "placeholder": "https://tv.example.com",
                         "default": ""
+                    },
+                    {
+                        "key": "WhipURL",
+                        "display_name": "WHIP address for streaming software",
+                        "type": "text",
+                        "help_text": "The public address people paste into OBS to stream here (**Settings**, **Stream**, **Service** WHIP, **Server**), shown in the panel and in Matty to people who have linked a stream or are let in, and never on the lock screen. Use the address people reach from outside, not the LAN address above. Only an https address is shown: one with a user name, a password, a query or a fragment in it is not, and the log says so once. Leave blank to show nothing.",
+                        "placeholder": "https://tv.example.com/api/whip",
+                        "default": ""
                     }
                 ]
             },
@@ -84,6 +92,13 @@
                         "display_name": "Let in without a token",
                         "type": "custom",
                         "help_text": "People let in here can watch streams and clips without a token, but cannot use What's on?, clip, vote, share or plan. The System Console works without a token."
+                    },
+                    {
+                        "key": "LetEverybodyIn",
+                        "display_name": "Let everybody in",
+                        "type": "bool",
+                        "help_text": "While this is on, everybody signed in who is not a guest or a bot can use Matty without a token, as a member: they can watch streams and clips, upvote clips, join plans and choose their own awards, and their watching counts on Top Snoopers, biggest fans and the watching achievements, as a linked person's does. What's on?, clipping, planning, preview pictures and connecting Twitch stay for people who have linked a stream. Guests still need a token, or to be let in above. Turning it off locks members out again at once, unless the list above lets them in to watch, and their upvotes stop counting.",
+                        "default": false
                     },
                     {
                         "key": "LastSeen",
@@ -106,12 +121,12 @@
                         "default": "report",
                         "options": [
                             {
-                                "display_name": "Off",
-                                "value": "off"
-                            },
-                            {
                                 "display_name": "Check, and show the result",
                                 "value": "report"
+                            },
+                            {
+                                "display_name": "Off",
+                                "value": "off"
                             },
                             {
                                 "display_name": "Check, and refuse a Matty that fails",
@@ -262,12 +277,12 @@
                         "type": "dropdown",
                         "options": [
                             {
-                                "display_name": "Top only",
-                                "value": "top"
-                            },
-                            {
                                 "display_name": "Top and bottom",
                                 "value": "both"
+                            },
+                            {
+                                "display_name": "Top only",
+                                "value": "top"
                             }
                         ],
                         "help_text": "Set it as your Mattermost Classification Markings are; they offer the same two choices.",
@@ -366,16 +381,16 @@
                         "default": "occasional",
                         "options": [
                             {
+                                "display_name": "Occasionally — every 20 seconds or so",
+                                "value": "occasional"
+                            },
+                            {
                                 "display_name": "Never",
                                 "value": "off"
                             },
                             {
                                 "display_name": "Rarely — about once a minute",
                                 "value": "rare"
-                            },
-                            {
-                                "display_name": "Occasionally — every 20 seconds or so",
-                                "value": "occasional"
                             },
                             {
                                 "display_name": "Often — every few seconds",
@@ -431,7 +446,7 @@
                         "key": "TopWatchers",
                         "display_name": "Rank the Top Snoopers",
                         "type": "bool",
-                        "help_text": "Ranks people by time spent watching other people's streams, on the Trophies card's Snoopers tab. Only people with a linked stream are counted, and only while linked: nobody else's watching is recorded. 24/7 channels and the panel's hidden preview look-ins never count, and nor does watching a Twitch stream: Matty cannot see it. With **Show who is watching** off, its figures move only hourly, so they never show who is watching now. Off: nothing is recorded, the tab hides, counted hours stay. With **Name each streamer's biggest fan** on, it also keeps how long each person has watched each streamer, counted only while **Show who is watching** is on. See README › Top Snoopers.",
+                        "help_text": "Ranks people by time spent watching other people's streams, on the Trophies card's Snoopers tab. It counts people with a linked stream, and members while **Let everybody in** is on; nobody else's watching is recorded. 24/7 channels and the panel's hidden preview look-ins never count, and nor does watching a Twitch stream: Matty cannot see it. With **Show who is watching** off, its figures move only hourly, so they never show who is watching now. Off: nothing is recorded, the tab hides, counted hours stay. With **Name each streamer's biggest fan** on, it also keeps how long each person has watched each streamer, counted only while **Show who is watching** is on. See README › Top Snoopers.",
                         "default": true
                     },
                     {
@@ -445,7 +460,7 @@
                         "key": "ChannelAchievements",
                         "display_name": "24/7 channel achievements",
                         "type": "longtext",
-                        "help_text": "One per line: a 24/7 stream key from **24/7 stream keys**, the name the achievement shows, and the hours for each step, for example `radio = Lo-fi radio = 1, 10, 50, 100, 250`. Up to 8 lines and 8 steps. Hours on these channels are counted from 3.2.0 on, only for people who have linked their stream, only while they watch in the panel, and only while **Rank the Top Snoopers** is on. There is no daily cap, so a tile left open counts. The keys stay on the server.",
+                        "help_text": "One per line: a 24/7 stream key from **24/7 stream keys**, the name the achievement shows, and the hours for each step, for example `radio = Lo-fi radio = 1, 10, 50, 100, 250`. Up to 8 lines and 8 steps. Hours on these channels are counted from 3.2.0 on, only for the people **Rank the Top Snoopers** counts, only while they watch in the panel, and only while **Rank the Top Snoopers** is on. There is no daily cap, so a tile left open counts. The keys stay on the server.",
                         "placeholder": "radio = Lo-fi radio = 1, 10, 50, 100, 250",
                         "default": ""
                     },
@@ -483,6 +498,10 @@
                         "default": "120",
                         "options": [
                             {
+                                "display_name": "2 minutes",
+                                "value": "120"
+                            },
+                            {
                                 "display_name": "30 seconds",
                                 "value": "30"
                             },
@@ -493,10 +512,6 @@
                             {
                                 "display_name": "1 minute 30",
                                 "value": "90"
-                            },
-                            {
-                                "display_name": "2 minutes",
-                                "value": "120"
                             },
                             {
                                 "display_name": "3 minutes",
@@ -876,6 +891,13 @@
                         "default": 8445
                     },
                     {
+                        "key": "VoiceTalkTCP",
+                        "display_name": "Also take voice over TCP",
+                        "type": "bool",
+                        "help_text": "Also takes phones' voice on the TCP port with the same number as the voice port, for phones on a network that lets no UDP through, such as some workplace or hotel Wi-Fi. Matty 0.1.40 and later then offer TCP as well, and a phone uses it only when UDP does not get through. Open that port to phones in the firewall for TCP too, and behind a router forward it as well. Voice over TCP can stutter more on a poor connection than over UDP. Off by default.",
+                        "default": false
+                    },
+                    {
                         "key": "VoiceTalkAddress",
                         "display_name": "Address for phones",
                         "type": "longtext",
@@ -894,7 +916,7 @@
                         "key": "VoiceTalkStatus",
                         "display_name": "Talking from Matty",
                         "type": "custom",
-                        "help_text": "Whether the voice port is open, the addresses phones are given, whether the voice server is connected, how many people are talking from Matty now, the voice server's last refusal of one of them, and the lines of **Channels to show** that match no channel, match more than one, or are not used. Read from the server each time this page opens, or with Refresh."
+                        "help_text": "Whether the voice port is open, and with **Also take voice over TCP** on, whether its TCP port is; the addresses phones are given, whether the voice server is connected, how many people are talking from Matty now, the voice server's last refusal of one of them, and the lines of **Channels to show** that match no channel, match more than one, or are not used. Read from the server each time this page opens, or with Refresh."
                     }
                 ]
             },
@@ -1022,6 +1044,269 @@
                         "display_name": "Log WHEP negotiation",
                         "type": "bool",
                         "help_text": "Logs each playback attempt's offer, answer and ICE candidates, to diagnose a stream that stays on \"Tuning\" and never plays. Off by default: SDP holds session ICE credentials. An answer with no candidates is always logged as a warning. The stream key is taken out of every answer, the Clips recorder's too, before it is logged or used.",
+                        "default": false
+                    }
+                ]
+            },
+            {
+                "key": "announcements",
+                "title": "Announcements",
+                "subtitle": "Posts by the bot, once or on a schedule, with a card under the message.",
+                "settings": [
+                    {
+                        "key": "EnableAnnouncements",
+                        "display_name": "Post announcements",
+                        "type": "bool",
+                        "help_text": "While off, nothing is posted and the list below is kept. Each time an announcement is due it is posted once, even with several Mattermost servers. Only system admins can see or change announcements.",
+                        "default": false
+                    },
+                    {
+                        "key": "Announcements",
+                        "display_name": "Announcements",
+                        "type": "custom",
+                        "help_text": "Each one is a message with a card under it (a picture, a name, a title, text, fields and links), posted by the bot in the channels you choose: once at a date and time, every so many days, or weekly on chosen days, in a time zone of its own. Send a test to your own messages with the bot first. Remove the previous copy takes a copy away only when nobody but the bot has replied to it; otherwise the copy is kept and its history says so. A time missed by under 6 hours, while the server was down, is posted late; later than that, it is recorded as missed. Pictures uploaded here can be opened by anybody who has their address. Not in a settings backup."
+                    }
+                ]
+            },
+            {
+                "key": "history",
+                "title": "History cleanup",
+                "subtitle": "Delete messages older than a number of days every night, pinned messages kept. Off until you switch it on, and then nothing is deleted until you count and confirm on the card below. There is no undo.",
+                "settings": [
+                    {
+                        "key": "EnableHistoryCleanup",
+                        "display_name": "Delete old messages",
+                        "type": "bool",
+                        "help_text": "Messages are deleted the way Mattermost deletes them: gone for everybody, still kept in Mattermost's database. Never on the day it is switched on or confirmed. Switching it off voids the confirmation. PostgreSQL only.",
+                        "default": false
+                    },
+                    {
+                        "key": "HistoryDays",
+                        "display_name": "Keep the last (days)",
+                        "type": "number",
+                        "help_text": "Messages older than this many days are deleted. From 1 to 6 is taken as 7; blank or 0 is the default, 30.",
+                        "default": 30
+                    },
+                    {
+                        "key": "HistoryScope",
+                        "display_name": "Channels",
+                        "type": "dropdown",
+                        "help_text": "Which public and private channels of every team are cleaned. Archived channels are always left alone, and counted.",
+                        "default": "all",
+                        "options": [
+                            {
+                                "display_name": "Every channel",
+                                "value": "all"
+                            },
+                            {
+                                "display_name": "Only the channels listed",
+                                "value": "listed"
+                            },
+                            {
+                                "display_name": "Every channel but the ones listed",
+                                "value": "except"
+                            }
+                        ]
+                    },
+                    {
+                        "key": "HistoryChannels",
+                        "display_name": "Channel list",
+                        "type": "longtext",
+                        "help_text": "One channel a line, as `team/channel`, using the names in the URL. Read only when Channels says listed. Each line must name exactly one channel when you confirm, and still the same one at each run, or the run does not start.",
+                        "placeholder": "myteam/town-square",
+                        "default": ""
+                    },
+                    {
+                        "key": "HistoryDMs",
+                        "display_name": "Direct and group messages too",
+                        "type": "bool",
+                        "help_text": "Off leaves everybody's direct and group messages alone, whatever Channels says.",
+                        "default": false
+                    },
+                    {
+                        "key": "HistoryKeepPinnedThreads",
+                        "display_name": "Keep a thread whole when a message in it is pinned",
+                        "type": "bool",
+                        "help_text": "Pinned messages are always kept. On, nothing in a thread is deleted while its first message or any reply is pinned. Off, the other old replies go. Either way a first message stays while it has a pinned reply or a reply newer than the cutoff, because deleting it deletes its replies.",
+                        "default": true
+                    },
+                    {
+                        "key": "HistoryFiles",
+                        "display_name": "Files of deleted messages",
+                        "type": "dropdown",
+                        "help_text": "Remove takes them off the server's disk, unless another kept message uses the same file. Only with Mattermost's Local file system storage; with any other storage the files stay, and the card says so.",
+                        "default": "remove",
+                        "options": [
+                            {
+                                "display_name": "Remove from disk",
+                                "value": "remove"
+                            },
+                            {
+                                "display_name": "Leave on disk",
+                                "value": "keep"
+                            }
+                        ]
+                    },
+                    {
+                        "key": "HistoryHour",
+                        "display_name": "Hour to run (0 to 23)",
+                        "type": "number",
+                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.",
+                        "default": 3
+                    },
+                    {
+                        "key": "HistoryZone",
+                        "display_name": "Time zone",
+                        "type": "text",
+                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.",
+                        "placeholder": "Europe/London",
+                        "default": ""
+                    },
+                    {
+                        "key": "HistoryCleanup",
+                        "display_name": "Count and confirm",
+                        "type": "custom",
+                        "help_text": "Count shows what the next run would delete with the settings as saved. Confirm that count to let the nightly runs start, from the next night on. A change that would delete more voids the confirmation; one that deletes less keeps it. Pause stops a run at once and keeps the next ones from starting."
+                    }
+                ]
+            },
+            {
+                "key": "levels",
+                "title": "Levels",
+                "subtitle": "The more somebody chats, the higher their level.",
+                "settings": [
+                    {
+                        "key": "EnableLevels",
+                        "display_name": "Let people earn levels by chatting",
+                        "type": "bool",
+                        "help_text": "Messages earn XP, and XP makes levels: level 1 takes 100 XP, and each level after takes more. Everybody sees each person's level beside their name in posts, a rank card on their profile, and a Chat board under the trophy. Only plain messages that people type in channels earn: never direct messages, posts from bots, webhooks or plugins, guests, or messages under 3 letters long once links, mentions and emoji are taken out. The same words as one of somebody's last 10 messages earn nothing, and more than 8 messages in 30 seconds in channels that earn stop them earning for 5 minutes. Deleting one of somebody's last 20 messages that earned, within 24 hours of posting it, takes its XP back. Off, nothing is counted and nobody's level shows; turning it off forgets nothing.",
+                        "default": false
+                    },
+                    {
+                        "key": "LevelXPMin",
+                        "display_name": "Least XP a message earns",
+                        "type": "number",
+                        "help_text": "1 to 1000. Each message that earns gets a random amount from this to the most below, times the rate.",
+                        "default": 15
+                    },
+                    {
+                        "key": "LevelXPMax",
+                        "display_name": "Most XP a message earns",
+                        "type": "number",
+                        "help_text": "1 to 1000, and at least the least above.",
+                        "default": 25
+                    },
+                    {
+                        "key": "LevelCooldownSeconds",
+                        "display_name": "Wait between messages that earn (seconds)",
+                        "type": "number",
+                        "help_text": "0 to 3600. After a message earns, the same person's messages earn nothing until this has passed, so a flood of short messages is worth one.",
+                        "default": 60
+                    },
+                    {
+                        "key": "LevelRate",
+                        "display_name": "How fast people level up",
+                        "type": "dropdown",
+                        "default": "1",
+                        "options": [
+                            {
+                                "display_name": "Normal",
+                                "value": "1"
+                            },
+                            {
+                                "display_name": "Quarter speed",
+                                "value": "0.25"
+                            },
+                            {
+                                "display_name": "Half speed",
+                                "value": "0.5"
+                            },
+                            {
+                                "display_name": "One and a half",
+                                "value": "1.5"
+                            },
+                            {
+                                "display_name": "Double",
+                                "value": "2"
+                            },
+                            {
+                                "display_name": "Triple",
+                                "value": "3"
+                            }
+                        ],
+                        "help_text": "Multiplies the XP each message earns from now on. XP already earned stays as it is."
+                    },
+                    {
+                        "key": "LevelNoXPChannels",
+                        "display_name": "Channels that earn nothing",
+                        "type": "longtext",
+                        "help_text": "One channel a line, as team/channel using the names in the URL, such as myteam/spam. Messages there earn no XP.",
+                        "default": ""
+                    },
+                    {
+                        "key": "LevelCountGroupMessages",
+                        "display_name": "Group messages earn",
+                        "type": "bool",
+                        "help_text": "Lets messages in group messages earn XP. Direct messages never do.",
+                        "default": false
+                    },
+                    {
+                        "key": "LevelAnnounce",
+                        "display_name": "When somebody reaches a level",
+                        "type": "dropdown",
+                        "default": "person",
+                        "options": [
+                            {
+                                "display_name": "Tell only them",
+                                "value": "person"
+                            },
+                            {
+                                "display_name": "Say nothing",
+                                "value": "off"
+                            },
+                            {
+                                "display_name": "Post in the channel they wrote in",
+                                "value": "channel"
+                            },
+                            {
+                                "display_name": "Post in the channel below",
+                                "value": "named"
+                            }
+                        ],
+                        "help_text": "The bot says \"<name> reached level N.\" Telling only them is a message only they see, where they wrote."
+                    },
+                    {
+                        "key": "LevelAnnounceChannel",
+                        "display_name": "Channel for levels reached",
+                        "type": "text",
+                        "help_text": "team/channel, using the names in the URL. Used only with Post in the channel below; the bot joins it.",
+                        "default": ""
+                    },
+                    {
+                        "key": "LevelsAdmin",
+                        "display_name": "XP on the server",
+                        "type": "custom",
+                        "help_text": "How many people have XP and the top ten; set or reset one person's XP, or everybody's; export everybody's XP to a file and take one back in. Acts at once, with no Save."
+                    }
+                ]
+            },
+            {
+                "key": "looks",
+                "title": "Profile looks",
+                "subtitle": "Colours people choose for their own name, and a picture behind it in the member list.",
+                "settings": [
+                    {
+                        "key": "EnableProfileLooks",
+                        "display_name": "Let people choose their colours",
+                        "type": "bool",
+                        "help_text": "While this is on, every regular member (not a guest, not a bot) can choose, in Matty and in the panel, the colour of their name, a background colour behind it in Matty's member list, and an accent for their profile. This server checks every colour, and lightens or darkens a name or an accent until it reads on dark and light themes alike. A background that no text could be read on is refused. People who turn colorful names off in Matty see names in the usual colour, but backgrounds and pictures show for everybody. A system admin can take anybody's look away. While it is off nothing is shown and nothing can be chosen; turning it off forgets nothing already chosen.",
+                        "default": false
+                    },
+                    {
+                        "key": "LookPictures",
+                        "display_name": "Let people put a picture behind their name",
+                        "type": "bool",
+                        "help_text": "Needs Let people choose their colours. While this is on, people can also put a picture or an animated GIF behind their name in Matty's member list, blurred and under a scrim in their background colour (black without one), so the words on it stay readable whatever the picture is. A JPEG is cut to the row and sent at most 600 by 100 pixels; a GIF can be up to 1 MB, 640 by 640 pixels and 150 frames. Pictures are files on this server's own disk, beside the profile banners, so they need Mattermost's File Storage System to be Local file system. They are something to moderate: a system admin can take anybody's away.",
                         "default": false
                     }
                 ]

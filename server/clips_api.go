@@ -116,6 +116,13 @@ var clipRoutes = map[string]map[string]clipHandler{
 	},
 }
 
+// clipMemberRoutes are the clip routes a member let in by Let everybody in
+// (everybody.go) may use beyond looking: upvoting. Never somebody on the
+// let-in list.
+var clipMemberRoutes = map[string]map[string]bool{
+	clipsPath + "/vote": {http.MethodPost: true},
+}
+
 // clipLinkSeenRoutes are the routes whose gate takes a yes as good for ten
 // seconds (accessSeenOf): a playback is dozens of range requests, and a
 // channel can show dozens of shared clips. Every other route asks afresh.
@@ -251,7 +258,15 @@ func (p *Plugin) serveClips(w http.ResponseWriter, r *http.Request, userID strin
 		r = p.withClick(r)
 	}
 
-	key, allowed := p.requireClipsAccess(w, userID, clipWatchRoutes[r.URL.Path][r.Method], clipLinkSeenRoutes[r.URL.Path])
+	class := routeLinked
+	switch {
+	case clipWatchRoutes[r.URL.Path][r.Method]:
+		class = routeWatch
+	case clipMemberRoutes[r.URL.Path][r.Method]:
+		class = routeMember
+	}
+
+	key, allowed := p.requireClipsAccessFor(w, userID, class, clipLinkSeenRoutes[r.URL.Path])
 	if !allowed {
 		return
 	}
@@ -337,7 +352,8 @@ func (p *Plugin) readClips(now time.Time, names clipNamer) (*clipReading, error)
 // is asked of Mattermost once for the whole request; whether they are a bot
 // comes from the account cache. Behind the gate an empty key is somebody let
 // in, and only ever on a route for looking (requireClipsAccess), so that is
-// what makes the view watch-only.
+// what makes the view watch-only; a member let in by Let everybody in may
+// upvote as well (everybody.go).
 func (p *Plugin) clipViewerOf(userID, key string, now time.Time) clipViewer {
 	p.lookUpClipPeople([]string{userID}, now, false)
 
@@ -347,6 +363,7 @@ func (p *Plugin) clipViewerOf(userID, key string, now time.Time) clipViewer {
 		Admin:     p.isSystemAdmin(userID),
 		Bot:       p.clips().factsOf(userID).bot,
 		WatchOnly: key == "",
+		Member:    key == "" && p.memberNow(userID),
 		Downloads: p.getConfiguration().AllowClipDownloads,
 	}
 }
@@ -492,7 +509,7 @@ func (p *Plugin) handleClipCards(w http.ResponseWriter, r *http.Request, userID,
 	// key the gate found (none), as clipViewerOf decides it, but without
 	// asking Mattermost whether they are an admin.
 	p.lookUpClipPeople([]string{userID}, now, false)
-	viewer := clipViewer{UserID: userID, Bot: p.clips().factsOf(userID).bot, WatchOnly: key == ""}
+	viewer := clipViewer{UserID: userID, Bot: p.clips().factsOf(userID).bot, WatchOnly: key == "", Member: key == "" && p.memberNow(userID)}
 
 	cards := make(map[string]*clipCardView, len(ids))
 	for _, id := range ids {
@@ -507,7 +524,7 @@ func (p *Plugin) handleClipCards(w http.ResponseWriter, r *http.Request, userID,
 		card.Upvotes = displayedUpvotes(entry, reading.counts)
 		card.Top = reading.topOf(entry)
 		_, card.Voted = entry.Voters[userID]
-		card.CanVote = !viewer.WatchOnly && !viewer.Bot && entry.ClipperID != userID
+		card.CanVote = (!viewer.WatchOnly || viewer.Member) && !viewer.Bot && entry.ClipperID != userID
 		cards[id] = &card
 	}
 

@@ -160,7 +160,8 @@ mixed, recorded or kept.
   is not connected.
 - **One UDP port**, **Voice port (UDP)**, 8445 unless you change it, open to phones on the Mattermost
   server, for UDP. Every phone uses that same port. Behind a router, forward it to the Mattermost
-  server, UDP, with the same number.
+  server, UDP, with the same number. With **Also take voice over TCP** on, the TCP port of the same
+  number too: see [Voice over TCP](#voice-over-tcp).
 - **The address phones reach this server at**, **Address for phones**: below.
 - **A single Mattermost server.** In a cluster, talk is off, and the app says "Talking from Matty
   works on a single Mattermost server only." A phone's voice reaches the one node whose address it
@@ -187,6 +188,26 @@ why in the panel and on the **Talking from Matty** card. A port outside 1024 to 
 replaced by another: talk stays off with "The voice port must be between 1024 and 65535.", in the
 app, on the card and in the panel. While the port is down, talk is tried again after 30 seconds,
 then twice as long each time, up to every ten minutes.
+
+### Voice over TCP
+
+Some networks let no UDP through, as some workplace, school and hotel Wi-Fi does; a phone on one
+cannot reach the voice port. Switch on **Also take voice over TCP** (off by default) and the
+Mattermost server also listens on the TCP port with the voice port's number, on every interface,
+IPv4 only, and gives phones that port too. Matty 0.1.40 and later then offer TCP as well, and a
+phone uses it only when UDP does not get through. The phone opens the TCP connection; the server
+only takes it and never connects out to an address a phone names. Open that port to phones for TCP
+too:
+
+```sh
+sudo ufw allow 8445/tcp
+```
+
+Behind a router, forward it as well, TCP, with the same number. Voice over TCP can stutter more on a
+poor connection than over UDP, since a lost packet holds up the ones after it. A TCP port that
+cannot be opened (another program has it) leaves voice over UDP as it is: the **Talking from Matty**
+card says why, and it is tried again with the voice port, after 30 seconds and then twice as long
+each time.
 
 ### The address
 
@@ -230,7 +251,14 @@ over TLS. Voice travels inside that connection (Mumble's "UDP tunnel"), so no UD
 the Mumble server. The person's own mute and deafen are the connection's self mute and self deafen,
 and a Mumble admin can move, mute, kick or ban them as anybody else; the app is told. A phone that
 loses its connection (a tunnel, a lift, a network change) leaves its Mumble connection in place,
-deafened, for 45 seconds, for the phone to come back to; then it goes.
+deafened, for 45 seconds, for the phone to come back to; then it goes. A phone whose connection has
+not come up 10 seconds after its join was answered has lost it too. The 45 seconds run on when the
+phone joins again, until one of its connections comes up, and so does the deafen: the mute and
+deafen that join asked for reach the Mumble server once its connection comes up. Each session of a
+phone that cannot reach the voice port at all ends 45 seconds after its first connection went,
+however often it joins again in that time; a join after that makes a new one. A phone that leaves
+says so on its connection as it closes it, so its Mumble connection goes at once even if the leave
+itself never arrives.
 
 ### Mute, deafen, and the Mumble server's limit
 
@@ -273,28 +301,35 @@ so a busy evening would get the plugin banned, roster connection and all.
 
 So Matty opens **at most 8 connections to the Mumble server in any two minutes**, the roster
 connection's included, and asks anybody who joins past that to wait a moment ("Too many people
-joined voice just now. Try again in a moment."); the app tries again by itself. Each person may
-make at most 2 joins that need a new connection in any two minutes ("You have joined voice too
-often just now. Try again in a moment."), so that nobody can use them all up alone; a join whose
-first name is refused opens two connections. A person whose phone comes back within the
-45 seconds needs no new connection, and neither does one who joins again from another phone. There
-are two ways round the autoban, both in the Mumble server's own settings file (`mumble-server.ini`
-or `murmur.ini`):
+joined voice just now. Try again in a moment."); the app tries again by itself. While the autoban
+is kept, each person makes at most 2 new connections to the Mumble server in any two minutes ("You
+have joined voice too often just now. Try again in a moment."), so that nobody can use them all up
+alone; a join whose first name is refused opens two connections. A person whose phone comes back
+within the 45 seconds needs no new connection, and neither does one who joins again from another
+phone. There are two ways round the autoban, both in the Mumble server's own settings file
+(`mumble-server.ini` or `murmur.ini`):
 
 - `autobanSuccessfulConnections=false`: connections that succeed are not counted;
 - `autobanAttempts=0`: the autoban is off.
 
-Then switch on **The voice server's autoban is off**, and the plugin's own limit counts but refuses
-nobody. Leave it off while the Mumble server bans as it comes.
+Then switch on **The voice server's autoban is off**, and the plugin's own limits, the 8 for
+everybody and the 2 for each person, count but refuse nobody: a person who leaves and joins again
+connects every time. Leave it off while the Mumble server bans as it comes.
 
 ### Limits
 
 - **Four voices at once to a phone.** A fifth person talking in the channel is not heard on that
   phone until one of the four has gone quiet for a moment.
 - **50 people talking from Matty at once** on a Mattermost server, **6 joins a minute** a person,
-  and **2 joins that need a new Mumble connection in any two minutes** a person (a join whose first
-  name is refused opens two connections).
+  and, unless **The voice server's autoban is off** is on, **2 new Mumble connections in any two
+  minutes** a person (a join whose first name is refused opens two connections).
 - A voice packet larger than 1 KB, or more than 100 of them in a second, is dropped.
+- A join waits for the Mumble server at most 15 seconds, connecting and signing in included, and
+  then says "The voice server did not answer."; the second name is not tried with less than 5
+  seconds of that left, and the join says the same then. A join whose move to its channel the
+  Mumble server does not answer says the same, and the app tries again after 2 seconds. Its new
+  Mumble connection stays, deafened, as for a phone that lost its connection, so that the next join
+  takes it over and tries the move again without connecting anew.
 - A session ends when the person leaves, when Mumble kicks or bans them or the connection to it is
   lost, when they join again from another phone, when talk is switched off or the Mumble settings
   change, when they may no longer watch, when the Mattermost session they joined from signs out
@@ -306,9 +341,11 @@ nobody. Leave it off while the Mumble server bans as it comes.
 ### The card and the alert
 
 **Talking from Matty**, at the end of the Mumble section, shows whether the voice port is open and
-the addresses phones are given, or why not; whether the Mumble server is connected; how many people
+the addresses phones are given, or why not; with **Also take voice over TCP** on, whether its TCP
+port is open, or why not; whether the Mumble server is connected; how many people
 are talking from Matty through this server now (never who); whether the autoban is marked as off;
-the Mumble server's last refusal of somebody joining, with when; and, whether talk is on or not,
+the Mumble server's last refusal of somebody joining, with when (a move it did not answer is not
+one); and, whether talk is on or not,
 the lines of **Channels to show** that match no channel, and the ones that match more than one,
 with those channels (five of each at the most, then how many more). While talk is switched on and
 the port is down, system admins also see why in the panel.

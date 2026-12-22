@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -96,9 +97,11 @@ func TestClipLengthNormalisation(t *testing.T) {
 		require.Equal(t, time.Duration(want)*time.Second, cfg.ringWindow(), "stored %q", stored)
 	}
 
-	// The lengths it can come out as are the dropdown's, and the default is
-	// the dropdown's default.
+	// The lengths it can come out as are the dropdown's, shortest first here
+	// (the dropdown lists its default first), and the default is the
+	// dropdown's default.
 	fallback, lengths := manifestClipLengths(t)
+	slices.Sort(lengths)
 	require.Equal(t, clipLengthOptions, lengths)
 	require.Equal(t, strconv.Itoa(clipLengthDefault), fallback)
 	require.Equal(t, clipMaxSeconds, lengths[len(lengths)-1])
@@ -114,6 +117,7 @@ func TestClipLengthNormalisation(t *testing.T) {
 // How long clips are kept and how much room they may take are held inside
 // their bounds, and a setting nobody has saved takes the page's default.
 func TestClipSettingsAreClampedAndDefaulted(t *testing.T) {
+	restoreNameRule(t)
 	for stored, want := range map[int]int{-3: 30, 0: 30, 1: 1, 30: 30, 365: 365, 366: 365, 10000: 365} {
 		// The same answer before normalize has run as after: an unset
 		// configuration must not keep clips for no days.

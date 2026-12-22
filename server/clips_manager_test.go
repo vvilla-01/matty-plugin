@@ -1513,6 +1513,7 @@ func blockedOrigin(t *testing.T) *httptest.Server {
 // the old one, but keeps the drafts; a new clip length goes to the running
 // recorders and stops nothing (spec §2.19 item 31, §2.14, A§2.1).
 func TestTurningClipsOffStopsRecordersWithoutAPoll(t *testing.T) {
+	restoreNameRule(t)
 	rw := newRecordingWorld(t, "uid-bob", "uid-dave")
 	at := clipsNow
 	first, second := blockedOrigin(t), blockedOrigin(t)

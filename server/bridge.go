@@ -290,6 +290,9 @@ func (p *Plugin) MessageHasBeenPosted(c *plugin.Context, post *model.Post) {
 	// Its author was on, when they posted it themselves: memory only.
 	p.noteSeenPost(c, post)
 
+	// And it may earn its author XP (levels.go): no store read here.
+	p.countForLevels(c, post)
+
 	author := p.relayableAuthor(post, p.getConfiguration())
 	if author == nil {
 		return

@@ -57,8 +57,9 @@ export function askAwardsMine(userId: string, version: string, fresh = false): P
     return request;
 }
 
-// The Trophies card opening for a linked reader: asked once now if nothing
-// good for these boards is kept or on its way, quietly.
+// The Trophies card opening for a reader who has the You tab (memberLogic.ts
+// mayChooseAwards): asked once now if nothing good for these boards is kept or
+// on its way, quietly.
 export function readyAwardsMine(userId: string, version: string): void {
     if (keptAwardsMine(userId, version) || (asking && asking.userId === userId && asking.generation === ownGeneration())) {
         return;

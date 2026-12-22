@@ -3,7 +3,8 @@ import React from 'react';
 import {getLockCause, noteGateMounted} from '../access';
 import {now as clockNow} from '../clock';
 import {getIdentity, latestAccess, refreshIdentity, setIdentity, useAccess, useIdentity} from '../identity';
-import {LET_IN_WORDS, LINKED_WORDS, UNLOCKED_WORDS, WATCH_ONLY_WORDS, lockLine, lockedWords, mayWatch} from '../lockLogic';
+import {LINKED_WORDS, UNLOCKED_WORDS, letInWords, lockLine, lockedWords, mayWatch, unlinkedWords} from '../lockLogic';
+import {isMember} from '../memberLogic';
 import {PENDING_MS, lockOpenMs, reducedMotion} from '../motion';
 import {nameNow} from '../name';
 
@@ -114,7 +115,7 @@ export const PanelGate: React.FC = () => {
                 return;
             }
 
-            const words = !ownUnlock.current && access === 'letIn' ? LET_IN_WORDS : UNLOCKED_WORDS;
+            const words = !ownUnlock.current && access === 'letIn' ? letInWords(isMember(me)) : UNLOCKED_WORDS;
             ownUnlock.current = false;
             say(words);
 
@@ -161,7 +162,7 @@ export const PanelGate: React.FC = () => {
         if (before === 'letIn' && access === 'linked') {
             say(LINKED_WORDS);
         } else if (before === 'linked' && access === 'letIn') {
-            say(WATCH_ONLY_WORDS);
+            say(unlinkedWords(isMember(me)));
         }
     }, [access, panelShown]);
 

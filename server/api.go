@@ -137,9 +137,16 @@ type meResponse struct {
 	// admin has set a public watch address.
 	PopOut bool `json:"popOut,omitempty"`
 
-	// For linked people only: whether an admin has also let them in, so the
-	// Unlink confirmation can say they will still be able to watch.
+	// For linked people only: whether they would still be let in after
+	// unlinking (on the let-in list, or a member while Let everybody in is
+	// on), so the Unlink confirmation can say they will still be able to
+	// watch.
 	AlsoLetIn *bool `json:"alsoLetIn,omitempty"`
+
+	// For linked people only, and only true: whether they would be a member
+	// after unlinking (Let everybody in is on and their account counts), so
+	// the confirmation can say they stay a member.
+	AlsoMember bool `json:"alsoMember,omitempty"`
 
 	BadgeOn     bool   `json:"badgeEnabled"`
 	AutoLink    bool   `json:"autoLinkByUsername"`
@@ -228,6 +235,14 @@ type meResponse struct {
 	// Admin-only, from 4.4.0: a newer release of the plugin is out, while
 	// Look for updates is on, and its page. See update.go.
 	UpdateAlert *updateWord `json:"updateAlert,omitempty"`
+
+	// From 4.8.0, as on /access (everybody.go): whether the reader is a
+	// member let in by Let everybody in, and what they may do beyond
+	// watching; and the address streaming software publishes to, for
+	// whoever may open the panel, while an admin has set one.
+	Everybody bool     `json:"everybody,omitempty"`
+	Can       []string `json:"can,omitempty"`
+	Whip      string   `json:"whip,omitempty"`
 }
 
 type profileResponse struct {
@@ -456,6 +471,30 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/me/banner/crop":
 		p.handleMyBannerCrop(w, r, userID)
 
+	// Profile looks and the pictures behind names: see looks.go.
+	case "/api/v1/looks":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleLooks(w, r)
+
+	case "/api/v1/me/look":
+		p.handleMyLook(w, r, userID)
+
+	case "/api/v1/me/look/picture":
+		p.handleMyLookPicture(w, r, userID)
+
+	case "/api/v1/me/look/picture/crop":
+		p.handleMyLookPictureCrop(w, r, userID)
+
+	case "/api/v1/look/picture":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleLookPicture(w, r)
+
 	case "/api/v1/me":
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
@@ -477,6 +516,21 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		p.handlePeopleSeen(w, r, userID)
+
+	// Everybody's level, and one person's rank card: see levels.go.
+	case "/api/v1/levels":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleLevels(w, r)
+
+	case "/api/v1/levels/person":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleLevelPerson(w, r)
 
 	// Whether this plugin is a signed release, and the release's manifest and
 	// signatures for a client to verify: see release_check.go.
@@ -796,11 +850,33 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/admin/media/cache":
 		p.handleMediaCache(w, r, userID)
 
+	// History cleanup in the System Console: see history_api.go.
+	case "/api/v1/admin/history":
+		p.handleHistoryStatus(w, r, userID)
+	case "/api/v1/admin/history/count":
+		p.handleHistoryCount(w, r, userID)
+	case "/api/v1/admin/history/confirm":
+		p.handleHistoryConfirm(w, r, userID)
+	case "/api/v1/admin/history/pause":
+		p.handleHistoryPause(w, r, userID)
+	case "/api/v1/admin/history/runs":
+		p.handleHistoryRuns(w, r, userID)
+
 	case "/api/v1/admin/airtime":
 		p.handleAirtime(w, r, userID)
 
 	case "/api/v1/admin/airtime/status":
 		p.handleAirtimeStatus(w, r, userID)
+
+	// The System Console's Levels card: see levels.go.
+	case "/api/v1/admin/levels":
+		p.handleAdminLevels(w, r, userID)
+
+	case "/api/v1/admin/levels/export":
+		p.handleAdminLevelsExport(w, r, userID)
+
+	case "/api/v1/admin/levels/import":
+		p.handleAdminLevelsImport(w, r, userID)
 
 	case "/api/v1/admin/avatar":
 		p.handleBotAvatar(w, r, userID)
@@ -840,6 +916,32 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	// Taking anybody's profile banner away: see banners.go.
 	case "/api/v1/admin/banner":
 		p.handleAdminBanner(w, r, userID)
+
+	// Announcements, in the System Console: see announce_api.go.
+	case "/api/v1/admin/announcements":
+		p.handleAnnouncements(w, r, userID)
+
+	case "/api/v1/admin/announcements/pause":
+		p.handleAnnouncementPause(w, r, userID)
+
+	case "/api/v1/admin/announcements/test":
+		p.handleAnnouncementTest(w, r, userID)
+
+	case "/api/v1/admin/announcements/now":
+		p.handleAnnouncementNow(w, r, userID)
+
+	case "/api/v1/admin/announcements/history":
+		p.handleAnnouncementHistory(w, r, userID)
+
+	case "/api/v1/admin/announcements/image":
+		p.handleAnnouncementImage(w, r, userID)
+
+	case "/api/v1/admin/announcements/channels":
+		p.handleAnnouncementChannels(w, r, userID)
+
+	// Taking anybody's look and picture behind their name away: see looks.go.
+	case "/api/v1/admin/look":
+		p.handleAdminLook(w, r, userID)
 
 	case "/api/v1/channel/picture":
 		p.handleChannelPicture(w, r)
@@ -1073,6 +1175,15 @@ type accessResponse struct {
 	// is not a guest. From 4.6.0. While it is on, it costs one question of
 	// Mattermost: who the caller is.
 	LastSeen bool `json:"lastSeen,omitempty"`
+
+	// From 4.8.0 (everybody.go): everybody is true, and can lists "vote",
+	// "join" and "awards", for a member let in by Let everybody in, whose access
+	// still reads "letIn"; both absent for anybody else. whip is the
+	// address streaming software publishes to, for a reader who is linked
+	// or let in, while an admin has set one; never for somebody locked.
+	Everybody bool     `json:"everybody,omitempty"`
+	Can       []string `json:"can,omitempty"`
+	Whip      string   `json:"whip,omitempty"`
 }
 
 // handleAccess answers GET /api/v1/access: the caller's access, and which
@@ -1115,6 +1226,8 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 		p.API.LogWarn("Could not read somebody's access to Matty", "error", err.Error())
 	} else {
 		response.Access = level.String()
+		response.Everybody, response.Can = accessCan(level)
+		response.Whip = whipFor(level, cfg)
 	}
 
 	writeJSON(w, http.StatusOK, response)
@@ -1164,6 +1277,8 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		p.API.LogWarn("Could not read somebody's access to Matty", "error", err.Error())
 	} else {
 		response.Access = level.String()
+		response.Everybody, response.Can = accessCan(level)
+		response.Whip = whipFor(level, cfg)
 	}
 
 	if err == nil && level == accessLinked {
@@ -1175,10 +1290,12 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		media := cfg.mediaFlags()
 		response.Media = &media
 
-		// This node's copy, and no when it cannot be read: it only words a
-		// confirmation.
+		// Whether they would still be let in after unlinking: on the let-in
+		// list (this node's copy), or a member while Let everybody in is on.
+		// No when it cannot be read: it only words a confirmation.
 		alsoLetIn, letInErr := p.letInHas(userID)
-		alsoLetIn = alsoLetIn && letInErr == nil
+		response.AlsoMember = p.memberNow(userID)
+		alsoLetIn = (alsoLetIn && letInErr == nil) || response.AlsoMember
 		response.AlsoLetIn = &alsoLetIn
 	}
 
@@ -1639,11 +1756,12 @@ func (p *Plugin) handleWHEP(w http.ResponseWriter, r *http.Request, userID strin
 	//
 	// With faces off, the Top Snoopers board still needs to know whose session
 	// it is, but only for somebody it could count: a person who has linked
-	// their stream, both link entries agreeing as the gate requires. Nobody
-	// else's watching is remembered at all, a let-in person's included.
+	// their stream, both link entries agreeing as the gate requires, or a
+	// member while Let everybody in is on (everybody.go). Nobody else's
+	// watching is remembered at all, somebody's on the let-in list included.
 	if peek {
 		p.stills().rememberPeek(handle, userID, sessionID, time.Now())
-	} else if cfg.ShowWatchers || (cfg.TopWatchers && p.hasLink(userID)) {
+	} else if cfg.ShowWatchers || (cfg.TopWatchers && p.countsAsPerson(userID)) {
 		p.watchers().record(sessionID, userID, handle, time.Now())
 	}
 

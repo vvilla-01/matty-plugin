@@ -135,6 +135,19 @@ console.log('check-voice: the In voice row by channel, its order, its marks and 
     assert.deepEqual(texts({...base, open: false, addresses: []})[0], ['quiet', 'The voice port 8445 is not open yet. Refresh in a moment.']);
     assert.deepEqual(texts({...base, on: false}), [['plain', 'Talking from Matty is off: the app shows who is in voice, and nobody can join a channel from it.']]);
 
+    // Voice over TCP, right after the UDP port: open, not working with the
+    // server's words, not open yet; nothing while it is off, and nothing
+    // while the UDP port is down.
+    assert.deepEqual(texts({...base, tcp: true, tcpOpen: true}).slice(0, 2), [
+        ['plain', 'Phones reach this server on UDP port 8445, at 203.0.113.7, 203.0.113.8 and 198.51.100.4.'],
+        ['plain', 'Phones on a network that lets no UDP through reach it on TCP port 8445.'],
+    ]);
+    assert.deepEqual(texts({...base, tcp: true, tcpProblem: 'The voice port 8445 (TCP) could not be opened: address already in use'})[1],
+        ['error', 'Voice over TCP is not working: The voice port 8445 (TCP) could not be opened: address already in use.']);
+    assert.deepEqual(texts({...base, tcp: true})[1], ['quiet', 'The TCP port 8445 is not open yet. Refresh in a moment.']);
+    assert.equal(texts({...base, tcp: false, tcpOpen: true}).length, texts(base).length, 'nothing while it is off');
+    assert.equal(texts({...base, open: false, addresses: [], tcp: true}).length, texts({...base, open: false, addresses: []}).length, 'nothing while UDP is down');
+
     // The lines of Channels to show that name no channel, quoted as the
     // admin wrote them, whether talk is on or not.
     assert.deepEqual(texts({...base, unmatched: ['Gamng']}).at(-1), ['error', '“Gamng” in Channels to show matches no channel on the voice server.']);

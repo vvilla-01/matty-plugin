@@ -56,6 +56,15 @@ type relayMumble struct {
 	// Moves are read and never answered.
 	silentMoves bool
 
+	// How long a connection waits before it is refused, or let in
+	// (ServerSync): a voice server slow to answer.
+	rejectDelay, syncDelay time.Duration
+
+	// How long a connection taken waits before its TLS handshake: a voice
+	// server whose machine took the connection while the server itself
+	// stalled.
+	handshakeDelay time.Duration
+
 	// Murmur's messageburst and messagelimit, 5 and 1 as it comes.
 	burst, perSecond int
 
@@ -207,7 +216,10 @@ func (f *relayMumble) serve(raw net.Conn) {
 
 	f.lock.Lock()
 	f.dials++
+	stall := f.handshakeDelay
 	f.lock.Unlock()
+
+	time.Sleep(stall)
 
 	var auth MumbleProto.Authenticate
 	for {
@@ -240,7 +252,9 @@ func (f *relayMumble) serve(raw net.Conn) {
 		reject = &MumbleProto.Reject{Type: MumbleProto.Reject_WrongUserPW.Enum(), Reason: proto.String("Wrong certificate or password for existing user")}
 	}
 	if reject != nil {
+		delay := f.rejectDelay
 		f.lock.Unlock()
+		time.Sleep(delay)
 		_ = conn.WriteProto(reject)
 		_ = raw.Close()
 
@@ -283,8 +297,10 @@ func (f *relayMumble) serve(raw net.Conn) {
 			_ = user.conn.WriteProto(me.stateLocked())
 		}
 	}
+	delay := f.syncDelay
 	f.lock.Unlock()
 
+	time.Sleep(delay)
 	_ = conn.WriteProto(&MumbleProto.ServerSync{Session: proto.Uint32(me.session), MaxBandwidth: proto.Uint32(72000)})
 
 	for {

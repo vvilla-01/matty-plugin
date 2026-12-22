@@ -8,6 +8,7 @@ import type {LinkPart} from '../linkify';
 import {channelURL, watchingOnTwitchWords} from '../twitchLogic';
 import type {Stream, VoicePerson} from '../types';
 import {useBoards} from '../useBoards';
+import {useNameColor} from '../useLooks';
 import {voiceLabel} from '../voice';
 
 import {AwardBeside} from './AwardMark';
@@ -147,6 +148,10 @@ export const LiveCard: React.FC<Props> = ({stream, voice, watching, full, anyWat
     // button searching for a shorter, different one.
     const note = Array.from(stream.motd || '').slice(0, 200).join('');
     const who = stream.displayName || (stream.username ? `@${stream.username}` : stream.title);
+
+    // Their own colour for their name, for a reader with colorful names on:
+    // the variant for a dark surface, since the name sits on the picture.
+    const nameColor = useNameColor(stream.userId, true);
 
     // The title's words on one line, and what can be pressed in it — its
     // links, hashtags and @names — on a line of their own under them, rather
@@ -424,6 +429,7 @@ export const LiveCard: React.FC<Props> = ({stream, voice, watching, full, anyWat
                         <span
                             className='vntv-live-name'
                             title={stream.title}
+                            style={nameColor ? {color: nameColor} : undefined}
                         >{stream.title}</span>
                         {voice ? (
                             <span

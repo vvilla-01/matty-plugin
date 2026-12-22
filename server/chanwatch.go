@@ -17,7 +17,8 @@ import (
 // from it (achievements.go).
 //
 // Counted in the same pass and by the same clock as the board, for the same
-// people: linked, never let in. With faces off the panel records sessions for
+// people: linked people, and members while Let everybody in is on, never
+// people on the let-in list. With faces off the panel records sessions for
 // linked people whenever Top Snoopers is on, so channel watching is seen
 // exactly when Top Snoopers is on, and only then. No daily cap (Victor's
 // answer to Q11): a tile left open counts, and buys a badge, never a place on

@@ -378,11 +378,14 @@ your streams connected out of sight while a thread or a search has its place in 
 
 **What does not count:**
 
-- **Anybody who has not linked their stream.** Only people who have linked their account with their
-  bearer token are counted, and only while they are linked: time watched before linking, or after
-  unlinking, is not. People an admin has let in to watch are not counted either. Hours already
-  counted stay stored when somebody unlinks, but they are not on either board while that person is
-  unlinked; linking again puts them back in their place.
+- **Anybody who is neither linked nor a member.** People who have linked their account with their
+  bearer token are counted, and while [Let everybody in](unlocking.md#let-everybody-in) is on so is
+  every member: every other active account that is not a guest or a bot, people on the let-in list
+  included. Nobody else is counted: not somebody let in only by the let-in list, and never a guest
+  who has not linked. Time is counted only while somebody counts: time watched before linking, after
+  unlinking, or as a member while the setting is off, is not. Hours already counted stay stored when
+  somebody stops counting, but they are not on either board until that person counts again, which
+  puts them back in their place.
 - **Your own stream.** Otherwise going live would be a way up the board.
 - **24/7 channels.** Anybody could leave one open overnight. They count only toward a 24/7 channel
   achievement, never the board.
@@ -398,16 +401,16 @@ your streams connected out of sight while a thread or a search has its place in 
 
 **Privacy.** Nobody else's watching is recorded for the board at all. With **Show who is watching**
 on, the plugin knows whose connection is whose anyway, for the faces, and keeps that in memory only;
-with it off, it remembers that only for people with a linked stream, and lets go of anybody else it
+with it off, it remembers that only for the people the board counts, and lets go of anybody else it
 was remembering at the first refresh that sees them, or a minute after they stop. (Clips keeps a
 record of its own, in memory only, of who has a playback session on which stream, whatever these
 settings say, for deciding who may clip and nothing else; see [Who is watching](panel.md#who-is-watching).)
 For the Snoopers board, what is stored is a number of seconds per Mattermost user id, per month and
 in total (`watch_totals` and `watch_month_YYYY-MM` in the plugin's KV store): not which streams, not
 when, and never a stream key. With **Name each streamer's biggest fan** on, the plugin also keeps, all
-time, how many seconds each linked person has watched each linked streamer (`fans_totals`), which is
-who watched whom; and for each 24/7 channel with an achievement, how many seconds each linked person
-has watched it (`chanwatch_totals`). Neither says when. Fan hours are counted only while **Show who is
+time, how many seconds each person the board counts has watched each linked streamer (`fans_totals`),
+which is who watched whom; and for each 24/7 channel with an achievement, how many seconds each such
+person has watched it (`chanwatch_totals`). Neither says when. Fan hours are counted only while **Show who is
 watching** is on, and since 3.2.1 nobody can opt out of them on their own; an admin can switch biggest
 fans off for everybody. The board itself names people the way the airtime boards do, and
 is the same for everybody who opens it. With **Show who is watching** off, its figures move once an
@@ -461,7 +464,7 @@ Snoopers** off there is no board, and nobody wears them. The artwork is
 The trophy opens one card with a tab per board: **Streamers** (the month, all time and the monthly
 medals, exactly as before), **Snoopers** (with [Biggest fans](#biggest-fans) under the boards) and
 **Clippers**, and from 3.2.0 **Achievements** (see [Achievements](#achievements)) and, for somebody
-linked, **You** (see [Awards by your name](#awards-by-your-name)). With Top Snoopers and Clips both off
+linked or a member, **You** (see [Awards by your name](#awards-by-your-name)). With Top Snoopers and Clips both off
 there is only one tab, so there is no row of tabs either, and the card is what it always was. The
 trophy itself is there whenever any tab has somebody on it (for anybody who can open the panel: a
 locked header is the title alone); a Snoopers tab that is on with nobody counted yet says "Nobody
@@ -490,7 +493,8 @@ trophy up on its own.
 
 Everybody's awards go beside their name in posts, on their Live now card and beside "Clipped by" on
 their clips. Which of them is up to each person, in the Trophies card's **You** tab, which is there
-for anybody who has linked their stream.
+for anybody who has linked their stream, and for members while
+[Let everybody in](unlocking.md#let-everybody-in) is on.
 
 - **Automatic**, which is what everybody has until they choose, is exactly what the panel always drew:
   the crown (all time) and calendar (this month) for a place on the airtime boards, the Top Snooper's
@@ -524,15 +528,23 @@ every browser did. They are kept in the plugin's store as one document, `award_p
 be read, everybody's badges show Automatic, the tab says so, and the next choice starts a fresh one
 (the unreadable copy is kept aside as `quarantine_award_prefs`).
 
+The document holds at most 500 choices. An empty choice from somebody who has not chosen before and
+holds no award stays Automatic, which draws the same, and takes no place. When the list is full, the
+choices of people who no longer choose (not linked, and not a member while Let everybody in is on)
+make room first, and a linked person's choice then takes the place of the oldest member's; a member
+is told "There is no room for another choice just now." Switching Let everybody in off removes the
+members' choices, and their badges go back to Automatic.
+
 ## Biggest fans
 
-Each linked streamer's **biggest fan** is the linked person who has spent the most time watching
+Each linked streamer's **biggest fan** is the person who has spent the most time watching
 their streams in the panel, all time, once it is at least an hour: the streamer's most devoted
 snooper.
 
-- **Who counts** is exactly who the [Snoopers board](#top-snoopers) counts: people with a linked
-  stream, while linked, never on their own stream, never a paused one, never a 24/7 channel (which
-  has nobody to be a fan of), never the panel's look-ins or the recorder, and never Twitch.
+- **Who counts** is exactly who the [Snoopers board](#top-snoopers) counts: linked people, and
+  members while Let everybody in is on, never on their own stream, never a paused one, never a 24/7
+  channel (which has nobody to be a fan of), never the panel's look-ins or the recorder, and never
+  Twitch.
 - **Only while the cards show who is watching.** Counting happens only while **Show who is
   watching** is on, when every Live now card already shows whose faces are on which stream. With it
   off, nothing is counted and the figures stand still. It also needs **Rank the Top Snoopers** and
@@ -586,15 +598,16 @@ reaches.
   switching Twitch live off, a relink to a new stream key (whose hours stay with the old one, as on the
   boards), an airtime import or restore, a Best Clipper reset, or unlinking, which takes somebody off
   every board. That is the price of keeping nothing derived from hours that can be deleted.
-- **Only people linked now** have them, as on every board. A family whose switch is off is gone while
-  it is off, and back as it was when it is on; **Give achievements** switches them all.
+- **Only people the boards count now** have them, linked people and members while Let everybody in
+  is on, as on every board. A family whose switch is off is gone while it is off, and back as it was
+  when it is on; **Give achievements** switches them all.
 - **24/7 channels** are an admin's to name, in **24/7 channel achievements**, one per line:
   `radio = Lo-fi radio = 1, 10, 50, 100, 250` (the key, which must be one of the **24/7 stream
   keys**, the name the coins show, and the hours of each step), up to 8 lines of up to 8 steps. A
   fresh server has none.
   A line that cannot be used is left out and system admins are told which and why. Hours on those
   channels are counted only while the channel has its line (nothing records 24/7 watching before
-  that), for linked people watching in the panel, while **Rank the Top Snoopers** and **Give achievements** are on, and they never count toward
+  that), for the people the Snoopers board counts, watching in the panel, while **Rank the Top Snoopers** and **Give achievements** are on, and they never count toward
   the Snoopers board or a biggest fan. There is no daily cap: a tile left open counts. The key never
   leaves the server; the family's id is a hash that says nothing about it. If those hours ever cannot
   be read they start again from zero, as biggest fans' do.
@@ -612,3 +625,63 @@ its bottom: **New achievement**, "Streamed 100 hours". Nobody else is told, noth
 sent. Each browser remembers which steps it has announced for you, and the first time it sees your
 achievements it remembers them without a word, so the backdated ones never arrive as a burst. A
 browser that cannot remember shows none, never the same one twice.
+
+## Levels
+
+The more somebody chats, the higher their level. Off until an admin turns on **Let people earn
+levels by chatting** under *Levels*.
+
+**What earns.** A message somebody types in a channel earns XP: a random amount from **Least XP a
+message earns** to **Most XP a message earns** (15 to 25 at first), times **How fast people level
+up**. Then nothing they write earns until **Wait between messages that earn** has passed (a minute
+at first), so a flood of short messages is worth one. Nothing earns:
+
+- in a direct message, or in a group message unless **Group messages earn** is on;
+- in a channel listed in **Channels that earn nothing**;
+- from a bot, a webhook, a plugin, a guest or a deactivated account, or as a system message;
+- with under 3 letters or digits once links, mentions, emoji and formatting are taken out;
+- with the same words as one of the person's last 10 messages that earned;
+- for 5 minutes after somebody sends more than 8 messages in 30 seconds in channels that earn.
+
+**Deleting** one of somebody's last 20 messages that earned, within 24 hours of posting it, takes
+its XP back. Any other message keeps its XP, so a history cleanup takes nobody's XP. To clean up
+after a flood of messages, use **Set** or **Reset** under **XP on the server**.
+
+**A deactivated account** is taken off the levels, the Chat board and the ranks, and keeps its XP.
+Once the account is active again, it is back with the level it had within ten minutes.
+
+**The levels.** Level 1 takes 100 XP, and each level after takes more: level 2 at 255, level 5 at
+1,150, level 10 at 4,675.
+
+| From level | XP to the next |
+| --- | --- |
+| 0 | 100 |
+| 1 | 155 |
+| 2 | 220 |
+| 5 | 475 |
+| 10 | 1,100 |
+
+**Where they show.** "Lv N" beside everybody's name in posts; a rank card in everybody's
+profile, with their level, a bar to the next one, their rank and how many of their
+messages earned; and a **Chat** tab on the Trophies card, the ten with the most XP. While levels are
+on, somebody who has not earned yet is Lv 0. Bots and guests show no level.
+
+**A level reached** is said by the bot, "Alice reached level 3.", as **When somebody reaches a
+level** says: by default a message only that person sees, where they wrote; or posted in that
+channel, or in **Channel for levels reached**; or not at all.
+
+**XP on the server**, at the bottom of *Levels*, shows how many people have XP and the top ten, and
+acts at once, with no **Save**:
+
+- **Set** gives somebody, by username, an amount of XP, and **Reset** takes all of theirs away.
+- **Reset everybody** takes everybody's XP away, after you confirm.
+- **Export** downloads everybody's XP as `matty-levels.json`. **Import** takes such a file back:
+  each person keeps whichever XP is larger, theirs or the file's.
+
+Turning levels off forgets nothing: XP is kept, nobody earns, and no level shows until they are on
+again. A settings backup does not carry XP; Export does. Each server keeps the XP in its plugin
+store, as one document, written at most every 30 seconds and at once when somebody's level changes.
+On a server with more than one node, **Set**, **Reset** and **Reset everybody** clear only XP
+already written, so XP another node counted in the 30 seconds before can come back; each node keeps
+its own **Wait between messages that earn**, and the other nodes take a deactivated account off the
+levels within ten minutes.

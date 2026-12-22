@@ -1755,7 +1755,8 @@ func clipRetentionExpiresAt(createdAt int64, rec retentionRecord) int64 {
 // asked of Mattermost once per request; Console is the System Console's view,
 // which may delete anything and sees how often each clip was reported.
 // WatchOnly is somebody a system admin let in, who may look and do nothing
-// else, admin or not, and whatever they did while they were linked.
+// else, admin or not, and whatever they did while they were linked; Member,
+// with it, a member let in by Let everybody in, who may also upvote.
 // Downloads is the admin's switch as it stood when the request came in: with
 // the document's streamers' switches, whether a clip may be downloaded
 // (clipReading.viewOf).
@@ -1766,6 +1767,7 @@ type clipViewer struct {
 	Bot       bool
 	Console   bool
 	WatchOnly bool
+	Member    bool
 	Downloads bool
 }
 
@@ -1812,6 +1814,7 @@ func clipViewOf(entry *clipEntry, viewer clipViewer, kept clipClock, counts func
 	// and cannot be taken back from here.
 	if viewer.WatchOnly {
 		view.CanVote, view.CanReport, view.CanDelete, view.CanShare = false, false, false, false
+		view.CanVote = viewer.Member && !mine && !viewer.Bot
 	}
 
 	if viewer.Console {

@@ -129,6 +129,7 @@ func olderServerPluginSanitized(t *testing.T, saved map[string]any, given map[st
 // touched the live badge, the leaderboard or the Mumble name matching. The
 // System Console shows every one of those as on, so that is what runs.
 func TestASettingNeverSavedTakesItsManifestDefault(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := olderServerPlugin(t, map[string]any{
 		"broadcastboxurl":     "http://bb.lan:8080",
 		"pollintervalseconds": 10,
@@ -161,6 +162,7 @@ func TestASettingNeverSavedTakesItsManifestDefault(t *testing.T) {
 // switch saved off, not a text saved blank on purpose, whatever the casing it
 // was saved under.
 func TestASavedSettingIsNeverOverwrittenByItsDefault(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := olderServerPlugin(t, map[string]any{
 		"livepreviews":       false,
 		"EnableLeaderboard":  false,
@@ -191,6 +193,7 @@ func TestASavedSettingIsNeverOverwrittenByItsDefault(t *testing.T) {
 // carries the defaults that apply. A backup from before a setting existed,
 // restored, then stores that setting's default rather than pinning it off.
 func TestTheSettingsBackupCarriesTheDefaultsThatApply(t *testing.T) {
+	restoreNameRule(t)
 	p, written := olderServerPlugin(t, map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
 	require.NoError(t, p.OnConfigurationChange())
 
@@ -213,6 +216,7 @@ func TestTheSettingsBackupCarriesTheDefaultsThatApply(t *testing.T) {
 // It is not: which settings are saved is read from the unsanitized
 // configuration, the same map the settings themselves are loaded from.
 func TestAnEmptySanitizedConfigurationOverwritesNothing(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := olderServerPluginSanitized(t, map[string]any{
 		"broadcastboxurl":    "http://bb.lan:8080",
 		"mumblepassword":     "the-mumble-password",
@@ -239,6 +243,7 @@ func TestAnEmptySanitizedConfigurationOverwritesNothing(t *testing.T) {
 // in server/channels/app/plugin_api.go at v11.11.1 is a plain json.Unmarshal),
 // and nobody is sent it.
 func TestAConfigurationSavedWithWhoToAskStillLoads(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := olderServerPlugin(t, map[string]any{
 		"broadcastboxurl": "http://bb.lan:8080",
 		"accesscontact":   "@victor",
@@ -255,6 +260,7 @@ func TestAConfigurationSavedWithWhoToAskStillLoads(t *testing.T) {
 // No configuration to read at all: nothing is given a default, and the
 // settings run exactly as loaded.
 func TestNoConfigurationMeansNoDefaults(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := settingsPlugin(t, nil, map[string]any{})
 
 	api, ok := p.API.(*plugintest.API)
@@ -280,6 +286,7 @@ func TestNoConfigurationMeansNoDefaults(t *testing.T) {
 // once a change of the address and with nothing but its host, and nothing
 // else about it changes: the address is still the one run on.
 func TestPlainHTTPToBroadcastBoxIsWarnedOfOnce(t *testing.T) {
+	restoreNameRule(t)
 	saved := map[string]any{"broadcastboxurl": "http://bb.lan:8080"}
 	p, _ := olderServerPlugin(t, saved)
 	api, ok := p.API.(*plugintest.API)
@@ -355,6 +362,7 @@ func TestAFreshServerShipsNobodysParticulars(t *testing.T) {
 // A first start with nothing saved is quiet: no Broadcast Box to ask, so
 // nothing about one is warned of, and nothing at all is logged as a notice.
 func TestAFreshServerStartsQuietly(t *testing.T) {
+	restoreNameRule(t)
 	p, _ := olderServerPlugin(t, map[string]any{})
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)

@@ -483,7 +483,9 @@ address, a Twitch card opens the stream on twitch.tv instead, as it does with th
 A Twitch tile is a bar and the player under it. The bar says whose stream it is and how many are
 watching on Twitch, and holds the sound, **Reload**, **Play bigger**, **Watch on Twitch ↗** and the
 ×. Nothing the panel draws ever sits over Twitch's player, as Twitch asks. In a grid, a Twitch tile
-takes a whole row of its own, after the Broadcast Box tiles. When the panel is dragged too narrow
+is a tile like any other, the same size as a Broadcast Box tile beside it: side by side where each
+column is at least 400 px wide, which Twitch's player needs, and otherwise every tile one above the
+other, the full width of the panel. When the panel is dragged too narrow
 for the player, the tile says so, with **Play bigger**, and it goes back to the player only once
 there is a little more than enough room again, so dragging the edge back and forth does not keep
 reloading it. While the larger player has the stream, the tile offers **Bring it back**.

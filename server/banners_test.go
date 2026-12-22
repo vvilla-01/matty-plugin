@@ -1525,3 +1525,62 @@ func TestBannerWritersAtOnce(t *testing.T) {
 	require.Equal(t, http.StatusOK, putCrop(s, bannerMember, `{"crop":[0,0,1,1]}`).Code)
 	require.Equal(t, []string{bannerMember + "-" + shortSum(pictures[0]) + "-0-0-10000-10000.png"}, bannerNames(t, dir))
 }
+
+// A GIF so tall that no part of it is two and a half wide by one high once it
+// is at least a twentieth of the picture each way: any crop of it is refused
+// in words that say so, on the upload and on Adjust. A GIF just wide enough,
+// or a still picture, keeps the sentence about the part. A crop with a side
+// under a twentieth is refused on the upload by its numbers, before the
+// picture is read, in the sentence about the part; Adjust reads the picture
+// kept and says it is too tall.
+func TestATooTallBannerGIFIsSaidToBeTooTall(t *testing.T) {
+	s, _ := bannerScene(t)
+	s.api.On("PublishWebSocketEvent", wsEventStreams, mock.Anything, mock.Anything).Return().Maybe()
+	s.p.banners().limiter = newRateLimiter(1000, time.Minute)
+	s.p.banners().cropLimiter = newRateLimiter(1000, time.Minute)
+
+	tall := bannerGIF(t, 64, 640)
+	refused := uploadCropped(s, bannerMember, bannerTypeGIF, tall, "0,0,1,0.05")
+	requireRefused(t, refused, http.StatusBadRequest, codeBadCrop, "64 by 640")
+	require.Equal(t, bannerTooTallText, refusalOf(t, refused).Error)
+
+	thin := uploadCropped(s, bannerMember, bannerTypeGIF, tall, "0,0.487,1,0.026")
+	requireRefused(t, thin, http.StatusBadRequest, codeBadCrop, "64 by 640, h 0.026")
+	require.Equal(t, bannerBadCropText, refusalOf(t, thin).Error, "refused by its numbers, before the picture is read")
+
+	wideEnough := uploadCropped(s, bannerMember, bannerTypeGIF, bannerGIF(t, 80, 640), "0,0,1,0.1")
+	requireRefused(t, wideEnough, http.StatusBadRequest, codeBadCrop, "80 by 640, a part too narrow")
+	require.Equal(t, bannerBadCropText, refusalOf(t, wideEnough).Error)
+	require.Equal(t, http.StatusCreated, uploadCropped(s, bannerMember, bannerTypeGIF, bannerGIF(t, 80, 640), "0,0,1,0.05").Code,
+		"80 by 640 has a part: all of its width over a twentieth of its height")
+
+	still := uploadCropped(s, bannerMember, bannerTypePNG, bannerPNG(t, 64, 640), "0,0,1,0.05")
+	requireRefused(t, still, http.StatusBadRequest, codeBadCrop, "a still 64 by 640")
+	require.Equal(t, bannerBadCropText, refusalOf(t, still).Error)
+
+	// Sent with no crop, it is kept, and Adjust says the same.
+	require.Equal(t, http.StatusCreated, uploadBanner(s, bannerMember, bannerTypeGIF, tall).Code)
+	adjusted := putCrop(s, bannerMember, `{"crop":[0,0,1,0.05]}`)
+	requireRefused(t, adjusted, http.StatusBadRequest, codeBadCrop, "Adjust on 64 by 640")
+	require.Equal(t, bannerTooTallText, refusalOf(t, adjusted).Error)
+	thinAdjusted := putCrop(s, bannerMember, `{"crop":[0,0.487,1,0.026]}`)
+	requireRefused(t, thinAdjusted, http.StatusBadRequest, codeBadCrop, "Adjust on 64 by 640, h 0.026")
+	require.Equal(t, bannerTooTallText, refusalOf(t, thinAdjusted).Error)
+	// Chosen for another version than the one kept, it is not said about this picture.
+	staleThin := putCrop(s, bannerMember, `{"crop":[0,0.487,1,0.026],"v":"0000000000000000"}`)
+	requireRefused(t, staleThin, http.StatusBadRequest, codeBadCrop, "Adjust on 64 by 640, h 0.026, another version")
+	require.Equal(t, bannerBadCropText, refusalOf(t, staleThin).Error)
+	require.Equal(t, http.StatusOK, putCrop(s, bannerMember, `{"crop":null}`).Code, "clearing it is no crop to refuse")
+
+	// On a GIF just wide enough, the same crop keeps the sentence about the part.
+	require.Equal(t, http.StatusCreated, uploadBanner(s, bannerMember, bannerTypeGIF, bannerGIF(t, 80, 640)).Code)
+	thinWide := putCrop(s, bannerMember, `{"crop":[0,0.487,1,0.026]}`)
+	requireRefused(t, thinWide, http.StatusBadRequest, codeBadCrop, "Adjust on 80 by 640, h 0.026")
+	require.Equal(t, bannerBadCropText, refusalOf(t, thinWide).Error)
+
+	// A still picture as tall keeps the sentence about the part: only a GIF is too tall.
+	require.Equal(t, http.StatusCreated, uploadBanner(s, bannerMember, bannerTypePNG, bannerPNG(t, 64, 640)).Code)
+	thinStill := putCrop(s, bannerMember, `{"crop":[0,0.487,1,0.026]}`)
+	requireRefused(t, thinStill, http.StatusBadRequest, codeBadCrop, "Adjust on a still 64 by 640, h 0.026")
+	require.Equal(t, bannerBadCropText, refusalOf(t, thinStill).Error)
+}

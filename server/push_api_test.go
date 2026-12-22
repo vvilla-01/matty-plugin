@@ -428,6 +428,7 @@ func TestTheListOfPushServersIsNormalised(t *testing.T) {
 
 // A bad line is logged by number when the settings load, and once.
 func TestABadLineOfPushServersIsLogged(t *testing.T) {
+	restoreNameRule(t)
 	s := newPushScene(t)
 	stored := map[string]any{"pushallowedhosts": "ok.example\nhttps://not/a/host"}
 	s.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{manifestID: stored}}}).Maybe()

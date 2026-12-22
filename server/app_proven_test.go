@@ -386,6 +386,7 @@ func TestTheMinimumEndsTheVoiceOfAPhoneThatProvedLess(t *testing.T) {
 // voice server; one that proved enough joins, and a save that raises the
 // minimum above what it proved ends it with the third step's sentence.
 func TestAVoiceJoinThroughTheRouteGoesByWhatThePhoneProved(t *testing.T) {
+	restoreNameRule(t)
 	s := newVoiceScene(t)
 	minimum := "0.1.32"
 	stored := func() map[string]any {

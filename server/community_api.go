@@ -121,6 +121,12 @@ const (
 // linked": telling a linked streamer to link again because of a database blip
 // would send them off to paste their token for nothing.
 func (p *Plugin) requireLinkedStream(w http.ResponseWriter, userID, refusal string) bool {
+	return p.requireLinkedOr(w, userID, refusal, false)
+}
+
+// requireLinkedOr is requireLinkedStream, letting a member let in by Let
+// everybody in through as well with members: joining a plan (everybody.go).
+func (p *Plugin) requireLinkedOr(w http.ResponseWriter, userID, refusal string, members bool) bool {
 	level, _, err := p.accessOf(userID)
 	if err != nil {
 		p.API.LogWarn("Could not read a stream link", "error", err.Error())
@@ -129,10 +135,10 @@ func (p *Plugin) requireLinkedStream(w http.ResponseWriter, userID, refusal stri
 		return false
 	}
 
-	switch level {
-	case accessLinked:
+	switch {
+	case level == accessLinked, level == accessMember && members:
 		return true
-	case accessLetIn:
+	case level.letIn():
 		writeCodedError(w, http.StatusForbidden, refusal, accessCodeWatchOnly)
 	default:
 		writeCodedError(w, http.StatusForbidden, refusal, accessCodeLocked)
@@ -300,9 +306,10 @@ func (p *Plugin) handleScheduleJoin(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	// Joining needs a linked stream; LEAVING never does. Somebody who joined
-	// and has since unlinked must still be able to take their name back off.
-	if request.Join && !p.requireLinkedStream(w, userID, joinNeedsLink) {
+	// Joining needs a linked stream, or a member let in by Let everybody in;
+	// LEAVING never does. Somebody who joined and has since unlinked must
+	// still be able to take their name back off.
+	if request.Join && !p.requireLinkedOr(w, userID, joinNeedsLink, true) {
 		return
 	}
 

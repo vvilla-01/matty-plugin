@@ -22,7 +22,7 @@ const (
 	// manifestVersion must match the version in plugin.json; build/check-version.py
 	// fails the build if the two drift apart. It is recorded in the airtime
 	// backup so an admin can see which build took the copy.
-	manifestVersion = "4.7.0"
+	manifestVersion = "4.8.0"
 
 	// contractRevision is the number of the client contract this server
 	// speaks (contract/README.md): the routes, events and documents a client
@@ -322,10 +322,22 @@ type snapshot struct {
 	// /api/v1/boards does other than a board's seconds. Filled in by publish.
 	Boards *boardsRef `json:"boards,omitempty"`
 
+	// When to read GET /api/v1/levels again, while levels are on, and the
+	// Chat board, which goes with the boards (levels.go). Filled in by
+	// publish.
+	Levels    *levelsRef  `json:"levels,omitempty"`
+	Chat      []chatEntry `json:"-"`
+	ChatTotal int         `json:"-"`
+
 	// When to read GET /api/v1/banners again: a word that moves whenever
 	// anybody's banner is set, replaced or taken away. Always there, and
 	// nothing else about banners is. Filled in by publish.
 	Banners bannersRef `json:"banners"`
+
+	// When to read GET /api/v1/looks again, while profile looks are on: a
+	// word that moves whenever anybody's look or picture behind their name
+	// does. Absent while they are off. Filled in by publish.
+	Looks *looksRef `json:"looks,omitempty"`
 
 	// The schedule rides the snapshot rather than an event of its own. One push
 	// channel, already coalesced and already fingerprinted so an unchanged
@@ -633,7 +645,15 @@ type Plugin struct {
 	// Profile banners: where they are kept, the list as last read and the
 	// meter on uploads. See banners.go.
 	bannersOnce  sync.Once
-	bannersState *bannerStore
+	bannersState *pictureStore
+
+	// Profile looks: the pictures behind names, kept as banners are, and the
+	// colours people chose with what was last worked out from them. See
+	// looks.go.
+	lookPicturesOnce  sync.Once
+	lookPicturesState *pictureStore
+	looksOnce         sync.Once
+	looksState        *looksStore
 
 	// Twitch live: who is live on Twitch, the link document as last read, the
 	// loop that asks Twitch and the worker that purges what people withdrew.
@@ -645,6 +665,11 @@ type Plugin struct {
 	// connection open here. Made on first use. See lastSeen.
 	lastSeenOnce  sync.Once
 	lastSeenState *seenStore
+
+	// Levels: what this node counted and has not written, the cooldowns and
+	// the Chat board. Made on first use. See levels.
+	levelsOnce  sync.Once
+	levelsState *levelStore
 
 	// Whose Twitch entry is covered by their Broadcast Box card in Live now,
 	// with a grace each way so a simulcaster's card does not swap handles on
@@ -788,9 +813,20 @@ type Plugin struct {
 	appLatestOnce  sync.Once
 	appLatestState *appLatestRuntime
 
+	// Announcements: this node's loop that posts them, what it has done
+	// with each, and the meter on tests. See announce_run.go.
+	announceOnce  sync.Once
+	announceState *announceRuntime
+
 	// The player on the Mumble connection held now, under voiceLock beside
 	// voiceClient, with which it shares a lifetime. See sounds_play.go.
 	soundPlayer *soundPlayer
+
+	// History cleanup: the nightly job, a run or a count under way on this
+	// node, and the handle on Mattermost's database, made on first use.
+	// See history_run.go.
+	historyOnce         sync.Once
+	historyRuntimeState *historyRuntime
 }
 
 // featureLimiters are 3.2.0's meters, per person unless said otherwise. Made
@@ -939,6 +975,10 @@ func (p *Plugin) usualStarters() []starter {
 		// is made until somebody sets one.
 		{"the banners", p.startBanners},
 
+		// Levels' loop, which reads them while they are on and writes what
+		// was counted (levels.go).
+		{"levels", p.startLevels},
+
 		{"the first snapshot", p.publishFirstSnapshot},
 		{"activated", p.markActivated},
 
@@ -973,6 +1013,14 @@ func (p *Plugin) usualStarters() []starter {
 		// release: the last look as kept, the daily look, and a look when
 		// no version is known yet. Otherwise nothing is asked.
 		{"the newest Matty", p.startAppLatest},
+
+		// Announcements: the loop that posts each one when it is due,
+		// which does nothing while Post announcements is off.
+		{"announcements", p.startAnnouncements},
+
+		// History cleanup's nightly job (history_run.go), which deletes
+		// nothing until an admin has switched it on, counted and confirmed.
+		{"history cleanup", p.startHistory},
 	}
 }
 
@@ -996,6 +1044,7 @@ func (p *Plugin) publishFirstSnapshot() {
 		TwitchOn:     p.getConfiguration().twitchLiveOn(),
 		TwitchEmbed:  p.getConfiguration().twitchEmbedOn(),
 		Banners:      p.banners().word(),
+		Looks:        p.looksWord(),
 	}
 	p.addClips(initial, p.getConfiguration(), time.Now())
 	p.addAwardChoices(initial)
@@ -1051,6 +1100,9 @@ func (p *Plugin) stopUsual() {
 	// which writes it otherwise.
 	p.flushLastSeen(true)
 
+	// What levels counted and has not written yet.
+	p.stopLevels()
+
 	// After the poller, which would otherwise publish clips into a store
 	// being stopped, and before anything else is taken down.
 	p.stopClips()
@@ -1084,6 +1136,13 @@ func (p *Plugin) stopUsual() {
 	// The daily look for the newest Matty and the minute's read ended.
 	p.stopAppLatest()
 
+	// The announcements' loop, waited for while it posts.
+	p.stopAnnouncements()
+
+	// History cleanup's job ended, and a run or a count under way stopped
+	// where it is and waited for; a run carries on from there next night.
+	p.stopHistory()
+
 	// Leave nobody wearing a live badge we can no longer clear.
 	p.clearAllBadges()
 }
@@ -1109,6 +1168,7 @@ func (p *Plugin) OnConfigurationChange() error {
 	// Before normalize leaves them out: which lines of the list of push
 	// servers are not one.
 	pushHostsTrouble := pushHostsProblem(cfg.PushAllowedHosts)
+	rawWhip := cfg.WhipURL
 	cfg.normalize()
 
 	// Two settings CHANGES would otherwise hand a live stream a lump of
@@ -1152,6 +1212,11 @@ func (p *Plugin) OnConfigurationChange() error {
 		}
 	}
 
+	// Announcements switched on: a time that passed while they were off is
+	// never posted late. Before the new setting is in place, so a pass that
+	// reads it as on also reads when it was switched on.
+	p.announcementsChanged(previous, &cfg)
+
 	p.setConfiguration(&cfg)
 
 	// Last seen switched off lets go of this node's memory now, not at the
@@ -1189,6 +1254,9 @@ func (p *Plugin) OnConfigurationChange() error {
 	p.activatedLock.Lock()
 	activated := p.activated
 	p.activatedLock.Unlock()
+
+	// The name rule, the WHIP address and Let everybody in (everybody.go).
+	p.peopleConfigured(previous, &cfg, rawWhip, activated)
 
 	if activated {
 		// Every open client draws the name, and every Matty asks /access
@@ -1271,6 +1339,10 @@ func (p *Plugin) OnConfigurationChange() error {
 			p.goSafely("restarting talking from Matty", p.restartVoiceTalk)
 		}
 
+		// Levels switched on are read at once; switched on or off, the
+		// snapshot says so.
+		p.levelsChanged(previous, &cfg)
+
 		// Updates for the plugin: whether Mattermost takes plugin uploads is
 		// read again, the daily look follows the setting, and switched on,
 		// one node looks at once.
@@ -1280,6 +1352,15 @@ func (p *Plugin) OnConfigurationChange() error {
 		// and a save that makes it the latest release looks at once, on one
 		// node.
 		p.appLatestChanged(previous, &cfg)
+
+		// History cleanup: switching it off voids its confirmation, and so
+		// do switching it on again and a change that would delete more than
+		// was confirmed. When it was switched on is noted here, so that no
+		// run starts under an older confirmation. The rest on its own
+		// goroutine: it reads the channel list from the database, and this
+		// hook holds up Save.
+		p.historySwitchedOn(previous, &cfg)
+		p.goSafely("checking history cleanup's confirmation", func() { p.historyConfigured(&cfg) })
 
 		// Renaming the bot is a write to Mattermost, so it only happens when
 		// the name has actually changed. On its own goroutine: this hook holds

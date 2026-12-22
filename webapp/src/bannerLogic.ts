@@ -30,6 +30,7 @@ export const BANNER_MAX_BYTES = 2 << 20;
 export const BANNER_GIF_MAX_BYTES = 8 << 20;
 export const BANNER_NOT_A_PICTURE = 'A banner must be a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side.';
 export const BANNER_TOO_LARGE = 'That picture is too large. A JPEG or a PNG can be up to 2 MB, and a GIF up to 8 MB.';
+export const BANNER_GIF_TOO_TALL = 'This GIF is too tall to be a banner. Choose a wider one.';
 
 // The most a still is sent as, and the least it is sent high.
 const MAX_WIDTH = 1500;
@@ -40,6 +41,11 @@ const MIN_SIDE = 64;
 // the picture's edge rounding may take one.
 const MIN_CROP = 0.05;
 const CROP_SLACK = 1.0001;
+
+// The smallest part of a GIF the cropper lets be chosen, across and down: a
+// little over the server's smallest crop, so that writing it with four places
+// never takes it under. Matty's cropper keeps the same.
+export const GIF_CROP_MIN_PART = 0.0502;
 
 export type BannerKind = 'still' | 'gif' | '';
 
@@ -175,6 +181,30 @@ export function cropperStart(start: {stageW: number; stageH: number; imageW: num
         x: Math.min(0, Math.max(stageW - shownW, -crop[0] * shownW)),
         y: Math.min(0, Math.max(stageH - shownH, -crop[1] * shownH)),
     };
+}
+
+// How far a GIF may be zoomed in the cropper's frame: up to maxZoom, but never
+// so far that the part inside the frame is under GIF_CROP_MIN_PART of the
+// picture across or down, and never under 1, where the picture just covers
+// the frame.
+export function gifMaxZoom(frame: {stageW: number; stageH: number; imageW: number; imageH: number; maxZoom: number}): number {
+    const {stageW, stageH, imageW, imageH, maxZoom} = frame;
+    const cover = Math.max(stageW / imageW, stageH / imageH);
+    const across = stageW / (imageW * cover * GIF_CROP_MIN_PART);
+    const down = stageH / (imageH * cover * GIF_CROP_MIN_PART);
+
+    return Math.max(1, Math.min(maxZoom, across, down));
+}
+
+// Whether a GIF has no part the server takes in the cropper's frame: at zoom
+// 1 its whole width is in the frame, and even that part, as it is sent, is
+// under a twentieth of the picture down. Zooming in only makes the part
+// smaller, so there is nothing to send.
+export function gifTooTall(frame: {stageW: number; stageH: number; imageW: number; imageH: number}): boolean {
+    const {stageW, stageH, imageW, imageH} = frame;
+    const cover = Math.max(stageW / imageW, stageH / imageH);
+
+    return Number(cropNumber(stageH / (imageH * cover))) < MIN_CROP;
 }
 
 // How far a scroller moves, in pixels, for a part of what it holds to show

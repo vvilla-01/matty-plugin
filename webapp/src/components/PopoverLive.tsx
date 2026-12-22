@@ -10,6 +10,10 @@ import {mayWatch} from '../lockLogic';
 import {popoverRowsFor} from '../accountsLogic';
 import {useAccountsFor} from '../useAccounts';
 import {useBoardsLookedAt} from '../useBoards';
+import {levelShown} from '../levelsLogic';
+import {profileOf} from '../mattermost';
+import {useLevels} from '../useLevels';
+import {useNameColor} from '../useLooks';
 import {contrastingSimpleColor} from '../color';
 import {openLock} from '../lockPending';
 import {markOpenedByHand} from '../watching';
@@ -25,6 +29,7 @@ import {ScheduleIcon} from './icons';
 import {HytaleRow, SteamRow} from './AccountRows';
 import {AwardList, recordOf} from './AwardList';
 import {Avatar} from './Avatar';
+import {LevelCard} from './LevelCard';
 import {FanBadge, VoiceBadge} from './badges';
 import {categoryOf, CategoryIcon} from './categories';
 import {describeNowPlaying, nowPlayingLine} from './NowPlaying';
@@ -91,13 +96,21 @@ function themeBackground(style: CSSStyleDeclaration): string {
     return /^#[0-9a-f]{6}$/i.test(hex) ? hex : '';
 }
 
+// The fan's name on their line, in their own colour for the popover's surface
+// for a reader with colorful names on (useLooks.ts).
+const FanName: React.FC<{userId: string; name: string; dark: boolean}> = ({userId, name, dark}) => {
+    const color = useNameColor(userId, dark);
+
+    return <span style={color ? {color} : undefined}>{name}</span>;
+};
+
 // Rendered inside the profile popover, under the standard user attributes.
 //
-// Five things, any of which is reason enough to appear: this person is live
+// Six things, any of which is reason enough to appear: this person is live
 // right now, they are on Mumble, they have connected Steam or Hytale, they
-// hold an award (for airtime, or the Top Snooper's binoculars), or they have
-// said when they are streaming next. Somebody with none of them gets nothing
-// added to their profile at all.
+// have a level while levels are on, they hold an award (for airtime, or the
+// Top Snooper's binoculars), or they have said when they are streaming next.
+// Somebody with none of them gets nothing added to their profile at all.
 //
 // Steam and Hytale only for a reader who may watch (design/3.4.0.md 5.4,
 // Victor's answer of 2026-11-11): the first rows here a locked reader does
@@ -117,6 +130,9 @@ export const PopoverLive: React.FC<Props> = ({user}) => {
     // from the last change to them, and asked about again as the popover
     // opens if that is a minute old: the figures on a record's rows tick.
     const boards = useBoardsLookedAt();
+
+    // Everybody's level, while levels are on (levels.ts).
+    const levels = useLevels();
     const rootRef = React.useRef<HTMLDivElement | null>(null);
     const dark = useDarkTheme(rootRef);
 
@@ -149,7 +165,11 @@ export const PopoverLive: React.FC<Props> = ({user}) => {
     // record: both from the boards, which are not in the snapshot.
     const fan = fanOf(boards, userID);
 
-    if (!live && !voice && accountRows.length === 0 && planned.length === 0 && !fan && recordOf(boards, userID).length === 0) {
+    // Their rank card, while levels are on: for everybody listed, and for
+    // any other account that is not a bot's or a guest's, at level 0.
+    const level = levelShown(levels, userID, profileOf(userID));
+
+    if (!live && !voice && accountRows.length === 0 && planned.length === 0 && !fan && recordOf(boards, userID).length === 0 && level === null) {
         return null;
     }
 
@@ -285,6 +305,15 @@ export const PopoverLive: React.FC<Props> = ({user}) => {
                 />
             )))}
 
+            {/* How much they chat, before their awards: like them, a fact
+                about what they have done, and the one most people have. */}
+            {level === null ? null : (
+                <LevelCard
+                    userId={userID}
+                    level={level}
+                />
+            )}
+
             <AwardList userId={userID}/>
 
             {/* Who has watched them most, after their own awards: it is a
@@ -309,7 +338,14 @@ export const PopoverLive: React.FC<Props> = ({user}) => {
                     </span>
                     <span className='vntv-factrow-text'>
                         <span className='vntv-factrow-title'>{FAN_TITLE}</span>
-                        <span className='vntv-factrow-meta'>{`${fan.fan} · ${hoursInWords(fan.hours)}`}</span>
+                        <span className='vntv-factrow-meta'>
+                            <FanName
+                                userId={fan.fanId}
+                                name={fan.fan}
+                                dark={dark}
+                            />
+                            {` · ${hoursInWords(fan.hours)}`}
+                        </span>
                     </span>
                 </div>
             ) : null}

@@ -600,6 +600,7 @@ func TestAPollThatReadThePictureBeforeAnUploadDoesNotRememberTheOldOne(t *testin
 }
 
 func TestASettingsSaveMakesThePicturesBeLookedAtAgain(t *testing.T) {
+	restoreNameRule(t)
 	p, store := channelPicturePlugin(t)
 	now := time.Now()
 

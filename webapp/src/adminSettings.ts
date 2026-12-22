@@ -1,6 +1,7 @@
 import type React from 'react';
 
 import {AdminAccess} from './components/AdminAccess';
+import {AdminAnnouncements} from './components/AdminAnnouncements';
 import {AdminAppCheck} from './components/AdminAppCheck';
 import {AdminAirtime} from './components/AdminAirtime';
 import {AdminBirthdays} from './components/AdminBirthdays';
@@ -8,6 +9,7 @@ import {AdminBotAvatar} from './components/AdminBotAvatar';
 import {AdminBrand} from './components/AdminBrand';
 import {AdminChannelPictures} from './components/AdminChannelPictures';
 import {AdminClips} from './components/AdminClips';
+import {AdminHistory} from './components/AdminHistory';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
 import {AdminPush} from './components/AdminPush';
@@ -20,6 +22,7 @@ import {AdminTwitch} from './components/AdminTwitch';
 import {AdminUpdate} from './components/AdminUpdate';
 import {AdminSteam} from './components/AdminSteam';
 import {AdminHytale} from './components/AdminHytale';
+import {AdminLevels} from './components/AdminLevels';
 
 // The plugin's own controls on System Console > Plugins > Matty, one per
 // "custom" setting in plugin.json. index.tsx registers exactly this list, and
@@ -118,4 +121,20 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // the plugin's Mumble account can play; and starting the board again when
     // its list cannot be read.
     {key: 'soundsadmin', component: AdminSounds, showTitle: true},
+
+    // Announcements: every one with when it posts next and what it posted
+    // last, and the editor over the whole window with its live preview.
+    // Admin routes only, all acting at once; the page's Save button is for
+    // Post announcements alone.
+    {key: 'announcements', component: AdminAnnouncements, showTitle: true},
+
+    // History cleanup: what the settings as saved would delete, Count, and
+    // Confirm, without which no run starts; Pause, and the run log. Admin
+    // routes only, and nothing here deletes anything: the nightly run does.
+    {key: 'historycleanup', component: AdminHistory, showTitle: true},
+
+    // XP on the server (levels.go): how many people have XP and the top ten,
+    // setting or resetting somebody's XP or everybody's, and Export and
+    // Import. Admin routes only, and all of it whatever the switch says.
+    {key: 'levelsadmin', component: AdminLevels, showTitle: true},
 ];

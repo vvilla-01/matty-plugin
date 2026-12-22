@@ -7,6 +7,7 @@ import {mayWatch} from '../lockLogic';
 import {openLock} from '../lockPending';
 import {useName} from '../name';
 import {planCardView, planNoPanel} from '../planLogic';
+import {mayJoinPlans} from '../memberLogic';
 import type {PlanCardView, PlanReader} from '../planLogic';
 import {getSnapshot, snapshotAge, useSnapshot} from '../store';
 import {viewerZone} from '../time';
@@ -355,6 +356,7 @@ const PlanCard: React.FC<Props> = ({post, compactDisplay}) => {
         schedule: snapshotAge() === Infinity ? null : snapshot.schedule || [],
         liveHandles,
         reader,
+        canJoin: mayJoinPlans(access, me),
         meUserId: me?.userId,
         now,
         zone: viewerZone(),

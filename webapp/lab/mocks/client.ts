@@ -16,6 +16,9 @@ import type {
     ClipErrorCode,
     ClipSource,
     LetInList,
+    LevelPerson,
+    LevelsAdmin,
+    LevelsList,
     MattermostChannel,
     MattermostPost,
     MattermostUser,
@@ -37,8 +40,11 @@ import radioPicture from '../pictures/channel.svg';
 import sampleClipData from '../media/sample-clip.mp4';
 import {CLIP_POST_TYPE, MIN_CLIP_MS} from '../../src/clipLogic';
 import {channelOf, mattermostStore} from '../../src/mattermost';
+import type {HistoryStatus} from '../../src/historyAdmin';
 import type {AdminAppCheck, AdminChannel, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, bannerKindOf, cropNumber} from '../../src/bannerLogic';
+import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE} from '../../src/lookLogic';
+import type {LookEntry, LookList} from '../../src/lookLogic';
 import {findHashtags} from '../../src/linkify';
 import {PRODUCT_NAME} from '../../src/name';
 import {
@@ -47,6 +53,9 @@ import {
     labSteamOn,
     LAB_ACHIEVEMENT_KINDS,
     LAB_CHANNELS,
+    LAB_CHAT,
+    LAB_LEVELS,
+    labLevelPerson,
     LAB_POSTS,
     LAB_STEAM_FRIENDS,
     LAB_USERS,
@@ -288,7 +297,10 @@ export const unlinkStream = (): Promise<{streamKey: string}> => linkStream('');
 // is the only way to see that the button works at all — the version that was a
 // plain link could not be told apart from a broken one here.
 export const downloadJSON = (path: string, filename: string): Promise<void> => write(() => {
-    const body = path.includes('airtime') ? {totals: {'live-victor': {seconds: 154000}}} : {kind: 'matty-settings', version: 1, settings: {}};
+    let body: unknown = path.includes('airtime') ? {totals: {'live-victor': {seconds: 154000}}} : {kind: 'matty-settings', version: 1, settings: {}};
+    if (path.includes('levels')) {
+        body = {kind: 'matty-levels', version: 1, people: Object.fromEntries(LAB_CHAT.map((leader) => [leader.userId, {username: leader.username, xp: leader.xp, messages: 1}]))};
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 4)], {type: 'application/json'}));
     const link = document.createElement('a');
     link.href = url;
@@ -801,7 +813,7 @@ export const letOut = (userId: string): Promise<{ok: boolean; removed: boolean}>
     return {ok: true, removed};
 });
 
-export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean}> => write(() => {
+export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}> => write(() => {
     adminOnly();
     const world = getWorld();
     const name = username.trim().replace(/^@/, '').toLowerCase();
@@ -810,18 +822,22 @@ export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: 
         throw refused(404, 'no_user', 'There is no such user.');
     }
 
+    // As the server answers: still a member while Let everybody in is on and
+    // the account is active and not a guest or a bot, and let in while the
+    // list or the setting lets them in.
     const onList = world.letInPeople.some((person) => person.userId === user.id);
+    const member = world.letEverybodyIn && !world.inactive[user.id] && !user.is_bot && !(user.roles || '').split(' ').includes('system_guest');
     if (user.id === ME_ID) {
         const wasLinked = world.me.streamKey !== '';
         change((current) => {
             current.me = {...current.me, streamKey: ''};
         });
 
-        return {ok: true, wasLinked, letIn: onList};
+        return {ok: true, wasLinked, letIn: onList || member, member};
     }
 
     // Caro never linked; everybody else in the lab has.
-    return {ok: true, wasLinked: user.id !== 'u-carol', letIn: onList};
+    return {ok: true, wasLinked: user.id !== 'u-carol', letIn: onList || member, member};
 });
 
 // Pop out: the lab has no public watch page, so the link goes nowhere real.
@@ -1356,6 +1372,63 @@ export const fetchBoardsIfChanged = (tag: string): Promise<{value: Boards; tag: 
     const now = boardsTagOf(value);
 
     return tag === now ? null : {value, tag: now};
+});
+
+// Levels, as the lab's world has them (world.ts LAB_LEVELS): on, and never
+// changing.
+export const fetchLevelsIfChanged = (tag: string): Promise<{value: LevelsList; tag: string} | null> => answer(() => {
+    const now = `"${LAB_LEVELS.version}"`;
+
+    return tag === now ? null : {value: LAB_LEVELS, tag: now};
+});
+
+export const fetchLevelPerson = (userId: string): Promise<LevelPerson> => answer(() => labLevelPerson(userId));
+
+const labLevelsAdmin = (message = ''): LevelsAdmin => ({
+    enabled: true,
+    people: LAB_CHAT.length,
+    xp: LAB_CHAT.reduce((sum, leader) => sum + leader.xp, 0),
+    messages: 38,
+    top: LAB_CHAT,
+    message,
+});
+
+export const fetchLevelsAdmin = (): Promise<LevelsAdmin> => answer(() => labLevelsAdmin());
+
+// The lab keeps its levels as they are: a change says what the server would,
+// and changes nothing.
+export const changeLevels = (change: {action: 'reset' | 'resetAll' | 'set'; username?: string; xp?: number}): Promise<LevelsAdmin> => write(() => {
+    if (change.action === 'resetAll') {
+        return labLevelsAdmin(`Everybody's XP is gone: ${LAB_CHAT.length} people reset.`);
+    }
+    const user = (change.username || '').toLowerCase();
+    if (!LAB_USERS.some((person) => person.username === user)) {
+        throw new Error('Nobody has that username.');
+    }
+    if (change.action === 'reset') {
+        return labLevelsAdmin(`@${user} has no XP now.`);
+    }
+    if (typeof change.xp !== 'number' || !Number.isInteger(change.xp) || change.xp < 0 || change.xp > 1000000000) {
+        throw new Error('XP is a whole number from 0 to 1000000000.');
+    }
+
+    return labLevelsAdmin(`@${user} has ${change.xp} XP now.`);
+});
+
+export const exportLevels = (): Promise<void> => downloadJSON('/api/v1/admin/levels/export', 'matty-levels.json');
+
+export const importLevels = (exported: string): Promise<LevelsAdmin> => write(() => {
+    let parsed: {kind?: string};
+    try {
+        parsed = JSON.parse(exported) as {kind?: string};
+    } catch {
+        throw new Error('That file is not a levels export.');
+    }
+    if (parsed?.kind !== 'matty-levels') {
+        throw new Error('That file is not a levels export.');
+    }
+
+    return labLevelsAdmin('Taken in: 0 people changed.');
 });
 
 // The small read about the reader: their access, as "me" has it, and what
@@ -3502,6 +3575,160 @@ export const removeBanner = (): Promise<{ok: boolean}> => write(() => {
     }
     labBanner = null;
     labBannerCount += 1;
+
+    return {ok: true};
+});
+
+// History cleanup's card: a server where it is switched on and counted, so
+// the card shows its lines; Count, Confirm and Pause answer as the server
+// would, in the lab's memory only.
+let labHistory: HistoryStatus = {
+    on: true,
+    filesLocal: true,
+    values: {days: 30, scope: 'all', channels: [], dms: false, keepPinnedThreads: true, files: 'remove'},
+    zone: 'Europe/London',
+    zoneKnown: true,
+    hour: 3,
+    countMatches: true,
+    count: {
+        state: 'done',
+        by: 'uid-victor',
+        startedAt: Date.UTC(2026, 11, 21, 12, 0),
+        endedAt: Date.UTC(2026, 11, 21, 12, 1),
+        values: {days: 30, scope: 'all', channels: [], dms: false, keepPinnedThreads: true, files: 'remove'},
+        tally: {
+            messages: 1240, replies: 310, files: 42, fileBytes: 73400320,
+            keptPinned: 12, keptNewer: 3, archived: 1, archivedMessages: 80,
+            channels: [{id: 'ch-town', name: 'team-a/town-square', messages: 1000}, {id: 'ch-off', name: 'team-a/off-topic', messages: 240}],
+        },
+    },
+    paused: false,
+    runs: [],
+    now: Date.UTC(2026, 11, 21, 12, 5),
+};
+
+export const fetchHistory = (): Promise<HistoryStatus> => answer(() => labHistory);
+
+export const countHistory = (): Promise<HistoryStatus> => answer(() => labHistory);
+
+export const confirmHistory = (startedAt: number): Promise<HistoryStatus> => answer(() => {
+    labHistory = {
+        ...labHistory,
+        confirmation: {values: labHistory.values, by: 'uid-victor', byName: 'victor', at: labHistory.now, countAt: startedAt, messages: labHistory.count?.tally?.messages || 0},
+        nextRun: Date.UTC(2026, 11, 22, 3, 0),
+    };
+
+    return labHistory;
+});
+
+export const pauseHistory = (paused: boolean): Promise<HistoryStatus> => answer(() => {
+    labHistory = {...labHistory, paused};
+
+    return labHistory;
+});
+
+export const downloadHistoryRuns = (): Promise<void> => answer(() => undefined);
+
+// Profile looks: the reader's own, kept in memory. The lab's snapshot says
+// nothing of looks, so the panel reads none until a story gives it a word.
+let labLook: LookEntry | null = null;
+let labLookCount = 0;
+let labLookPicture: {v: string; type: string; crop?: number[]; url: string; picture: Blob} | null = null;
+
+const labLooks = (): LookList => {
+    const entry: LookEntry = {...(labLook || {})};
+    if (labLookPicture) {
+        entry.picture = {v: labLookPicture.v, type: labLookPicture.type, ...(labLookPicture.crop ? {crop: labLookPicture.crop} : {})};
+    }
+
+    return {version: String(labLookCount), people: Object.keys(entry).length > 0 ? {[ME_ID]: entry} : {}};
+};
+
+export const fetchLooksIfChanged = (tag: string): Promise<{value: LookList; tag: string} | null> => answer(() => {
+    const value = labLooks();
+
+    return tag === value.version ? null : {value, tag: value.version};
+});
+
+export const saveLook = (change: Record<string, string | null>): Promise<LookEntry> => write(() => {
+    const next: LookEntry = {...(labLook || {})};
+    (['name', 'background', 'accent'] as const).forEach((field) => {
+        if (field in change) {
+            if (change[field]) {
+                next[field] = change[field] as string;
+            } else {
+                delete next[field];
+            }
+        }
+    });
+    next.nameOnDark = next.name;
+    next.nameOnLight = next.name;
+    next.accentOnDark = next.accent;
+    next.accentOnLight = next.accent;
+    next.text = next.background || labLookPicture ? '#ffffff' : undefined;
+    labLook = next;
+    labLookCount += 1;
+
+    return labLooks().people[ME_ID] || {};
+});
+
+export const removeLook = (): Promise<{ok: boolean}> => write(() => {
+    labLook = null;
+    labLookCount += 1;
+
+    return {ok: true};
+});
+
+export const lookPictureURL = (userId: string, v: string): string =>
+    (labLookPicture && userId === ME_ID && v === labLookPicture.v ? labLookPicture.url : '');
+
+export const fetchLookPicture = (userId: string, v: string): Promise<Blob> => answer(() => {
+    if (!labLookPicture || userId !== ME_ID || v !== labLookPicture.v) {
+        throw new Error('There is no such picture.');
+    }
+
+    return labLookPicture.picture;
+});
+
+export const uploadLookPicture = (picture: Blob, crop?: number[]): Promise<BannerEntry> => write(() => {
+    if (picture.type !== 'image/jpeg' && picture.type !== 'image/gif') {
+        throw new Error(LOOK_PICTURE_NOT_A_PICTURE);
+    }
+    if (picture.size > (picture.type === 'image/gif' ? LOOK_PICTURE_GIF_MAX_BYTES : LOOK_PICTURE_MAX_BYTES)) {
+        throw new Error(LOOK_PICTURE_TOO_LARGE);
+    }
+
+    if (labLookPicture) {
+        URL.revokeObjectURL(labLookPicture.url);
+    }
+    labLookCount += 1;
+    const v = String(labLookCount).padStart(16, '0');
+    const cut = crop ? crop.map((value) => Number(cropNumber(value))) : undefined;
+    labLookPicture = {v, type: picture.type === 'image/gif' ? 'gif' : 'jpeg', ...(cut ? {crop: cut} : {}), url: URL.createObjectURL(picture), picture};
+
+    return {v, type: picture.type, ...(cut ? {crop: cut} : {})};
+});
+
+export const setLookPictureCrop = (crop: number[], v: string): Promise<BannerEntry> => write(() => {
+    if (!labLookPicture) {
+        throw new Error('You have no picture to adjust.');
+    }
+    if (v !== labLookPicture.v) {
+        throw new Error('Your picture has changed since you chose that part. Adjust the new one instead.');
+    }
+
+    labLookCount += 1;
+    labLookPicture.crop = crop.map((value) => Number(cropNumber(value)));
+
+    return {v, type: 'image/gif', crop: labLookPicture.crop};
+});
+
+export const removeLookPicture = (): Promise<{ok: boolean}> => write(() => {
+    if (labLookPicture) {
+        URL.revokeObjectURL(labLookPicture.url);
+    }
+    labLookPicture = null;
+    labLookCount += 1;
 
     return {ok: true};
 });

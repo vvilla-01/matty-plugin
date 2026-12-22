@@ -328,6 +328,10 @@ type fakeVoicePeer struct {
 
 	// Found gone before its session took it.
 	gone bool
+
+	// Its connection has not come up (yet): a fake phone connects at once
+	// unless a test says otherwise.
+	unconnected bool
 }
 
 func newFakeVoicePeer(tracks int) *fakeVoicePeer {
@@ -365,6 +369,23 @@ func (f *fakeVoicePeer) isGone() bool {
 	defer f.lock.Unlock()
 
 	return f.gone
+}
+
+func (f *fakeVoicePeer) connected() bool {
+	f.lock.Lock()
+	defer f.lock.Unlock()
+
+	return !f.unconnected
+}
+
+// connect is the fake phone's connection coming up, which its session is
+// told of, as pion's peer tells it.
+func (f *fakeVoicePeer) connect(session *voiceSession) {
+	f.lock.Lock()
+	f.unconnected = false
+	f.lock.Unlock()
+
+	session.peerConnected(f)
 }
 
 func (f *fakeVoicePeer) isClosed() bool {

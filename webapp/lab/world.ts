@@ -27,7 +27,7 @@ import type {
     VoicePerson,
 } from '../src/types';
 import {clipTime, tagKindOf, tagTitleOf} from '../src/clipLogic';
-import type {AccountsSteamState, AccountsView, ClipPostProps, FanView, LedgerAlert, LetInPerson, Sound, SoundBoard, SoundEmoji, SoundWhy} from '../src/types';
+import type {AccountsSteamState, AccountsView, ChatLeader, ClipPostProps, FanView, LedgerAlert, LetInPerson, LevelPerson, LevelsList, Sound, SoundBoard, SoundEmoji, SoundWhy} from '../src/types';
 import {labEmojiNamed} from './mocks/emojiImages';
 import {besideOf, heldOf, holdersOf, namedKind, onCardOf, rowsOf} from './awards';
 import type {AwardFacts} from './awards';
@@ -165,6 +165,9 @@ export type World = {
     letInProblem: string;
     letInReadOnly: boolean;
     letInAddError: string;
+
+    // Let everybody in, as the System Console page last saved it.
+    letEverybodyIn: boolean;
 
     // ---- Clips ----
     // The server's clips document as the lab keeps it: every published clip
@@ -851,7 +854,7 @@ function starting(): World {
             // (the Server name and Artwork rows switch them).
             name: 'Matty',
             artwork: {emblem: false, ghost: false},
-            release: {state: 'unsigned', version: '4.7.0'},
+            release: {state: 'unsigned', version: '4.8.0'},
             app: {check: 'report', state: 'none'},
 
             // Often, in the lab, so a ghost is seen without waiting for one
@@ -923,6 +926,7 @@ function starting(): World {
         letInProblem: '',
         letInReadOnly: false,
         letInAddError: '',
+        letEverybodyIn: false,
         ...startingClips(),
         mediaCache: rememberedMediaCache(),
         mediaCacheForgetFails: false,
@@ -1480,7 +1484,7 @@ const LAB_MANIFEST = [
     'matty-release-manifest 1',
     `product ${PLUGIN_ID}`,
     'kind plugin',
-    'version 4.7.0',
+    'version 4.8.0',
     'platform linux-amd64',
     'files 4',
     `${'1a'.repeat(32)} 2140 assets/icon.svg`,
@@ -1495,11 +1499,11 @@ const ALTERED_REASON = 'server/dist/plugin-linux-amd64 has changed';
 export function labReleaseAnswer(): ReleaseAnswer {
     switch (labAdminNews.release) {
     case 'unsigned':
-        return {state: 'unsigned', version: '4.7.0'};
+        return {state: 'unsigned', version: '4.8.0'};
     case 'altered':
-        return {state: 'altered', version: '4.7.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
+        return {state: 'altered', version: '4.8.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
     default:
-        return {state: 'signed', version: '4.7.0', manifest: LAB_MANIFEST};
+        return {state: 'signed', version: '4.8.0', manifest: LAB_MANIFEST};
     }
 }
 
@@ -2707,6 +2711,8 @@ export function boardsOf(): Boards {
         fansOn: fansOn || undefined,
         achievementKinds: facts.kinds.length > 0 ? facts.kinds : undefined,
         achievements: facts.achievements.length > 0 ? facts.achievements : undefined,
+        chat: LAB_CHAT,
+        chatTotal: LAB_CHAT.length,
         people,
     };
 
@@ -2772,6 +2778,7 @@ export function snapshotOf(): Snapshot {
             };
         }),
         boards: {version: boardsOf().version},
+        levels: {version: LAB_LEVELS.version},
         schedule,
         voice: {
             connected: world.voiceConnected,
@@ -3669,3 +3676,52 @@ export const LAB_POSTS: MattermostPost[] = [
         index === 3 ? {props: {labDeleted: true}} : {},
     )),
 ];
+
+// ---- Levels (contract/README.md, "Levels") ----
+//
+// On in the lab, with three people who have XP: Victor at level 3, Dave at 1
+// and Bob just started, at 0. Everybody else who is not a bot or a guest
+// shows Lv 0. The figures are the server's curve: 5n² + 50n + 100 a level.
+
+type LabLevel = {userId: string; username: string; title: string; xp: number; level: number; messages: number};
+
+const LAB_LEVEL_PEOPLE: LabLevel[] = [
+    {userId: ME_ID, username: 'victor', title: 'Victor', xp: 600, level: 3, messages: 31},
+    {userId: 'u-dave', username: 'dave', title: 'Dave Hill', xp: 120, level: 1, messages: 6},
+    {userId: 'u-bob', username: 'bob', title: 'Bob', xp: 15, level: 0, messages: 1},
+];
+
+export const LAB_LEVELS: LevelsList = {
+    version: 'lab-levels-1',
+    people: Object.fromEntries(LAB_LEVEL_PEOPLE.map((person) => [person.userId, person.level])),
+};
+
+export const LAB_CHAT: ChatLeader[] = LAB_LEVEL_PEOPLE.map((person, index) => ({
+    rank: index + 1,
+    title: person.title,
+    xp: person.xp,
+    level: person.level,
+    userId: person.userId,
+    username: person.username,
+    displayName: person.title,
+}));
+
+const LEVEL_STARTS = [0, 100, 255, 475, 770];
+
+export function labLevelPerson(userId: string): LevelPerson {
+    const index = LAB_LEVEL_PEOPLE.findIndex((person) => person.userId === userId);
+    if (index < 0) {
+        return {level: 0, xp: 0, levelXP: 0, nextXP: 100, rank: 0, messages: 0};
+    }
+
+    const person = LAB_LEVEL_PEOPLE[index];
+
+    return {
+        level: person.level,
+        xp: person.xp,
+        levelXP: person.xp - LEVEL_STARTS[person.level],
+        nextXP: LEVEL_STARTS[person.level + 1] - LEVEL_STARTS[person.level],
+        rank: index + 1,
+        messages: person.messages,
+    };
+}

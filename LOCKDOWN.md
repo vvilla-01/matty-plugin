@@ -171,12 +171,18 @@ poll. Saving a new **Broadcast Box URL** stops them too, and drops what they had
 **In Mattermost itself**, Clips' **Share** makes a post in a channel as the person who pressed it,
 after checking that they could have posted it themselves; edits that post's props when the clip
 expires or is deleted; and deletes a share again if it could not record it. Two hooks look at every
-post and every edit on the server while the plugin runs. See
-[Security posture](docs/security.md#security-posture).
+post and every edit on the server while the plugin runs. With announcements or levels on (both off
+by default), the plugin's bot posts announcements in the channels an admin picks, and level-up
+messages, as an admin chooses, only to the person, in the channel and thread where they wrote, or in
+one channel the admin names. With history cleanup on (off by default) and confirmed by an admin,
+the plugin deletes old messages every night, removes their files under the storage directory, and
+reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. See
+[Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md) and
+[Announcements](docs/announcements.md).
 
 **What it keeps on the Mattermost server's disk.** Clips need Mattermost's file storage to be the
 local disk (`FileSettings.DriverName` `local`) and switch themselves off otherwise; the cover-art
-cache and profile banners use it too. All of it is under `<FileSettings.Directory>/ceo.villa.matty/`,
+cache, profile banners and pictures behind names use it too. All of it is under `<FileSettings.Directory>/ceo.villa.matty/`,
 folders `0750` and files `0600`:
 
 | Folder | Holds | How long |
@@ -186,6 +192,7 @@ folders `0750` and files `0600`:
 | `clips/` | published clips and their pictures | **Keep clips for (days)** (30 by default), and the three most upvoted for as long as **Keep the 3 most upvoted clips** keeps them (off by default); removed within 10 minutes of expiring |
 | `media/` | cover art of looked-up movies, shows and games | as long as the title is remembered; at most 256 MB |
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
+| `looks/` | pictures people put behind their names in the member list, from the Matty app or the web panel | until their owner or a system admin takes them away |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume
@@ -194,9 +201,11 @@ The files stay if the plugin is removed; delete the folder by hand when removing
 
 The clips themselves (titles, pictures, videos, votes, drafts) are behind the lock on the server,
 for every route under `/api/v1/clips`. Listing, opening and watching clips, their pictures and their
-shared cards are for people who are linked or let in. Everything else is for linked people only:
-making, publishing, voting, reporting, sharing and deleting clips, drafts, the streamer's switches
-and wipe, and downloading. Only the System Console's `/api/v1/admin/clips` routes skip the lock, for
+shared cards are for people who are linked or let in. Upvoting is for linked people and, while
+**Let everybody in** is on, members (any account that is not a guest or a bot), who may then also
+join plans and see and choose their own awards. Everything else is for linked people only: making,
+publishing, reporting, sharing and deleting clips, drafts, the streamer's switches and wipe, and
+downloading. Only the System Console's `/api/v1/admin/clips` routes skip the lock, for
 system admins. The stream list every panel is sent carries only counts, recording states and the
 Best Clipper award. Clip files reach browsers only through the plugin's own routes, never from an
 address of their own.
@@ -267,6 +276,12 @@ most 40 KB a sound), never on disk.
   linked or let in. Open it to the phones that should be able to talk, UDP only. Nothing else needs
   opening: there is no STUN or TURN server, and the server gives phones only the addresses in
   **Address for phones** (or the Site URL's host) on that port.
+- **With "Also take voice over TCP" on (off by default), also the TCP port of the same number**,
+  on every interface, IPv4 only, for phones on networks that let no UDP through. The same WebRTC
+  connections arrive there (ICE-TCP, then DTLS-SRTP), answered only for a join's connection: a
+  TCP connection that sends no connectivity check within 5 seconds is closed, and so is one whose
+  check names no join's connection, after 10 seconds. Open it to the same phones, TCP. Off, the
+  port is not listened on.
 - **Towards the Mumble server, one more client connection for each person talking**, from the
   Mattermost server's address, as the roster connection is made (TLS, the certificate not checked,
   **Server password**). What goes there: the name `<username> (Matty)`, the person's voice as their

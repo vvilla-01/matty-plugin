@@ -1042,6 +1042,7 @@ func newAppCheckWorld(t *testing.T) *appCheckWorld {
 // many "me" events that sent.
 func appCheckSaves(t *testing.T) (*appCheckWorld, func(settings map[string]any, site string) int) {
 	t.Helper()
+	restoreNameRule(t)
 
 	w := newAppCheckWorld(t)
 	t.Cleanup(w.p.stopPoller)
