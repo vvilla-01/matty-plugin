@@ -1678,7 +1678,7 @@ func TestABundleThatIsNotRightIsRefused(t *testing.T) {
 		}, why: "The bundle's signatures are missing or do not verify against Matty's two certificates."},
 		"signed as another version": {bundle: func(t *testing.T) bundleSpec {
 			spec := newerBundle(t)
-			spec.version, spec.signedAs = "4.11.0", "4.11.0"
+			spec.version, spec.signedAs = "4.12.0", "4.12.0"
 			return spec
 		}, why: "The bundle is signed as another version than " + testNewer + "."},
 		"another plugin's id": {bundle: func(t *testing.T) bundleSpec {
