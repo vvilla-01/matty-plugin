@@ -71,6 +71,9 @@ var clipRoutes = map[string]map[string]clipHandler{
 	clipsPath + "/thumb": {
 		http.MethodGet: (*Plugin).handleClipThumb,
 	},
+	clipsPath + "/picture": {
+		http.MethodPut: (*Plugin).handleClipPicture,
+	},
 	clipsPath + "/vote": {
 		http.MethodPost: (*Plugin).handleClipVote,
 	},
@@ -1077,7 +1080,7 @@ func (p *Plugin) handleAdminClipThumbRemove(w http.ResponseWriter, r *http.Reque
 			return false, nil
 		}
 
-		entry.Thumb = ""
+		entry.Thumb, entry.ThumbFitted, entry.ThumbRemoved = "", false, true
 		removed = true
 
 		return true, nil

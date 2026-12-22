@@ -220,6 +220,10 @@ type clipsSweepReport struct {
 	Deferred int
 	Orphans  int
 	Freed    int64
+
+	// Pictures whose bars were cropped away, or that were all black and
+	// taken off their clips.
+	Pictures int
 }
 
 // sweepClips is the cluster job's run: one sweep, now.
@@ -239,7 +243,9 @@ func (p *Plugin) sweepClips(ctx context.Context) {
 //  3. Delete the files of the clips it settled.
 //  4. Delete files no clip names, once they are a day old, and writes that
 //     never finished, once they are an hour old.
-//  5. Count the room clips take again.
+//  5. Fit the pictures of clips from before pictures were fitted
+//     (fitClipPictures).
+//  6. Count the room clips take again.
 //
 // Not while the document is halted, nor while there is nowhere to keep clips.
 // ctx is cancelled when the plugin stops, and the sweep stops where it is:
@@ -288,12 +294,17 @@ func (p *Plugin) sweepClipsAt(ctx context.Context, now time.Time) clipsSweepRepo
 		orphans, freed := p.sweepClipOrphans(ctx, root, s.cached(), now)
 		report.Orphans = orphans
 		report.Freed += freed
+		report.Pictures = p.fitClipPictures(ctx, root, s.cached(), now)
 	}
 
 	s.recountUsage(s.cached())
 
 	if report.Expired > 0 || report.Deferred > 0 || report.Orphans > 0 {
 		p.API.LogInfo("Clips swept", "expired", report.Expired, "deferred", report.Deferred, "orphans", report.Orphans, "bytes", report.Freed)
+	}
+
+	if report.Pictures > 0 {
+		p.API.LogInfo("Clip pictures were fitted", "pictures", report.Pictures)
 	}
 
 	return report

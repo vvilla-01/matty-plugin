@@ -1064,6 +1064,10 @@ export type Clip = {
     reported: boolean;
     reports?: number;
 
+    // It has no picture, and this reader's browser may give it one: theirs,
+    // or any for a system admin.
+    wantsPicture?: boolean;
+
     // Whether the reader may download it (3.2.1): an admin allows downloads,
     // the reader is linked, and its streamer has not turned them off. The
     // server works it out; Download shows only while it is true.

@@ -818,25 +818,30 @@ export function playbackStep(positionMs: number, trim: Trim, loop: boolean): Pla
     return {action: 'continue'};
 }
 
-// The frame the clip's picture is taken from: half a second in, or halfway
-// through a selection shorter than a second, in seconds, as a video seeks.
-export function thumbnailAt(trim: Trim): number {
-    return (trim.inMs + Math.min(500, Math.max(0, trim.outMs - trim.inMs) / 2)) / 1000;
+// The frames the clip's picture may be taken from, in the order they are
+// tried, in seconds, as a video seeks: half a second in, or halfway through a
+// selection shorter than a second; and then, for a clip that opens on black, a
+// quarter, half and three quarters of the way through.
+export function pictureTimes(inMs: number, outMs: number): number[] {
+    const length = Math.max(0, outMs - inMs);
+    const first = Math.min(500, length / 2);
+    const later = [0.25, 0.5, 0.75].map((share) => length * share).filter((at) => at > first);
+
+    return [first, ...later].map((at) => (inMs + at) / 1000);
 }
 
-// A picture fitted whole inside a box, centred, as object-fit: contain does
-// it, for drawing a frame of any shape onto the 480 × 270 thumbnail with black
-// round it.
-export function containFit(width: number, height: number, boxWidth: number, boxHeight: number): {x: number; y: number; width: number; height: number} {
+// The part of a picture that fills a box with nothing left over, from its
+// middle, as object-fit: cover does it.
+export function coverCrop(width: number, height: number, boxWidth: number, boxHeight: number): {x: number; y: number; width: number; height: number} {
     if (width <= 0 || height <= 0 || boxWidth <= 0 || boxHeight <= 0) {
-        return {x: 0, y: 0, width: Math.max(0, boxWidth), height: Math.max(0, boxHeight)};
+        return {x: 0, y: 0, width: Math.max(0, width), height: Math.max(0, height)};
     }
 
-    const scale = Math.min(boxWidth / width, boxHeight / height);
-    const fitWidth = Math.round(width * scale);
-    const fitHeight = Math.round(height * scale);
+    const scale = Math.min(width / boxWidth, height / boxHeight);
+    const cropWidth = Math.round(boxWidth * scale);
+    const cropHeight = Math.round(boxHeight * scale);
 
-    return {x: Math.round((boxWidth - fitWidth) / 2), y: Math.round((boxHeight - fitHeight) / 2), width: fitWidth, height: fitHeight};
+    return {x: Math.round((width - cropWidth) / 2), y: Math.round((height - cropHeight) / 2), width: cropWidth, height: cropHeight};
 }
 
 // The plate on the picture while the server cuts, and the line saying so.

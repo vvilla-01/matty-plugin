@@ -423,9 +423,16 @@ when it was made, "Dave, 3 Oct 21:04". A bearer token or stream key pasted into 
 yours becomes "my stream", the stream's own "the stream", as everywhere else in the panel.
 
 **Publish** cuts the chosen stretch, without re-encoding, takes its picture in your browser from a
-frame near its start, and puts it in Clips for everybody who can watch. Clicking it twice, or publishing
+frame near its start (or further on, when the clip opens on black), and puts it in Clips for everybody who can watch. Clicking it twice, or publishing
 the same draft from two tabs, makes one clip, and a publish whose answer was lost on the way back is
 looked for before it is offered again.
+
+A clip's picture always fills its 16:9 box. A stream of another shape, an ultrawide one say, is
+cropped from the middle, and black bars that are part of the picture itself, as when an ultrawide
+game is streamed on a 16:9 canvas, are found by the server and cropped away. Pictures from before
+this are cropped at the first sweep after the upgrade, and one that is all black is taken off its
+clip. A clip left without a picture is given one from its own video the next time its clipper, or a
+linked system admin, opens Clips; never one whose picture an admin has taken down since.
 
 ### Clips and voting
 

@@ -2,6 +2,7 @@ import React from 'react';
 import {createPortal} from 'react-dom';
 
 import {draftVideoURL} from '../client';
+import {takeClipPicture} from '../clipPicture';
 import {
     CLIP_CANNOT_PLAY,
     CLIP_NO_SOUND,
@@ -10,11 +11,11 @@ import {
     clampOut,
     clampPosition,
     clipErrorCopy,
-    containFit,
     cuttingNote,
     cuttingStatus,
     draftNotes,
     editorContext,
+    pictureTimes,
     playFrom,
     playability,
     playbackStep,
@@ -23,7 +24,6 @@ import {
     readyStatus,
     selectionTime,
     tagTitleOf,
-    thumbnailAt,
     trimFrom,
 } from '../clipLogic';
 import type {ClipErrorAction, ClipErrorContext, Trim} from '../clipLogic';
@@ -111,70 +111,6 @@ type Props = {
 // counter (see TitleSearch); and not vntv-, which the style check reads as a
 // class name.
 let editors = 0;
-
-// The picture published with the clip: one frame, 480 × 270 with black round
-// it, as JPEG at 0.72, from a second <video> of the draft so the one on show
-// is not disturbed. Skipped without a word — null — if it cannot be taken in
-// four seconds, or at all.
-const THUMB_WIDTH = 480;
-const THUMB_HEIGHT = 270;
-const THUMB_QUALITY = 0.72;
-const THUMB_TIMEOUT_MS = 4000;
-
-function captureThumbnail(src: string, atSeconds: number): Promise<Blob | null> {
-    if (src === '') {
-        return Promise.resolve(null);
-    }
-
-    return new Promise((resolve) => {
-        const video = document.createElement('video');
-        let done = false;
-        const finish = (jpeg: Blob | null) => {
-            if (done) {
-                return;
-            }
-
-            done = true;
-            window.clearTimeout(timer);
-            video.removeAttribute('src');
-            video.load();
-            resolve(jpeg);
-        };
-        const timer = window.setTimeout(() => finish(null), THUMB_TIMEOUT_MS);
-
-        video.muted = true;
-        video.preload = 'auto';
-        video.playsInline = true;
-        video.addEventListener('loadedmetadata', () => {
-            video.currentTime = atSeconds;
-        }, {once: true});
-        video.addEventListener('seeked', () => {
-            try {
-                const canvas = document.createElement('canvas');
-                canvas.width = THUMB_WIDTH;
-                canvas.height = THUMB_HEIGHT;
-                const g = canvas.getContext('2d');
-                if (!g) {
-                    finish(null);
-
-                    return;
-                }
-
-                g.fillStyle = '#000000';
-                g.fillRect(0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-                const fit = containFit(video.videoWidth, video.videoHeight, THUMB_WIDTH, THUMB_HEIGHT);
-                g.drawImage(video, fit.x, fit.y, fit.width, fit.height);
-                canvas.toBlob((jpeg) => finish(jpeg), 'image/jpeg', THUMB_QUALITY);
-            } catch {
-                // A canvas the browser will not read back, or a frame it will
-                // not draw.
-                finish(null);
-            }
-        }, {once: true});
-        video.addEventListener('error', () => finish(null), {once: true});
-        video.src = src;
-    });
-}
 
 // What the browser said when the draft's file would not load. The decoder
 // failing is the browser's own doing; anything else is asked about.
@@ -574,7 +510,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
 
         const at = now.current.trim;
         const src = draftVideoURL(draft.id);
-        publishEditing({title: title.trim(), inMs: at.inMs, outMs: at.outMs}, () => captureThumbnail(src, thumbnailAt(at)));
+        publishEditing({title: title.trim(), inMs: at.inMs, outMs: at.outMs}, () => takeClipPicture(src, pictureTimes(at.inMs, at.outMs)));
     };
 
     // ---- Closing ----

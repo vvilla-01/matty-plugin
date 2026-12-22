@@ -1135,7 +1135,8 @@ func openDraftVideo(root, id string, publishing bool) (*os.File, fs.FileInfo, bo
 }
 
 // PUT /api/v1/clips/draft/thumb?id=: a draft's picture, as the browser made
-// it from a frame: a JPEG of a card's shape, of 200 KB at most. Kept beside
+// it from a frame: a JPEG of a card's shape, of 200 KB at most, and not all
+// black. Its black bars are cropped away (fitClipPicture). Kept beside
 // the draft, and moved with it when it is published.
 func (p *Plugin) handleDraftThumb(w http.ResponseWriter, r *http.Request, userID, _ string) {
 	draftID := r.URL.Query().Get("id")
@@ -1161,17 +1162,8 @@ func (p *Plugin) handleDraftThumb(w http.ResponseWriter, r *http.Request, userID
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxClipThumbBytes+1))
-	switch {
-	case err != nil:
-		p.writeClipError(w, http.StatusBadRequest, clipErrBadThumb)
-		return
-	case len(data) > maxClipThumbBytes:
-		p.writeClipError(w, http.StatusRequestEntityTooLarge, clipErrBadThumb)
-		return
-	}
-	if _, problem := checkStill(data); problem != "" {
-		p.writeClipError(w, http.StatusBadRequest, clipErrBadThumb)
+	data, ok := p.readClipPicture(w, r)
+	if !ok {
 		return
 	}
 
@@ -1733,7 +1725,7 @@ func (p *Plugin) publishDraft(r *http.Request, draft clipDraft, entry clipEntry,
 	entry.DurationMs = trim.durationMs
 	entry.StartAt = draft.export.startAt + trim.inMs
 	entry.Bytes = videoBytes
-	entry.Thumb = thumb
+	entry.Thumb, entry.ThumbFitted = thumb, thumb != ""
 
 	// Looked at for the last time inside the write itself, after every
 	// lookup the write makes first (a GetUser and a KVGet for each person it

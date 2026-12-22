@@ -269,6 +269,11 @@ type clipEntry struct {
 	Bytes      int64  `json:"bytes"`
 	Thumb      string `json:"thumb,omitempty"`
 
+	// Whether Thumb has been through fitClipPicture, and whether an admin
+	// took the clip's picture down, after which it is never given another.
+	ThumbFitted  bool `json:"thumbFitted,omitempty"`
+	ThumbRemoved bool `json:"thumbRemoved,omitempty"`
+
 	// When each person voted for it, and reported it, in milliseconds.
 	Voters  map[string]int64 `json:"voters,omitempty"`
 	Reports map[string]int64 `json:"reports,omitempty"`
@@ -397,6 +402,10 @@ type clipView struct {
 	CanShare   bool `json:"canShare"`
 	Reported   bool `json:"reported"`
 	Reports    *int `json:"reports,omitempty"`
+
+	// The clip has no picture and this reader's browser may give it one
+	// (clips_picture.go); absent otherwise.
+	WantsPicture bool `json:"wantsPicture,omitempty"`
 
 	// Whether this reader may download it (3.2.1, clipDownloadRefusal): the
 	// admin's switch, a link, and its streamer's say. Never for somebody let
@@ -705,6 +714,10 @@ func (e *clipsUnreadableError) Error() string {
 // up for it; making it reads nothing and calls nothing.
 type clipsStore struct {
 	lock sync.Mutex
+
+	// Held while a published clip's picture is replaced: its file and then
+	// the write naming it. Taken before any other lock here.
+	pictureLock sync.Mutex
 
 	// The document as this node last knew it, and when that was confirmed
 	// against the store. A copy is only ever replaced by one with a higher
@@ -1808,6 +1821,8 @@ func clipViewOf(entry *clipEntry, viewer clipViewer, kept clipClock, counts func
 		CanReport:  !mine && !viewer.Bot,
 		CanShare:   !viewer.Bot,
 		Reported:   reported,
+
+		WantsPicture: !viewer.WatchOnly && !viewer.Console && !viewer.Bot && entry.wantsPicture(viewer.UserID, viewer.Admin),
 	}
 
 	// Looking only. A vote from when they were linked still shows as theirs,
