@@ -4,6 +4,12 @@
 // among them.
 //
 //	checkrelease [-rsa-cert FILE -mldsa-cert FILE] [-version V] [-platform P] [-exact] BUNDLE
+//	checkrelease [-rsa-cert FILE -mldsa-cert FILE] [-version V] -plasma NAME.manifest.txt
+//
+// With -plasma it checks what a release of Matty Plasma, the desktop app, is
+// signed with, as the app check does: the manifest and the two signatures
+// beside it, NAME.manifest.rsa.sig and NAME.manifest.mldsa87.sig. It does not
+// look at the files the manifest lists, which are in the app's package.
 //
 // BUNDLE is a bundle (.tar.gz) or an unpacked plugin folder. Without
 // certificates it checks against the two built into the plugin, which are
@@ -21,6 +27,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -56,11 +64,13 @@ func run(args []string, out, errOut io.Writer) int {
 	version := flags.String("version", "", "the version the release must be (default: its plugin.json's)")
 	platform := flags.String("platform", "", "the platform whose executable must be listed (default: every one named)")
 	exact := flags.Bool("exact", false, "refuse any file the manifest does not list")
+	plasma := flags.Bool("plasma", false, "check a manifest of Matty Plasma and the two signatures beside it")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 1 || (*rsaCert == "") != (*mldsaCert == "") {
 		fmt.Fprintln(errOut, "usage: checkrelease [-rsa-cert FILE -mldsa-cert FILE] [-version V] [-platform P] [-exact] BUNDLE")
+		fmt.Fprintln(errOut, "       checkrelease [-rsa-cert FILE -mldsa-cert FILE] [-version V] -plasma NAME.manifest.txt")
 		return 2
 	}
 
@@ -68,6 +78,15 @@ func run(args []string, out, errOut io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(errOut, "checkrelease:", err)
 		return 2
+	}
+
+	if *plasma {
+		f := plasmaFinding(flags.Arg(0), pins, *version)
+		report(out, f, pins, which)
+		if f.State != release.Signed {
+			return 1
+		}
+		return 0
 	}
 
 	dir, cleanup, err := pluginFolder(flags.Arg(0), *exact)
@@ -89,6 +108,42 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 
 	return 0
+}
+
+// plasmaFinding is what a manifest of Matty Plasma, with the two signatures
+// beside it, is found to be: signed, for version when one is given, or
+// altered.
+func plasmaFinding(path string, pins release.Pins, version string) release.Finding {
+	altered := func(reason string) release.Finding {
+		return release.Finding{State: release.Altered, Reason: reason}
+	}
+
+	stem, ok := strings.CutSuffix(path, ".manifest.txt")
+	if !ok {
+		return altered("the manifest's name does not end in .manifest.txt")
+	}
+	var parts [3][]byte
+	for i, ending := range []string{".manifest.txt", ".manifest.rsa.sig", ".manifest.mldsa87.sig"} {
+		raw, err := os.ReadFile(stem + ending)
+		if err != nil {
+			return altered(err.Error())
+		}
+		parts[i] = raw
+	}
+
+	if err := release.VerifySignatures(pins, parts[0], parts[1], parts[2]); err != nil {
+		return altered(err.Error())
+	}
+	manifest, err := release.ParseManifestOf(release.KindPlasma, parts[0])
+	if err != nil {
+		return altered(err.Error())
+	}
+	if version != "" && manifest.Version != version {
+		return altered("the manifest is for version " + manifest.Version + ", not " + version)
+	}
+	sum := sha256.Sum256(parts[0])
+
+	return release.Finding{State: release.Signed, Version: manifest.Version, Platforms: manifest.Platforms, Files: len(manifest.Files), ManifestSHA256: hex.EncodeToString(sum[:])}
 }
 
 func pinsFor(rsaPath, mldsaPath string) (release.Pins, string, error) {

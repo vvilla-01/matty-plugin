@@ -1,6 +1,6 @@
 import React from 'react';
 
-import {latestCheckOffered, minimumLines, verdictVersion} from '../appCheckAdmin';
+import {computerLine, latestCheckOffered, minimumLines, verdictVersion} from '../appCheckAdmin';
 import {checkAdminAppLatest, fetchAdminAppCheck, fetchRelease} from '../client';
 import type {AdminAppCheck as AppCheckView, AdminAppCheckVerdict} from '../client';
 import {fingerprint, sha256Hex} from '../sha256';
@@ -256,6 +256,7 @@ export const AdminAppCheck: React.FC<AdminCardProps> = ({id, label}) => {
             {/* What a verdict is worth, said where the verdicts are. */}
             <p className='vntv-admin-line vntv-admin-quiet'>
                 {'Verified means Android’s secure hardware vouched for that sign-in: the official Matty, signed with Matty’s certificate (or one added above), on a phone whose bootloader is locked and whose system is verified, or signed by a key this server accepts (GrapheneOS’s, or one added above). '}
+                {'On a computer it means less: Matty showed a release signed with Matty’s two keys and, while approval is needed, that computer is on the list above. It does not show what the computer runs. '}
                 {'It cannot tell the web panel, or a program that does not say it is Matty, from anything else, and it holds only while the phone’s secure hardware is itself intact. '}
                 {'A verdict lasts 30 days, or until that sign-in ends.'}
             </p>
@@ -266,6 +267,7 @@ export const AdminAppCheck: React.FC<AdminCardProps> = ({id, label}) => {
                         const state = stateOf(row);
                         const reason = state === 'verified' ? '' : (row.reason || '').trim();
                         const version = verdictVersion(row);
+                        const computer = computerLine(row);
 
                         return (
                             <li
@@ -295,6 +297,7 @@ export const AdminAppCheck: React.FC<AdminCardProps> = ({id, label}) => {
                                         >{postedWhen(row.at, zone)}</time>
                                         {version ? ` · ${version}` : ''}
                                     </p>
+                                    {computer !== '' && <p className='vntv-admin-row-meta vntv-appcheck-reason'>{computer}</p>}
                                     {reason !== '' && <p className='vntv-admin-row-meta vntv-appcheck-reason'>{reason}</p>}
                                 </div>
                             </li>

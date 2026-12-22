@@ -2,6 +2,19 @@
 
 # Upgrading
 
+## Upgrading to 4.9.0
+
+4.9.0 lets the app check take Matty Plasma, the Linux desktop app. Every new setting is off until an
+admin sets it, and until then the server does what 4.8.0 did.
+
+- **Matty on computers** and **Approved computers** (**App check**, no computer passes). See
+  [Matty on computers](security.md#matty-on-computers).
+- **Refuse browsers and other programs** (**App check**, off). Closes the web panel. See
+  [Browsers and other programs](security.md#browsers-and-other-programs).
+- **No contract change.** Everything is an addition to revision 4 (`contract/README.md`, "On a
+  computer").
+- **Going back to 4.8.0** refuses every computer again while the check refuses.
+
 ## Upgrading to 4.8.0
 
 4.8.0 adds announcements, a history cleanup, levels, colours and a picture behind people's names,

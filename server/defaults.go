@@ -43,6 +43,9 @@ var sectionDefaults = map[string]any{
 	"AppCheck":             "report",
 	"AppCheckCertificates": "",
 	"AppCheckBootKeys":     "",
+	"DesktopAppCheck":      "off",
+	"AppCheckComputers":    "",
+	"AppCheckOthers":       false,
 	"MinimumAppVersion":    "",
 
 	// Updates. UpdateStatus is a component with no value, so it has no

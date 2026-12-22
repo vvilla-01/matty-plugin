@@ -112,7 +112,7 @@
             {
                 "key": "appcheck",
                 "title": "App check",
-                "subtitle": "Whether a phone's Matty is the official signed build, on Android's own word, and the oldest Matty this server answers.",
+                "subtitle": "Whether a phone's Matty is the official signed build, on Android's own word, which computers may use Matty, and the oldest Matty this server answers.",
                 "settings": [
                     {
                         "key": "AppCheck",
@@ -133,7 +133,7 @@
                                 "value": "require"
                             }
                         ],
-                        "help_text": "When Matty opens, it asks the phone for a key attestation: the phone's secure hardware and Android say which app is asking and which certificate signed it, and that the phone's bootloader is locked and its system verified. This server checks that against Google's attestation roots and Matty's own signing certificate, for each signed-in session. **Check, and show the result** tells each person and the admins what it found. **Check, and refuse a Matty that fails** also turns away a Matty that has not passed, everywhere but the lock screen; the web panel is never refused. With a **Minimum Matty version** in force it also holds each session to the version its Matty said as it proved itself, so that the minimum goes by what the phone proved: a session that proved an older version is refused until its Matty proves itself again as one that meets it, which an updated Matty does at once.\n**Its limits:** it proves the RSA certificate Matty is signed with, not the post-quantum one, because that is all Android attests. Nothing tells the web panel from a program that hides what it is, so refusing stops honest copies that were altered or rebuilt, not a determined impostor. And it holds only while the phone itself is intact: its secure hardware unbroken and its attestation key not leaked.\n**Kept:** for each session, whether it passed and why not, when, the app's version, the phone's security level and boot state, and what the app says of itself, for 30 days or until the session ends. What it checks against is built into this version (Google's list of revoked attestation keys as of 2026-11-16, GrapheneOS's keys as of 2026-04-20): nothing is fetched."
+                        "help_text": "When Matty opens, it asks the phone for a key attestation: the phone's secure hardware and Android say which app is asking and which certificate signed it, and that the phone's bootloader is locked and its system verified. This server checks that against Google's attestation roots and Matty's own signing certificate, for each signed-in session. **Check, and show the result** tells each person and the admins what it found. **Check, and refuse a Matty that fails** also turns away a Matty that has not passed, everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** below is on. With a **Minimum Matty version** in force it also holds each session to the version its Matty said as it proved itself, so that the minimum goes by what the phone proved: a session that proved an older version is refused until its Matty proves itself again as one that meets it, which an updated Matty does at once.\n**Its limits:** it proves the RSA certificate Matty is signed with, not the post-quantum one, because that is all Android attests. Nothing tells the web panel from a program that hides what it is, so, while browsers are let in, refusing stops honest copies that were altered or rebuilt, not a determined impostor. And it holds only while the phone itself is intact: its secure hardware unbroken and its attestation key not leaked.\n**Kept:** for each session, whether it passed and why not, when, the app's version, the phone's security level and boot state, and what the app says of itself, for 30 days or until the session ends. What it checks against is built into this version (Google's list of revoked attestation keys as of 2026-11-16, GrapheneOS's keys as of 2026-04-20): nothing is fetched."
                     },
                     {
                         "key": "AppCheckCertificates",
@@ -150,6 +150,42 @@
                         "default": "",
                         "placeholder": "12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0",
                         "help_text": "Verified-boot key digests to accept for phones whose system is signed by a key their owner put in (a locked bootloader with a yellow boot screen), one per line, colons and case ignored. GrapheneOS's own keys are built in."
+                    },
+                    {
+                        "key": "DesktopAppCheck",
+                        "display_name": "Matty on computers",
+                        "type": "dropdown",
+                        "default": "off",
+                        "options": [
+                            {
+                                "display_name": "No computer passes the check",
+                                "value": "off"
+                            },
+                            {
+                                "display_name": "A signed Matty, on a computer approved below",
+                                "value": "approved"
+                            },
+                            {
+                                "display_name": "Any signed Matty",
+                                "value": "signed"
+                            }
+                        ],
+                        "help_text": "Which computers running Matty Plasma, the Linux desktop app, pass the check above. The app shows the signed release it was installed from, which this server checks against Matty's own two certificates, and signs this server's challenge with a key of that computer's own.\n**A signed Matty, on a computer approved below** also needs the computer's fingerprint in **Approved computers**. **Any signed Matty** takes every computer that shows a signed release.\n**Its limits:** a computer has no Android to vouch for it, so this proves less than a phone's check. The signatures on a release are in every copy of it and can be copied out, so with **Any signed Matty** a changed program can show them too: it keeps out unsigned builds, not somebody trying. An approved computer's key cannot be copied out of a release, but whoever controls that computer can still change what runs on it."
+                    },
+                    {
+                        "key": "AppCheckComputers",
+                        "display_name": "Approved computers",
+                        "type": "longtext",
+                        "default": "",
+                        "placeholder": "12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0",
+                        "help_text": "The fingerprints of the computers that pass while **Matty on computers** needs approval, one per line, colons and case ignored. A computer that is not here is told its fingerprint, and **Results** below shows it. Ask the person before adding it: anybody signed in can offer one. Taking a line away and saving stops that computer at once."
+                    },
+                    {
+                        "key": "AppCheckOthers",
+                        "display_name": "Refuse browsers and other programs",
+                        "type": "bool",
+                        "default": false,
+                        "help_text": "Only with **Check, and refuse a Matty that fails** above. **On:** this plugin's content is answered only to a Matty that passed the check: the web panel, in a browser or in Mattermost's own apps, stops working for everybody, admins included, and so does any program that hides what it is. The System Console goes on working for system admins. The list of who is live still goes to every open client, but nothing in it can be played without passing. Chat is Mattermost's and is not touched."
                     },
                     {
                         "key": "MinimumAppVersion",

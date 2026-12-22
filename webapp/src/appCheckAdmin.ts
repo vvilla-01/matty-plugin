@@ -153,6 +153,17 @@ export function verdictVersion(verdict: Pick<AdminAppCheckVerdict, 'said' | 'ver
     return verdict.versionCode ? `app version code ${verdict.versionCode}` : '';
 }
 
+// The line under a computer's verdict: its fingerprint, as Approved computers
+// takes it and as the person is told it, or '' for a phone, or for a computer
+// that did not prove it holds its key.
+export function computerLine(verdict: Pick<AdminAppCheckVerdict, 'desktop' | 'computer'>): string {
+    if (!verdict.desktop || !verdict.computer) {
+        return '';
+    }
+
+    return `Computer ${(verdict.computer.toUpperCase().match(/../g) || []).join(':')}`;
+}
+
 // The server's words as a sentence, ending in a full stop whatever they
 // ended with.
 function sentence(words: string): string {
