@@ -113,6 +113,14 @@ type appCheckResult struct {
 	BootKey        string `json:"bootKey,omitempty"`
 	RevocationList string `json:"revocationList,omitempty"`
 
+	// A computer's verdict (app_check_desktop.go): Desktop marks one, with
+	// Computer, the fingerprint of the key it proved it holds, and, on a
+	// verdict of verified, Manifest, the signed release's own digest; Digest
+	// is then of the certificates that release was checked against.
+	Desktop  bool   `json:"desktop,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	Manifest string `json:"manifest,omitempty"`
+
 	// Rules is the digest of the rules the verdict was judged by
 	// (appCheckRules), kept with every verdict. A verdict of not verified
 	// counts only while the rules are still these; one kept without it is
@@ -422,7 +430,7 @@ func (p *Plugin) stillCounts(result *appCheckResult, cfg *configuration) bool {
 // appCheckPolicy accepts (the packages, the signing certificates' digests,
 // the verified-boot keys, the date of the copy of Google's revocation list,
 // and whether the development build's allowances apply), each in a fixed
-// order, and this server's Site URL as an origin (judge checks the app's
+// order, which computers pass, while any may (desktopRules), and this server's Site URL as an origin (judge checks the app's
 // address against it first), or "" when it has none that can be used. The
 // setting (off, report, require) is not in it: it decides what is done with
 // a verdict, not what the verdict is.
@@ -437,7 +445,16 @@ func (p *Plugin) appCheckRules(cfg *configuration) (string, error) {
 		site = ""
 	}
 
-	return appCheckRulesOf(policy, appcheck.RevocationListDate, site), nil
+	rules := appCheckRulesOf(policy, appcheck.RevocationListDate, site)
+	desktop, err := p.desktopRules(cfg)
+	if err != nil {
+		return "", err
+	}
+	if desktop != "" {
+		rules = hashHex(rules + "\n" + desktop)
+	}
+
+	return rules, nil
 }
 
 // appCheckInForce is the app check's setting and the digest of its rules
@@ -473,6 +490,9 @@ func (p *Plugin) noteAppCheckInForce(cfg *configuration) bool {
 		return false
 	}
 	mode := cfg.appCheckMode()
+	if cfg.appCheckRefusesOthers() {
+		mode += " others"
+	}
 
 	changed := kept.kept && (kept.mode != mode || kept.rules != rules)
 	kept.kept, kept.mode, kept.rules = true, mode, rules
@@ -519,6 +539,10 @@ func appCheckRulesOf(policy appcheck.Policy, revocationList, site string) string
 // verdict outside the development build. A verdict kept without what it was
 // given for is not.
 func (p *Plugin) stillAccepted(result *appCheckResult, cfg *configuration) bool {
+	if result.Desktop {
+		return p.stillAcceptedDesktop(result, cfg)
+	}
+
 	policy, err := p.appCheckPolicy(cfg)
 	if err != nil {
 		return false

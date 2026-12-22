@@ -42,8 +42,12 @@ import (
 // version the app said as it proved itself is older than the minimum, or
 // could not be read: under "require" the minimum goes by what the phone
 // proved, not by what a request says now. Whatever else asks, the web panel
-// included, is never refused by it: nothing Mattermost gives a plugin tells
+// included, is not refused by it unless an admin asks for that: nothing Mattermost gives a plugin tells
 // the panel from a program that hides what it is.
+//
+// Matty Plasma, the desktop app, has no Android to vouch for it and proves
+// less, in the same two steps: app_check_desktop.go. With AppCheckOthers on
+// as well, "require" refuses whatever has not passed, whatever it says it is.
 //
 // It contacts nothing: everything it checks against is built in.
 
@@ -63,8 +67,11 @@ const (
 	// passed, while the setting is "require".
 	codeAppUnverified = "app_unverified"
 
-	// The most an attestation request may carry: a chain is a few KB.
-	maxAttestBody = 64 << 10
+	// The most an attestation request may carry: a chain is a few KB, and a
+	// desktop release's manifest, a line a file, some tens of them.
+	maxAttestBody = 512 << 10
+
+	adminRoutes = "/api/v1/admin/"
 )
 
 // appCheckExempt are the routes a Matty that has not passed may still use:
@@ -106,6 +113,15 @@ type appWord struct {
 	// it, so the app knows to prove itself again once it is updated.
 	VersionCode int64 `json:"versionCode,omitempty"`
 
+	// Version is, on a computer's verdict of verified, the version its
+	// signed release is for, which a computer goes by as a phone goes by
+	// VersionCode.
+	Version string `json:"version,omitempty"`
+
+	// Desktop is which computers may pass, "approved" or "signed", while any
+	// may: a desktop app proves itself only when it is there.
+	Desktop string `json:"desktop,omitempty"`
+
 	// Minimum is the oldest Matty this server answers, while one is in
 	// force, whatever the check's setting (app_version.go).
 	Minimum string `json:"minimum,omitempty"`
@@ -131,6 +147,9 @@ func (p *Plugin) appWordFor(sessionID, userID, agent string, cfg *configuration)
 	if word.Check == appCheckOff {
 		return word
 	}
+	if desktop := cfg.desktopCheckMode(); desktop != desktopCheckOff {
+		word.Desktop = desktop
+	}
 
 	result, stale, err := p.resultFor(sessionID, userID, cfg)
 	switch {
@@ -148,6 +167,9 @@ func (p *Plugin) appWordFor(sessionID, userID, agent string, cfg *configuration)
 		word.State = "verified"
 		word.Development = result.Development
 		word.VersionCode = result.VersionCode
+		if result.Desktop {
+			word.Version = result.Said
+		}
 	default:
 		word.State = "unverified"
 		word.Reason = result.Reason
@@ -162,14 +184,21 @@ func (p *Plugin) appWordFor(sessionID, userID, agent string, cfg *configuration)
 // older than the minimum in force (appProvenText). True when the request may
 // go on; otherwise it has answered. Every route but the exempt ones, the
 // clips included, comes through here, after the minimum's own gate
-// (passAppVersionGate).
+// (passAppVersionGate). While the setting refuses others too, a request that
+// does not say it is Matty is held to the same, but for the System Console's
+// routes, which ask for a system admin themselves: without them no admin
+// could undo it.
 func (p *Plugin) passAppCheckGate(w http.ResponseWriter, r *http.Request, c *plugin.Context, userID string) bool {
-	if appCheckExemptRequest(r) || !strings.HasPrefix(r.UserAgent(), mattyUserAgent) {
+	if appCheckExemptRequest(r) {
 		return true
 	}
 
 	cfg := p.getConfiguration()
 	if cfg.appCheckMode() != appCheckRequire {
+		return true
+	}
+	saysMatty := strings.HasPrefix(r.UserAgent(), mattyUserAgent)
+	if !saysMatty && (!cfg.appCheckRefusesOthers() || strings.HasPrefix(r.URL.Path, adminRoutes)) {
 		return true
 	}
 
@@ -200,6 +229,8 @@ func (p *Plugin) passAppCheckGate(w http.ResponseWriter, r *http.Request, c *plu
 		message = p.brandName() + " answers only the official Matty app, and this copy has to be checked again: this server's rules for the check have changed."
 	case result != nil:
 		message = p.brandName() + " answers only the official Matty app, and this copy did not pass the check. " + result.Reason
+	case !saysMatty:
+		message = p.brandName() + " is open only in the official Matty app on this server, not in a browser or another program."
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
@@ -229,7 +260,11 @@ func (p *Plugin) appProvenBelowText(minimum string, result *appCheckResult) stri
 
 	message := p.brandName() + " answers only the official Matty app, and this copy has to be checked again: this server needs Matty " + minimum + " or newer"
 	if result.Said != "" {
-		message += ", and this phone last proved Matty " + result.Said
+		device := "phone"
+		if result.Desktop {
+			device = "computer"
+		}
+		message += ", and this " + device + " last proved Matty " + result.Said
 	}
 
 	return message + "."
@@ -342,11 +377,13 @@ func (p *Plugin) handleAppChallenge(w http.ResponseWriter, c *plugin.Context, us
 	})
 }
 
-// attestRequest is POST /api/v1/app/attest's body.
+// attestRequest is POST /api/v1/app/attest's body: a phone's chain, or a
+// computer's proof.
 type attestRequest struct {
 	Challenge string          `json:"challenge"`
 	Origin    string          `json:"origin"`
 	Chain     []string        `json:"chain"`
+	Desktop   *desktopRequest `json:"desktop"`
 	Claims    *appCheckClaims `json:"claims"`
 }
 
@@ -356,6 +393,7 @@ type attestResponse struct {
 	Reason      string `json:"reason,omitempty"`
 	Development bool   `json:"development,omitempty"`
 	VersionCode int64  `json:"versionCode,omitempty"`
+	Version     string `json:"version,omitempty"`
 	Expires     int64  `json:"expires"`
 }
 
@@ -386,7 +424,7 @@ func (p *Plugin) handleAppAttest(w http.ResponseWriter, r *http.Request, c *plug
 		writeError(w, http.StatusBadRequest, "The app check's request could not be read.")
 		return
 	}
-	chain, problem := decodeChain(request)
+	proof, problem := decodeProof(request)
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
 		return
@@ -421,12 +459,12 @@ func (p *Plugin) handleAppAttest(w http.ResponseWriter, r *http.Request, c *plug
 	// phone proved (Said).
 	result := &appCheckResult{
 		User: userID, At: now.UnixMilli(), Expires: expires, Claims: cleanClaims(request.Claims),
-		Said: mattyVersionOf(r.UserAgent()), SaidKept: true,
+		Said: mattyVersionOf(r.UserAgent()), SaidKept: true, Desktop: proof.desktop != nil,
 	}
 	// The rules it is judged by, from the same settings as the judging. When
 	// this build's lists do not read, judge says so, and none are kept.
 	result.Rules, _ = p.appCheckRules(cfg)
-	p.judge(result, request, chain, cfg, userID, now)
+	p.judge(result, request, proof, cfg, userID, now)
 
 	if err := p.keepResult(sessionID, result, now); err != nil {
 		writeError(w, http.StatusServiceUnavailable, appCheckStoreText)
@@ -439,15 +477,18 @@ func (p *Plugin) handleAppAttest(w http.ResponseWriter, r *http.Request, c *plug
 	word := appWord{State: "unverified", Reason: result.Reason}
 	if result.Verified {
 		word = appWord{State: "verified", Development: result.Development}
+		if result.Desktop {
+			word.Version = result.Said
+		}
 	}
 	writeJSON(w, http.StatusOK, attestResponse{
 		State: word.State, Reason: word.Reason, Development: word.Development,
-		VersionCode: result.VersionCode, Expires: result.Expires,
+		VersionCode: result.VersionCode, Version: word.Version, Expires: result.Expires,
 	})
 }
 
-// judge fills in the verdict: the origin first, then the attestation.
-func (p *Plugin) judge(result *appCheckResult, request attestRequest, chain [][]byte, cfg *configuration, userID string, now time.Time) {
+// judge fills in the verdict: the origin first, then the proof.
+func (p *Plugin) judge(result *appCheckResult, request attestRequest, proof attestProof, cfg *configuration, userID string, now time.Time) {
 	site, err := appcheck.Origin(p.siteURL())
 	if err != nil {
 		result.Reason = "This server has no usable Site URL to check the app's address against. An admin sets it in System Console > Environment > Web Server."
@@ -464,6 +505,11 @@ func (p *Plugin) judge(result *appCheckResult, request attestRequest, chain [][]
 		return
 	}
 
+	if proof.desktop != nil {
+		p.judgeDesktop(result, proof.desktop, request.Challenge, site, userID, cfg)
+		return
+	}
+
 	policy, err := p.appCheckPolicy(cfg)
 	if err != nil {
 		p.API.LogError("The app check's built-in lists do not read", "error", err.Error())
@@ -471,7 +517,7 @@ func (p *Plugin) judge(result *appCheckResult, request attestRequest, chain [][]
 		return
 	}
 
-	verdict := appcheck.Verify(chain, appcheck.DeriveChallenge(site, userID, request.Challenge), policy, now)
+	verdict := appcheck.Verify(proof.chain, appcheck.DeriveChallenge(site, userID, request.Challenge), policy, now)
 
 	result.Verified = verdict.Verified
 	result.Reason = verdict.Reason
@@ -491,12 +537,33 @@ func (p *Plugin) judge(result *appCheckResult, request attestRequest, chain [][]
 	}
 }
 
-// decodeChain is the request's chain as DER, or why it cannot be read.
-func decodeChain(request attestRequest) ([][]byte, string) {
+// attestProof is what a request proves the app with: one of the two.
+type attestProof struct {
+	chain   [][]byte
+	desktop *appcheck.DesktopProof
+}
+
+// decodeProof is the request's proof, or why it cannot be read.
+func decodeProof(request attestRequest) (proof attestProof, problem string) {
 	challenge, err := base64.StdEncoding.DecodeString(request.Challenge)
 	if err != nil || len(challenge) != 32 {
-		return nil, "The app check's challenge is not one this server gives."
+		return proof, "The app check's challenge is not one this server gives."
 	}
+
+	switch {
+	case request.Desktop == nil:
+		proof.chain, problem = decodeChain(request)
+	case len(request.Chain) > 0:
+		problem = "The app check's request carries both a phone's proof and a computer's."
+	default:
+		proof.desktop, problem = decodeDesktop(request.Desktop)
+	}
+
+	return proof, problem
+}
+
+// decodeChain is the request's chain as DER, or why it cannot be read.
+func decodeChain(request attestRequest) ([][]byte, string) {
 	if len(request.Chain) == 0 || len(request.Chain) > appcheck.MaxChain {
 		return nil, "The app check's request carries no usable certificate chain."
 	}
@@ -584,7 +651,7 @@ type appCheckPersonView struct {
 // the setting takes it from ("setting" or "latest", left out for none);
 // Latest is how the look for the newest Matty stands, only while the
 // setting is the latest release (app_latest.go). Problem says which lines
-// of the two lists of digests were left out, and that Minimum Matty version
+// of the lists of digests were left out, and that Minimum Matty version
 // counts as none when it is neither a version nor the latest release.
 // ByWord is set while a minimum is in force and the check is not at
 // "require": the minimum then goes by what each Matty says of itself, and
@@ -660,6 +727,8 @@ func (p *Plugin) writeAppCheckAdmin(w http.ResponseWriter) {
 					switch {
 					case result.Verified && !result.SaidKept:
 						session.Reason = staleUnprovenAppCheckReason
+					case result.Verified && result.Desktop:
+						session.Reason = staleDesktopCheckReason
 					case result.Verified:
 						session.Reason = staleAppCheckReason
 					default:

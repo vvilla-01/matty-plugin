@@ -164,11 +164,17 @@ assert.equal(card.verdictVersion({said: '0.1.33'}), 'Matty 0.1.33');
 assert.equal(card.verdictVersion({versionCode: 34}), 'app version code 34');
 assert.equal(card.verdictVersion({}), '');
 
+// A computer's row shows the fingerprint Approved computers takes; a phone's none.
+assert.equal(card.computerLine({desktop: true, computer: '0a1bff'}), 'Computer 0A:1B:FF');
+assert.equal(card.computerLine({desktop: true}), '');
+assert.equal(card.computerLine({computer: '0a1bff'}), '');
+
 // The card draws these, and Check now posts to its own route.
 {
     const component = readFileSync(new URL('../webapp/src/components/AdminAppCheck.tsx', import.meta.url), 'utf8');
     assert.match(component, /minimumLines\(view, \(at\) => postedWhen\(at, zone\)\)/);
     assert.match(component, /verdictVersion\(row\)/);
+    assert.match(component, /computerLine\(row\)/);
     assert.match(component, /checkAdminAppLatest\(\)/);
     assert.match(component, /latestCheckOffered\(view\)/);
     const client = readFileSync(new URL('../webapp/src/client.ts', import.meta.url), 'utf8');

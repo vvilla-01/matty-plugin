@@ -1650,6 +1650,10 @@ export function labAppCheckView(): LabAppCheckView | null {
         {userId: 'u-dave', username: 'dave', sessions: [verdict(2 * HOUR, {verified: false, reason: 'This phone\'s bootloader is unlocked.', versionCode: 34, said: '0.1.33'})]},
         {userId: 'u-bob', username: 'bob', sessions: [verdict(26 * HOUR, {verified: false, stale: true, reason: mode === 'require' ? unproven : stale, versionCode: 33})]},
         {userId: 'u-carol', username: 'carol', sessions: [verdict(5 * 24 * HOUR, {verified: false, reason: 'This copy of Matty was signed with a certificate this server does not accept (3F:A2:19:C0:5B:7E:D4:81).', versionCode: 34, said: '0.1.33'})]},
+        {userId: 'u-erin', username: 'erin', sessions: [
+            verdict(6 * 24 * HOUR, {verified: true, desktop: true, computer: '5e'.repeat(32), said: '0.35.0'}),
+            verdict(7 * 24 * HOUR, {verified: false, desktop: true, computer: '6f'.repeat(32), said: '0.35.0', reason: `This computer is not one an admin of this server has approved. Give an admin its fingerprint: ${Array(32).fill('6F').join(':')}.`}),
+        ]},
         {userId: 'u-gone-0000000000000000000', sessions: [verdict(12 * 24 * HOUR, {verified: true, versionCode: 32, said: '0.1.31'})]},
     ];
     if (mode === 'many') {

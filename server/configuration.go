@@ -136,6 +136,14 @@ type configuration struct {
 	AppCheckCertificates string
 	AppCheckBootKeys     string
 
+	// 4.9.0: the app check for computers (app_check_desktop.go): "off",
+	// "approved" or "signed", and the approved computers' fingerprints, one
+	// SHA-256 digest per line. Then whether "require" also refuses whatever
+	// does not say it is Matty, the web panel included.
+	DesktopAppCheck   string
+	AppCheckComputers string
+	AppCheckOthers    bool
+
 	// 4.1.0: push notifications through UnifiedPush (push.go). Whether
 	// Matty may register a push address and this server sends there; the
 	// push servers on the admin's own network, one host or host:port a
@@ -1094,13 +1102,20 @@ func digestLines(setting string) (map[string]bool, []int) {
 	return digests, bad
 }
 
-// appCheckProblem is what is wrong with the two lists of digests, for the
+// appCheckRefusesOthers is whether whatever does not say it is Matty, the web
+// panel included, is held to the app check too.
+func (c *configuration) appCheckRefusesOthers() bool {
+	return c.AppCheckOthers && c.appCheckMode() == appCheckRequire
+}
+
+// appCheckProblem is what is wrong with the lists of digests, for the
 // admins' page of results, or "".
 func (c *configuration) appCheckProblem() string {
 	var parts []string
 	for _, setting := range []struct{ name, value string }{
 		{"More signing certificates", c.AppCheckCertificates},
 		{"More verified-boot keys", c.AppCheckBootKeys},
+		{"Approved computers", c.AppCheckComputers},
 	} {
 		if _, bad := digestLines(setting.value); len(bad) > 0 {
 			lines := make([]string, len(bad))
