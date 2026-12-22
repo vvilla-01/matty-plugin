@@ -109,7 +109,7 @@ What that produced, beyond the fixes themselves:
   server-side, and bound to the user who started it; the return must carry that same user's
   interactive session (a bot, a personal access token or an OAuth app cannot connect); and Twitch's
   ID token must carry the nonce issued with that state, so a code that leaks cannot be redeemed by
-  anyone else. No Twitch token outlives the request that received it. From 4.10.0 a sign-in can also
+  anyone else. No Twitch token outlives the request that received it. From 4.11.0 a sign-in can also
   be started by Matty, in a window of its own: it can only be finished by the same session through
   the app's own route, never by a browser, and one started in the panel can never be finished there.
   Only people who have unlocked the panel with their bearer token can connect, checked again when

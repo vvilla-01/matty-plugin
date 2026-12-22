@@ -65,7 +65,7 @@ for chatting: `snapshot.levels`, `GET /levels`, `GET /levels/person`, the Chat b
 `GET /boards` and the bot's level-up message, in [levels](#levels). Profile looks, the colours
 people choose for their names and a picture behind them: `snapshot.looks` (with `pictures` while
 pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET /look/picture` and
-`DELETE /admin/look`, in [profile looks](#profile-looks). From 4.10.0, these. `GET /me?key=no`, the
+`DELETE /admin/look`, in [profile looks](#profile-looks). From 4.11.0, these. `GET /me?key=no`, the
 reader's own document without their stream key, in
 [the reader's own document](#the-readers-own-document). `POST /twitch/app-connect` and
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
@@ -144,8 +144,8 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.10.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
-| `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.10.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
+| `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
 | `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
 | `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
 | `POST /awards/display` `{show}`, `DELETE /awards/display` | the same, 10 a minute; the `DELETE` for anybody signed in | `{ok, show}`: which awards show beside the reader's name. The `DELETE` goes back to Automatic. |
@@ -529,11 +529,11 @@ section: [connecting Twitch](#connecting-twitch), [clips](#clips) and
 that every screen needs. A client reads `GET /me` for what only it has, and again after the `me`
 event. It is `Cache-Control: no-store`.
 
-**Without the stream key.** From 4.10.0, `GET /me?key=no` is the same document with no `streamKey`
+**Without the stream key.** From 4.11.0, `GET /me?key=no` is the same document with no `streamKey`
 in it: the field is absent, not empty (`fixtures/me-linked-no-key.json`). A client with no use for
 the key asks this way and never holds it. Only `key=no` does this. Any other value, and anything
 else in the query, is ignored. 4.9.0 and older ignore the query and send the key, so a client that
-wants no key asks only a server whose `version` is 4.10.0 or later.
+wants no key asks only a server whose `version` is 4.11.0 or later.
 
 `contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can` and
 `whip` are as on `GET /access`. The rest:
@@ -571,7 +571,7 @@ client shows a sentence as it is sent.
 ## Connecting Twitch
 
 A linked reader proves which Twitch channel is theirs, and from then on is shown as live here while
-they are live there. The panel does it in a window of the browser. From 4.10.0 Matty does it in a
+they are live there. The panel does it in a window of the browser. From 4.11.0 Matty does it in a
 sign-in window of its own, the way it connects Steam and Hytale: `docs/building.md`, "Native apps
 (Matty)", has the steps, and what that window must and must not do.
 

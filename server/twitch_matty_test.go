@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Connect Twitch from Matty's own sign-in window, from 4.10.0: app-connect and
+// Connect Twitch from Matty's own sign-in window, from 4.11.0: app-connect and
 // app-finish, which are Steam's and Hytale's (accounts_test.go) for Twitch.
 
 // What Matty is told when it starts, exactly, and what the server keeps.

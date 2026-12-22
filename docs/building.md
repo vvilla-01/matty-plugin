@@ -469,7 +469,7 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   Hytale's cookies, Cloudflare's analytics, and report to Hytale's Sentry; Hytale's page may also
   offer signing in with Google, Microsoft, Discord, Twitch or Epic Games, and a person who picks one
   reaches that service too. For (3) and (4), these are examples from each page's own policy, not a
-  complete list. In Matty, (3) and (4) happen in Matty's own sign-in window, and from 4.10.0 so does
+  complete list. In Matty, (3) and (4) happen in Matty's own sign-in window, and from 4.11.0 so does
   (1) in a Matty that has it. The Steam profile button in a profile popover is an ordinary link,
   opened only when pressed, like Watch on Twitch.
 - With **Show people live on Twitch** on, the server also asks `api.twitch.tv` once a minute who of
@@ -553,7 +553,7 @@ and `GET /me` say `none` to its Matty while that Matty says a version that meets
 that it proves itself again ([A minimum Matty version](security.md#a-minimum-matty-version)).
 
 The rest of this section is the part about people's Steam and Hytale accounts, new in 3.4.0, and,
-from 4.10.0, about connecting Twitch the same way.
+from 4.11.0, about connecting Twitch the same way.
 
 **Ground rules.**
 
@@ -580,7 +580,7 @@ from 4.10.0, about connecting Twitch the same way.
 | Method and path | Who | Body | Answer | Refusal codes |
 | --- | --- | --- | --- | --- |
 | `GET /access` | anybody signed in | — | `{"access", "configured", "contract", "version", "name", "artwork", "release", "app"}`, from 4.1.0 `"push"`, from 4.3.0 `"voice"`, and from 4.4.0 `"minimum"` in `"app"` and, for system admins, `"update"` | — |
-| `GET /me` | anybody signed in | — | 3.3.0's fields, plus `steam` and `hytale` (below), and from 4.0.0 `name`, `artwork`, `release` and `app`; from 4.1.0, for system admins, `pushAlert`; from 4.3.0, `voiceTalkAlert`; from 4.4.0, `updateAlert`; from 4.10.0, `?key=no` leaves `streamKey` out (`contract/README.md`, "The reader's own document") | `store` |
+| `GET /me` | anybody signed in | — | 3.3.0's fields, plus `steam` and `hytale` (below), and from 4.0.0 `name`, `artwork`, `release` and `app`; from 4.1.0, for system admins, `pushAlert`; from 4.3.0, `voiceTalkAlert`; from 4.4.0, `updateAlert`; from 4.11.0, `?key=no` leaves `streamKey` out (`contract/README.md`, "The reader's own document") | `store` |
 | `GET /banners` | anybody signed in | — | from 3.7.0, `{"version", "people": {"<user id>": {"v", "type", "crop"?}}}`, everybody's profile banner, and from 3.8.0 the part of it that shows (`contract/README.md`, "Profile banners"); `304` to a client that sends back the `ETag` of the answer it holds | `store` |
 | `GET /banner?user=&v=` | anybody signed in, loaded as a picture | — | the picture's bytes, as they were sent | `not_found` |
 | `POST /me/banner` | regular members (not guests, not bots), 6 in 10 minutes | the picture, `Content-Type: image/jpeg`, `image/png` or `image/gif`; from 3.8.0 `?crop=x,y,w,h` may say the part to show | `201 {"v", "type", "crop"?}` | `bad_image`, `too_large`, `bad_crop`, `forbidden`, `rate_limited`, `store` |
@@ -598,8 +598,8 @@ from 4.10.0, about connecting Twitch the same way.
 | `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, and from 3.6.0 what each person is doing (`activity`), in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
 | `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}` | `{"url", "finishAt", "expiresIn": 600}` | `locked`, `watch_only`, `interactive_only`, `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
 | `POST /steam/app-finish`, `POST /hytale/app-finish` | linked | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's>}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `busy`, `scope`, `no_profile`, `off`, `blocked`, `full`, `store` |
-| `POST /twitch/app-connect` | linked, from 4.10.0 | `{}` | `{"url", "finishAt", "expiresIn": 600}` | the same as Steam's |
-| `POST /twitch/app-finish` | linked, from 4.10.0 | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's "twitch">}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `off`, `blocked`, `full`, `purging`, `store` |
+| `POST /twitch/app-connect` | linked, from 4.11.0 | `{}` | `{"url", "finishAt", "expiresIn": 600}` | the same as Steam's |
+| `POST /twitch/app-finish` | linked, from 4.11.0 | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's "twitch">}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `off`, `blocked`, `full`, `purging`, `store` |
 | `DELETE /steam/link`, `DELETE /hytale/link` | anybody signed in | — | `{"ok": true}`, also when nothing was connected | `store` |
 | `POST /steam/notice`, `POST /hytale/notice` | anybody signed in | — | `{"ok": true}`: the takeover notice is read | `store` |
 
@@ -682,7 +682,7 @@ people, served from the server's memory:
 session, so the panel's way of connecting cannot be used from it; instead the app hosts the sign-in
 itself:
 
-1. `POST /{steam,hytale}/app-connect`, or from 4.10.0 `/twitch/app-connect` → `url` and `finishAt`.
+1. `POST /{steam,hytale}/app-connect`, or from 4.11.0 `/twitch/app-connect` → `url` and `finishAt`.
 2. Open `url` in a sign-in window inside the app (a WebView): https only, certificate errors refused,
    no file or content access, no mixed content, no JavaScript interface, no extra windows, the
    current host shown in its top bar, and plain `loadUrl(url)` with **no headers**, so no Mattermost

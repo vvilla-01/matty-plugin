@@ -528,7 +528,7 @@ version** at the latest release, by the Mattermost server, never by a browser.**
    a complete list. That window cannot be opened by a link, an image in a post or another site.
 
 In the Matty app, 3 and 4 happen in the app's own sign-in window instead of a browser window, and
-from 4.10.0 so does 1 in a Matty that has it; 2 happens in the app's own player screen. Nothing of
+from 4.11.0 so does 1 in a Matty that has it; 2 happens in the app's own player screen. Nothing of
 Twitch's loads on a phone until somebody taps a Twitch stream or presses Connect for Twitch there.
 
 Apart from these four cases (Twitch's two, Connect Steam and Connect Hytale), browsers talk only to

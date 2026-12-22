@@ -128,7 +128,7 @@ type meResponse struct {
 
 	// The caller's own stream key, "" for somebody not linked. Left out
 	// altogether when they asked for the answer without it (GET
-	// /api/v1/me?key=no, from 4.10.0): a client that only needs the rest is
+	// /api/v1/me?key=no, from 4.11.0): a client that only needs the rest is
 	// better off never holding it.
 	StreamKey *string `json:"streamKey,omitempty"`
 
@@ -1013,7 +1013,7 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 		p.handleTwitchTicket(c, w, userID)
 
-	// Matty's own sign-in window, from 4.10.0, as for Steam and Hytale below.
+	// Matty's own sign-in window, from 4.11.0, as for Steam and Hytale below.
 	case "/api/v1/twitch/app-connect":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")

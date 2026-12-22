@@ -337,7 +337,7 @@ func TestContractMeAndAccess(t *testing.T) {
 	require.Equal(t, http.StatusOK, linked.Code)
 	contractFixture(t, "me-linked.json", linked.Body.Bytes())
 
-	// From 4.10.0, asked without the stream key: the same answer with no
+	// From 4.11.0, asked without the stream key: the same answer with no
 	// streamKey in it at all.
 	noKey := s.serve(http.MethodGet, "/api/v1/me?key=no", sceneLinked, "", nil)
 	require.Equal(t, http.StatusOK, noKey.Code)

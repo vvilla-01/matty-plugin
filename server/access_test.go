@@ -1502,7 +1502,7 @@ func TestMeAccess(t *testing.T) {
 	require.NotContains(t, meOf(t, s.p, sceneLocked), "letInAlert")
 }
 
-// GET /api/v1/me?key=no, from 4.10.0: the same answer with no streamKey in it
+// GET /api/v1/me?key=no, from 4.11.0: the same answer with no streamKey in it
 // at all, for everybody, and nothing else different. Anything else in the
 // query is ignored, as it always was.
 func TestMeWithoutTheStreamKey(t *testing.T) {

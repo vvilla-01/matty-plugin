@@ -373,7 +373,7 @@ channel is yours. The window says when it is done, and closes itself where the b
 sheet then shows your Twitch name. If no window appeared, the sheet says after four seconds to allow
 pop-ups for this site. If Twitch shows the wrong account, sign out of Twitch in that window first.
 
-From 4.10.0, a Matty that has it connects Twitch as well, in a sign-in window of its own that is
+From 4.11.0, a Matty that has it connects Twitch as well, in a sign-in window of its own that is
 cleared once it closes. It is the same connection, wherever it is made, and either can disconnect it.
 
 One Twitch account per person. If somebody else proves the same account, it moves to them, as a

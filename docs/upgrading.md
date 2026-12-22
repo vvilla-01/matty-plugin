@@ -2,6 +2,22 @@
 
 # Upgrading
 
+## Upgrading to 4.11.0
+
+4.11.0 is what the newer Matty for Android asks of the server. Nothing has to be set up.
+
+- **Connecting Twitch from Matty.** In a Matty that has it, people connect their Twitch channel in the
+  app's own sign-in window, as they already do for Steam and Hytale. There is nothing to switch on,
+  and nothing more to register with Twitch. See [Twitch (optional)](up-next.md#twitch-optional).
+- **Your stream and accounts in Matty.** The app shows people their own stream and connected accounts
+  only on a server that can leave the stream key out of the answer (`GET /me?key=no`), so the key
+  never reaches the phone.
+- **No contract change.** `GET /me?key=no`, `POST /twitch/app-connect` and `POST /twitch/app-finish`
+  are additions to revision 4. `contract/README.md` also describes routes that were there before:
+  making clips, the soundboard, looking titles up, and most of the ones for system admins.
+- **Going back to 4.10.0**: Matty no longer connects Twitch, and no longer shows people their own
+  stream and accounts.
+
 ## Upgrading to 4.10.0
 
 4.10.0 checks the Mumble server's certificate, and gives clips without a picture one. Nothing
@@ -18,15 +34,9 @@ is refused until an admin says so, so voice goes on as it did.
   clip's own video, old clips included: ten clips a minute, starting within a minute or so of the
   upgrade. Nobody has to open Clips for it, as in 4.9.0. A picture an admin removed stays removed.
   See [Clips and voting](panel.md#clips-and-voting).
-- **Connecting Twitch from Matty.** In a Matty that has it, people connect their Twitch channel in the
-  app's own sign-in window, as they already do for Steam and Hytale. There is nothing to switch on,
-  and nothing more to register with Twitch. See [Twitch (optional)](up-next.md#twitch-optional).
-- **No contract change.** `certificate` in `GET /admin/voice`, `/admin/settings/form`,
-  `GET /me?key=no` (the reader's own document without their stream key), `POST /twitch/app-connect`
-  and `POST /twitch/app-finish` are additions to revision 4. `contract/README.md` also describes
-  routes that were there before: making clips, the soundboard, looking titles up, and most of the
-  ones for system admins.
-- **Going back to 4.9.0** takes any certificate again, and Matty no longer connects Twitch.
+- **No contract change.** `certificate` in `GET /admin/voice` and `/admin/settings/form` are additions
+  to revision 4.
+- **Going back to 4.9.0** takes any certificate again.
 
 ## Upgrading to 4.9.0
 

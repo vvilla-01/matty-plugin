@@ -41,7 +41,7 @@ import (
 //     nonce, asks Twitch whose the token is, writes the link, and revokes
 //     the token. VillaNET keeps no Twitch token of anybody's.
 //
-// Matty, the Android app, has no cookie for that window, so from 4.10.0 it
+// Matty, the Android app, has no cookie for that window, so from 4.11.0 it
 // finishes inside its own sign-in window, exactly as it does for Steam and
 // Hytale (accounts.go): POST app-connect makes a state marked "app" for the
 // caller's own Bearer session and says where to go, Matty catches Twitch's
@@ -65,7 +65,7 @@ const (
 	twitchNoticePath        = "/api/v1/twitch/notice"
 	twitchPreviewRoute      = "/api/v1/twitch/preview"
 
-	// Matty's own sign-in window, from 4.10.0.
+	// Matty's own sign-in window, from 4.11.0.
 	twitchAppConnectPath = "/api/v1/twitch/app-connect"
 	twitchAppFinishPath  = "/api/v1/twitch/app-finish"
 
