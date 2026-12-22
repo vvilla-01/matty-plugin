@@ -1,0 +1,25 @@
+{
+  "access": "linked",
+  "configured": true,
+  "contract": 4,
+  "version": "VERSION",
+  "name": "Matty",
+  "artwork": {
+    "emblem": false,
+    "ghost": false
+  },
+  "release": {
+    "state": "unsigned",
+    "version": "VERSION"
+  },
+  "app": {
+    "check": "require",
+    "state": "verified",
+    "version": "0.35.0",
+    "desktop": "approved"
+  },
+  "push": {
+    "state": "off",
+    "reason": "Push notifications are switched off on this server."
+  }
+}

@@ -44,9 +44,12 @@ const (
 	// Header is the manifest's first line: the format and its version.
 	Header = "matty-release-manifest 1"
 
-	// Product and Kind are the only ones this package accepts.
-	Product = "ceo.villa.matty"
-	Kind    = "plugin"
+	// Product is the only one this package accepts. Kind is a release of
+	// this plugin, the only one CheckDir accepts, and KindPlasma one of
+	// Matty Plasma, the desktop app, whose manifest the app check reads.
+	Product    = "ceo.villa.matty"
+	Kind       = "plugin"
+	KindPlasma = "plasma"
 
 	// Where a release keeps its manifest and signatures, inside the bundle.
 	Dir                = "release"
@@ -254,11 +257,16 @@ func (m *Manifest) Lookup(p string) (Entry, bool) {
 	return e, ok
 }
 
-// ParseManifest reads a manifest strictly: printable ASCII and LF only,
-// ending in LF, the header lines exactly in order, the product and kind this
-// package knows, a plain version, the platforms sorted, the count equal to
-// the entries, and the entries sorted by path, each path once.
+// ParseManifest is ParseManifestOf for a release of this plugin.
 func ParseManifest(raw []byte) (*Manifest, error) {
+	return ParseManifestOf(Kind, raw)
+}
+
+// ParseManifestOf reads a manifest strictly: printable ASCII and LF only,
+// ending in LF, the header lines exactly in order, the product this package
+// knows and the kind asked for, a plain version, the platforms sorted, the count equal to
+// the entries, and the entries sorted by path, each path once.
+func ParseManifestOf(wantKind string, raw []byte) (*Manifest, error) {
 	if len(raw) == 0 || len(raw) > MaxManifestBytes || raw[len(raw)-1] != '\n' {
 		return nil, errors.New("not a manifest: empty, too large, or not ending in a line feed")
 	}
@@ -295,8 +303,8 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if kind != Kind {
-		return nil, fmt.Errorf("the manifest is of a %q, not a %s", kind, Kind)
+	if kind != wantKind {
+		return nil, fmt.Errorf("the manifest is of a %q, not a %s", kind, wantKind)
 	}
 	version, err := field(3, "version")
 	if err != nil {

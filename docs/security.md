@@ -507,7 +507,8 @@ passed is answered `403` on every route but the few its lock screen needs, takin
 registration back (`DELETE /me/push`) and leaving voice (`POST /voice/leave`), with the reason: "Matty answers only the official Matty app,
 and this copy has not been checked yet.", "… has to be checked again: this server's rules for the
 check have changed." or "… did not pass the check." and why (a server with a name of its own says
-that name first). The web panel is never refused by it.
+that name first). The web panel is not refused by it, unless **Refuse browsers and other programs**
+is on ([below](#browsers-and-other-programs)).
 
 A verdict belongs to one session and lasts 30 days or until the session ends; Matty proves itself
 again after an update. A verdict given for a certificate or a boot key an admin has since taken off
@@ -556,6 +557,51 @@ What it shows, and what it cannot:
   it runs on, also accepts an emulator and a debug build, and marks such a verdict **Development**
   on the card. None of that is in a release build, and a test proves a release build refuses an
   emulator's chain.
+
+### Matty on computers
+
+Matty Plasma, the Linux desktop app, answers the same challenge with a proof of its own, since a
+computer has no Android to vouch for it. It sends the manifest of the signed release it was installed
+from with both of Matty's signatures, and signs the challenge, this server's address, the person's id and
+that manifest's digest with a key that computer made and keeps. This server checks both signatures
+against the two certificates it has built in, that the release is one of the desktop app and of the version
+the app says, and the key's signature. **Matty on computers** decides who passes then:
+
+- **No computer passes the check**, the default.
+- **A signed Matty, on a computer approved below**: the computer's fingerprint must be in **Approved
+  computers**. One that is not there is told its fingerprint, and **Results** shows it under the
+  person's name. Ask the person before adding it, since anybody signed in can offer a key.
+- **Any signed Matty**: every computer that shows a signed release.
+
+What it shows, and what it cannot:
+
+- **A signature is on the release, not on what runs.** The manifest and its signatures are in every
+  copy of a release. A changed program can copy them out and send them, and this server cannot tell.
+  **Any signed Matty** therefore keeps out unsigned builds, and nobody who tries to get past it.
+- **An approved computer is known by its key.** The key is in no release, so another computer cannot
+  pass with a copied manifest. It says which computer asks, for as long as the key stays there.
+- **Nothing tells what an approved computer runs.** Whoever controls a Linux computer can change its
+  programs and read its keys. Even a TPM would only keep the key from being copied off, unless the
+  whole system, from firmware to app, were measured as it starts and held to a list, which a usual
+  Fedora is not set up for.
+- Taking a fingerprint off the list, or choosing the default again, stops that computer's requests
+  at once.
+
+A release of Matty Plasma is signed on the machine that holds Matty's keys, with
+[`build/sign-plasma.sh`](building.md#sign-a-release-of-matty-plasma).
+
+### Browsers and other programs
+
+A refusal that goes by what a request says of itself does not stop a program that says nothing. With
+**Refuse browsers and other programs** on, beside **Check, and refuse a Matty that fails**, this
+plugin answers only sessions that passed the check. That closes the web panel to everybody, admins
+included: "Matty is open only in the official Matty app on this server, not in a browser or another
+program." The System Console goes on working for system admins, so that it can be switched off again.
+
+It holds the plugin's API. The list of who is live is sent by Mattermost to every open client, as
+before, and shows there without anything that plays. The connect pages of Twitch, Steam and Hytale,
+opened in a browser, go on working. Chat and files are Mattermost's, and no plugin setting closes
+them.
 
 ## A minimum Matty version
 
@@ -646,6 +692,8 @@ What it does not do:
   version it says; nothing stops a program that does not say it is Matty at all.
 - **It does not touch push notifications.** A Matty that registered for them before the minimum
   keeps receiving them.
+- **It reads a computer's version as a phone's.** Matty Plasma has version numbers of its own, so a
+  minimum meant for phones may refuse every computer or none.
 - **It does not touch the web panel**, or anything else that does not say it is Matty, and it does
   not touch Mattermost itself: chat, and everything else that is not this plugin's. No session is
   ever revoked.

@@ -322,8 +322,59 @@ refused on every route but `GET /access`, `GET /me`, `GET /release`, the two abo
 `DELETE /me/push` (taking its own push registration back always works) and, from 4.3.0,
 `POST /voice/leave` (leaving voice always works), with `403` and
 `app_unverified` (`fixtures/refusal-app-unverified.json`); the sentence says why. Requests that
-do not say they are Matty, the web panel's among them, are never refused by it. The check recognises
+do not say they are Matty, the web panel's among them, are not refused by it. The check recognises
 the official app; it cannot wall out a program that hides what it is.
+
+From 4.9.0, an admin may have it refuse them as well: then every request, whatever its `User-Agent`,
+is refused on the same routes until its session has passed, but for `/api/v1/admin/`, which asks for
+a system admin itself.
+
+### On a computer
+
+From 4.9.0, for Matty Plasma, the Linux desktop app (`fixtures/access-app-desktop.json`,
+`app-attest-desktop-verified.json`, `app-attest-desktop-unapproved.json`). A computer has no Android
+to vouch for it, so it proves less, by the same two routes and with the same refusals.
+
+`app.desktop` says which computers may pass, and is absent while none may, or `check` is `off`:
+`approved` (a signed release, on a computer an admin approved) or `signed` (any signed release). A
+desktop app proves itself only while it is there. On a verdict given to a computer, `app.version` is
+the version of the release it proved, in place of `versionCode`: the app proves itself again when
+`state` is `none`, and when its own version is not `version`.
+
+1. The app keeps one P-256 key for each server and account, made on first use and kept where
+   only it can read it (the desktop wallet, or a TPM). The key's fingerprint is the SHA-256 of its
+   SubjectPublicKeyInfo DER, and it is what an admin approves: a new key is a new computer.
+2. `POST /app/challenge`, as above.
+3. The key signs, with ECDSA and SHA-256, the UTF-8 text
+
+       matty-desktop-check 1
+       <origin>
+       <user id>
+       <challenge>
+       <manifest digest>
+
+   lines joined by a single line feed, with none after the last: `origin` and `challenge` as above,
+   and the lower-case SHA-256 of the release manifest's exact bytes. For
+   `https://chat.example.com`, user `uid-alice`, challenge
+   `AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=` and a manifest whose digest is
+   `28b526084ee16e4b19948c7ca88add49ecc3d7e89194f668b612bc6d47cd4fcf`, the SHA-256 of the text is
+   `771be2dbe1fd642a5087f12eaf2b81ae0cfd12c1d741f2adc0cbe26c515522d0`.
+4. `POST /app/attest` with `{"challenge", "origin", "desktop": {"manifest", "rsa", "mldsa87", "key",
+   "signature"}}` and no `chain`: `manifest` is the release's manifest as text, the rest base64: its
+   two signatures raw, the public key as SubjectPublicKeyInfo DER, and the signature as ASN.1 DER.
+   The body may be 512 KiB. The `User-Agent` says the same version as the manifest.
+
+What passes, in this order: the origin is the Site URL's; computers may pass; the key is P-256 and
+signed this challenge; both signatures over the manifest verify against Matty's two certificates (see
+"A signed release"); the manifest is as described there, but of `kind plasma`; the version the
+`User-Agent` says is the manifest's; and, with `approved`, the key's fingerprint is on the admin's
+list. The reason for one that is not on it names the fingerprint, for the person to give an admin. A
+pass stops counting, as `none`, once computers may no longer pass or its fingerprint is taken off the
+list.
+
+An app without a signed release has nothing to send, and does not ask for a challenge. The manifest and
+its signatures are in every copy of a release, so they do not show what is running: only the
+approved key tells one computer from another, and nothing here tells what that computer runs.
 
 ## A minimum Matty
 

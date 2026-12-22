@@ -278,3 +278,57 @@ func TestExactHoldsABundleToThePluginsOwnLimits(t *testing.T) {
 	require.Equal(t, 1, code, out)
 	require.NotContains(t, out, "unpacks to more than")
 }
+
+// -plasma checks a manifest of the desktop app and the two signatures beside
+// it, and takes no other kind and no other version.
+func TestAManifestOfMattyPlasmaIsChecked(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 4096)
+	require.NoError(t, err)
+	mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	put := func(name string, content []byte) string {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, content, 0o644))
+		return path
+	}
+	certificates := []string{
+		"-rsa-cert", put("rsa.der", certificate(t, rsaKey.Public(), rsaKey)),
+		"-mldsa-cert", put("mldsa.der", certificate(t, mldsaKey.PublicKey(), mldsaKey)),
+	}
+	signed := func(name, kind string) string {
+		m := []byte("matty-release-manifest 1\nproduct ceo.villa.matty\nkind " + kind + "\nversion 0.35.0\nplatform linux-noarch\nfiles 1\n" +
+			strings.Repeat("ab", 32) + " 12 usr/bin/matty-plasma\n")
+		digest := sha512.Sum512(m)
+		rsaSig, err := rsa.SignPSS(rand.Reader, rsaKey, crypto.SHA512, digest[:], &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+		require.NoError(t, err)
+		mldsaSig, err := mldsaKey.Sign(nil, m, nil)
+		require.NoError(t, err)
+		put(name+".manifest.rsa.sig", rsaSig)
+		put(name+".manifest.mldsa87.sig", mldsaSig)
+		return put(name+".manifest.txt", m)
+	}
+	check := func(args ...string) (int, string) {
+		var out, errOut bytes.Buffer
+		code := run(append(append([]string{}, certificates...), args...), &out, &errOut)
+		return code, out.String() + errOut.String()
+	}
+
+	app := signed("app", "plasma")
+	code, said := check("-version", "0.35.0", "-plasma", app)
+	require.Equal(t, 0, code, said)
+	require.Contains(t, said, "signed: ceo.villa.matty 0.35.0 linux-noarch, 1 files\n")
+
+	code, said = check("-version", "0.36.0", "-plasma", app)
+	require.Equal(t, 1, code)
+	require.Contains(t, said, "altered: the manifest is for version 0.35.0, not 0.36.0")
+
+	code, said = check("-plasma", signed("plugin", "plugin"))
+	require.Equal(t, 1, code)
+	require.Contains(t, said, `the manifest is of a "plugin", not a plasma`)
+
+	require.NoError(t, os.Remove(filepath.Join(dir, "app.manifest.mldsa87.sig")))
+	code, _ = check("-plasma", app)
+	require.Equal(t, 1, code)
+}

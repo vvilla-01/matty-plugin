@@ -191,7 +191,7 @@ export const fetchRelease = (): Promise<ReleaseAnswer> => requestJSON<ReleaseAns
 // its time, left out from the next look that works; byWord, while a minimum
 // is in force and the check is not at "require", that the minimum goes by
 // what each Matty says of itself rather than by what its phone proved;
-// problem says which lines of the two lists of digests were left out, and
+// problem says which lines of the lists of digests were left out, and
 // that Minimum Matty version counts as none when it is neither a version nor
 // the latest release. Of each verdict: verified, and development beside it
 // when only the plugin's development build would pass it; reason, the
@@ -199,7 +199,9 @@ export const fetchRelease = (): Promise<ReleaseAnswer> => requestJSON<ReleaseAns
 // the app's version code as Android attested it; said, the version the app
 // said as it proved itself, kept with the verdict; stale, a verdict of
 // verified given under what this server no longer accepts, which the server
-// already sends as not verified with its reason. The rest of what the
+// already sends as not verified with its reason; desktop, a computer's
+// verdict, with computer, its key's fingerprint, once it proved it holds
+// that key. The rest of what the
 // server keeps (the session, the phone's security level and boot state,
 // what the app says of itself) is not read. POST .../appcheck/latest looks
 // for the newest Matty at once and answers the same; it is refused 409
@@ -214,6 +216,8 @@ export type AdminAppCheckVerdict = {
     versionCode?: number;
     said?: string;
     stale?: boolean;
+    desktop?: boolean;
+    computer?: string;
 };
 
 export type AdminAppCheckPerson = {

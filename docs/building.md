@@ -128,7 +128,27 @@ release as altered; `--unpinned` allows that last one, for a test with throwaway
 printing what to publish beside the release: the manifest's SHA-256, which is the release's
 identity, and the SHA-256 of the two certificates.
 
-**Checking a release.** `build/checkrelease` is the plugin's own checking code (`server/release`)
+### Sign a release of Matty Plasma
+
+Matty Plasma, the Linux desktop app, is signed with the same two keys, so that a server can check
+[Matty on computers](security.md#matty-on-computers). Its own `tools/plasma_manifest.py generate`
+writes the manifest from an unsigned package, named `matty-plasma-<version>.manifest.txt`. Bring only
+that file to the machine that holds the keys:
+
+```bash
+build/sign-plasma.sh <key folder> matty-plasma-<version>.manifest.txt
+```
+
+It writes `matty-plasma-<version>.manifest.rsa.sig` and `matty-plasma-<version>.manifest.mldsa87.sig`
+beside it, once both have passed `checkrelease -plasma` against the two certificates built into the
+plugin. Take the two back to the package's builder and build again with them; the keys never leave
+their machine. It needs what `sign-release.sh` does but tar, python3 and sha256sum, takes
+`--unpinned` for a test with throwaway keys, and refuses a manifest of anything else and signatures
+that are already there.
+
+### Checking a release
+
+`build/checkrelease` is the plugin's own checking code (`server/release`)
 as a command, so a bundle, or an unpacked plugin folder, can be checked before it is installed:
 
 ```bash
