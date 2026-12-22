@@ -424,7 +424,11 @@ type Plugin struct {
 	plugin.MattermostPlugin
 
 	configurationLock sync.RWMutex
-	configuration     *configuration
+
+	// settingsSaveLock is held from reading the settings to saving them, by
+	// everything here that saves them (settings.go, settings_form.go).
+	settingsSaveLock sync.Mutex
+	configuration    *configuration
 
 	httpClient *http.Client
 

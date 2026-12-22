@@ -11,7 +11,11 @@ goes on as it did.
   the certificate** (blank: the host under **Mumble server**). Once the **Talking from Matty** card
   says the certificate passed, choose **Check, and refuse a server that fails**. See
   [The Mumble server's certificate](voice.md#the-mumble-servers-certificate).
-- **No contract change.** `certificate` in `GET /admin/voice` is an addition to revision 4.
+- **Settings from Matty Plasma.** System admins can read and change these settings in a Matty Plasma
+  that has the page, under **Server admin**, as well as in the System Console. Nothing to switch on.
+  See [Settings from Matty](security.md#settings-from-matty).
+- **No contract change.** `certificate` in `GET /admin/voice` and `/admin/settings/form` are additions
+  to revision 4.
 - **Going back to 4.9.0** takes any certificate again.
 
 ## Upgrading to 4.9.0

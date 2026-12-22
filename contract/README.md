@@ -127,6 +127,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `PUT /me/look/picture/crop` | the same, 30 in 10 minutes, from 4.8.0 | As `PUT /me/banner/crop`, for the picture behind the reader's name. |
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while pictures are off. |
 | `DELETE /admin/look?user=` | a system admin, whatever the lock and the settings, from 4.8.0 | Somebody's colours and picture taken away. `{ok: true}`, also when there were none. |
+| `GET` and `PUT /admin/settings/form` | a system admin, whatever the lock, from 4.10.0 | The plugin's settings, to show and to change. See [the settings page](#the-settings-page). |
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when the setting was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
 | `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
 | `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
@@ -495,6 +496,7 @@ The codes a client of the routes above meets:
 | `gone`, `full`, `own_plan`, `busy`, `not_yours` | the schedule routes | The plan is no longer there, has no room, is the caller's own, is being changed by too many at once, or is somebody else's to change. |
 | `unavailable`, `not_found`, `voice_denied`, `voice_refused`, `conflict`, `bad_request`, `too_large` | the voice routes, from 4.3.0 | Talk is off or the voice server cannot be reached; no such channel; the voice server kept the reader out of the channel; the voice server refused the reader's connection; not in voice. See [Talking from Matty](#talking-from-matty). |
 | `conflict`, `rate_limited`, `store`, `stopping`, `unreachable` | `POST /admin/update/bundle`, from 4.4.0 | Updates are off, no newer version is known or it cannot be installed from here; asked for too soon, or one is being prepared; the store did not answer; the plugin stopped while it got the bundle; the download or the check failed. Each sentence is to be shown as it is. See [Plugin updates](#plugin-updates). |
+| `confirm`, `conflict`, `bad_setting`, `store` | `PUT /admin/settings/form`, from 4.10.0 | The change would shut somebody out and has to be confirmed; the settings are not those the change was made from; a setting cannot hold what was sent; the app check's records did not answer. Nothing is saved. See [The settings page](#the-settings-page). |
 
 (The clips and the soundboard have more codes of their own, for routes only the web panel calls.)
 
@@ -905,6 +907,41 @@ the plugin on that node (left out when none). `POST /admin/update/check` looks n
 while the setting is off, `429 rate_limited` within a minute of the last look anybody asked for
 (`retryAfterMs` is what is left of that minute, at least 1000),
 `503 store` when the store did not answer. Both are for system admins alone.
+
+## The settings page
+
+An addition to revision 4, from 4.10.0: the plugin's settings for a client that is not the System
+Console, such as Matty Plasma's admin page. Both routes are for system admins (`403` otherwise) and
+ask nothing about the lock. An older plugin answers `404`.
+
+**`GET /admin/settings/form`** (`fixtures/admin-settings-form.json`) is `{revision, sections}`, the
+sections and settings in the System Console's order and words. A setting is `{key, name, type, help,
+placeholder, options, value}`, where `type` says what `value` is:
+
+| `type` | `value` |
+| --- | --- |
+| `text`, `longtext` | Text, on one line or on several. |
+| `number` | A whole number. |
+| `bool` | `true` or `false`. |
+| `dropdown` | One of `options`, each `{name, value}`. A value that is none of them was never chosen. |
+| `minimum` | `""` for none, `latest`, or a version such as `0.1.32`. |
+
+A client leaves out a setting whose `type` it does not know. `help` is the System Console's Markdown.
+A `secret` setting never carries its value: `set` says whether one is saved. `console` names what a
+section has in the System Console alone, the birthday list among it.
+
+**`PUT /admin/settings/form`** takes `{revision, changes, confirm}`: the `revision` the change was
+made from, and in `changes` only the settings changed, by `key`. A secret is sent to replace it and
+`""` removes it. All of the changes are saved or none is. The answer is `{ok, changed, adjusted,
+warning, form}`: `adjusted` names settings kept as something else than was sent, a number past its
+limit for one, and `form` is the settings as they are now, to go on from.
+
+- **`409 conflict`**: the settings were changed meanwhile. Read them again and make the change to
+  those.
+- **`409 confirm`** (`fixtures/refusal-settings-confirm.json`): `warnings` says who the change would
+  shut out, the Matty that asks or everybody in a browser. Show them, and send the same change with
+  `confirm: true` once the admin agrees. The System Console opens after either.
+- **`400 bad_setting`**: `setting` is the key of the one that cannot hold what was sent.
 
 ## Levels
 

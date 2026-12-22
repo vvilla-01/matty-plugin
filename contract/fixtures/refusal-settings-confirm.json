@@ -1,0 +1,7 @@
+{
+  "error": "This change needs confirming. The web panel stops working for everybody, in browsers and in Mattermost's own apps.",
+  "code": "confirm",
+  "warnings": [
+    "The web panel stops working for everybody, in browsers and in Mattermost's own apps."
+  ]
+}

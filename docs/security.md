@@ -603,6 +603,22 @@ before, and shows there without anything that plays. The connect pages of Twitch
 opened in a browser, go on working. Chat and files are Mattermost's, and no plugin setting closes
 them.
 
+## Settings from Matty
+
+System admins can change these settings in Matty Plasma too, from 4.10.0. The route asks for
+`manage_system`, as every admin route does.
+
+- **Passwords and keys are never sent out.** The app learns only that one is saved, and can replace
+  or remove it. It sends the settings that were changed and no others.
+- **A change that would lock somebody out asks first.** Under **App check**, a change after which the
+  Matty that asks would be refused, or browsers would be, is saved only once the admin confirms it.
+  The System Console goes on opening for system admins after either, and is where to undo it.
+- **Two admins at once.** A change made from settings that somebody has changed since is refused,
+  rather than undoing theirs.
+- **Logged.** The server log names the admin and the settings that changed, never their values.
+- **Kept in the System Console:** the birthday list and the cards that do something other than hold a
+  setting, such as the app check's results and the settings backup.
+
 ## A minimum Matty version
 
 **System Console > Plugins > Matty > App check > Minimum Matty version** is the oldest Matty this
