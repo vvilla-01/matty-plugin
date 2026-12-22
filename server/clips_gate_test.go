@@ -274,7 +274,7 @@ func decodeClipErrorCode(t *testing.T, response *httptest.ResponseRecorder) stri
 func TestBlockedUsersCannotDraftOrPublish(t *testing.T) {
 	d := newDraftsWorld(t)
 	draft := d.makeDraft(t, "uid-bob")
-	require.Equal(t, http.StatusOK, d.putThumb(t, "uid-bob", draft.ID, draftJPEG(t, 10)).Code)
+	require.Equal(t, http.StatusOK, d.putThumb(t, "uid-bob", draft.ID, draftJPEG(t, 110)).Code)
 	d.watch("sess-dan", "uid-dan", d.dave)
 	dans := d.makeDraft(t, "uid-dan")
 

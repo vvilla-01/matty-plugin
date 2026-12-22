@@ -11,6 +11,11 @@ admin sets it, and until then the server does what 4.8.0 did.
   [Matty on computers](security.md#matty-on-computers).
 - **Refuse browsers and other programs** (**App check**, off). Closes the web panel. See
   [Browsers and other programs](security.md#browsers-and-other-programs).
+- **Clip pictures without black.** A new clip's picture fills its box and is never a black frame,
+  and black bars that are part of the video are cropped away. Within about ten minutes of the
+  upgrade the server crops the pictures of clips it already has, and takes all-black ones off their
+  clips. To give old clips with no picture one, a linked system admin opens Clips in the web panel
+  and leaves it open for a moment. See [Clips and voting](panel.md#clips-and-voting).
 - **No contract change.** Everything is an addition to revision 4 (`contract/README.md`, "On a
   computer").
 - **Going back to 4.8.0** refuses every computer again while the check refuses.

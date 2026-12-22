@@ -1,11 +1,12 @@
 import React from 'react';
 
 import {windowKind} from './away';
-import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, renewBeforeRefusing, votedNow} from './clipLogic';
+import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, pictureTimes, renewBeforeRefusing, votedNow} from './clipLogic';
 import type {CardEntry, CardFetch} from './clipLogic';
 import {
     ClipRequestError,
     checkDraftVideo,
+    clipVideoURL,
     createDraft,
     deleteClip,
     deleteDraft,
@@ -20,10 +21,12 @@ import {
     setClipDownloads,
     setClipsAllowed,
     shareClip,
+    uploadClipPicture,
     uploadDraftThumb,
     voteClip,
     wipeRecording,
 } from './client';
+import {takeClipPicture} from './clipPicture';
 import {accessNow, getIdentity, refreshIdentity} from './identity';
 import {isLinked, mayWatch} from './lockLogic';
 import {getPending, onPendingChange, openLock} from './lockPending';
@@ -490,8 +493,8 @@ function stoppedLooking(): void {
 // the time it would be sent: it is not sent, and the editor says why.
 const notLinkedNow = (): ClipRequestError => new ClipRequestError(403, 'watch_only');
 
-// PUBLISH (spec 3.6): the picture first, taken by the editor from the frame
-// half a second in and sent as the draft's thumbnail — skipped without a word
+// PUBLISH (spec 3.6): the picture first, taken by the editor from a frame near
+// its start (clipPicture.ts) and sent as the draft's thumbnail — skipped without a word
 // if it cannot be taken or sent — then the publish, then the drafts again.
 // thumbnail resolves to the JPEG, or null for none.
 export function publishEditing(chosen: DraftEdits, thumbnail: () => Promise<Blob | null>): void {
@@ -812,6 +815,7 @@ export function loadClips(): Promise<void> {
         byId = next;
         list = {status: 'ready', ids: clips.map((clip) => clip.id)};
         changed();
+        givePictures(clips);
     }).catch((reason: unknown) => {
         if (ticket !== listTicket) {
             return;
@@ -822,6 +826,36 @@ export function loadClips(): Promise<void> {
             list = {status: 'error', ids: [], error: code};
             changed();
         }
+    });
+}
+
+// Clips published without a picture, or whose picture was all black, are given
+// one here, from their own video, by a browser the server says may: the
+// clipper's, or an admin's. One at a time, each once while the page is open,
+// and without a word if it cannot be done. The server's next snapshot has the
+// list fetched again, picture and all, everywhere it is shown.
+const pictured = new Set<string>();
+let picturing: Promise<void> = Promise.resolve();
+
+function givePictures(clips: Clip[]): void {
+    clips.filter((clip) => clip.wantsPicture && !pictured.has(clip.id)).forEach((clip) => {
+        pictured.add(clip.id);
+        const asked = generation;
+        const lead = clip.leadMs || 0;
+        picturing = picturing.then(async () => {
+            if (asked !== generation || !linkedNow()) {
+                pictured.delete(clip.id);
+
+                return;
+            }
+
+            const jpeg = await takeClipPicture(clipVideoURL(clip.id), pictureTimes(lead, lead + clip.durationMs));
+            if (jpeg && asked === generation && linkedNow()) {
+                await uploadClipPicture(clip.id, jpeg);
+            }
+        }).catch((reason: unknown) => {
+            refusal(reason);
+        });
     });
 }
 
