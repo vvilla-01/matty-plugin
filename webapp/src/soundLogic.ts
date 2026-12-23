@@ -177,7 +177,7 @@ const SHORTEST_SAMPLES = (SOUND_MIN_MS / 1000) * 48000;
 // A sound shorter than that, which the trim keeps whole, with silence after
 // it up to a quarter of a second; anything longer as it is. Silence lowers
 // its measured loudness and never raises it, so the server's ceiling holds.
-export function atLeastShortest(samples: Float32Array): Float32Array {
+export function atLeastShortest(samples: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> {
     if (samples.length >= SHORTEST_SAMPLES) {
         return samples;
     }

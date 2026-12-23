@@ -17,10 +17,8 @@
 
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {createRequire} from 'node:module';
 
-const require = createRequire(import.meta.url);
-const ts = require('../webapp/node_modules/typescript');
+import * as ts from './typescript.mjs';
 
 // The plugin's id, as plugin.json has it, and the addresses under it.
 const PLUGIN_ID = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8')).id;

@@ -746,17 +746,25 @@ func TestPublishRouteTrimsFromTheKeyframeAtOrBeforeTheIn(t *testing.T) {
 	require.Equal(t, before, after)
 	require.False(t, exists(d.draftPath(whole.ID, clipVideoExt)))
 
-	// A draft whose media cannot be read back: the trim fails part way, and
-	// leaves nothing in clips/ and the draft as it was.
+	// A cut that cannot be written, and then a draft that has lost the end of
+	// its media, which reading its range finds: either leaves nothing in
+	// clips/ and the draft as it was.
 	d.at(t, 130*time.Second)
 	broken := d.makeDraft(t, "uid-bob")
 	path := d.draftPath(broken.ID, clipVideoExt)
-	require.NoError(t, os.Truncate(path, mdatAt(t, path)+2000))
 	tokens, _ := tokensLeft(d.p.clips().publishLimiter, "uid-bob")
 
+	clipsDir := filepath.Join(d.h.root, clipsFilesDir)
+	require.NoError(t, os.Rename(clipsDir, clipsDir+".away"))
 	requireClipError(t, d.publish(t, "uid-bob", broken.ID, publishBody("", 1000, 20000)), http.StatusServiceUnavailable, clipErrStore, "a trim that failed")
 	require.Len(t, logged(d.api, "LogWarn", "Could not cut a clip from its draft"), 1, "its range was read; the cut itself failed")
-	require.Empty(t, tempsIn(t, filepath.Join(d.h.root, clipsFilesDir)))
+	require.NoError(t, os.Rename(clipsDir+".away", clipsDir))
+	require.Equal(t, draftReady, d.drafts(t, "uid-bob")[0].State)
+
+	require.NoError(t, os.Truncate(path, mdatAt(t, path)+2000))
+	requireClipError(t, d.publish(t, "uid-bob", broken.ID, publishBody("", 1000, 20000)), http.StatusServiceUnavailable, clipErrStore, "a draft cut short")
+	require.Len(t, logged(d.api, "LogWarn", "Could not read a clip draft to publish it"), 1, "its samples run past the end of its file")
+	require.Empty(t, tempsIn(t, clipsDir))
 	require.False(t, exists(d.clipPath(broken.ID, clipVideoExt)))
 	require.True(t, exists(path))
 	require.Nil(t, d.stored(t).clip(broken.ID))

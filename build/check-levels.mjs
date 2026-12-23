@@ -22,10 +22,8 @@
 
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createRequire} from 'node:module';
 
-const require = createRequire(import.meta.url);
-const ts = require('../webapp/node_modules/typescript');
+import * as ts from './typescript.mjs';
 
 const readFrom = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const read = (path) => readFrom(`webapp/${path}`);
