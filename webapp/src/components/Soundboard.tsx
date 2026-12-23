@@ -8,7 +8,7 @@ import {askOwn} from '../ownAnswers';
 import {canHearSounds, canMakeSounds, playStored} from '../soundEncode';
 import type {Playing} from '../soundEncode';
 import {getSoundBusy, onSoundBusy} from '../soundboard';
-import {BOARD_FULL, YOURS_FULL, boardPhase, canAddWhile, emptyBoard, nextIndex, noteOf, refusalLine, tileTitle, whyLine} from '../soundLogic';
+import {boardPhase, canAddWhile, emptyBoard, fullWords, nextIndex, noteOf, refusalLine, tileTitle, whyLine} from '../soundLogic';
 import type {BoardPhase, BusyHeard, OwnPlay} from '../soundLogic';
 import {useTwoClicks} from '../twoClicks';
 import type {Sound, SoundBoard} from '../types';
@@ -479,12 +479,11 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const list = sounds || [];
     const mine = list.filter((sound) => sound.mine).length;
     const limits = board?.limits;
-    const yoursFull = Boolean(limits && limits.left <= 0);
-    const boardFull = Boolean(limits && list.length >= limits.total);
+    const full = Boolean(limits && (limits.left <= 0 || list.length >= limits.total));
     const loaded = sounds !== null;
     const why = phase.kind === 'off' ? phase.why : '';
     const adding = canAddWhile(why) && Boolean(board?.voice.in);
-    const roomLine = adding && (yoursFull || boardFull) ? (yoursFull ? YOURS_FULL : BOARD_FULL) : '';
+    const roomLine = adding && limits && full ? fullWords(limits, mine, list.length) : '';
 
     const tilesNow = (): HTMLButtonElement[] => Array.from(gridRef.current?.querySelectorAll<HTMLButtonElement>('.vntv-snd-tile') || []);
 
@@ -741,7 +740,7 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             onMenu={openMenu}
         />
     ));
-    if (adding && !yoursFull && !boardFull) {
+    if (adding && !full) {
         cells.push(
             <AddTile
                 key='add'

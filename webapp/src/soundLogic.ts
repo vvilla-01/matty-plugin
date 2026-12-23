@@ -296,6 +296,18 @@ export function refusalLine(code: string, name: string, retryAfterMs = 0, channe
 
 export const YOURS_FULL = 'You have 16 sounds, the most. Delete one to add another.';
 export const BOARD_FULL = 'The board is full. Ask an admin to make room.';
+
+// Why nobody can add one more here, or '' for a reason this doesn't know. The
+// server's limits.left is the smaller of the person's own places and the
+// board's, so it can't say which ran out: with a full board, somebody with two
+// sounds was told that they had 16.
+export const fullWords = (limits: {perPerson: number; total: number}, mine: number, all: number): string => {
+    if (mine >= limits.perPerson) {
+        return YOURS_FULL;
+    }
+
+    return all >= limits.total ? BOARD_FULL : '';
+};
 export const emptyBoard = (name: string): string => `No sounds yet. Add the first: a few seconds from a sound file, your microphone or a clip in ${name}.`;
 
 // ---- Making a sound in the browser (7.2) ----

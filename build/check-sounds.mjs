@@ -159,6 +159,14 @@ check('every reason and refusal has the contract’s words', () => {
     assert.equal(sound.emptyBoard('Movie Night Club'), 'No sounds yet. Add the first: a few seconds from a sound file, your microphone or a clip in Movie Night Club.');
 });
 
+check('no room for one more: your places when you have them all, the board otherwise, whatever limits.left says', () => {
+    const {limits} = board();
+    assert.equal(sound.fullWords(limits, 16, 40), 'You have 16 sounds, the most. Delete one to add another.');
+    assert.equal(sound.fullWords(limits, 2, 120), 'The board is full. Ask an admin to make room.');
+    assert.equal(sound.fullWords(limits, 16, 120), 'You have 16 sounds, the most. Delete one to add another.');
+    assert.equal(sound.fullWords(limits, 2, 40), '');
+});
+
 // ---- The roving tab stop ----
 
 check('arrows move within the grid, Home and End go to its ends, and anything else is not a move', () => {
