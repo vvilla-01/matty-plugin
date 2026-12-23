@@ -178,8 +178,16 @@ func (p *Plugin) handleScheduleAdd(w http.ResponseWriter, r *http.Request, userI
 			return
 		}
 
-		if _, err := p.checkPlan(userID, request.Title, request.StartsAt, nowMillis()); err != nil {
+		title, err := p.checkPlan(userID, request.Title, request.StartsAt, nowMillis())
+		if err != nil {
 			communityError(w, err)
+			return
+		}
+
+		// Asked again after a lost answer: nothing to look up, and no room needed.
+		if id := p.plannedAlready(userID, title, request.Category, ref.String(), request.StartsAt, nowMillis()); id != "" {
+			p.refreshSoon()
+			writeJSON(w, http.StatusOK, scheduleAddResponse{OK: true, ID: id})
 			return
 		}
 

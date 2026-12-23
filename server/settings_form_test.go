@@ -200,6 +200,7 @@ func TestASettingThatDoesNotFitIsRefusedByName(t *testing.T) {
 		"BannerText":          "two\nlines",
 		"MinimumAppVersion":   "newest",
 		"TMDBToken":           redactedSetting,
+		"SteamWebAPIKey":      " ",
 		"BroadcastBoxURL":     nil,
 		"BannerColor":         strings.Repeat("a", maxSettingText+1),
 		"Birthdays":           "[]",

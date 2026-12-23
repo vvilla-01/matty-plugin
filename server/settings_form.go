@@ -424,6 +424,12 @@ func settingValue(item settingItem, raw json.RawMessage) (any, error) {
 		return nil, errors.New("was sent as asterisks, which is how a saved one is hidden")
 	}
 
+	// Most secrets are kept without the spaces around them, so spaces alone
+	// would remove the saved one, which is asked for with "".
+	if item.Secret && text != "" && strings.TrimSpace(text) == "" {
+		return nil, errors.New("was sent as spaces only")
+	}
+
 	return text, nil
 }
 

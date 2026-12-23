@@ -42,12 +42,12 @@ import (
 // Updates for the plugin itself (update.go), against a GitHub of the test's
 // own on this machine, over HTTPS, with bundles signed by keys made here.
 // The running version is a test's own, never the plugin's: these tests mean
-// the same whatever this plugin is numbered, except that testNewer must not be
-// that number: the fixtures write the plugin's own version as VERSION.
+// the same whatever this plugin is numbered. The fixtures write the plugin's
+// own version as VERSION, so testNewer is a number no release will have.
 
 const (
 	testRunning  = "4.9.0"
-	testNewer    = "4.11.0"
+	testNewer    = "4.99.0"
 	testPlatform = "linux-amd64"
 	testProgram  = "server/dist/plugin-" + testPlatform
 )

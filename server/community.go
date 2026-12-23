@@ -482,19 +482,28 @@ func (p *Plugin) checkPlan(userID, title string, startsAt, nowMS int64) (string,
 // repeated with it.
 //
 // The id is made once, before the write, so that a retry appends the same
-// entry it would have, and the id answered is the one stored.
+// entry it would have, and the id answered is the one stored. A plan this
+// person has already is not made twice: its id is the answer (samePlan).
 func (p *Plugin) addScheduleEntryWithMedia(userID, title, category string, media *scheduleMedia, startsAt, nowMS int64) (string, error) {
 	title, err := p.checkPlan(userID, title, startsAt, nowMS)
 	if err != nil {
 		return "", err
 	}
 
-	id := newID()
-	if id == "" {
+	fresh := newID()
+	if fresh == "" {
 		return "", errStore
 	}
 
-	return id, p.casUpdate(kvSchedule, func(raw []byte) ([]byte, error) {
+	ref := ""
+	if media != nil {
+		ref = media.Ref
+	}
+
+	id := fresh
+	err = p.casUpdate(kvSchedule, func(raw []byte) ([]byte, error) {
+		id = fresh
+
 		doc := &scheduleDoc{Version: communityVersion}
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, doc); err != nil {
@@ -504,6 +513,12 @@ func (p *Plugin) addScheduleEntryWithMedia(userID, title, category string, media
 
 		doc.Version = communityVersion
 		doc.Entries = prune(doc.Entries, nowMS)
+
+		if again := samePlan(doc.Entries, userID, title, category, ref, startsAt); again != "" {
+			id = again
+
+			return nil, nil
+		}
 
 		mine := 0
 		for _, entry := range doc.Entries {
@@ -519,7 +534,7 @@ func (p *Plugin) addScheduleEntryWithMedia(userID, title, category string, media
 		}
 
 		doc.Entries = append(doc.Entries, scheduleEntry{
-			ID:       id,
+			ID:       fresh,
 			UserID:   userID,
 			Title:    title,
 			StartsAt: startsAt,
@@ -530,6 +545,37 @@ func (p *Plugin) addScheduleEntryWithMedia(userID, title, category string, media
 
 		return json.Marshal(doc)
 	})
+
+	return id, err
+}
+
+// samePlan is the id of the plan this person has already with this title, kind
+// and start, or "". A phone that lost the answer to the first request asks
+// again, and nobody plans the same thing for the same moment twice on purpose.
+// title is as checkPlan answered it. ref is the title picked for it: "" when
+// none was, or when it could not be looked up, which says nothing either way.
+func samePlan(entries []scheduleEntry, userID, title, category, ref string, startsAt int64) string {
+	for _, entry := range entries {
+		if entry.UserID != userID || entry.StartsAt != startsAt || entry.Title != title || entry.Category != scheduleCategory(category) {
+			continue
+		}
+		if ref == "" || entry.Media == nil || entry.Media.Ref == ref {
+			return entry.ID
+		}
+	}
+
+	return ""
+}
+
+// plannedAlready is samePlan against the schedule as it stands. One that
+// cannot be read has none: the write that follows says so.
+func (p *Plugin) plannedAlready(userID, title, category, ref string, startsAt, nowMS int64) string {
+	doc, err := p.readSchedule()
+	if err != nil {
+		return ""
+	}
+
+	return samePlan(prune(doc.Entries, nowMS), userID, title, category, ref, startsAt)
 }
 
 func (p *Plugin) removeScheduleEntry(userID, entryID string, isAdmin bool, nowMS int64) error {
