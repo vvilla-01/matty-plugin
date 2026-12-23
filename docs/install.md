@@ -160,7 +160,7 @@ use the default; on a server with a name of its own, that name stands where they
   [Levels](awards.md#levels).
 - **Colours and a picture behind the name.** If an admin switches profile looks on, people choose
   the colour of their name, a background behind it in Matty's member list and an accent, and, while
-  the admin allows it, a blurred picture behind their name. Off by default; see
+  the admin allows it, a picture behind their name. Off by default; see
   [Profile looks](panel.md#profile-looks).
 - **Everybody in.** If an admin switches **Let everybody in** on, everybody signed in who is not a
   guest or a bot can use Matty without a token: watch, upvote clips, join plans and choose their own
@@ -504,8 +504,8 @@ not mark `secret`.
 | Channel for levels reached | *(blank)* | `team/channel`, using the names in the URL. The bot joins it. |
 | XP on the server | *(none)* | Set or reset somebody's XP, reset everybody's, **Export** and **Import**. See [Levels](awards.md#levels). |
 | **Profile looks** | | |
-| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and refuses a background no text can be read on. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
-| Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, blurred and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
+| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
+| Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
 
 **The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
 Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in

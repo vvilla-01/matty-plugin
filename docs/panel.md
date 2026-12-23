@@ -142,20 +142,21 @@ banner in the link key's sheet, for whoever may set a banner. It starts with you
 member list as somebody with colorful names on sees it, once on a dark theme and once on a light
 one. Under it are **Name**, **Background** and **Accent**, each a colour picker, saved when you let
 go of it, and **None** beside a colour you have chosen; **Clear all** (two presses) clears the
-three. The server lightens or darkens a name or an accent until it reads on both themes, and the
-row shows the colour it chose. A background no words can be read on is refused, in the server's
-words.
+three. The server lightens or darkens a name or an accent until it reads on both themes, and a
+background until words can be read on it, and the row shows the colour it chose. No colour is
+refused.
 
 **Picture behind your name** chooses a picture for behind your name in the member list: a JPEG
 or a PNG is cut here in a frame six times as wide as it is high and sent as a JPEG of at most 600
 by 100 pixels; a GIF is sent whole with the part you chose, and **Adjust** chooses that part
 again. As for a banner, a GIF's zoom stops where the server would no longer take the part, and a
-GIF too tall to have any part the server takes is not sent. While
-you choose, the row is drawn beside the frame as it will look: the part blurred by 12 pixels
-under your background colour (black without one) at 70%, with a name colour the server would
-still lighten or darken drawn in the row's text colour until it answers. **Remove** takes two
-presses. This part shows only while an admin has **Let people put a picture behind their
-name** on as well.
+GIF too tall to have any part the server takes is not sent. While you choose, the row is drawn
+beside the frame as it will look: the part very slightly softened, under your background colour
+(black without one) at 70%, with a name colour the server would still lighten or darken drawn in
+the row's text colour until it answers. Any picture goes with any background: one that words could
+not be read on over a picture is drawn darker or lighter, whichever is nearer, while the picture
+is there. **Remove** takes two presses. This part shows only while an admin has **Let people put a
+picture behind their name** on as well.
 
 On the panel's own names, a live card, the boards and the biggest fan line in a profile, a name
 is drawn in its owner's colour for your theme, if you have **Colorize usernames** on in

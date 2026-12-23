@@ -14,14 +14,15 @@ import (
 // Profile looks (contract/README.md, "Profile looks"): the colour somebody's
 // name is drawn in, a background colour behind it in the member list, an
 // accent for their profile, and a picture behind their name in the member
-// list, blurred and under a scrim, so that the words on it can always be read.
+// list, slightly softened and under a scrim, so that the words on it can
+// always be read.
 //
 // What each person chose is one KV document, looks, written by compare and
 // set. The pictures are files, kept exactly as banners are (banners.go), in a
 // directory of their own with their own limits: lookPictures. What a client
 // draws is worked out from both on this server (looks_color.go), so every
-// client draws the same colours, and a choice that cannot be drawn readably
-// is refused with a sentence that says what to change.
+// client draws the same colours. A colour that would not read where it is
+// drawn is moved until it does, and never refused.
 //
 // Off until an admin turns it on: EnableProfileLooks for the colours, and
 // LookPictures, which needs it, for the pictures, since a picture is
@@ -52,8 +53,8 @@ const (
 	lookPicturesDir = "looks"
 
 	// A still is cut by the client to the row's shape and sent small, since
-	// it is drawn blurred; a GIF is sent whole, smaller than a banner's,
-	// since a member list may hold many of them.
+	// a row is small; a GIF is sent whole, smaller than a banner's, since a
+	// member list may hold many of them.
 	maxLookStillBytes = 256 << 10
 	maxLookGIFBytes   = 1 << 20
 	maxLookStillW     = 600
@@ -70,21 +71,16 @@ const (
 	lookPictureUploads = 6
 	lookPictureCrops   = 30
 
-	codeBadLook = "bad_look"
-
-	looksOffText          = "Profile looks are off on this server."
-	lookPicturesOffText   = "Pictures behind names are off on this server."
-	lookBadBodyText       = "Colours are written as #rrggbb."
-	lookNotYoursText      = "Guest accounts and bots cannot choose colours."
-	lookTooManyText       = "Too many changes in a short time. Wait a few minutes, then try again."
-	lookStoreText         = "Your colours could not be saved just now. Try again in a moment."
-	lookTakeText          = "Your colours could not be taken away just now. Try again in a moment."
-	lookListText          = "The colours could not be read just now. Try again in a moment."
-	lookWhoseText         = "Say whose look to take away."
-	lookAdminText         = "Only a system admin can take somebody's look away."
-	lookBackgroundText    = "No text can be read on that background. Choose a darker or a lighter background."
-	lookBackgroundPicText = "No text can be read on that background over a picture. Choose a darker or a lighter background."
-	lookNameText          = "That name colour cannot be read on that background. Choose a darker or a lighter background."
+	looksOffText        = "Profile looks are off on this server."
+	lookPicturesOffText = "Pictures behind names are off on this server."
+	lookBadBodyText     = "Colours are written as #rrggbb."
+	lookNotYoursText    = "Guest accounts and bots cannot choose colours."
+	lookTooManyText     = "Too many changes in a short time. Wait a few minutes, then try again."
+	lookStoreText       = "Your colours could not be saved just now. Try again in a moment."
+	lookTakeText        = "Your colours could not be taken away just now. Try again in a moment."
+	lookListText        = "The colours could not be read just now. Try again in a moment."
+	lookWhoseText       = "Say whose look to take away."
+	lookAdminText       = "Only a system admin can take somebody's look away."
 
 	lookPictureBadImageText = "A picture behind your name must be a JPEG cut to the row, at most 600 by 100 pixels, or a GIF of at most 640 by 640 pixels and 150 frames."
 	lookPictureTooLargeText = "That picture is too large. A JPEG can be up to 256 KB, and a GIF up to 1 MB."
@@ -142,13 +138,6 @@ var lookPictureKind = &pictureKind{
 var lookTypes = map[string]string{
 	bannerTypeJPEG: "jpeg",
 	bannerTypeGIF:  "gif",
-}
-
-// lookSentences are the refusals of a choice that cannot be drawn readably.
-var lookSentences = map[error]string{
-	errLookBackground:        lookBackgroundText,
-	errLookBackgroundPicture: lookBackgroundPicText,
-	errLookName:              lookNameText,
 }
 
 func (p *Plugin) lookPictures() *pictureStore {
@@ -211,7 +200,7 @@ type looksStore struct {
 	viewKey string
 
 	// Colours already worked out, by what they were worked out from.
-	derived map[lookMemo]lookDerived
+	derived map[lookMemo]lookColors
 
 	limiter *rateLimiter
 	now     func() time.Time
@@ -222,18 +211,13 @@ type lookMemo struct {
 	picture bool
 }
 
-type lookDerived struct {
-	colors lookColors
-	err    error
-}
-
 // The most worked-out colours kept before they are forgotten all at once.
 const maxLookMemo = 4096
 
 func (p *Plugin) looks() *looksStore {
 	p.looksOnce.Do(func() {
 		p.looksState = &looksStore{
-			derived: map[lookMemo]lookDerived{},
+			derived: map[lookMemo]lookColors{},
 			limiter: newRateLimiter(lookChanges, lookChangeWindow),
 			now:     time.Now,
 		}
@@ -252,26 +236,26 @@ func (s *looksStore) forget() {
 }
 
 // derive is deriveLook, remembered.
-func (s *looksStore) derive(choice lookChoice, picture bool) (lookColors, error) {
+func (s *looksStore) derive(choice lookChoice, picture bool) lookColors {
 	key := lookMemo{choice: choice, picture: picture}
 
 	s.lock.Lock()
 	found, known := s.derived[key]
 	s.lock.Unlock()
 	if known {
-		return found.colors, found.err
+		return found
 	}
 
-	colors, err := deriveLook(choice, picture)
+	colors := deriveLook(choice, picture)
 
 	s.lock.Lock()
 	if len(s.derived) >= maxLookMemo {
-		s.derived = map[lookMemo]lookDerived{}
+		s.derived = map[lookMemo]lookColors{}
 	}
-	s.derived[key] = lookDerived{colors: colors, err: err}
+	s.derived[key] = colors
 	s.lock.Unlock()
 
-	return colors, err
+	return colors
 }
 
 // decodeLooks is the document from its bytes, or a fresh one for none.
@@ -395,9 +379,7 @@ func (p *Plugin) buildLooks(doc *looksDoc, pictures *bannersView) *looksView {
 	return &looksView{Version: looksVersion(people), People: people}
 }
 
-// lookOf is somebody's look as drawn, and whether they have one. A picture
-// that the colours cannot be read over, which a write on another node at the
-// same moment could leave, is not drawn: the colours are, without it.
+// lookOf is somebody's look as drawn, and whether they have one.
 func (p *Plugin) lookOf(choice lookChoice, pictures *bannersView, userID string) (lookEntry, bool) {
 	var picture *lookPicture
 	if kept, has := pictures.People[userID]; has {
@@ -406,16 +388,11 @@ func (p *Plugin) lookOf(choice lookChoice, pictures *bannersView, userID string)
 		}
 	}
 
-	colors, err := p.looks().derive(choice, picture != nil)
-	if err != nil && picture != nil {
-		picture = nil
-		colors, err = p.looks().derive(choice, false)
-	}
-	if err != nil || (choice.empty() && picture == nil) {
+	if choice.empty() && picture == nil {
 		return lookEntry{}, false
 	}
 
-	return lookEntry{lookColors: colors, Picture: picture}, true
+	return lookEntry{lookColors: p.looks().derive(choice, picture != nil), Picture: picture}, true
 }
 
 // looksVersion is a fingerprint of the looks, which moves whenever anybody's
@@ -626,19 +603,8 @@ func (p *Plugin) mayHaveLook(w http.ResponseWriter, userID string) bool {
 	return true
 }
 
-// refuseLook says why a choice cannot be drawn readably.
-func refuseLook(w http.ResponseWriter, err error) {
-	sentence, known := lookSentences[err]
-	if !known {
-		sentence = lookNameText
-	}
-
-	writeCodedError(w, http.StatusBadRequest, sentence, codeBadLook)
-}
-
 // setMyLook is PUT /me/look: the colours named in the body set or cleared,
-// the rest kept, checked against the picture the caller has now, and the look
-// as it will be drawn sent back.
+// the rest kept, and the look as it will be drawn sent back.
 func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string) {
 	if !p.getConfiguration().EnableProfileLooks {
 		writeCodedError(w, http.StatusConflict, looksOffText, codeConflict)
@@ -672,10 +638,7 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 		return
 	}
 
-	picture := p.hasLookPicture(userID)
-
 	var saved lookChoice
-	var refused error
 	err = p.casUpdate(kvLooks, func(raw []byte) ([]byte, error) {
 		doc, decodeErr := decodeLooks(raw)
 		if decodeErr != nil {
@@ -684,8 +647,15 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 
 		before := doc.People[userID]
 		saved = change.applied(before)
-		if _, refused = store.derive(saved, picture); refused != nil {
-			return nil, nil
+
+		// Clients from before chosenBackground send every colour on every
+		// save, the background as they were given it: the shade drawn, with
+		// a picture or without, which may have changed since. That is not a
+		// new choice, so the one made stays.
+		for _, picture := range []bool{true, false} {
+			if drawn := store.derive(before, picture); change.hasBack && drawn.ChosenBackground != "" && change.background == drawn.Background {
+				saved.Background = before.Background
+			}
 		}
 		if saved == before {
 			return nil, nil
@@ -699,11 +669,7 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 
 		return json.Marshal(doc)
 	})
-	switch {
-	case refused != nil:
-		refuseLook(w, refused)
-		return
-	case err != nil:
+	if err != nil {
 		p.API.LogWarn("Could not save a look", "user_id", userID, "error", err.Error())
 		writeCodedError(w, http.StatusServiceUnavailable, lookStoreText, accessCodeStore)
 
@@ -716,8 +682,8 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 	entry := lookEntry{}
 	if view, viewErr := p.looksNow(); viewErr == nil {
 		entry = view.People[userID]
-	} else if colors, deriveErr := store.derive(saved, picture); deriveErr == nil {
-		entry.lookColors = colors
+	} else {
+		entry.lookColors = store.derive(saved, p.hasLookPicture(userID))
 	}
 
 	writeJSON(w, http.StatusOK, entry)
@@ -767,24 +733,13 @@ func (p *Plugin) picturesOn(w http.ResponseWriter) bool {
 }
 
 // handleMyLookPicture is POST and DELETE /api/v1/me/look/picture: setting the
-// picture behind your name, and taking it away. A picture is set only when
-// the colours chosen can be read over any picture.
+// picture behind your name, and taking it away.
 func (p *Plugin) handleMyLookPicture(w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	switch r.Method {
 	case http.MethodPost:
 		if !p.picturesOn(w) {
-			return
-		}
-
-		doc, err := p.looksDocument()
-		if err != nil {
-			writeCodedError(w, http.StatusServiceUnavailable, lookPictureStoreText, accessCodeStore)
-			return
-		}
-		if _, refused := p.looks().derive(doc.People[userID], true); refused != nil {
-			refuseLook(w, refused)
 			return
 		}
 
