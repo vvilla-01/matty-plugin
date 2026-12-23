@@ -10,8 +10,11 @@
   app's own sign-in window, as they already do for Steam and Hytale. There is nothing to switch on,
   and nothing more to register with Twitch. See [Twitch (optional)](up-next.md#twitch-optional).
 - **Your stream and accounts in Matty.** The app shows people their own stream and connected accounts
-  only on a server that can leave the stream key out of the answer (`GET /me?key=no`), so the key
-  never reaches the phone.
+  only on a server that can leave the stream key out of the answer (`GET /me?key=no`), so showing them
+  never sends the key to the phone. The answer to linking a stream from Matty (`POST /me/link`) still
+  carries it, as before, and Matty neither keeps nor shows it.
+- **A plan is made once.** A phone or browser that lost the server's answer and asks again gets the plan
+  it already has, instead of planning the stream twice.
 - **No contract change.** `GET /me?key=no`, `POST /twitch/app-connect` and `POST /twitch/app-finish`
   are additions to revision 4. `contract/README.md` also describes routes that were there before:
   making clips, the soundboard, looking titles up, and most of the ones for system admins.

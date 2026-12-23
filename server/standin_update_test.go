@@ -110,8 +110,8 @@ func TestStandInHandsOutABundleSignedWithTheStandInsCertificates(t *testing.T) {
 	// A bundle signed by other keys than the ones the stand-in serves is
 	// refused like any other.
 	spec := newerBundle(t)
-	spec.version, spec.signedAs, spec.keys = "4.12.0", "4.12.0", someoneElsesKeys(t)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, updateAssetName("4.12.0", testPlatform)), makeBundle(t, spec), 0o644))
+	spec.version, spec.signedAs, spec.keys = "4.100.0", "4.100.0", someoneElsesKeys(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, updateAssetName("4.100.0", testPlatform)), makeBundle(t, spec), 0o644))
 	p = standInNode()
 	look(p)
 	s.advance(2 * time.Minute)

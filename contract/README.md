@@ -65,12 +65,12 @@ for chatting: `snapshot.levels`, `GET /levels`, `GET /levels/person`, the Chat b
 `GET /boards` and the bot's level-up message, in [levels](#levels). Profile looks, the colours
 people choose for their names and a picture behind them: `snapshot.looks` (with `pictures` while
 pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET /look/picture` and
-`DELETE /admin/look`, in [profile looks](#profile-looks). From 4.11.0, these. `GET /me?key=no`, the
-reader's own document without their stream key, in
+`DELETE /admin/look`, in [profile looks](#profile-looks). From 4.10.0, `GET` and
+`PUT /admin/settings/form`, in [the settings page](#the-settings-page). From 4.11.0, these.
+`GET /me?key=no`, the reader's own document without their stream key, in
 [the reader's own document](#the-readers-own-document). `POST /twitch/app-connect` and
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
-[connecting Twitch](#connecting-twitch). `GET` and `PUT /admin/settings/form`, in
-[the settings page](#the-settings-page).
+[connecting Twitch](#connecting-twitch).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -532,7 +532,7 @@ event. It is `Cache-Control: no-store`.
 **Without the stream key.** From 4.11.0, `GET /me?key=no` is the same document with no `streamKey`
 in it: the field is absent, not empty (`fixtures/me-linked-no-key.json`). A client with no use for
 the key asks this way and never holds it. Only `key=no` does this. Any other value, and anything
-else in the query, is ignored. 4.9.0 and older ignore the query and send the key, so a client that
+else in the query, is ignored. 4.10.0 and older ignore the query and send the key, so a client that
 wants no key asks only a server whose `version` is 4.11.0 or later.
 
 `contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can` and

@@ -106,6 +106,44 @@ func TestTheScheduleComesBackSoonestFirst(t *testing.T) {
 	}
 }
 
+// A phone that lost the answer asks again: the stream is planned once, and the
+// second answer is the first one's id, also for somebody with no room left.
+func TestThePlanAskedForTwiceIsMadeOnce(t *testing.T) {
+	p, _ := communityPlugin(t)
+	now := time.Date(2026, 9, 23, 19, 0, 0, 0, time.UTC).UnixMilli()
+	at := now + int64(time.Hour/time.Millisecond)
+	heat := &scheduleMedia{Ref: "tmdb:movie:949", Kind: "movie", Title: "Heat"}
+
+	plan := func(userID, title, category string, media *scheduleMedia, startsAt int64) string {
+		id, err := p.addScheduleEntryWithMedia(userID, title, category, media, startsAt, now)
+		require.NoError(t, err)
+
+		return id
+	}
+
+	first := plan("villa", "Heat", "movie", heat, at)
+	require.Equal(t, first, plan("villa", "Heat", "movie", heat, at))
+	require.Equal(t, first, plan("villa", " Heat ", "movie", nil, at), "its title could not be looked up this time")
+	require.Len(t, mustSchedule(t, p, now), 1)
+
+	// Another person's, another time, another kind and another title are plans of their own.
+	require.NotEqual(t, first, plan("dave", "Heat", "movie", heat, at))
+	second := plan("villa", "Heat", "movie", heat, at+60000)
+	third := plan("villa", "Heat", "movie", &scheduleMedia{Ref: "tmdb:movie:1", Kind: "movie", Title: "Heat"}, at)
+	require.NotContains(t, []string{first, second}, third)
+	require.Len(t, mustSchedule(t, p, now), 4)
+
+	require.Equal(t, first, plan("villa", "Heat", "movie", heat, at), "with no room for a fourth")
+	require.Equal(t, first, p.plannedAlready("villa", "Heat", "movie", heat.Ref, at, now))
+	_, err := p.addScheduleEntryWithMedia("villa", "Ronin", "movie", nil, at, now)
+	require.ErrorIs(t, err, errMinePerUser)
+
+	// Cancelled, it can be planned again.
+	require.NoError(t, p.removeScheduleEntry("villa", first, false, now))
+	require.Empty(t, p.plannedAlready("villa", "Heat", "movie", heat.Ref, at, now))
+	require.NotEqual(t, first, plan("villa", "Heat", "movie", heat, at))
+}
+
 func TestScheduleRejectsThePastAndTheFarFuture(t *testing.T) {
 	p, _ := communityPlugin(t)
 	now := time.Date(2026, 9, 23, 19, 0, 0, 0, time.UTC).UnixMilli()
