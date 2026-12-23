@@ -981,9 +981,9 @@ Dave a GIF behind his name, with the part of it that shows:
   "people": {                                  // always there, {} when nobody has a look
     "<Mattermost user id>": {
       "name": "#2f6fdb",                       // as chosen; every field of an entry is optional
-      "nameOnDark": "#4e90ff",                 // the name on a dark surface
+      "nameOnDark": "#fdfeff",                 // the name on a dark surface
       "nameOnLight": "#2665d1",                // the name on a light surface
-      "background": "#1d2b4f",                 // behind the name in the member list, as it is drawn
+      "background": "#163d79",                 // behind the name in the member list, as it is drawn
       "chosenBackground": "#1b4a92",           // from 4.11.1, only when background is a shade moved from it
       "accent": "#e0802f",                     // the profile's accent, as chosen
       "accentOnDark": "#e0802f",
@@ -1013,7 +1013,9 @@ Dave a GIF behind his name, with the part of it that shows:
   channel by the same whole number of hundredths of the way, `floor((c × (100 - n) + t × n + 50) /
   100)` with `t` 0 or 255 and `n` the least that reads. A background is worked out for the row as it
   is, so the same choice may be moved with a picture behind the name and not without one. A client
-  that does not know `chosenBackground` draws the row as readably. On such a row every text and chip
+  that does not know `chosenBackground` draws the row as readably, and may send `background` back as
+  it was given with the other colours: that shade is not taken for a new choice, and the colour
+  chosen stays. On such a row every text and chip
   but a coloured name (the second line, a bot tag, a level chip, and the name of a reader who has
   colorful names off) is drawn in `text`, and dimming for somebody offline applies to the avatar
   alone.

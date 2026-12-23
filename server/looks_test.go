@@ -513,6 +513,36 @@ func TestNoColourAndNoPictureIsEverRefusedForReading(t *testing.T) {
 	require.Equal(t, deriveLook(lookChoice{Background: "#7a7a7a"}, false), alone.lookColors, "worked out again without the picture")
 }
 
+// A client that does not know chosenBackground sends the shade it was given
+// with whatever else it saves; the background chosen is kept for when the
+// picture goes.
+func TestTheShadeDrawnSentBackIsNotANewChoice(t *testing.T) {
+	s, _ := looksScene(t, true)
+
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#6a6a6a"}`).Code)
+	require.Equal(t, http.StatusCreated, uploadLookPicture(s, bannerMember, bannerTypeJPEG, lookJPEG(t, 600, 100), "").Code)
+	drawn := lookList(t, s).People[bannerMember].Background
+	require.Equal(t, "#3c3c3c", drawn)
+
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"name":"#f2c14e","background":"`+drawn+`","accent":null}`).Code)
+	kept := lookList(t, s).People[bannerMember]
+	require.Equal(t, "#f2c14e", kept.Name)
+	require.Equal(t, "#6a6a6a", kept.ChosenBackground)
+
+	// Any other colour, and none, is a choice.
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#3d3d3d"}`).Code)
+	require.Equal(t, "#3d3d3d", lookList(t, s).People[bannerMember].ChosenBackground)
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":null}`).Code)
+	require.Empty(t, lookList(t, s).People[bannerMember].Background)
+
+	// Without a picture the same colour is drawn as it is, so it is one too.
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#6a6a6a"}`).Code)
+	require.Equal(t, http.StatusOK, s.serve(http.MethodDelete, "/api/v1/me/look/picture", bannerMember, "", jsonHeaders).Code)
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#3c3c3c"}`).Code)
+	alone := lookList(t, s).People[bannerMember]
+	require.Equal(t, []string{"#3c3c3c", ""}, []string{alone.Background, alone.ChosenBackground})
+}
+
 // Clearing a background under a picture puts the name on the black scrim, and
 // it is worked out again for that.
 func TestABackgroundClearedUnderAPictureMovesTheName(t *testing.T) {
