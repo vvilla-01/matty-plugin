@@ -116,19 +116,34 @@ func TestTheVoiceServersCertificateIsChecked(t *testing.T) {
 	later := time.Now().Add(500 * time.Hour)
 	ended := time.Now().Add(-48 * time.Hour)
 
+	const where = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address."
+
+	// The server's own certificate, without the authority's in between.
+	alone := func(config *tls.Config) *tls.Config {
+		config.Certificates[0].Certificate = config.Certificates[0].Certificate[:1]
+		return config
+	}
+	const chain = "The Mumble server sent only its own certificate. If that is from Let's Encrypt, sslCert in the Mumble server's configuration must be the full chain, fullchain.pem."
+
 	cases := map[string]struct {
 		server  *tls.Config
 		name    string
 		problem string
+		advice  string
 	}{
-		"for the name":     {authority.serve(later, "mumble.example.com"), "mumble.example.com", ""},
-		"for a wildcard":   {authority.serve(later, "*.example.com"), "mumble.example.com", ""},
-		"for another name": {authority.serve(later, "a.example.com", "b.example.com", "c.example.com", "d.example.com"), "mumble.example.com", "it is for a.example.com, b.example.com, c.example.com and others, not for mumble.example.com"},
-		"for an address":   {authority.serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20"},
-		"ended":            {authority.serve(ended, "mumble.example.com"), "mumble.example.com", "it ended on " + ended.UTC().Format("2 January 2006")},
-		"signed by itself": {selfSignedTLS(t), "127.0.0.1", "no authority this server trusts signed it, as when a Mumble server signs its own"},
-		"for no name":      {authority.serve(later), "mumble.example.com", "it names no server, as when a Mumble server signs its own, so it is not for mumble.example.com"},
-		"no name":          {authority.serve(later, "mumble.example.com"), "", "there is no name to check it for"},
+		"for the name":                        {authority.serve(later, "mumble.example.com"), "mumble.example.com", "", ""},
+		"for a wildcard":                      {authority.serve(later, "*.example.com"), "mumble.example.com", "", ""},
+		"for another name":                    {authority.serve(later, "a.example.com", "b.example.com", "c.example.com", "d.example.com"), "mumble.example.com", "it is for a.example.com, b.example.com, c.example.com and others, not for mumble.example.com", "If one of these is your Mumble server, write its name under " + where},
+		"for an address":                      {authority.serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20", "If mumble.example.com is your Mumble server, write that name under " + where},
+		"a wildcard, for an address":          {authority.serve(later, "*.example.com"), "192.168.1.20", "it is for *.example.com, not for 192.168.1.20", "If your Mumble server has a name like that, write the whole name under " + where},
+		"ended, for an address":               {authority.serve(ended, "mumble.example.com"), "192.168.1.20", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
+		"without its chain":                   {alone(authority.serve(later, "mumble.example.com")), "mumble.example.com", "no authority this server trusts signed it", chain},
+		"without its chain, for an address":   {alone(authority.serve(later, "mumble.example.com")), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", chain},
+		"another authority's, for an address": {newTestAuthority(t).serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", ""},
+		"ended":                               {authority.serve(ended, "mumble.example.com"), "mumble.example.com", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
+		"signed by itself":                    {selfSignedTLS(t), "127.0.0.1", "no authority this server trusts signed it, as when a Mumble server signs its own", ""},
+		"for no name":                         {authority.serve(later), "mumble.example.com", "it names no server, as when a Mumble server signs its own, so it is not for mumble.example.com", ""},
+		"no name":                             {authority.serve(later, "mumble.example.com"), "", "there is no name to check it for", ""},
 	}
 
 	for title, c := range cases {
@@ -145,6 +160,7 @@ func TestTheVoiceServersCertificateIsChecked(t *testing.T) {
 
 				require.Len(t, found, 1)
 				assert.Equal(t, c.problem, found[0].problem)
+				assert.Equal(t, c.advice, found[0].advice)
 				assert.Equal(t, c.name, found[0].name)
 				assert.False(t, found[0].until.IsZero())
 
@@ -214,6 +230,42 @@ func TestTheRosterConnectsToAServerThatPasses(t *testing.T) {
 	other := cfg.Clone()
 	other.MumbleCertificateName = "voice.example.com"
 	require.Nil(t, s.p.voiceCertificateNow(other))
+}
+
+// A server set by its address, with the setting for the name still blank: the
+// admins' card says what to write there, and writing it is all it takes.
+func TestTheCardSaysWhatNameToWrite(t *testing.T) {
+	authority := newTestAuthority(t)
+	config := authority.serve(time.Now().Add(500*time.Hour), "mumble.example.com")
+
+	s := newSoundScene(t)
+	s.p.setVoiceClient(nil)
+	s.p.voiceRoots = authority.roots
+	t.Cleanup(s.p.stopVoice)
+
+	card := func(name string) *voiceCertificateView {
+		t.Helper()
+
+		// The stand-in takes one connection, so each look has its own.
+		server := newFakeMumbleTLS(t, config)
+		cfg := s.p.getConfiguration().Clone()
+		cfg.MumbleServer, cfg.MumbleCertificateName = server.listener.Addr().String(), name
+		s.p.setConfiguration(cfg)
+		s.p.restartVoice()
+		require.Eventually(t, func() bool { return s.p.voiceCertificateNow(cfg) != nil }, 10*time.Second, 10*time.Millisecond, "connected")
+
+		return s.p.voiceAdminNow().Certificate
+	}
+
+	failed := card("")
+	require.Equal(t, "127.0.0.1", failed.Name)
+	require.False(t, failed.Passed)
+	require.Equal(t, "it is for mumble.example.com, not for 127.0.0.1. If mumble.example.com is your Mumble server, write that name under Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address.", failed.Problem)
+
+	passed := card("mumble.example.com")
+	require.Equal(t, "mumble.example.com", passed.Name)
+	require.True(t, passed.Passed)
+	require.Empty(t, passed.Problem)
 }
 
 // A join from Matty is checked by itself: the voice server's certificate may

@@ -151,11 +151,15 @@ signed by an authority the Mattermost server trusts (Let's Encrypt is one), and 
   why in the panel. Choose it once the card says the certificate passed.
 - **Name on the certificate** is the host name it must be for. Blank, that is the host under **Mumble
   server**. If that is an address on your own network, such as `192.168.1.20`, write the name the
-  certificate has here: the plugin goes on connecting to the address, and checks for the name.
+  certificate has here: the plugin goes on connecting to the address, and checks for the name. When
+  the name is all that is wrong, the card says which name the certificate has and that it goes here.
+  Write it only if it is your Mumble server's: somebody in between can have a good certificate too,
+  for a name of their own.
 
 A Mumble server signs its own certificate until you give it one, and that never passes. To give it
 one from Let's Encrypt, set `sslCert` (the full chain, `fullchain.pem`) and `sslKey` (`privkey.pem`)
-in the Mumble server's configuration.
+in the Mumble server's configuration. With `cert.pem` in place of the full chain, the certificate does
+not pass, because the server then leaves out the one that ties it to Let's Encrypt; the card says so.
 
 **After a renewal the Mumble server must load the new files**, or it goes on showing the old
 certificate until that ends, and is then refused. Restart it, or send it `SIGUSR1`, which reloads
