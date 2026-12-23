@@ -280,7 +280,7 @@ export async function startRecording(
 }
 
 // The stretch kept, as samples.
-function stretch(decoded: Decoded, inMs: number, outMs: number): Float32Array {
+function stretch(decoded: Decoded, inMs: number, outMs: number): Float32Array<ArrayBuffer> {
     const from = Math.max(0, Math.round((inMs / 1000) * RATE));
     const to = Math.min(decoded.samples.length, Math.round((Math.min(outMs, inMs + SOUND_MAX_MS) / 1000) * RATE));
 
@@ -291,7 +291,7 @@ function stretch(decoded: Decoded, inMs: number, outMs: number): Float32Array {
 // silence. A whole sound shorter than a quarter of a second, which the trim
 // keeps all of, ends in silence up to that quarter, the shortest sound the
 // server takes.
-export function prepared(decoded: Decoded, inMs: number, outMs: number): Float32Array | null {
+export function prepared(decoded: Decoded, inMs: number, outMs: number): Float32Array<ArrayBuffer> | null {
     const made = levelled(stretch(decoded, inMs, outMs));
 
     return Number.isFinite(made.loudness) ? atLeastShortest(made.samples) : null;
@@ -369,7 +369,7 @@ export async function makeSound(decoded: Decoded, inMs: number, outMs: number): 
 
 export type Playing = {stop: () => void};
 
-function playSamples(samples: Float32Array, onEnd: () => void): Playing {
+function playSamples(samples: Float32Array<ArrayBuffer>, onEnd: () => void): Playing {
     const context = new AudioContext({sampleRate: RATE});
     const buffer = context.createBuffer(1, Math.max(1, samples.length), RATE);
     buffer.copyToChannel(samples, 0);

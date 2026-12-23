@@ -115,7 +115,7 @@ export function peakOf(samples: Float32Array): number {
 // met already turned down rather than clipped, and comes back up over 50 ms.
 // Every sample's gain is at most what its own value needs, so nothing passes
 // the ceiling.
-export function limit(samples: Float32Array, ceiling = CEILING): Float32Array {
+export function limit(samples: Float32Array, ceiling = CEILING): Float32Array<ArrayBuffer> {
     const length = samples.length;
     const needs = new Float32Array(length);
     let any = false;
@@ -161,7 +161,7 @@ export function limit(samples: Float32Array, ceiling = CEILING): Float32Array {
 // ends so it starts and stops without a click, brought to −20 LUFS, and held
 // under −1 dBFS. loudness is what it measured before; -Infinity means silence,
 // which the add flow refuses ("That sounds silent.").
-export function levelled(samples: Float32Array): {samples: Float32Array; loudness: number} {
+export function levelled(samples: Float32Array): {samples: Float32Array<ArrayBuffer>; loudness: number} {
     const faded = samples.slice();
     const fade = Math.min(Math.round(RATE * 0.005), Math.floor(faded.length / 2));
     for (let i = 0; i < fade; i += 1) {

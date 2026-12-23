@@ -4,10 +4,11 @@
 
 ## Build from source
 
-Requires Go 1.27.1 or later, and Node 18+. `go.mod` also names a toolchain, Go 1.27.5, whose
-standard library has security fixes the server needs: with the default `GOTOOLCHAIN=auto` an older
-Go 1.27 fetches 1.27.5 through the module proxy and builds with it, and an older Go either refuses
-or fetches it, depending on `GOTOOLCHAIN`. The module is `github.com/vvilla-01/matty-plugin`.
+Requires Go 1.27.1 or later, and Node 22.12 or later. `go.mod` also names a toolchain, Go 1.27.5,
+whose standard library has security fixes the server needs: with the default `GOTOOLCHAIN=auto` an
+older Go 1.27 fetches 1.27.5 through the module proxy and builds with it, and an older Go either
+refuses or fetches it, depending on `GOTOOLCHAIN`. The module is
+`github.com/vvilla-01/matty-plugin`.
 
 ```bash
 make dist

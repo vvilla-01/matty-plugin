@@ -14,10 +14,8 @@
 
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
-import {createRequire} from 'node:module';
 
-const require = createRequire(import.meta.url);
-const ts = require('../webapp/node_modules/typescript');
+import * as ts from './typescript.mjs';
 
 async function load(file) {
     const source = readFileSync(new URL(`../webapp/src/${file}`, import.meta.url), 'utf8');
@@ -469,14 +467,14 @@ const GLITCH = 'M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.
 
 function component(file, name) {
     const source = readFileSync(new URL(`../webapp/src/${file}`, import.meta.url), 'utf8');
-    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const tree = ts.parseTsx(file, source);
     let found = null;
     const visit = (node) => {
-        if (found === null && ts.isVariableDeclaration(node) && node.name.getText(tree) === name) {
+        if (found === null && ts.syntax.isVariableDeclaration(node) && node.name.getText(tree) === name) {
             found = node;
         }
         if (found === null) {
-            ts.forEachChild(node, visit);
+            node.forEachChild(visit);
         }
     };
     visit(tree);
@@ -491,29 +489,29 @@ function component(file, name) {
 function elementsOf({tree, node}) {
     const elements = [];
     const visit = (child) => {
-        const opening = ts.isJsxElement(child) ? child.openingElement : child;
-        if (ts.isJsxSelfClosingElement(opening) || ts.isJsxOpeningElement(opening)) {
-            if (ts.isJsxSelfClosingElement(child) || ts.isJsxElement(child)) {
+        const opening = ts.syntax.isJsxElement(child) ? child.openingElement : child;
+        if (ts.syntax.isJsxSelfClosingElement(opening) || ts.syntax.isJsxOpeningElement(opening)) {
+            if (ts.syntax.isJsxSelfClosingElement(child) || ts.syntax.isJsxElement(child)) {
                 const attributes = {};
                 for (const attribute of opening.attributes.properties) {
-                    if (!ts.isJsxAttribute(attribute)) {
+                    if (!ts.syntax.isJsxAttribute(attribute)) {
                         attributes['{...}'] = attribute.getText(tree);
                         continue;
                     }
                     const value = attribute.initializer;
                     let written = true;
-                    if (value && ts.isStringLiteral(value)) {
+                    if (value && ts.syntax.isStringLiteral(value)) {
                         written = value.text;
-                    } else if (value && ts.isJsxExpression(value) && value.expression) {
-                        written = ts.isStringLiteralLike(value.expression) ? value.expression.text : value.expression.getText(tree);
+                    } else if (value && ts.syntax.isJsxExpression(value) && value.expression) {
+                        written = ts.syntax.isStringLiteralLikeNode(value.expression) ? value.expression.text : value.expression.getText(tree);
                     }
                     attributes[attribute.name.getText(tree)] = written;
                 }
-                const words = ts.isJsxElement(child) ? child.children.flatMap((inner) => {
-                    if (ts.isJsxText(inner)) {
+                const words = ts.syntax.isJsxElement(child) ? child.children.flatMap((inner) => {
+                    if (ts.syntax.isJsxText(inner)) {
                         return inner.text.trim() === '' ? [] : [inner.text.trim()];
                     }
-                    if (ts.isJsxExpression(inner) && inner.expression && ts.isStringLiteralLike(inner.expression)) {
+                    if (ts.syntax.isJsxExpression(inner) && inner.expression && ts.syntax.isStringLiteralLikeNode(inner.expression)) {
                         return [inner.expression.text];
                     }
 
@@ -522,7 +520,7 @@ function elementsOf({tree, node}) {
                 elements.push({tag: opening.tagName.getText(tree), attributes, words});
             }
         }
-        ts.forEachChild(child, visit);
+        child.forEachChild(visit);
     };
     visit(node);
 

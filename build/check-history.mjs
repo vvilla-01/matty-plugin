@@ -15,10 +15,8 @@
 
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createRequire} from 'node:module';
 
-const require = createRequire(import.meta.url);
-const ts = require('../webapp/node_modules/typescript');
+import * as ts from './typescript.mjs';
 
 const SOURCE = readFileSync(new URL('../webapp/src/historyAdmin.ts', import.meta.url), 'utf8');
 const CARD = readFileSync(new URL('../webapp/src/components/AdminHistory.tsx', import.meta.url), 'utf8');

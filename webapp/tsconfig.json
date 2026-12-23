@@ -2,8 +2,8 @@
     "compilerOptions": {
         "target": "ES2019",
         "module": "ESNext",
-        "moduleResolution": "node",
-        "lib": ["ES2019", "DOM", "DOM.Iterable"],
+        "moduleResolution": "bundler",
+        "lib": ["ES2020", "DOM", "DOM.Iterable"],
         "jsx": "react",
         "strict": true,
         "noImplicitAny": true,
@@ -12,8 +12,7 @@
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
         "resolveJsonModule": true,
-        "baseUrl": ".",
-        "paths": {"*": ["src/*"]}
+        "paths": {"*": ["./src/*"]}
     },
     "include": ["src/**/*", "lab/**/*"]
 }
