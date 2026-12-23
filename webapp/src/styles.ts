@@ -12547,10 +12547,11 @@ textarea.vntv-announce-input {
     pointer-events: none;
 }
 
-/* Blurred past the row's edges and cut there, so its edges stay full. */
+/* Drawn two pixels past the row's edges and cut there, so that the slight
+   blur leaves its edges full. */
 .vntv-look-picture {
     background-repeat: no-repeat;
-    transform: scale(1.15);
+    transform: scale(1.08);
 }
 
 .vntv-look-face {

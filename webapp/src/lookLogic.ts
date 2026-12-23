@@ -1,10 +1,11 @@
 // Profile looks, as the web panel draws and sets them (contract/README.md,
 // "Profile looks"): the colour of somebody's name, a background behind it in
 // Matty's member list, an accent for their profile, and a picture behind
-// their name, blurred and under a scrim. The server works every colour out;
-// this file chooses which of the colours it was given to draw where, by the
-// contract's one rule, and which of them still read over a picture being
-// chosen. Imports nothing, so build/check-looks.mjs runs it as written.
+// their name, slightly softened and under a scrim. The server works every
+// colour out; this file chooses which of the colours it was given to draw
+// where, by the contract's one rule, and what a row will look like with a
+// background or a picture still being chosen. Imports nothing, so
+// build/check-looks.mjs runs it as written.
 
 export const LOOK_HEADING = 'Your colours';
 export const LOOK_NAME = 'Name';
@@ -24,7 +25,7 @@ export const LOOK_PICTURE_REMOVE = 'Remove';
 export const LOOK_PICTURE_REMOVE_ARMED = 'Click again to remove your picture';
 export const LOOK_PICTURE_SAVED = 'Your picture is saved.';
 export const LOOK_PICTURE_REMOVED = 'Your picture is removed.';
-export const LOOK_PICTURE_HINT = 'Blurred behind your name in Matty\u2019s member list, under your background colour. A JPEG, a PNG or a GIF; a GIF stays animated.';
+export const LOOK_PICTURE_HINT = 'Behind your name in Matty\u2019s member list, under a wash of your background colour. A JPEG, a PNG or a GIF; a GIF stays animated.';
 
 // The two previews' words.
 export const LOOK_PREVIEW_DARK = 'Dark theme';
@@ -43,9 +44,10 @@ export const LOOK_PICTURE_NOT_A_PICTURE = 'A picture behind your name must be a 
 export const LOOK_PICTURE_TOO_LARGE = 'That picture is too large. A JPEG can be up to 256 KB, and a GIF up to 1 MB.';
 export const LOOK_PICTURE_TOO_TALL = 'This GIF is too tall to go behind a name. Choose a wider one.';
 
-// How a picture is drawn behind a name (the contract): blurred by this many
-// CSS pixels, under the scrim at this opacity.
-export const LOOK_BLUR_PX = 12;
+// How a picture is drawn behind a name (the contract): softened by a blur of
+// this standard deviation in CSS pixels, which is what CSS's blur() takes,
+// under the scrim at this opacity.
+export const LOOK_BLUR_PX = 1;
 export const LOOK_SCRIM = 0.7;
 
 // The row is six wide by one high; a still is sent at most 600 by 100, never
@@ -65,6 +67,10 @@ export type LookEntry = {
     nameOnDark?: string;
     nameOnLight?: string;
     background?: string;
+
+    // The background as chosen, only when the server had to move it for the
+    // row's text to read; background is then the shade it moved it to.
+    chosenBackground?: string;
     accent?: string;
     accentOnDark?: string;
     accentOnLight?: string;
@@ -187,34 +193,65 @@ export function scrimComposites(ground: string): [number[], number[]] {
     return [over(0), over(255)];
 }
 
-// Whether a colour reads at least 4.5:1 on both of a picture's composites.
-export function readsOverPicture(color: string | undefined, ground: string): boolean {
+// Whether a colour reads at least 4.5:1 on a row with this ground: on the
+// ground, or on both of a picture's composites.
+export function readsOnRow(color: string | undefined, ground: string, picture: boolean): boolean {
     const rgb = channels(color);
+    const surfaces = picture ? scrimComposites(ground) : [channels(ground) || [0, 0, 0]];
 
-    return Boolean(rgb) && scrimComposites(ground).every((surface) => contrastOf(rgb as number[], surface) >= 4.5 - 1e-9);
+    return Boolean(rgb) && surfaces.every((surface) => contrastOf(rgb as number[], surface) >= 4.5 - 1e-9);
+}
+
+// The ground a row is drawn with for a background as chosen, and the text on
+// it, as the server works them out (server/looks_color.go,
+// readableBackground): the background itself when white or #111114 reads
+// there, the row's own side first, or the nearest shade where one does, by
+// whole hundredths of the way to black for a dark one and to white for a
+// light one.
+export function readableRow(chosen: string, picture: boolean): {ground: string; text: string} {
+    const from = channels(chosen) || [0, 0, 0];
+    const dark = isDarkSurface(chosen);
+    const order = dark ? ['#ffffff', '#111114'] : ['#111114', '#ffffff'];
+    const as = order.find((text) => readsOnRow(text, chosen, picture));
+    if (as) {
+        return {ground: chosen, text: as};
+    }
+
+    const toward = dark ? 0 : 255;
+    let ground = chosen;
+    for (let step = 1; step <= 100 && !readsOnRow(order[0], ground, picture); step++) {
+        ground = `#${from.map((value) => Math.floor(((value * (100 - step)) + (toward * step) + 50) / 100).toString(16).padStart(2, '0')).join('')}`;
+    }
+
+    return {ground, text: order[0]};
+}
+
+// The background as somebody chose it, '' for none: what the editor's picker
+// stands at.
+export function chosenBackground(entry: LookEntry | null | undefined): string {
+    return entry?.chosenBackground || entry?.background || '';
 }
 
 // The look to preview a picture just chosen with, before the server has
 // answered for it: the look as it stands when it already has a picture;
-// otherwise the same look with a picture, the text in white or #111114,
-// whichever reads on both composites of the scrim (the row's own side
-// first, as the server picks it), and only the name colours that read there
-// too, so a name the server would still move is drawn in the text colour
-// until it answers.
+// otherwise the same look with a picture, its ground and its text as the
+// server will give them, and only the name colours that read there too, so a
+// name the server would still move is drawn in the text colour until it
+// answers.
 export function withChosenPicture(entry: LookEntry | null | undefined): LookEntry {
     if (entry?.picture) {
         return entry;
     }
 
-    const ground = channels(entry?.background) ? (entry?.background as string) : '#000000';
-    const order = isDarkSurface(ground) ? ['#ffffff', '#111114'] : ['#111114', '#ffffff'];
-    const text = order.find((candidate) => readsOverPicture(candidate, ground)) || order[0];
-    const kept = (color: string | undefined) => (readsOverPicture(color, ground) ? color : undefined);
+    const chosen = chosenBackground(entry);
+    const {ground, text} = readableRow(channels(chosen) ? chosen : '#000000', true);
+    const kept = (color: string | undefined) => (readsOnRow(color, ground, true) ? color : undefined);
 
     return {
         ...(entry || {}),
         nameOnDark: kept(entry?.nameOnDark),
         nameOnLight: kept(entry?.nameOnLight),
+        background: channels(chosen) ? ground : undefined,
         text,
         picture: {v: '', type: 'jpeg'},
     };

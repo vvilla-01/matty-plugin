@@ -68,7 +68,7 @@ await check('the server’s words for a picture it will not take, and its figure
     assert.equal(logic.LOOK_PICTURE_GIF_MAX_BYTES, 1 << 20);
     assert.match(COLOR, /lookScrim = 0\.7\b/);
     assert.equal(logic.LOOK_SCRIM, 0.7);
-    assert.equal(logic.LOOK_BLUR_PX, 12, 'blur radius 12 px');
+    assert.equal(logic.LOOK_BLUR_PX, 1, 'a standard deviation of 1 px');
     assert.match(COLOR, /lookDarkBelow = 0\.18\b/);
 });
 
@@ -124,12 +124,14 @@ await check('a picture chosen with none saved is previewed under the background�
     const alice = FIXTURE.people.alicelook00000000000000000;
     const bob = FIXTURE.people.boblook0000000000000000000;
     const pale = {name: '#2f6fdb', nameOnDark: '#4e90ff', nameOnLight: '#2665d1', background: '#f0f0f0', text: '#111114'};
-    for (const [saved, ground] of [[alice, '#000000'], [bob, bob.background], [pale, pale.background], [null, '#000000']]) {
+    const teal = {background: '#01566c', text: '#ffffff'};
+    const grey = {background: '#7d7d7d', chosenBackground: '#7a7a7a', text: '#111114'};
+    for (const [saved, ground] of [[alice, '#000000'], [bob, bob.background], [pale, pale.background], [teal, '#014657'], [grey, '#b1b1b1'], [null, '#000000']]) {
         const entry = logic.withChosenPicture(saved);
         for (const themeDark of [true, false]) {
             const colors = logic.rowColors(entry, true, themeDark);
             const about = `${saved?.background || 'no background'}, ${themeDark ? 'dark' : 'light'} theme`;
-            assert.equal(colors.scrim, ground, `${about}: the scrim is the background, or black`);
+            assert.equal(colors.scrim, ground, `${about}: the scrim is the background as the server will draw it, or black`);
             assert.equal(colors.background, '', about);
             for (const [word, color] of [['name', colors.name], ['text', colors.text]]) {
                 for (const surface of composites(ground)) {
@@ -145,6 +147,22 @@ await check('a picture chosen with none saved is previewed under the background�
     const dave = FIXTURE.people.davelook000000000000000000;
     assert.equal(logic.withChosenPicture(dave), dave, 'a look with a picture is drawn as the server gave it');
     assert.match(SHEET, /const entry = picture \? withChosenPicture\(shown\) : shown;/);
+});
+
+await check('a background in the middle is previewed as the shade the server draws it, by the server’s own table, and is never refused', () => {
+    const table = [...read('server/looks_test.go').matchAll(/\{"(#[0-9a-f]{6})", "(#[0-9a-f]{6})", (lookTextLight|lookTextDark), (true|false)\},/g)];
+    assert.ok(table.length >= 11, 'TestABackgroundInTheMiddleIsMovedUntilTextReads');
+    for (const [, chosen, drawn, text, picture] of table) {
+        assert.deepEqual(logic.readableRow(chosen, picture === 'true'), {ground: drawn, text: text === 'lookTextLight' ? '#ffffff' : '#111114'}, `${chosen}, picture ${picture}`);
+    }
+    const moved = JSON.parse(read('contract/fixtures/look-moved.json'));
+    assert.deepEqual(logic.readableRow(moved.chosenBackground, true), {ground: moved.background, text: moved.text}, 'the contract’s own');
+    assert.equal(logic.rowColors(moved, true, false).scrim, moved.background, 'the scrim is drawn in the shade it was moved to');
+    assert.equal(logic.chosenBackground(moved), moved.chosenBackground, 'and the picker stands at the colour chosen');
+    assert.equal(logic.chosenBackground({background: '#1d2b4f'}), '#1d2b4f');
+    assert.equal(logic.chosenBackground(null), '');
+    assert.match(SHEET, /draft\.value : chosenBackground\(mine\)\}/);
+    assert.match(SHEET, /readableRow\(draft\.value, Boolean\(mine\?\.picture\)\)/, 'one being dragged too');
 });
 
 await check('a look of colours alone draws no row of its own, only the name, by the theme', () => {
@@ -367,7 +385,7 @@ await check('the picture’s hint says a GIF stays animated, not that it keeps p
     assert.doesNotMatch(logic.LOOK_PICTURE_HINT, /keeps playing/);
 });
 
-await check('the preview is a row on a dark and on a light theme, the picture blurred 12 px under the scrim at 0.7', () => {
+await check('the preview is a row on a dark and on a light theme, the picture softened by 1 px under the scrim at 0.7', () => {
     assert.match(SHEET, /const colors = rowColors\(entry, true, dark\);/);
     assert.match(SHEET, /filter: `blur\(\$\{LOOK_BLUR_PX\}px\)`/);
     assert.match(SHEET, /style=\{\{background: colors\.scrim \|\| '#000000', opacity: LOOK_SCRIM\}\}/);

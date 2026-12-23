@@ -101,8 +101,7 @@ func TestNameColoursReadOnDarkAndLight(t *testing.T) {
 				chosen := rgb{float64(r), float64(g), float64(b)}
 				hex := chosen.hex()
 
-				colors, err := deriveLook(lookChoice{Name: hex, Accent: hex}, false)
-				require.NoError(t, err, hex)
+				colors := deriveLook(lookChoice{Name: hex, Accent: hex}, false)
 				require.Equal(t, hex, colors.Name, "the choice as chosen")
 				require.Empty(t, colors.Text, "no row, no text colour")
 
@@ -137,8 +136,7 @@ func TestNameColoursReadOnDarkAndLight(t *testing.T) {
 // and no lighter than it needs to be.
 func TestANameIsMovedNoFurtherThanItNeeds(t *testing.T) {
 	chosen := mustColor(t, "#1e3a8a")
-	colors, err := deriveLook(lookChoice{Name: "#1e3a8a"}, false)
-	require.NoError(t, err)
+	colors := deriveLook(lookChoice{Name: "#1e3a8a"}, false)
 	require.Equal(t, "#1e3a8a", colors.NameOnLight, "reads on white already")
 
 	lighter := mustColor(t, colors.NameOnDark)
@@ -149,63 +147,81 @@ func TestANameIsMovedNoFurtherThanItNeeds(t *testing.T) {
 
 	// And a light yellow for a light theme is darker, only just past 5.4:1
 	// on white.
-	colors, err = deriveLook(lookChoice{Name: "#f2c14e"}, false)
-	require.NoError(t, err)
+	colors = deriveLook(lookChoice{Name: "#f2c14e"}, false)
 	ratio = contrast(mustColor(t, colors.NameOnLight), lookWhite)
 	require.GreaterOrEqual(t, ratio, 5.4)
 	require.Less(t, ratio, 5.4+0.3, "only just past the line: %s", colors.NameOnLight)
 }
 
-// Every background, with a picture over it and without: a look that is not
-// refused has a text colour that reads 4.5:1 on its row (the background, or
-// both scrim composites), the name colour a client draws there reads 4.5:1 on
-// it too, and a look is refused only when neither white nor #111114 can be
-// read there.
-func TestTextReadsOnEverySavedBackground(t *testing.T) {
+// Every background, with a picture over it and without: there is always a
+// text colour that reads 4.5:1 on its row (the background as drawn, or both
+// of its scrim's composites), and the name colour a client draws there reads
+// 4.5:1 on it too. A background that carries text is drawn exactly as chosen;
+// one that does not is moved, no further than it needs, on its own side of
+// dark and light, and the choice is given beside it.
+func TestTextReadsOnEveryBackground(t *testing.T) {
 	white, dark := mustColor(t, lookTextLight), mustColor(t, lookTextDark)
-	refusals := 0
+	moved := map[bool]int{}
 
 	for r := 0; r <= 255; r += 17 {
 		for g := 0; g <= 255; g += 17 {
 			for b := 0; b <= 255; b += 17 {
-				background := rgb{float64(r), float64(g), float64(b)}
-				hex := background.hex()
+				chosen := rgb{float64(r), float64(g), float64(b)}
+				hex := chosen.hex()
 
 				for _, picture := range []bool{false, true} {
-					rows := []rgb{background}
-					if picture {
-						rows = []rgb{scrimOver(background, 0), scrimOver(background, 255)}
+					rows := func(background rgb) []rgb {
+						if picture {
+							return []rgb{scrimOver(background, 0), scrimOver(background, 255)}
+						}
+
+						return []rgb{background}
 					}
 
-					colors, err := deriveLook(lookChoice{Name: "#3366cc", Background: hex}, picture)
-					if err != nil {
-						refusals++
-						require.False(t, readsOn(white, lookOnRow, rows), "%s (picture %v) was refused, yet white reads", hex, picture)
-						require.False(t, readsOn(dark, lookOnRow, rows), "%s (picture %v) was refused, yet #111114 reads", hex, picture)
+					colors := deriveLook(lookChoice{Name: "#3366cc", Background: hex}, picture)
+					background := mustColor(t, colors.Background)
+					isDark := background.luminance() < lookDarkBelow
 
-						continue
+					if readsOn(white, lookOnRow, rows(chosen)) || readsOn(dark, lookOnRow, rows(chosen)) {
+						require.Equal(t, hex, colors.Background, "%s (picture %v) carries text already", hex, picture)
+						require.Empty(t, colors.ChosenBackground, hex)
+					} else {
+						moved[picture]++
+						require.NotEqual(t, hex, colors.Background, "%s (picture %v) carries no text", hex, picture)
+						require.Equal(t, hex, colors.ChosenBackground)
+						require.Equal(t, chosen.luminance() < lookDarkBelow, isDark, "%s stays on its side as %s", hex, colors.Background)
+						require.Less(t, contrastOnWorst(mustColor(t, colors.Text), rows(background)), 4.8, "%s goes only just past the line: %s", hex, colors.Background)
 					}
 
-					require.True(t, readsOn(mustColor(t, colors.Text), lookOnRow, rows), "text %s on %s (picture %v)", colors.Text, hex, picture)
+					require.True(t, readsOn(mustColor(t, colors.Text), lookOnRow, rows(background)), "text %s on %s for %s (picture %v)", colors.Text, colors.Background, hex, picture)
 
 					drawn := colors.NameOnLight
-					if background.luminance() < lookDarkBelow {
+					if isDark {
 						drawn = colors.NameOnDark
 					}
-					require.True(t, readsOn(mustColor(t, drawn), lookOnRow, rows), "name %s on %s (picture %v)", drawn, hex, picture)
+					require.True(t, readsOn(mustColor(t, drawn), lookOnRow, rows(background)), "name %s on %s for %s (picture %v)", drawn, colors.Background, hex, picture)
 				}
 			}
 		}
 	}
 
-	require.Positive(t, refusals, "some backgrounds cannot be read on")
+	require.Positive(t, moved[true], "some backgrounds are moved under a picture")
+}
+
+// contrastOnWorst is a colour's contrast on the surface it reads worst on.
+func contrastOnWorst(c rgb, surfaces []rgb) float64 {
+	worst := math.Inf(1)
+	for _, surface := range surfaces {
+		worst = math.Min(worst, contrast(c, surface))
+	}
+
+	return worst
 }
 
 // Over a picture with no background the scrim is black: the text is white,
 // and a dark name is lightened until it reads on the scrim over white too.
 func TestAPictureWithoutABackgroundIsUnderABlackScrim(t *testing.T) {
-	colors, err := deriveLook(lookChoice{Name: "#3050a0"}, true)
-	require.NoError(t, err)
+	colors := deriveLook(lookChoice{Name: "#3050a0"}, true)
 	require.Equal(t, lookTextLight, colors.Text)
 	require.Empty(t, colors.Background)
 
@@ -213,25 +229,38 @@ func TestAPictureWithoutABackgroundIsUnderABlackScrim(t *testing.T) {
 	require.GreaterOrEqual(t, contrast(name, scrimOver(lookBlack, 255)), lookOnRow, colors.NameOnDark)
 	require.GreaterOrEqual(t, contrast(name, lookBlack), lookOnBlack)
 
-	alone, err := deriveLook(lookChoice{}, true)
-	require.NoError(t, err)
+	alone := deriveLook(lookChoice{}, true)
 	require.Equal(t, lookColors{Text: lookTextLight}, alone, "a picture alone: only the text colour")
 }
 
-func TestAMidGreyBackgroundIsRefused(t *testing.T) {
-	_, err := deriveLook(lookChoice{Background: "#808080"}, true)
-	require.ErrorIs(t, err, errLookBackgroundPicture)
-
-	// #6a6a6a's luminance is 0.144: white reads 5.4:1 on it, but not on the
-	// scrim of it over white.
-	_, err = deriveLook(lookChoice{Background: "#6a6a6a"}, false)
-	require.NoError(t, err)
-	_, err = deriveLook(lookChoice{Background: "#6a6a6a"}, true)
-	require.ErrorIs(t, err, errLookBackgroundPicture)
-
-	// Between the two: neither white nor #111114 reads.
-	_, err = deriveLook(lookChoice{Background: "#7a7a7a"}, false)
-	require.ErrorIs(t, err, errLookBackground)
+// A background in the middle between light and dark, written out: Matty and
+// the panel hold the same figures (VillaNetLookColorsTest.kt,
+// build/check-looks.mjs).
+func TestABackgroundInTheMiddleIsMovedUntilTextReads(t *testing.T) {
+	for _, row := range []struct {
+		chosen, drawn, text string
+		picture             bool
+	}{
+		{"#7a7a7a", "#7d7d7d", lookTextDark, false},
+		{"#767676", "#767676", lookTextLight, false},
+		{"#6a6a6a", "#6a6a6a", lookTextLight, false},
+		{"#6a6a6a", "#3c3c3c", lookTextLight, true},
+		{"#7a7a7a", "#b1b1b1", lookTextDark, true},
+		{"#808080", "#b2b2b2", lookTextDark, true},
+		{"#01566c", "#014657", lookTextLight, true},
+		{"#1b4a92", "#163d79", lookTextLight, true},
+		{"#e0802f", "#e8a267", lookTextDark, true},
+		{"#4e90ff", "#85b2ff", lookTextDark, true},
+		{"#3b3b3b", "#3b3b3b", lookTextLight, true},
+		{"#ffa098", "#ffa098", lookTextDark, true},
+	} {
+		colors := deriveLook(lookChoice{Background: row.chosen}, row.picture)
+		want := lookColors{Background: row.drawn, Text: row.text}
+		if row.drawn != row.chosen {
+			want.ChosenBackground = row.chosen
+		}
+		require.Equal(t, want, colors, "%s (picture %v)", row.chosen, row.picture)
+	}
 }
 
 // ---- The routes ----
@@ -451,27 +480,37 @@ func TestChoosingALookIsMetered(t *testing.T) {
 	require.Equal(t, http.StatusOK, putLook(s, bannerLinked, `{"name":"#3366cc"}`).Code)
 }
 
-func TestAnUnreadableBackgroundIsRefusedInTheServersWords(t *testing.T) {
+// Whatever colours somebody has, they are taken, and so is a picture behind
+// them: a background in the middle is drawn as the nearest shade that carries
+// text, over the picture and without it, and stays as it was chosen for when
+// the picture goes.
+func TestNoColourAndNoPictureIsEverRefusedForReading(t *testing.T) {
 	s, _ := looksScene(t, true)
 
-	refused := putLook(s, bannerMember, `{"background":"#7a7a7a"}`)
-	requireRefused(t, refused, http.StatusBadRequest, codeBadLook, "mid grey")
-	require.Equal(t, lookBackgroundText, refusalOf(t, refused).Error)
-	require.Empty(t, lookList(t, s).People, "nothing was saved")
+	saved := putLook(s, bannerMember, `{"background":"#6a6a6a"}`)
+	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+	plain := lookList(t, s).People[bannerMember]
+	require.Equal(t, lookColors{Background: "#6a6a6a", Text: lookTextLight}, plain.lookColors, "read as it is with no picture")
 
-	// With a picture, the check is against the scrim's two composites, and
-	// the picture's upload is held to it as well.
-	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#6a6a6a"}`).Code)
 	picture := uploadLookPicture(s, bannerMember, bannerTypeJPEG, lookJPEG(t, 600, 100), "")
-	requireRefused(t, picture, http.StatusBadRequest, codeBadLook, "a picture under #6a6a6a")
-	require.Equal(t, lookBackgroundPicText, refusalOf(t, picture).Error)
+	require.Equal(t, http.StatusCreated, picture.Code, picture.Body.String())
+	under := lookList(t, s).People[bannerMember]
+	require.NotNil(t, under.Picture)
+	require.Equal(t, deriveLook(lookChoice{Background: "#6a6a6a"}, true), under.lookColors)
+	require.Equal(t, "#6a6a6a", under.ChosenBackground)
+	require.NotEqual(t, "#6a6a6a", under.Background)
 
-	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":null}`).Code)
-	require.Equal(t, http.StatusCreated, uploadLookPicture(s, bannerMember, bannerTypeJPEG, lookJPEG(t, 600, 100), "").Code)
+	// Another one chosen while the picture is there, and the picture gone.
+	saved = putLook(s, bannerMember, `{"background":"#7a7a7a"}`)
+	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+	var entry lookEntry
+	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &entry))
+	require.Equal(t, lookList(t, s).People[bannerMember], entry, "the answer is the look as drawn")
+	require.Equal(t, "#7a7a7a", entry.ChosenBackground)
 
-	again := putLook(s, bannerMember, `{"background":"#6a6a6a"}`)
-	requireRefused(t, again, http.StatusBadRequest, codeBadLook, "a background under the picture")
-	require.Equal(t, lookBackgroundPicText, refusalOf(t, again).Error)
+	require.Equal(t, http.StatusOK, s.serve(http.MethodDelete, "/api/v1/me/look/picture", bannerMember, "", jsonHeaders).Code)
+	alone := lookList(t, s).People[bannerMember]
+	require.Equal(t, deriveLook(lookChoice{Background: "#7a7a7a"}, false), alone.lookColors, "worked out again without the picture")
 }
 
 // Clearing a background under a picture puts the name on the black scrim, and
@@ -693,8 +732,8 @@ const (
 
 // From 4.8.0: GET /looks with a look of each kind (Alice's colours alone,
 // Bob's name on a background, Dave's GIF behind his name with the part of it
-// that shows), what PUT /me/look answers, and the refusal of a background
-// nothing can be read on (looks.go).
+// that shows), what PUT /me/look answers, and from 4.11.1 what it answers for
+// a background that had to be moved (looks.go).
 func TestContractLooks(t *testing.T) {
 	s, dir := looksScene(t, true)
 
@@ -729,7 +768,7 @@ func TestContractLooks(t *testing.T) {
 	require.Equal(t, list.Version, s.p.looksWord().Version, "the snapshot carries the list's own word")
 	contractFixture(t, "looks.json", response.Body.Bytes())
 
-	refused := putLook(s, contractLookBob, `{"background":"#7a7a7a"}`)
-	require.Equal(t, http.StatusBadRequest, refused.Code)
-	contractFixture(t, "refusal-bad-look.json", refused.Body.Bytes())
+	moved := putLook(s, contractLookDave, `{"background":"#1b4a92"}`)
+	require.Equal(t, http.StatusOK, moved.Code, moved.Body.String())
+	contractFixture(t, "look-moved.json", moved.Body.Bytes())
 }

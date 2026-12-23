@@ -130,7 +130,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `DELETE /me/banner` | anybody signed in, never metered | `{ok: true}`, also when there was none. |
 | `DELETE /admin/banner?user=` | a system admin, whatever the lock | `{ok: true}`, also when there was none. |
 | `GET /looks` | anybody signed in, from 4.8.0 | Everybody's profile look (see "Profile looks", `fixtures/looks.json`). `ETag` and `304` as above. `409 conflict` "Profile looks are off on this server." while they are off. |
-| `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`); `400 bad_look` with the server's sentence (`fixtures/refusal-bad-look.json`). |
+| `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`; `fixtures/look-moved.json` with a background that had to be moved). |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while looks are off. |
 | `POST /me/look/picture` | anybody signed in who is a regular member, 6 in 10 minutes, from 4.8.0 | The picture behind the reader's name as the body, `image/jpeg` or `image/gif`, a GIF with `?crop=`. `201 {v, type, crop?}`, `type` as `image/jpeg` or `image/gif`. |
 | `PUT /me/look/picture/crop` | the same, 30 in 10 minutes, from 4.8.0 | As `PUT /me/banner/crop`, for the picture behind the reader's name. |
@@ -505,7 +505,7 @@ The codes a client of the routes above meets:
 | `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
 | `bad_crop` | `POST /me/banner`, `PUT /me/banner/crop` | The crop is not one: not four plain decimals, outside the picture, too thin, far from three wide by one high on the picture, or (for the `PUT`) a body that is not exactly `{"crop": …}` with at most a `"v"` beside it. The rules are under "Profile banners". Asking again with the same crop never works. |
 | `not_found` | `GET /banner`, `PUT /me/banner/crop` | Nobody's banner at that `user` and `v`: none, or not that one any more. For the `PUT`: the reader has no banner whose crop could change. |
-| `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 | No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
+| `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 to 4.11.0 | Never from 4.11.1, which moves such a background instead. No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
 | `bad_image`, `too_large`, `bad_crop`, `forbidden`, `conflict`, `not_found` | the picture behind a name's routes, from 4.8.0 | As for a banner, by the picture behind a name's own limits (see "Profile looks"); `conflict` also while pictures behind names are off. |
 | `conflict` | `PUT /me/banner/crop` | The body names, by its `v`, a picture that is not the reader's banner any more: another device set a new one while this part was being chosen. Nothing changed. Asking again with the same `v` never works; read `GET /banners` again and choose a part of the new picture. |
 | `clip_gone` | the clip routes | The clip has expired or been deleted (`410`). |
@@ -983,7 +983,8 @@ Dave a GIF behind his name, with the part of it that shows:
       "name": "#2f6fdb",                       // as chosen; every field of an entry is optional
       "nameOnDark": "#4e90ff",                 // the name on a dark surface
       "nameOnLight": "#2665d1",                // the name on a light surface
-      "background": "#1d2b4f",                 // behind the name in the member list
+      "background": "#1d2b4f",                 // behind the name in the member list, as it is drawn
+      "chosenBackground": "#1b4a92",           // from 4.11.1, only when background is a shade moved from it
       "accent": "#e0802f",                     // the profile's accent, as chosen
       "accentOnDark": "#e0802f",
       "accentOnLight": "#a45500",
@@ -995,7 +996,7 @@ Dave a GIF behind his name, with the part of it that shows:
 ```
 
 - Every colour is `#rrggbb` in lower case. The server works every one out; a client draws what it
-  is given and never works a colour out itself.
+  is given and never works a colour out itself, but to show a choice before it is saved.
 - **Which name colour.** A client draws `nameOnDark` on a surface whose relative luminance (WCAG
   2.1) is under 0.18, and `nameOnLight` otherwise. On a row with a `background`, the surface is the
   background; on a row with a `picture`, it is the scrim's colour, the `background` or black
@@ -1005,39 +1006,49 @@ Dave a GIF behind his name, with the part of it that shows:
   accent is drawn on. The name colour is shown only to a reader who has colorful names on; the
   background and the picture show to every reader.
 - **`text`** is in every entry with a `background` or a `picture`: `#ffffff` or `#111114`, reading
-  at least 4.5:1 on the row. On such a row every text and chip but a coloured name (the second
-  line, a bot tag, a level chip, and the name of a reader who has colorful names off) is drawn in
-  `text`, and dimming for somebody offline applies to the avatar alone.
+  at least 4.5:1 on the row. A background where neither does, in the middle between light and dark,
+  is moved from 4.11.1 on (before, it was refused): `background` is then the nearest shade of it
+  where one does, and `chosenBackground` the colour as it was chosen, for an editor to start from.
+  One whose relative luminance is under 0.18 goes toward black and any other toward white, every
+  channel by the same whole number of hundredths of the way, `floor((c × (100 - n) + t × n + 50) /
+  100)` with `t` 0 or 255 and `n` the least that reads. A background is worked out for the row as it
+  is, so the same choice may be moved with a picture behind the name and not without one. A client
+  that does not know `chosenBackground` draws the row as readably. On such a row every text and chip
+  but a coloured name (the second line, a bot tag, a level chip, and the name of a reader who has
+  colorful names off) is drawn in `text`, and dimming for somebody offline applies to the avatar
+  alone.
 - **The picture** is drawn to fill the row, its `crop` (as a banner's, see "Profile banners")
-  filling it, or its middle without one; blurred with a radius of 12 (dp in Matty, CSS pixels in
-  the panel); and under a scrim of the `background` (black without one) at an opacity of 0.7. The
-  scrim over any pixel lies, per channel in sRGB, between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 ×
-  255`, B the scrim's colour, and the server holds `text` and the name drawn on the row to 4.5:1
-  on both, so the words read whatever the picture is. `type` is `jpeg` or `gif`; a GIF plays only
-  while the row shows and the app is in front.
+  filling it, or its middle without one; softened by a Gaussian blur of a standard deviation of 1
+  (dp in Matty, CSS pixels in the panel), so that what it shows can still be made out (up to 4.11.0
+  this said a radius of 12, which left only its colours); and under a scrim of the `background`
+  (black without one) at an opacity of 0.7. The scrim over any pixel lies, per channel in sRGB,
+  between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 × 255`, B the scrim's colour, and the server holds
+  `text` and the name drawn on the row to 4.5:1 on both, so the words read whatever the picture is.
+  `type` is `jpeg` or `gif`; a GIF plays only while the row shows and the app is in front.
 - **`GET /look/picture?user=<id>&v=<v>`** is the picture, exactly as it was sent, with the headers
   of `GET /banner`.
 - **`PUT /me/look`** `{"name"?: "#rrggbb" | null, "background"?: "#rrggbb" | null, "accent"?:
   "#rrggbb" | null}`: each colour named is set, or cleared by `null`; the others are kept; `{}`
-  changes nothing. The body is exactly that object, each key once, at most 1 KiB, a colour in
-  either case; anything else is `400 bad_request` "Colours are written as #rrggbb.". A name or an
-  accent that does not read is not refused: it is lightened or darkened as above, and the answer
-  says how (`fixtures/look-saved.json`, the look as one `people` entry, `{}` for none). A
-  background no text can be read on is refused `400 bad_look` with one of the server's sentences
-  (`fixtures/refusal-bad-look.json`), checked against the picture the reader has now. `403
-  forbidden` for a guest account or a bot, `429 rate_limited` with `retryAfterMs` (30 in 10
-  minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
-- **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`**
-  are `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
+  changes nothing. The body is exactly that object, each key once, at most 1 KiB, a colour in either
+  case; anything else is `400 bad_request` "Colours are written as #rrggbb.". A colour that does not
+  read is not refused: it is lightened or darkened as above, and the answer says how
+  (`fixtures/look-saved.json`, the look as one `people` entry, `{}` for none;
+  `fixtures/look-moved.json`, one with its background moved). Up to 4.11.0, a background no text
+  could be read on, with the picture the reader had then, was refused `400 bad_look` with a sentence
+  to show. `403 forbidden` for a guest account or a bot, `429 rate_limited` with `retryAfterMs` (30
+  in 10 minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
+- **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`** are
+  `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
   reader's name, with these limits: a JPEG cut to the row, from 5 to 7.5 times as wide as it is
   high, 80 to 600 pixels wide and 16 to 100 high, at most 256 KiB; or a GIF, each side of its
   logical screen from 16 to 640, at most 150 frames covering at most 61,440,000 pixels, at most 1
   MiB, with `?crop=` from 5 to 7.5 times as wide as it is high on the picture (a GIF with no such
-  part at all is too tall, in the sentence of its `bad_crop`). No PNG. A picture
-  is refused `400 bad_look` when the reader's colours could not be read over it, before anything
-  is spent. Its sentences are its own ("A picture behind your name must be …"). `409 conflict`
-  "Pictures behind names are off on this server." while `LookPictures` (or looks) is off, except
-  for the `DELETE`.
+  part at all is too tall, in the sentence of its `bad_crop`). No PNG. Up to 4.11.0 a picture was
+  refused `400 bad_look`, before anything was spent, when the background saved carried no text over
+  a picture, whatever the picture; a client that has to work with such a server saves a background
+  that does, then sends the picture again. Its sentences are its own ("A picture behind your name
+  must be …"). `409 conflict` "Pictures behind names are off on this server." while `LookPictures`
+  (or looks) is off, except for the `DELETE`.
 - **`DELETE /admin/look?user=<id>`**: a system admin takes somebody's colours and picture away,
   whatever the settings say. `{ok: true}`.
 - **When to read it.** When the member list or a profile is shown and `snapshot.looks.version` is

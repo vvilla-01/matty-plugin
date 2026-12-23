@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -16,7 +15,8 @@ import (
 // luminances. A colour is moved toward readable by changing its lightness in
 // OKLCH alone, keeping its hue and as much of its chroma as sRGB can show at
 // the new lightness, so a name stays the colour it was chosen as, lighter or
-// darker. A colour that already reads is kept exactly as chosen.
+// darker. A colour that already reads is kept exactly as chosen, and none is
+// ever refused.
 //
 // The surfaces it is read on:
 //
@@ -35,7 +35,9 @@ import (
 //
 // Text on such a row (the second line, the chips, a name drawn without its
 // colour) is white or #111114, whichever reads at least 4.5:1 on every
-// surface of the row, the surface's own side first.
+// surface of the row, the surface's own side first. A background in the
+// middle, where neither does, is moved toward black or white until one does
+// (readableBackground).
 
 const (
 	// Contrast a name or an accent keeps on black, and on white.
@@ -233,16 +235,14 @@ func (t lookTarget) met(c rgb) bool {
 	return readsOn(c, t.ratio, t.surfaces) && readsOn(c, lookOnRow, t.rows)
 }
 
-// errNoReadableColor is a colour that no lightness of makes readable.
-var errNoReadableColor = errors.New("no lightness of the colour reads")
-
 // readableLightness is the chosen colour, or the nearest lightness of it
 // that meets the target, as "#rrggbb": lighter when up, darker otherwise.
 // What a whole step finds is narrowed to the nearest by halving, and the
 // colour given is one that was checked, after its rounding to whole channels.
-func readableLightness(chosen rgb, chosenHex string, up bool, target lookTarget) (string, error) {
+// The last step is white or black, which reads wherever this is asked.
+func readableLightness(chosen rgb, chosenHex string, up bool, target lookTarget) string {
 	if target.met(chosen) {
-		return chosenHex, nil
+		return chosenHex
 	}
 
 	start := chosen.toOKLCH()
@@ -281,10 +281,12 @@ func readableLightness(chosen rgb, chosenHex string, up bool, target lookTarget)
 
 		c, _ := at(found)
 
-		return c.hex(), nil
+		return c.hex()
 	}
 
-	return "", errNoReadableColor
+	c, _ := at(end)
+
+	return c.hex()
 }
 
 // lookChoice is what somebody chose, every colour "#rrggbb" in lower case or
@@ -302,98 +304,96 @@ func (c lookChoice) empty() bool {
 
 // lookColors are the colours a client draws, worked out from a choice.
 type lookColors struct {
-	Name          string `json:"name,omitempty"`
-	NameOnDark    string `json:"nameOnDark,omitempty"`
-	NameOnLight   string `json:"nameOnLight,omitempty"`
-	Background    string `json:"background,omitempty"`
+	Name        string `json:"name,omitempty"`
+	NameOnDark  string `json:"nameOnDark,omitempty"`
+	NameOnLight string `json:"nameOnLight,omitempty"`
+
+	// The background to draw, and the one chosen when that had to be moved.
+	Background       string `json:"background,omitempty"`
+	ChosenBackground string `json:"chosenBackground,omitempty"`
+
 	Accent        string `json:"accent,omitempty"`
 	AccentOnDark  string `json:"accentOnDark,omitempty"`
 	AccentOnLight string `json:"accentOnLight,omitempty"`
 	Text          string `json:"text,omitempty"`
 }
 
-// Why a choice cannot be drawn readably, each a sentence for the person.
-var (
-	errLookBackground        = errors.New("no text reads on that background")
-	errLookBackgroundPicture = errors.New("no text reads on that background under a picture")
-	errLookName              = errors.New("no lightness of that name colour reads on that background")
-)
-
-// rowSurfaces is what a row's text is read on, and whether the row is dark;
-// none for a row with no background and no picture, which is the reader's
-// own surface.
-func rowSurfaces(background rgb, hasBackground, picture bool) ([]rgb, bool) {
-	switch {
-	case picture:
-		return []rgb{scrimOver(background, 0), scrimOver(background, 255)}, background.luminance() < lookDarkBelow
-	case hasBackground:
-		return []rgb{background}, background.luminance() < lookDarkBelow
-	default:
-		return nil, false
+// rowSurfaces is what a row's text is read on: the background, or with a
+// picture its scrim over black and over white.
+func rowSurfaces(background rgb, picture bool) []rgb {
+	if picture {
+		return []rgb{scrimOver(background, 0), scrimOver(background, 255)}
 	}
+
+	return []rgb{background}
+}
+
+// readableBackground is the background to draw a row with, and the text on
+// it: the one chosen when white or #111114 reads there, or the nearest shade
+// of it where one does, a dark one moved toward black and a light one toward
+// white. Every channel goes by whole hundredths of the way and is rounded to
+// the nearest whole number, so that a client can show the same shade before
+// it is saved. Black and white always read, so there is always one.
+func readableBackground(chosen rgb, picture bool) (rgb, string) {
+	toward, own, other := lookWhite, lookTextDark, lookTextLight
+	if chosen.luminance() < lookDarkBelow {
+		toward, own, other = lookBlack, lookTextLight, lookTextDark
+	}
+	reads := func(text string, background rgb) bool {
+		c, _, _ := parseLookColor(text)
+
+		return readsOn(c, lookOnRow, rowSurfaces(background, picture))
+	}
+
+	for _, text := range []string{own, other} {
+		if reads(text, chosen) {
+			return chosen, text
+		}
+	}
+
+	background := chosen
+	for step := 1; step <= 100 && !reads(own, background); step++ {
+		for i := range background {
+			background[i] = math.Floor((chosen[i]*float64(100-step) + toward[i]*float64(step) + 50) / 100)
+		}
+	}
+
+	return background, own
 }
 
 // deriveLook is the colours to draw for a choice, on a row with a picture
-// behind it or without, or why there are none.
-func deriveLook(choice lookChoice, picture bool) (lookColors, error) {
+// behind it or without.
+func deriveLook(choice lookChoice, picture bool) lookColors {
 	colors := lookColors{Name: choice.Name, Background: choice.Background, Accent: choice.Accent}
-
-	background, _, hasBackground := parseLookColor(choice.Background)
-	if !hasBackground {
-		background = lookBlack
-	}
-	rows, dark := rowSurfaces(background, hasBackground, picture)
-
-	if len(rows) > 0 {
-		order := []string{lookTextDark, lookTextLight}
-		if dark {
-			order = []string{lookTextLight, lookTextDark}
-		}
-		for _, candidate := range order {
-			c, _, _ := parseLookColor(candidate)
-			if readsOn(c, lookOnRow, rows) {
-				colors.Text = candidate
-				break
-			}
-		}
-		if colors.Text == "" {
-			if picture {
-				return lookColors{}, errLookBackgroundPicture
-			}
-
-			return lookColors{}, errLookBackground
-		}
-	}
 
 	// The variant drawn on the row is held to the row as well.
 	onDark := lookTarget{surfaces: []rgb{lookBlack}, ratio: lookOnBlack}
 	onLight := lookTarget{surfaces: []rgb{lookWhite}, ratio: lookOnWhite}
 	nameOnDark, nameOnLight := onDark, onLight
-	if dark {
-		nameOnDark.rows = rows
-	} else {
-		nameOnLight.rows = rows
+
+	background, _, hasBackground := parseLookColor(choice.Background)
+	if hasBackground || picture {
+		background, colors.Text = readableBackground(background, picture)
+		if drawn := background.hex(); hasBackground && drawn != choice.Background {
+			colors.Background, colors.ChosenBackground = drawn, choice.Background
+		}
+
+		rows := rowSurfaces(background, picture)
+		if background.luminance() < lookDarkBelow {
+			nameOnDark.rows = rows
+		} else {
+			nameOnLight.rows = rows
+		}
 	}
 
 	if name, hex, ok := parseLookColor(choice.Name); ok {
-		var err error
-		if colors.NameOnDark, err = readableLightness(name, hex, true, nameOnDark); err != nil {
-			return lookColors{}, errLookName
-		}
-		if colors.NameOnLight, err = readableLightness(name, hex, false, nameOnLight); err != nil {
-			return lookColors{}, errLookName
-		}
+		colors.NameOnDark = readableLightness(name, hex, true, nameOnDark)
+		colors.NameOnLight = readableLightness(name, hex, false, nameOnLight)
 	}
-
 	if accent, hex, ok := parseLookColor(choice.Accent); ok {
-		var err error
-		if colors.AccentOnDark, err = readableLightness(accent, hex, true, onDark); err != nil {
-			return lookColors{}, errLookName
-		}
-		if colors.AccentOnLight, err = readableLightness(accent, hex, false, onLight); err != nil {
-			return lookColors{}, errLookName
-		}
+		colors.AccentOnDark = readableLightness(accent, hex, true, onDark)
+		colors.AccentOnLight = readableLightness(accent, hex, false, onLight)
 	}
 
-	return colors, nil
+	return colors
 }
