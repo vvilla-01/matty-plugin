@@ -1009,16 +1009,18 @@ Dave a GIF behind his name, with the part of it that shows:
   at least 4.5:1 on the row. A background where neither does, in the middle between light and dark,
   is moved from 4.11.1 on (before, it was refused): `background` is then the nearest shade of it
   where one does, and `chosenBackground` the colour as it was chosen, for an editor to start from.
-  One whose relative luminance is under 0.18 goes toward black and any other toward white, every
-  channel by the same whole number of hundredths of the way, `floor((c × (100 - n) + t × n + 50) /
-  100)` with `t` 0 or 255 and `n` the least that reads. A background is worked out for the row as it
-  is, so the same choice may be moved with a picture behind the name and not without one. A client
-  that does not know `chosenBackground` draws the row as readably, and may send `background` back as
-  it was given with the other colours: that shade is not taken for a new choice, and the colour
-  chosen stays. On such a row every text and chip
-  but a coloured name (the second line, a bot tag, a level chip, and the name of a reader who has
-  colorful names off) is drawn in `text`, and dimming for somebody offline applies to the avatar
-  alone.
+  It goes toward black until `#ffffff` reads on a dark surface, or toward white until `#111114`
+  reads on one that is not dark, every channel by the same whole number of hundredths of the way:
+  `floor((c × (100 - n) + t × n + 50) / 100)` with `t` 0 or 255, and `n` the least that does in
+  either direction (as many both ways: toward black when the colour chosen is dark). With a picture
+  that can be a good part of the way: `#ff0000` is drawn as `#b30000`, `#808080` as `#b2b2b2`. A
+  background is worked out for the row as it is, so the same choice may be moved with a picture
+  behind the name and not without one. A client that does not know `chosenBackground` draws the row
+  as readably, and may send `background` back as it was given with the other colours: the shade
+  drawn, with a picture or without, is not taken for a new choice, and the colour chosen stays. On
+  such a row every text and chip but a coloured name (the second line, a bot tag, a level chip, and
+  the name of a reader who has colorful names off) is drawn in `text`, and dimming for somebody
+  offline applies to the avatar alone.
 - **The picture** is drawn to fill the row, its `crop` (as a banner's, see "Profile banners")
   filling it, or its middle without one; softened by a Gaussian blur of a standard deviation of 1
   (dp in Matty, CSS pixels in the panel), so that what it shows can still be made out (up to 4.11.0

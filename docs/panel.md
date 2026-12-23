@@ -150,14 +150,13 @@ refused.
 or a PNG is cut here in a frame six times as wide as it is high and sent as a JPEG of at most 600
 by 100 pixels; a GIF is sent whole with the part you chose, and **Adjust** chooses that part
 again. As for a banner, a GIF's zoom stops where the server would no longer take the part, and a
-GIF too tall to have any part the server takes is not sent. While
-you choose, the row is drawn beside the frame as it will look: the part very slightly softened,
-under your background colour (black without one) at 70%, with a name colour the server would
-still lighten or darken drawn in the row's text colour until it answers. Any picture goes with any
-background: one that words could not be read on over a picture is drawn a shade darker or lighter
-while the picture is there. **Remove** takes two
-presses. This part shows only while an admin has **Let people put a picture behind their
-name** on as well.
+GIF too tall to have any part the server takes is not sent. While you choose, the row is drawn
+beside the frame as it will look: the part very slightly softened, under your background colour
+(black without one) at 70%, with a name colour the server would still lighten or darken drawn in
+the row's text colour until it answers. Any picture goes with any background: one that words could
+not be read on over a picture is drawn darker or lighter, whichever is nearer, while the picture
+is there. **Remove** takes two presses. This part shows only while an admin has **Let people put a
+picture behind their name** on as well.
 
 On the panel's own names, a live card, the boards and the biggest fan line in a profile, a name
 is drawn in its owner's colour for your theme, if you have **Colorize usernames** on in

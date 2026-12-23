@@ -151,7 +151,7 @@ await check('a picture chosen with none saved is previewed under the backgroundâ
 
 await check('a background in the middle is previewed as the shade the server draws it, by the serverâ€™s own table, and is never refused', () => {
     const table = [...read('server/looks_test.go').matchAll(/\{"(#[0-9a-f]{6})", "(#[0-9a-f]{6})", (lookTextLight|lookTextDark), (true|false)\},/g)];
-    assert.ok(table.length >= 11, 'TestABackgroundInTheMiddleIsMovedUntilTextReads');
+    assert.ok(table.length >= 16, 'TestABackgroundInTheMiddleIsMovedUntilTextReads');
     for (const [, chosen, drawn, text, picture] of table) {
         assert.deepEqual(logic.readableRow(chosen, picture === 'true'), {ground: drawn, text: text === 'lookTextLight' ? '#ffffff' : '#111114'}, `${chosen}, picture ${picture}`);
     }
@@ -162,7 +162,8 @@ await check('a background in the middle is previewed as the shade the server dra
     assert.equal(logic.chosenBackground({background: '#1d2b4f'}), '#1d2b4f');
     assert.equal(logic.chosenBackground(null), '');
     assert.match(SHEET, /draft\.value : chosenBackground\(mine\)\}/);
-    assert.match(SHEET, /readableRow\(draft\.value, Boolean\(mine\?\.picture\)\)/, 'one being dragged too');
+    assert.match(SHEET, /const under = Boolean\(mine\?\.picture\);\n    const dragged = draft\?\.field === 'background' \? readableRow\(draft\.value, under\) : null;/, 'one being dragged too');
+    assert.match(SHEET, /readsOnRow\(color, dragged\.ground, under\)/, 'and the name keeps its colour only where it reads on it');
 });
 
 await check('a look of colours alone draws no row of its own, only the name, by the theme', () => {

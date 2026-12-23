@@ -16,7 +16,7 @@ export const LOOK_REMOVE = 'Clear all';
 export const LOOK_REMOVE_ARMED = 'Click again to clear your colours';
 export const LOOK_SAVED = 'Your colours are saved.';
 export const LOOK_REMOVED = 'Your colours are cleared.';
-export const LOOK_HINT = 'Your name in this colour, and the background behind it in Matty\u2019s member list. The server lightens or darkens a colour until it reads on dark and light themes.';
+export const LOOK_HINT = 'Your name in this colour, and the background behind it in Matty\u2019s member list. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until words can be read on it.';
 
 export const LOOK_PICTURE_HEADING = 'Picture behind your name';
 export const LOOK_PICTURE_CHOOSE = 'Choose a picture';
@@ -206,24 +206,30 @@ export function readsOnRow(color: string | undefined, ground: string, picture: b
 // it, as the server works them out (server/looks_color.go,
 // readableBackground): the background itself when white or #111114 reads
 // there, the row's own side first, or the nearest shade where one does, by
-// whole hundredths of the way to black for a dark one and to white for a
-// light one.
+// whole hundredths of the way to black for a dark ground with white on it or
+// to white for a light one with #111114, whichever is fewer.
 export function readableRow(chosen: string, picture: boolean): {ground: string; text: string} {
     const from = channels(chosen) || [0, 0, 0];
-    const dark = isDarkSurface(chosen);
-    const order = dark ? ['#ffffff', '#111114'] : ['#111114', '#ffffff'];
-    const as = order.find((text) => readsOnRow(text, chosen, picture));
+    const sides = [{dark: true, text: '#ffffff', toward: 0}, {dark: false, text: '#111114', toward: 255}];
+    if (!isDarkSurface(chosen)) {
+        sides.reverse();
+    }
+
+    const as = sides.find((side) => readsOnRow(side.text, chosen, picture));
     if (as) {
-        return {ground: chosen, text: as};
+        return {ground: chosen, text: as.text};
     }
 
-    const toward = dark ? 0 : 255;
-    let ground = chosen;
-    for (let step = 1; step <= 100 && !readsOnRow(order[0], ground, picture); step++) {
-        ground = `#${from.map((value) => Math.floor(((value * (100 - step)) + (toward * step) + 50) / 100).toString(16).padStart(2, '0')).join('')}`;
+    for (let step = 1; step < 100; step++) {
+        for (const {dark, text, toward} of sides) {
+            const ground = `#${from.map((value) => Math.floor(((value * (100 - step)) + (toward * step) + 50) / 100).toString(16).padStart(2, '0')).join('')}`;
+            if (isDarkSurface(ground) === dark && readsOnRow(text, ground, picture)) {
+                return {ground, text};
+            }
+        }
     }
 
-    return {ground, text: order[0]};
+    return {ground: sides[0].dark ? '#000000' : '#ffffff', text: sides[0].text};
 }
 
 // The background as somebody chose it, '' for none: what the editor's picker

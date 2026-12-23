@@ -12587,7 +12587,6 @@ textarea.vntv-announce-input {
 .vntv-look-line {
     font-size: 12px;
     line-height: 16px;
-    opacity: 0.85;
 }
 
 .vntv-look-fields {

@@ -157,8 +157,8 @@ func TestANameIsMovedNoFurtherThanItNeeds(t *testing.T) {
 // text colour that reads 4.5:1 on its row (the background as drawn, or both
 // of its scrim's composites), and the name colour a client draws there reads
 // 4.5:1 on it too. A background that carries text is drawn exactly as chosen;
-// one that does not is moved, no further than it needs, on its own side of
-// dark and light, and the choice is given beside it.
+// one that does not is moved, no further than it needs, toward the nearer of
+// black and white, and the choice is given beside it.
 func TestTextReadsOnEveryBackground(t *testing.T) {
 	white, dark := mustColor(t, lookTextLight), mustColor(t, lookTextDark)
 	moved := map[bool]int{}
@@ -189,7 +189,11 @@ func TestTextReadsOnEveryBackground(t *testing.T) {
 						moved[picture]++
 						require.NotEqual(t, hex, colors.Background, "%s (picture %v) carries no text", hex, picture)
 						require.Equal(t, hex, colors.ChosenBackground)
-						require.Equal(t, chosen.luminance() < lookDarkBelow, isDark, "%s stays on its side as %s", hex, colors.Background)
+						require.Equal(t, isDark, colors.Text == lookTextLight, "%s is drawn as %s with %s", hex, colors.Background, colors.Text)
+						there, steps := nearestShade(chosen, picture, isDark)
+						_, otherSteps := nearestShade(chosen, picture, !isDark)
+						require.Equal(t, there.hex(), colors.Background, "the first that reads on the way from %s", hex)
+						require.LessOrEqual(t, steps, otherSteps, "%s has a nearer shade than %s", hex, colors.Background)
 						require.Less(t, contrastOnWorst(mustColor(t, colors.Text), rows(background)), 4.8, "%s goes only just past the line: %s", hex, colors.Background)
 					}
 
@@ -206,6 +210,27 @@ func TestTextReadsOnEveryBackground(t *testing.T) {
 	}
 
 	require.Positive(t, moved[true], "some backgrounds are moved under a picture")
+}
+
+// nearestShade is the first shade of a background on the way to black (dark)
+// or to white that carries that side's text, and how many hundredths of the
+// way it lies.
+func nearestShade(chosen rgb, picture, dark bool) (rgb, int) {
+	toward, text := 255.0, lookTextDark
+	if dark {
+		toward, text = 0, lookTextLight
+	}
+	words, _, _ := parseLookColor(text)
+	for step := range 101 {
+		var shade rgb
+		for i := range shade {
+			shade[i] = math.Floor((chosen[i]*float64(100-step) + toward*float64(step) + 50) / 100)
+		}
+		if shade.luminance() < lookDarkBelow == dark && readsOn(words, lookOnRow, rowSurfaces(shade, picture)) {
+			return shade, step
+		}
+	}
+	panic("black and white always read")
 }
 
 // contrastOnWorst is a colour's contrast on the surface it reads worst on.
@@ -251,6 +276,11 @@ func TestABackgroundInTheMiddleIsMovedUntilTextReads(t *testing.T) {
 		{"#1b4a92", "#163d79", lookTextLight, true},
 		{"#e0802f", "#e8a267", lookTextDark, true},
 		{"#4e90ff", "#85b2ff", lookTextDark, true},
+		{"#ff0000", "#b30000", lookTextLight, true},
+		{"#ff0000", "#ff0000", lookTextDark, false},
+		{"#f00000", "#eb0000", lookTextLight, false},
+		{"#e91e63", "#93133e", lookTextLight, true},
+		{"#757575", "#b2b2b2", lookTextDark, true},
 		{"#3b3b3b", "#3b3b3b", lookTextLight, true},
 		{"#ffa098", "#ffa098", lookTextDark, true},
 	} {
@@ -535,11 +565,17 @@ func TestTheShadeDrawnSentBackIsNotANewChoice(t *testing.T) {
 	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":null}`).Code)
 	require.Empty(t, lookList(t, s).People[bannerMember].Background)
 
-	// Without a picture the same colour is drawn as it is, so it is one too.
+	// The shade may be from before the picture came or went.
 	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#6a6a6a"}`).Code)
 	require.Equal(t, http.StatusOK, s.serve(http.MethodDelete, "/api/v1/me/look/picture", bannerMember, "", jsonHeaders).Code)
-	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#3c3c3c"}`).Code)
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"name":"#f2c14e","background":"#3c3c3c","accent":null}`).Code)
 	alone := lookList(t, s).People[bannerMember]
+	require.Equal(t, []string{"#6a6a6a", ""}, []string{alone.Background, alone.ChosenBackground})
+
+	// Once another one is chosen it is a colour like any.
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":null}`).Code)
+	require.Equal(t, http.StatusOK, putLook(s, bannerMember, `{"background":"#3c3c3c"}`).Code)
+	alone = lookList(t, s).People[bannerMember]
 	require.Equal(t, []string{"#3c3c3c", ""}, []string{alone.Background, alone.ChosenBackground})
 }
 

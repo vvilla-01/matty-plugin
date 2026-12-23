@@ -38,6 +38,7 @@ import {
     PREVIEW_LIGHT_GROUND,
     PREVIEW_LIGHT_TEXT,
     readableRow,
+    readsOnRow,
     rowColors,
     withChosenPicture,
 } from '../lookLogic';
@@ -311,12 +312,21 @@ export const ProfileLookSection: React.FC<{userId: string; pictures: boolean}> =
     };
 
     // The look as it stands, with a name being dragged drawn as chosen until
-    // the server answers for it, and a background as the server will draw it.
-    const dragged = draft?.field === 'background' ? readableRow(draft.value, Boolean(mine?.picture)) : null;
+    // the server answers for it, and a background as the server will draw it,
+    // with the name in its colour only where that reads there already.
+    const under = Boolean(mine?.picture);
+    const dragged = draft?.field === 'background' ? readableRow(draft.value, under) : null;
+    const kept = (color: string | undefined) => (dragged && readsOnRow(color, dragged.ground, under) ? color : undefined);
     const shown: LookEntry | null = draft ? {
         ...(mine || {}),
         ...(draft.field === 'name' ? {nameOnDark: draft.value, nameOnLight: draft.value} : {}),
-        ...(dragged ? {background: dragged.ground, chosenBackground: draft.value, text: dragged.text} : {}),
+        ...(dragged ? {
+            background: dragged.ground,
+            chosenBackground: draft.value,
+            text: dragged.text,
+            nameOnDark: kept(mine?.nameOnDark),
+            nameOnLight: kept(mine?.nameOnLight),
+        } : {}),
     } : mine;
     const saved = mine?.picture ? {url: lookPictureURL(userId, mine.picture.v), crop: usableCrop(mine.picture.crop)} : undefined;
 

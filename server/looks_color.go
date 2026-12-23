@@ -36,8 +36,8 @@ import (
 // Text on such a row (the second line, the chips, a name drawn without its
 // colour) is white or #111114, whichever reads at least 4.5:1 on every
 // surface of the row, the surface's own side first. A background in the
-// middle, where neither does, is moved toward black or white until one does
-// (readableBackground).
+// middle, where neither does, is moved toward black or white, whichever is
+// nearer, until one does (readableBackground).
 
 const (
 	// Contrast a name or an accent keeps on black, and on white.
@@ -330,14 +330,21 @@ func rowSurfaces(background rgb, picture bool) []rgb {
 
 // readableBackground is the background to draw a row with, and the text on
 // it: the one chosen when white or #111114 reads there, or the nearest shade
-// of it where one does, a dark one moved toward black and a light one toward
-// white. Every channel goes by whole hundredths of the way and is rounded to
-// the nearest whole number, so that a client can show the same shade before
-// it is saved. Black and white always read, so there is always one.
+// of it where one does: a dark one that carries white or a light one that
+// carries #111114, whichever is fewer whole hundredths of the way to black or
+// to white, and on the surface's own side when they are as many. Every channel
+// goes the same part of the way and is rounded to the nearest whole number, so
+// that a client can show the same shade before it is saved. Black and white
+// always read, so there is always one.
 func readableBackground(chosen rgb, picture bool) (rgb, string) {
-	toward, own, other := lookWhite, lookTextDark, lookTextLight
+	type side struct {
+		dark   bool
+		text   string
+		toward float64
+	}
+	own, other := side{false, lookTextDark, 255}, side{true, lookTextLight, 0}
 	if chosen.luminance() < lookDarkBelow {
-		toward, own, other = lookBlack, lookTextLight, lookTextDark
+		own, other = other, own
 	}
 	reads := func(text string, background rgb) bool {
 		c, _, _ := parseLookColor(text)
@@ -345,20 +352,25 @@ func readableBackground(chosen rgb, picture bool) (rgb, string) {
 		return readsOn(c, lookOnRow, rowSurfaces(background, picture))
 	}
 
-	for _, text := range []string{own, other} {
-		if reads(text, chosen) {
-			return chosen, text
+	for _, on := range []side{own, other} {
+		if reads(on.text, chosen) {
+			return chosen, on.text
 		}
 	}
 
-	background := chosen
-	for step := 1; step <= 100 && !reads(own, background); step++ {
-		for i := range background {
-			background[i] = math.Floor((chosen[i]*float64(100-step) + toward[i]*float64(step) + 50) / 100)
+	for step := 1; step < 100; step++ {
+		for _, on := range []side{own, other} {
+			var background rgb
+			for i := range background {
+				background[i] = math.Floor((chosen[i]*float64(100-step) + on.toward*float64(step) + 50) / 100)
+			}
+			if background.luminance() < lookDarkBelow == on.dark && reads(on.text, background) {
+				return background, on.text
+			}
 		}
 	}
 
-	return background, own
+	return rgb{own.toward, own.toward, own.toward}, own.text
 }
 
 // deriveLook is the colours to draw for a choice, on a row with a picture

@@ -638,7 +638,6 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 		return
 	}
 
-	picture := p.hasLookPicture(userID)
 	var saved lookChoice
 	err = p.casUpdate(kvLooks, func(raw []byte) ([]byte, error) {
 		doc, decodeErr := decodeLooks(raw)
@@ -650,10 +649,13 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 		saved = change.applied(before)
 
 		// Clients from before chosenBackground send every colour on every
-		// save, the background as they were given it: the shade drawn. That
-		// is not a new choice, so the one made stays.
-		if drawn := store.derive(before, picture); change.hasBack && drawn.ChosenBackground != "" && change.background == drawn.Background {
-			saved.Background = before.Background
+		// save, the background as they were given it: the shade drawn, with
+		// a picture or without, which may have changed since. That is not a
+		// new choice, so the one made stays.
+		for _, picture := range []bool{true, false} {
+			if drawn := store.derive(before, picture); change.hasBack && drawn.ChosenBackground != "" && change.background == drawn.Background {
+				saved.Background = before.Background
+			}
 		}
 		if saved == before {
 			return nil, nil
@@ -681,7 +683,7 @@ func (p *Plugin) setMyLook(w http.ResponseWriter, r *http.Request, userID string
 	if view, viewErr := p.looksNow(); viewErr == nil {
 		entry = view.People[userID]
 	} else {
-		entry.lookColors = store.derive(saved, picture)
+		entry.lookColors = store.derive(saved, p.hasLookPicture(userID))
 	}
 
 	writeJSON(w, http.StatusOK, entry)
