@@ -153,8 +153,8 @@ signed by an authority the Mattermost server trusts (Let's Encrypt is one), and 
   server**. If that is an address on your own network, such as `192.168.1.20`, write the name the
   certificate has here: the plugin goes on connecting to the address, and checks for the name. When
   the name is all that is wrong, the card says which name the certificate has and that it goes here.
-  Write it only if it is your Mumble server's: somebody in between can have a good certificate too,
-  for a name of their own.
+  Write it only if it is your Mumble server's: a name you do not know means that another server is
+  answering, and somebody in between can have a good certificate too, for a name of their own.
 
 A Mumble server signs its own certificate until you give it one, and that never passes. To give it
 one from Let's Encrypt, set `sslCert` (the full chain, `fullchain.pem`) and `sslKey` (`privkey.pem`)

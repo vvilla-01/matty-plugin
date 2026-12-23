@@ -220,24 +220,39 @@ func voiceCertificateProblem(leaf *x509.Certificate, name string, err, rest erro
 // can have a good certificate for a name of their own.
 func voiceCertificateAdvice(leaf *x509.Certificate, alone bool, rest error) string {
 	var authority x509.UnknownAuthorityError
-	names := voiceCertificateNamesOf(leaf)
+	if errors.As(rest, &authority) && alone && !selfIssued(leaf) {
+		return "The Mumble server sent only its own certificate. If that is from Let's Encrypt, sslCert in the Mumble server's configuration must be the full chain, fullchain.pem."
+	}
+	if rest != nil {
+		return ""
+	}
+
+	// The names that pass when the setting holds them, which it does without
+	// a full stop at the end. An address written as a host name never does.
+	var names []string
+	wildcard := false
+	for _, name := range voiceCertificateNamesOf(leaf) {
+		if leaf.VerifyHostname(strings.TrimSuffix(name, ".")) == nil {
+			names = append(names, name)
+			wildcard = wildcard || strings.HasPrefix(name, "*.")
+		}
+	}
 
 	switch {
-	case errors.As(rest, &authority) && alone && !selfIssued(leaf):
-		return "The Mumble server sent only its own certificate. If that is from Let's Encrypt, sslCert in the Mumble server's configuration must be the full chain, fullchain.pem."
-	case rest != nil || len(names) == 0:
+	case len(names) == 0:
 		return ""
+	case wildcard:
+		return "If your Mumble server has a name like that, write the whole name under " + voiceCertificateNameSetting
 	case len(names) > 1:
 		return "If one of these is your Mumble server, write its name under " + voiceCertificateNameSetting
-	case strings.HasPrefix(names[0], "*.") || leaf.VerifyHostname(names[0]) != nil:
-		return "If your Mumble server has a name like that, write the whole name under " + voiceCertificateNameSetting
 	default:
 		return "If " + names[0] + " is your Mumble server, write that name under " + voiceCertificateNameSetting
 	}
 }
 
-// Where the name goes, and that it changes nothing else.
-const voiceCertificateNameSetting = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address."
+// Where the name goes, that it changes nothing else, and what it means when
+// the name is somebody else's.
+const voiceCertificateNameSetting = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address. A name you do not know means that another server is answering."
 
 // selfIssued is whether a certificate names itself as its authority, as the
 // one a Mumble server makes does.

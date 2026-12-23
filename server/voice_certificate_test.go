@@ -116,7 +116,7 @@ func TestTheVoiceServersCertificateIsChecked(t *testing.T) {
 	later := time.Now().Add(500 * time.Hour)
 	ended := time.Now().Add(-48 * time.Hour)
 
-	const where = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address."
+	const where = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address. A name you do not know means that another server is answering."
 
 	// The server's own certificate, without the authority's in between.
 	alone := func(config *tls.Config) *tls.Config {
@@ -131,19 +131,23 @@ func TestTheVoiceServersCertificateIsChecked(t *testing.T) {
 		problem string
 		advice  string
 	}{
-		"for the name":                        {authority.serve(later, "mumble.example.com"), "mumble.example.com", "", ""},
-		"for a wildcard":                      {authority.serve(later, "*.example.com"), "mumble.example.com", "", ""},
-		"for another name":                    {authority.serve(later, "a.example.com", "b.example.com", "c.example.com", "d.example.com"), "mumble.example.com", "it is for a.example.com, b.example.com, c.example.com and others, not for mumble.example.com", "If one of these is your Mumble server, write its name under " + where},
-		"for an address":                      {authority.serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20", "If mumble.example.com is your Mumble server, write that name under " + where},
-		"a wildcard, for an address":          {authority.serve(later, "*.example.com"), "192.168.1.20", "it is for *.example.com, not for 192.168.1.20", "If your Mumble server has a name like that, write the whole name under " + where},
-		"ended, for an address":               {authority.serve(ended, "mumble.example.com"), "192.168.1.20", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
-		"without its chain":                   {alone(authority.serve(later, "mumble.example.com")), "mumble.example.com", "no authority this server trusts signed it", chain},
-		"without its chain, for an address":   {alone(authority.serve(later, "mumble.example.com")), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", chain},
-		"another authority's, for an address": {newTestAuthority(t).serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", ""},
-		"ended":                               {authority.serve(ended, "mumble.example.com"), "mumble.example.com", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
-		"signed by itself":                    {selfSignedTLS(t), "127.0.0.1", "no authority this server trusts signed it, as when a Mumble server signs its own", ""},
-		"for no name":                         {authority.serve(later), "mumble.example.com", "it names no server, as when a Mumble server signs its own, so it is not for mumble.example.com", ""},
-		"no name":                             {authority.serve(later, "mumble.example.com"), "", "there is no name to check it for", ""},
+		"for the name":                              {authority.serve(later, "mumble.example.com"), "mumble.example.com", "", ""},
+		"for a wildcard":                            {authority.serve(later, "*.example.com"), "mumble.example.com", "", ""},
+		"for another name":                          {authority.serve(later, "a.example.com", "b.example.com", "c.example.com", "d.example.com"), "mumble.example.com", "it is for a.example.com, b.example.com, c.example.com and others, not for mumble.example.com", "If one of these is your Mumble server, write its name under " + where},
+		"for an address":                            {authority.serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20", "If mumble.example.com is your Mumble server, write that name under " + where},
+		"a wildcard, for an address":                {authority.serve(later, "*.example.com"), "192.168.1.20", "it is for *.example.com, not for 192.168.1.20", "If your Mumble server has a name like that, write the whole name under " + where},
+		"a wildcard and its domain, for an address": {authority.serve(later, "*.example.com", "example.com"), "192.168.1.20", "it is for *.example.com, example.com, not for 192.168.1.20", "If your Mumble server has a name like that, write the whole name under " + where},
+		"an address as a host name":                 {authority.serve(later, "192.168.1.20"), "192.168.1.20", "it is for 192.168.1.20, not for 192.168.1.20", ""},
+		"an address as a host name, and a name":     {authority.serve(later, "192.168.1.20", "mumble.example.com"), "192.168.1.20", "it is for 192.168.1.20, mumble.example.com, not for 192.168.1.20", "If mumble.example.com is your Mumble server, write that name under " + where},
+		"a full stop at the end":                    {authority.serve(later, "mumble.example.com."), "192.168.1.20", "it is for mumble.example.com., not for 192.168.1.20", ""},
+		"ended, for an address":                     {authority.serve(ended, "mumble.example.com"), "192.168.1.20", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
+		"without its chain":                         {alone(authority.serve(later, "mumble.example.com")), "mumble.example.com", "no authority this server trusts signed it", chain},
+		"without its chain, for an address":         {alone(authority.serve(later, "mumble.example.com")), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", chain},
+		"another authority's, for an address":       {newTestAuthority(t).serve(later, "mumble.example.com"), "192.168.1.20", "it is for mumble.example.com, not for 192.168.1.20, and no authority this server trusts signed it", ""},
+		"ended":                                     {authority.serve(ended, "mumble.example.com"), "mumble.example.com", "it ended on " + ended.UTC().Format("2 January 2006"), ""},
+		"signed by itself":                          {selfSignedTLS(t), "127.0.0.1", "no authority this server trusts signed it, as when a Mumble server signs its own", ""},
+		"for no name":                               {authority.serve(later), "mumble.example.com", "it names no server, as when a Mumble server signs its own, so it is not for mumble.example.com", ""},
+		"no name":                                   {authority.serve(later, "mumble.example.com"), "", "there is no name to check it for", ""},
 	}
 
 	for title, c := range cases {
@@ -260,7 +264,7 @@ func TestTheCardSaysWhatNameToWrite(t *testing.T) {
 	failed := card("")
 	require.Equal(t, "127.0.0.1", failed.Name)
 	require.False(t, failed.Passed)
-	require.Equal(t, "it is for mumble.example.com, not for 127.0.0.1. If mumble.example.com is your Mumble server, write that name under Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address.", failed.Problem)
+	require.Equal(t, "it is for mumble.example.com, not for 127.0.0.1. If mumble.example.com is your Mumble server, write that name under Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address. A name you do not know means that another server is answering.", failed.Problem)
 
 	passed := card("mumble.example.com")
 	require.Equal(t, "mumble.example.com", passed.Name)
