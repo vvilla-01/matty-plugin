@@ -1360,14 +1360,14 @@
                         "key": "EnableProfileLooks",
                         "display_name": "Let people choose their colours",
                         "type": "bool",
-                        "help_text": "While this is on, every regular member (not a guest, not a bot) can choose, in Matty and in the panel, the colour of their name, a background colour behind it in Matty's member list, and an accent for their profile. This server checks every colour, and lightens or darkens a name or an accent until it reads on dark and light themes alike. A background that no text could be read on is refused. People who turn colorful names off in Matty see names in the usual colour, but backgrounds and pictures show for everybody. A system admin can take anybody's look away. While it is off nothing is shown and nothing can be chosen; turning it off forgets nothing already chosen.",
+                        "help_text": "While this is on, every regular member (not a guest, not a bot) can choose, in Matty and in the panel, the colour of their name, a background colour behind it in Matty's member list, and an accent for their profile. This server checks every colour, and lightens or darkens a name or an accent until it reads on dark and light themes alike, and a background until text can be read on it. People who turn colorful names off in Matty see names in the usual colour, but backgrounds and pictures show for everybody. A system admin can take anybody's look away. While it is off nothing is shown and nothing can be chosen; turning it off forgets nothing already chosen.",
                         "default": false
                     },
                     {
                         "key": "LookPictures",
                         "display_name": "Let people put a picture behind their name",
                         "type": "bool",
-                        "help_text": "Needs Let people choose their colours. While this is on, people can also put a picture or an animated GIF behind their name in Matty's member list, blurred and under a scrim in their background colour (black without one), so the words on it stay readable whatever the picture is. A JPEG is cut to the row and sent at most 600 by 100 pixels; a GIF can be up to 1 MB, 640 by 640 pixels and 150 frames. Pictures are files on this server's own disk, beside the profile banners, so they need Mattermost's File Storage System to be Local file system. They are something to moderate: a system admin can take anybody's away.",
+                        "help_text": "Needs Let people choose their colours. While this is on, people can also put a picture or an animated GIF behind their name in Matty's member list, slightly softened and under a scrim in their background colour (black without one), so the words on it stay readable whatever the picture is. A JPEG is cut to the row and sent at most 600 by 100 pixels; a GIF can be up to 1 MB, 640 by 640 pixels and 150 frames. Pictures are files on this server's own disk, beside the profile banners, so they need Mattermost's File Storage System to be Local file system. They are something to moderate: a system admin can take anybody's away.",
                         "default": false
                     }
                 ]

@@ -284,8 +284,8 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             // always a JPEG, a see-through part laid on Matty's dark grey.
             let type = shape === 'banner' || file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
             if (shape === 'row') {
-                // Drawn blurred under a scrim, and the server keeps no PNG
-                // behind a name.
+                // Drawn under a scrim, and the server keeps no PNG behind a
+                // name.
                 type = 'image/jpeg';
             }
             const ground = shape === 'banner' || shape === 'row' ? '#2e2e2e' : '#000000';
@@ -405,7 +405,7 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
                     {{
                         wide: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees on the card.',
                         banner: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame is what everybody sees across your profile.',
-                        row: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame goes behind your name, blurred.',
+                        row: 'Drag the picture to move it, and zoom in on what matters. What is inside the frame goes behind your name.',
                         circle: 'Drag the picture to move it, and zoom to bring a face up to size. What is inside the circle is what everybody sees.',
                     }[shape]}
                 </p>

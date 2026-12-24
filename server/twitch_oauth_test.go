@@ -635,6 +635,206 @@ func TestA247ChannelGetsNoBadgeAndNoAirtime(t *testing.T) {
 	require.EqualValues(t, 660, s.table(t, kvTwitchAirTotals)["1001"].Seconds, "only the minute since it was cleared")
 }
 
+// Only an admin takes a 24/7 mark off. It goes with the channel to whoever
+// connects it, and it stays with whoever had it, for whatever they connect next
+// and however their channel left them.
+func TestOnlyAnAdminTakesA247MarkOff(t *testing.T) {
+	set := func(s *twitchScene, userID string, allDay bool) *httptest.ResponseRecorder {
+		return s.serve(http.MethodPost, adminTwitchAllDayPath, twBoss, web(twBoss), fmt.Sprintf(`{"userId":%q,"allDay":%t}`, userID, allDay), nil)
+	}
+	mark := func(t *testing.T, s *twitchScene, userID string, allDay bool) {
+		t.Helper()
+
+		response := set(s, userID, allDay)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	}
+	ok := func(t *testing.T, s *twitchScene, method, target, userID, body string) {
+		t.Helper()
+
+		response := s.serve(method, target, userID, web(userID), body, nil)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		s.waitForPurges()
+		require.Empty(t, s.links(t).Purge)
+	}
+	disconnect := func(t *testing.T, s *twitchScene, userID string) {
+		t.Helper()
+
+		ok(t, s, http.MethodDelete, twitchLinkPath, userID, "")
+		require.NotContains(t, s.links(t).Users, userID)
+	}
+
+	for _, again := range []struct {
+		name    string
+		owner   string // who has the channel afterwards
+		connect func(t *testing.T, s *twitchScene)
+	}{
+		{"by its owner, in the browser", twDave, func(t *testing.T, s *twitchScene) { s.connectAs(t, twDave, daveTwitch) }},
+		{"by its owner, in Matty", twDave, func(t *testing.T, s *twitchScene) {
+			state, nonce := s.appStart(t, twDave)
+			s.fake.grant("the-code", fakeGrant{sub: daveTwitch.ID, nonce: nonce, who: daveTwitch})
+			finished := s.appFinish(twDave, matty(twDave), "code=the-code&scope=openid&state="+state)
+			require.Equal(t, http.StatusOK, finished.Code, finished.Body.String())
+		}},
+		{"by somebody else it moves to", twErin, func(t *testing.T, s *twitchScene) { s.connectAs(t, twErin, daveTwitch) }},
+		{"by somebody else, and then its first owner", twDave, func(t *testing.T, s *twitchScene) {
+			s.connectAs(t, twErin, daveTwitch)
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after a Disconnect", twDave, func(t *testing.T, s *twitchScene) {
+			disconnect(t, s, twDave)
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after a Disconnect by somebody else it had moved to", twDave, func(t *testing.T, s *twitchScene) {
+			s.connectAs(t, twErin, daveTwitch)
+			disconnect(t, s, twErin)
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after another channel in between", twDave, func(t *testing.T, s *twitchScene) {
+			s.connectAs(t, twDave, otherTwitch)
+			s.waitForPurges()
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after a block, once unblocked", twDave, func(t *testing.T, s *twitchScene) {
+			ok(t, s, http.MethodDelete, adminTwitchPath+"?user="+twDave+"&block=1", twBoss, "")
+			ok(t, s, http.MethodPost, adminTwitchBlockPath, twBoss, `{"userId":"`+twDave+`","blocked":false}`)
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after Twitch had not known it for two days", twDave, func(t *testing.T, s *twitchScene) {
+			s.fake.dropAccount(daveTwitch.ID)
+			for range twitchGoneChecks {
+				s.clock.advance(twitchNamesEvery + time.Hour)
+				s.step(t)
+			}
+			require.NotContains(t, s.links(t).Users, twDave)
+			s.waitForPurges()
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+		{"after everything was deleted", twDave, func(t *testing.T, s *twitchScene) {
+			ok(t, s, http.MethodDelete, adminTwitchPath+"?all=1", twBoss, "")
+			s.clock.advance(time.Millisecond)
+			s.connectAs(t, twDave, daveTwitch)
+		}},
+	} {
+		t.Run(again.name, func(t *testing.T) {
+			s := newTwitchScene(t)
+			s.connectAs(t, twDave, daveTwitch)
+			mark(t, s, twDave, true)
+
+			again.connect(t, s)
+			require.True(t, s.links(t).Users[again.owner].AllDay, "still marked")
+
+			s.fake.goLive(daveTwitch, "Always on", "Music", 3, s.now())
+			s.clock.advance(10 * time.Minute)
+			s.step(t)
+			require.Zero(t, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID), "and still earning nothing")
+			streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+			require.True(t, cardOf(t, streams, s.p.twitchHandle(daveTwitch.ID)).AlwaysOn)
+
+			// The admin's to clear, and then it stays cleared the same way.
+			mark(t, s, again.owner, false)
+			s.connectAs(t, again.owner, daveTwitch)
+			require.False(t, s.links(t).Users[again.owner].AllDay)
+			disconnect(t, s, again.owner)
+			s.connectAs(t, again.owner, daveTwitch)
+			require.False(t, s.links(t).Users[again.owner].AllDay)
+		})
+	}
+
+	t.Run("another channel connected instead has it too", func(t *testing.T) {
+		s := newTwitchScene(t)
+		s.connectAs(t, twDave, daveTwitch)
+		s.connectAs(t, twErin, erinTwitch)
+		mark(t, s, twDave, true)
+
+		s.connectAs(t, twDave, otherTwitch)
+		require.True(t, s.links(t).Users[twDave].AllDay, "one nobody had")
+		s.connectAs(t, twDave, erinTwitch)
+		require.True(t, s.links(t).Users[twDave].AllDay, "and one somebody else had")
+		require.Empty(t, s.links(t).AllDay, "the mark is on the channel, and nobody else has one to keep")
+	})
+
+	t.Run("the person's own mark goes to nobody else", func(t *testing.T) {
+		// Dave connects while the window is signed in to Twitch as Erin, and
+		// Erin connects her own channel again.
+		s := newTwitchScene(t)
+		s.connectAs(t, twDave, daveTwitch)
+		s.connectAs(t, twErin, erinTwitch)
+		mark(t, s, twDave, true)
+		s.connectAs(t, twDave, erinTwitch)
+		s.connectAs(t, twErin, erinTwitch)
+		require.False(t, s.links(t).Users[twErin].AllDay, "no admin marked her channel, or her")
+
+		s.fake.goLive(erinTwitch, "Now and then", "Music", 3, s.now())
+		s.clock.advance(10 * time.Minute)
+		s.step(t)
+		s.clock.advance(time.Minute)
+		s.step(t)
+		require.NotZero(t, s.seconds(t, kvTwitchAirTotals, erinTwitch.ID))
+
+		disconnect(t, s, twErin)
+		require.NotContains(t, s.links(t).AllDay, twErin)
+		s.waitForPurges()
+		s.connectAs(t, twDave, daveTwitch)
+		require.True(t, s.links(t).Users[twDave].AllDay, "and Dave still has his")
+	})
+
+	t.Run("a mark is taken off one person at a time", func(t *testing.T) {
+		s := newTwitchScene(t)
+		s.connectAs(t, twDave, daveTwitch)
+		mark(t, s, twDave, true)
+		s.connectAs(t, twErin, daveTwitch)
+		s.connectAs(t, twBob, daveTwitch)
+		require.Equal(t, map[string]bool{twDave: true, twErin: true}, s.links(t).AllDay, "whoever had the channel keeps it")
+		mark(t, s, twBob, false)
+		mark(t, s, twErin, false)
+		require.Equal(t, map[string]bool{twDave: true}, s.links(t).AllDay)
+		s.connectAs(t, twErin, erinTwitch)
+		require.False(t, s.links(t).Users[twErin].AllDay)
+		s.connectAs(t, twDave, daveTwitch)
+		require.True(t, s.links(t).Users[twDave].AllDay)
+		mark(t, s, twDave, false)
+		require.Empty(t, s.links(t).AllDay)
+		require.False(t, s.links(t).Users[twDave].AllDay)
+	})
+
+	t.Run("somebody's own mark outlasts a marked channel they had for a while", func(t *testing.T) {
+		s := newTwitchScene(t)
+		s.connectAs(t, twDave, daveTwitch)
+		s.connectAs(t, twErin, erinTwitch)
+		mark(t, s, twDave, true)
+		mark(t, s, twErin, true)
+		s.connectAs(t, twErin, daveTwitch)
+		s.connectAs(t, twDave, daveTwitch)
+		s.waitForPurges()
+		s.connectAs(t, twErin, erinTwitch)
+		require.True(t, s.links(t).Users[twDave].AllDay)
+		require.True(t, s.links(t).Users[twErin].AllDay)
+		require.Empty(t, s.links(t).AllDay)
+	})
+
+	t.Run("while nothing is connected", func(t *testing.T) {
+		// What is kept is the person's Mattermost id, and nothing about Twitch.
+		s := newTwitchScene(t)
+		s.connectAs(t, twDave, daveTwitch)
+		s.connectAs(t, twErin, erinTwitch)
+		mark(t, s, twDave, true)
+		disconnect(t, s, twDave)
+		disconnect(t, s, twErin)
+		require.JSONEq(t, `{"v":1,"users":{},"allDay":{"`+twDave+`":true}}`, string(s.kv(kvTwitchLinks)))
+
+		// An admin can take it off meanwhile, and can put none on.
+		require.Equal(t, http.StatusNotFound, set(s, twDave, true).Code)
+		mark(t, s, twDave, false)
+		require.JSONEq(t, `{"v":1,"users":{}}`, string(s.kv(kvTwitchLinks)))
+		for _, allDay := range []bool{true, false} {
+			require.Equal(t, http.StatusNotFound, set(s, twDave, allDay).Code)
+		}
+
+		s.connectAs(t, twDave, daveTwitch)
+		require.False(t, s.links(t).Users[twDave].AllDay)
+	})
+}
+
 func TestReplacingYourTwitchAccountPurgesTheOldOne(t *testing.T) {
 	s := newTwitchScene(t)
 	s.p.twitchLive().purgeOff = true // the purge is driven by hand here

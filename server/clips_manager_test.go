@@ -1791,7 +1791,7 @@ func TestRecordersStopWhenTheDiskIsNearlyFull(t *testing.T) {
 	states := []string{cardFor(t, snap.Streams, dave.Handle).Clip, cardFor(t, snap.Streams, dan.Handle).Clip}
 	require.ElementsMatch(t, []string{clipStateStarting, clipStateFull}, states, "room for one")
 
-	view := decodeAdminClips(t, rw.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	view := decodeAdminClips(t, rw.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	reasons := map[string]string{}
 	for _, row := range view.Recorders {
 		reasons[row.State] = row.Reason
@@ -1823,7 +1823,7 @@ func TestAdminSeesRecordingsAndTails(t *testing.T) {
 	dropped := heldRing(t, filepath.Join(carol.dir, "dropped"), at, 20*time.Second)
 	carol.handsOver(dropped, clipTailDropped)
 
-	response := rw.call(t, "uid-chief", clipCall{method: http.MethodGet, target: adminClipsPath})
+	response := rw.call(t, "uid-chief", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader})
 	view := decodeAdminClips(t, response)
 	require.NotContains(t, strings.ToLower(response.Body.String()), "videokey-")
 
@@ -1849,7 +1849,7 @@ func TestAdminSeesRecordingsAndTails(t *testing.T) {
 	truncatedRow := func() adminRecorderView {
 		t.Helper()
 
-		for _, row := range decodeAdminClips(t, rw.call(t, "uid-chief", clipCall{method: http.MethodGet, target: adminClipsPath})).Recorders {
+		for _, row := range decodeAdminClips(t, rw.call(t, "uid-chief", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader})).Recorders {
 			if row.Title == "Alice" {
 				return row
 			}

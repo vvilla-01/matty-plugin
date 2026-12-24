@@ -80,10 +80,15 @@ type (
 // voiceListener is this node's listener, made on first use.
 func (p *Plugin) voiceListener() *voiceListener {
 	p.voiceRTCOnce.Do(func() {
-		p.voiceRTCState = newVoiceListener(p.safely)
+		p.voiceRTCState = newVoiceListener(p.safely, p.warnVoiceTCP)
 	})
 
 	return p.voiceRTCState
+}
+
+// warnVoiceTCP puts in the server log why voice over TCP is down.
+func (p *Plugin) warnVoiceTCP(problem string) {
+	p.API.LogWarn("Voice over TCP is down", "reason", problem)
 }
 
 // voiceLookupNow is how the addresses for phones are looked up.
@@ -296,9 +301,8 @@ func (p *Plugin) bringVoiceTalkUp(ctx context.Context, cfg *configuration, wasUp
 	// The TCP port of the same number, while voice over TCP is on: one that
 	// will not open leaves UDP as it is, and the card says why.
 	if cfg.VoiceTalkTCP {
-		listener.openTCP(cfg.VoiceTalkPort)
-		if problem := listener.state().tcpProblem; problem != "" {
-			p.API.LogWarn("Voice over TCP is down", "reason", problem)
+		if problem := listener.openTCP(cfg.VoiceTalkPort); problem != "" {
+			p.warnVoiceTCP(problem)
 		}
 	} else {
 		listener.closeTCP(false)
@@ -549,7 +553,8 @@ type voiceAdminView struct {
 	NoBudget bool `json:"noBudget"`
 
 	// With Also take voice over TCP on (tcp), whether phones are given the
-	// TCP port of the same number (tcpOpen), or why not (tcpProblem).
+	// TCP port of the same number and it takes their connections (tcpOpen),
+	// or why not (tcpProblem).
 	TCP        bool   `json:"tcp,omitempty"`
 	TCPOpen    bool   `json:"tcpOpen,omitempty"`
 	TCPProblem string `json:"tcpProblem,omitempty"`

@@ -202,7 +202,7 @@ func TestBannerRoutesWhoMay(t *testing.T) {
 	requireRefused(t, s.serve(http.MethodPut, "/api/v1/me/banner", bannerLinked, "", nil), http.StatusMethodNotAllowed, codeMethodNotAllowed, "PUT")
 	requireRefused(t, s.serve(http.MethodPost, "/api/v1/banners", bannerLinked, "", nil), http.StatusMethodNotAllowed, codeMethodNotAllowed, "POST list")
 	requireRefused(t, s.serve(http.MethodPost, "/api/v1/banner", bannerLinked, "", nil), http.StatusMethodNotAllowed, codeMethodNotAllowed, "POST picture")
-	requireRefused(t, s.serve(http.MethodGet, "/api/v1/admin/banner?user="+bannerMember, sceneLockedAdmin, "", nil),
+	requireRefused(t, s.serve(http.MethodGet, "/api/v1/admin/banner?user="+bannerMember, sceneLockedAdmin, "", consoleHeader),
 		http.StatusMethodNotAllowed, codeMethodNotAllowed, "GET admin")
 	requireRefused(t, s.serve(http.MethodDelete, "/api/v1/admin/banner?user=../etc", sceneLockedAdmin, "", nil),
 		http.StatusBadRequest, codeBadRequest, "a user that is no id")

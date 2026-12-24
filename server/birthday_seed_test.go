@@ -82,11 +82,11 @@ func TestTheStartingBirthdayListIsASystemConsoleRoute(t *testing.T) {
 
 	s := newAccessScene(t)
 
-	admin := s.serve(http.MethodGet, "/api/v1/admin/birthdays/seed", sceneLockedAdmin, "", nil)
+	admin := s.serve(http.MethodGet, "/api/v1/admin/birthdays/seed", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, admin.Code)
 	require.JSONEq(t, `[]`, admin.Body.String())
 
-	refused := s.serve(http.MethodGet, "/api/v1/admin/birthdays/seed", sceneLocked, "", nil)
+	refused := s.serve(http.MethodGet, "/api/v1/admin/birthdays/seed", sceneLocked, "", consoleHeader)
 	require.Equal(t, http.StatusForbidden, refused.Code)
 	require.NotEqual(t, accessCodeLocked, codedErrorOrEmpty(refused))
 	require.Equal(t, codeForbidden, codedErrorOrEmpty(refused))

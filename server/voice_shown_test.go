@@ -315,7 +315,7 @@ func TestAChannelNotShownCannotBeJoined(t *testing.T) {
 	require.Equal(t, http.StatusOK, stays.Code, stays.Body.String())
 	assert.Equal(t, 1, s.p.voiceTalk().count())
 
-	card := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", nil)
+	card := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, card.Code, card.Body.String())
 	var view voiceAdminView
 	require.NoError(t, json.Unmarshal(card.Body.Bytes(), &view))
@@ -334,7 +334,7 @@ func TestAChannelNotShownCannotBeJoined(t *testing.T) {
 	cfg.VoiceChannelsShown = strings.Join(lines, "\n")
 	s.p.setConfiguration(cfg)
 	s.p.setVoice(voiceState{})
-	card = s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", nil)
+	card = s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, card.Code, card.Body.String())
 	view = voiceAdminView{}
 	require.NoError(t, json.Unmarshal(card.Body.Bytes(), &view))

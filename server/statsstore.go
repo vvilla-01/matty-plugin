@@ -1,9 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -34,7 +38,8 @@ import (
 //  4. The all-time totals are backed up on every activation, and the backup is
 //     only ever replaced by a LARGER number. If a build ever comes up with less
 //     airtime than the one before it, the good copy is still there and the panel
-//     offers an admin a one-click restore.
+//     offers an admin a one-click restore. The streams that made room in a full
+//     table stay in it.
 
 // errStatsQuarantined marks the ONE failure a caller may respond to by writing:
 // the stored bytes would not decode, a verbatim copy is now kept aside, and
@@ -158,8 +163,121 @@ func (p *Plugin) loadStats(key string) (statTable, error) {
 
 		return nil, fmt.Errorf("%w: %s (%s)", errStatsQuarantined, key, err)
 	}
+	dropLongKeys(table)
 
 	return table, nil
+}
+
+// dropLongKeys takes the rows whose key is over maxOriginText out of a table as
+// it is read, and reports whether there were any. Broadcast Box is never read
+// as naming a stream that long (readStatus), so no such row can be added to,
+// linked or anybody's. The next write of the table leaves them out of the store
+// too, which for a month that has ended is only ever an import. Every other row
+// stays, whatever its key.
+func dropLongKeys(table statTable) bool {
+	kept := len(table)
+	maps.DeleteFunc(table, func(key string, _ statEntry) bool { return len(key) > maxOriginText })
+
+	return len(table) < kept
+}
+
+// alwaysKept says which streams have a row however full a table is: one that
+// somebody has linked, and one the admin has named or marked 24/7. A stream whose
+// link could not be read is kept as well, until it can be. Each is asked about
+// once.
+func (p *Plugin) alwaysKept(cfg *configuration) func(key string) bool {
+	alwaysOn, named := cfg.alwaysOnSet(), cfg.nameOverrides()
+	kept := map[string]bool{}
+
+	return func(key string) bool {
+		if alwaysOn[key] || named[key] != "" {
+			return true
+		}
+		stay, asked := kept[key]
+		if !asked {
+			owner, err := p.streamOwner(key)
+			stay = err != nil || owner != ""
+			kept[key] = stay
+		}
+
+		return stay
+	}
+}
+
+// tableTrimmer is what keeps the airtime tables to maxTrackedStreamers rows,
+// each before it is written: the streams with the fewest seconds make room for
+// new ones. Never one of alwaysKept or of live, so everybody live is counted, and
+// a table with more of those than that is let grow. Those with a mark, which were
+// live a moment ago, make room only after all the others, but only as many of
+// them, the latest first, as could be live beside live: however many come and go,
+// the others keep the rest of the table.
+//
+// The function it returns is for the tables of one write.
+func (p *Plugin) tableTrimmer(cfg *configuration, live map[string]bool, marks sessionMarks) func(statTable) {
+	kept := p.alwaysKept(cfg)
+
+	until := make(map[string]int64, len(marks))
+	for key, mark := range marks {
+		if !live[key] {
+			until[key] = mark.paidUntil()
+		}
+	}
+	latest := slices.SortedFunc(maps.Keys(until), func(a, b string) int {
+		return cmp.Or(cmp.Compare(until[b], until[a]), strings.Compare(a, b))
+	})
+	recent := map[string]bool{}
+	for _, key := range latest[:min(len(latest), max(maxStreams-len(live), 0))] {
+		recent[key] = true
+	}
+
+	return func(table statTable) {
+		over := len(table) - maxTrackedStreamers
+		if over <= 0 {
+			return
+		}
+
+		keys := slices.SortedFunc(maps.Keys(table), func(a, b string) int {
+			if recent[a] != recent[b] {
+				if recent[b] {
+					return -1
+				}
+
+				return 1
+			}
+
+			return cmp.Or(cmp.Compare(table[a].Seconds, table[b].Seconds), strings.Compare(a, b))
+		})
+		dropped := 0
+		for _, key := range keys {
+			if dropped == over {
+				break
+			}
+			if !live[key] && !kept(key) {
+				delete(table, key)
+				dropped++
+			}
+		}
+
+		if dropped > 0 && onceADay(&p.tableTrimmedAt) {
+			p.API.LogWarn("The airtime table is full: the streams with the fewest hours that nobody has linked make room for new ones",
+				"streams", dropped, "limit", maxTrackedStreamers)
+		}
+	}
+}
+
+// trimTable is tableTrimmer for a table an admin puts back, from a file or the
+// backup. Called with statsWriteLock held.
+func (p *Plugin) trimTable(table statTable) error {
+	if len(table) <= maxTrackedStreamers {
+		return nil
+	}
+	marks, err := p.loadSessions()
+	if err != nil {
+		return err
+	}
+	p.tableTrimmer(p.getConfiguration(), nil, marks)(table)
+
+	return nil
 }
 
 // loadLedger reads one of the two 3.2.0 ledgers, fans_totals and
@@ -397,7 +515,70 @@ func (p *Plugin) loadBackup() *statsBackup {
 		return nil
 	}
 
+	// As loadStats does, and the sum with them, or the backup would seem to
+	// hold hours that have gone missing from the table.
+	if dropLongKeys(backup.Entries) {
+		backup.Seconds = totalSeconds(backup.Entries)
+	}
+
 	return &backup
+}
+
+func (p *Plugin) saveBackup(backup *statsBackup) error {
+	data, err := json.Marshal(backup)
+	if err != nil {
+		return err
+	}
+	if appErr := p.API.KVSet(kvStatsBackup, data); appErr != nil {
+		return errors.New(appErr.Error())
+	}
+
+	return nil
+}
+
+// expected is how much airtime live should hold at least, going by the copy: all
+// of it, but in a full table not the streams that are gone from it and may have
+// made room (tableTrimmer).
+func (p *Plugin) expected(backup *statsBackup, live statTable) int64 {
+	if len(live) < maxTrackedStreamers {
+		return backup.Seconds
+	}
+
+	kept := p.alwaysKept(p.getConfiguration())
+	seconds := backup.Seconds
+	for key, entry := range backup.Entries {
+		if _, there := live[key]; !there && entry.Seconds > 0 && !kept(key) {
+			seconds -= entry.Seconds
+		}
+	}
+
+	return seconds
+}
+
+// withMadeRoom is live, full, with what the copy before had and it has not. A
+// stream that made room and is back has its hours from before, and of those that
+// are gone it has the ones with the most hours, at most as many again.
+func (b *statsBackup) withMadeRoom(live statTable) statTable {
+	entries := maps.Clone(live)
+	for key, entry := range entries {
+		if before := b.Entries[key].Seconds; before > entry.Seconds {
+			entry.Seconds = before
+			entries[key] = entry
+		}
+	}
+	gone := slices.DeleteFunc(slices.Collect(maps.Keys(b.Entries)), func(key string) bool {
+		_, there := live[key]
+
+		return there || b.Entries[key].Seconds <= 0
+	})
+	slices.SortFunc(gone, func(x, y string) int {
+		return cmp.Or(cmp.Compare(b.Entries[y].Seconds, b.Entries[x].Seconds), strings.Compare(x, y))
+	})
+	for _, key := range gone[:min(len(gone), maxTrackedStreamers)] {
+		entries[key] = b.Entries[key]
+	}
+
+	return entries
 }
 
 // backupStats refreshes the safety copy of the all-time totals. Called on
@@ -405,7 +586,8 @@ func (p *Plugin) loadBackup() *statsBackup {
 //
 // The copy is only ever replaced by MORE airtime than it already holds, so a
 // build that comes up having lost hours cannot quietly overwrite the good
-// figures with its own emptier ones — the whole point of keeping it.
+// figures with its own emptier ones — the whole point of keeping it. What made
+// room in a full table is carried over, so that Restore can still bring it back.
 func (p *Plugin) backupStats(version string) {
 	live, err := p.loadStats(kvStatsTotals)
 	if err != nil {
@@ -424,11 +606,15 @@ func (p *Plugin) backupStats(version string) {
 	liveSeconds := totalSeconds(live)
 	previous := p.loadBackup()
 
-	if previous != nil && previous.Seconds > liveSeconds {
+	expected := int64(0)
+	if previous != nil {
+		expected = p.expected(previous, live)
+	}
+	if expected > liveSeconds {
 		p.API.LogError(
 			"Stored airtime is lower than the last backup, so the backup has been kept",
 			"stored_seconds", liveSeconds,
-			"backup_seconds", previous.Seconds,
+			"backup_seconds", expected,
 			"backup_taken", time.UnixMilli(previous.SavedAt).UTC().Format(time.RFC3339),
 			"restore", "a system admin can restore it in System Console > Plugins > "+productName+" > Airtime and awards",
 		)
@@ -436,18 +622,17 @@ func (p *Plugin) backupStats(version string) {
 		return
 	}
 
-	data, marshalErr := json.Marshal(statsBackup{
+	entries := live
+	if previous != nil && len(live) >= maxTrackedStreamers {
+		entries = previous.withMadeRoom(live)
+	}
+	if err := p.saveBackup(&statsBackup{
 		SavedAt:       nowMillis(),
 		PluginVersion: version,
-		Seconds:       liveSeconds,
-		Entries:       live,
-	})
-	if marshalErr != nil {
-		return
-	}
-
-	if appErr := p.API.KVSet(kvStatsBackup, data); appErr != nil {
-		p.API.LogWarn("Could not back up the airtime totals", "error", appErr.Error())
+		Seconds:       totalSeconds(entries),
+		Entries:       entries,
+	}); err != nil {
+		p.API.LogWarn("Could not back up the airtime totals", "error", err.Error())
 		return
 	}
 
@@ -456,7 +641,9 @@ func (p *Plugin) backupStats(version string) {
 
 // restoreBackup merges the safety copy back into the live totals, keeping
 // whichever figure is larger for each streamer. Merging rather than replacing
-// means a restore can never undo airtime earned since the backup was taken.
+// means a restore never lowers what somebody has earned since the backup was
+// taken. More streams than a table keeps are cut by the poll's own rule
+// (trimTable), so those with the fewest hours are the ones to go.
 func (p *Plugin) restoreBackup() (int, error) {
 	// Serialised against the poller, which is doing its own read-modify-write
 	// of this very document every few seconds.
@@ -483,17 +670,26 @@ func (p *Plugin) restoreBackup() (int, error) {
 		live = statTable{}
 	}
 
-	restored := 0
+	raised := make([]string, 0, len(backup.Entries))
 	for key, entry := range backup.Entries {
 		current := live[key]
 		if entry.Seconds > current.Seconds {
 			current.Seconds = entry.Seconds
-			restored++
+			raised = append(raised, key)
 		}
 		if current.Title == "" {
 			current.Title = entry.Title
 		}
 		live[key] = current
+	}
+	if err := p.trimTable(live); err != nil {
+		return 0, errors.New("the stored airtime could not be read just now; try again in a moment")
+	}
+	restored := 0
+	for _, key := range raised {
+		if _, there := live[key]; there {
+			restored++
+		}
 	}
 
 	if err := p.saveStats(kvStatsTotals, live); err != nil {
@@ -524,7 +720,7 @@ func (p *Plugin) backupAhead() (int64, *statsBackup) {
 		return 0, backup
 	}
 
-	if gap := backup.Seconds - totalSeconds(live); gap > 0 {
+	if gap := p.expected(backup, live) - totalSeconds(live); gap > 0 {
 		return gap, backup
 	}
 

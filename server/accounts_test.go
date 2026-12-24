@@ -1199,8 +1199,8 @@ func TestNoAccountLogLineCarriesASecret(t *testing.T) {
 	s.clock.advance(time.Minute)
 	s.step(t)
 	s.failUsers(false)
-	s.serve(http.MethodGet, "/api/v1/admin/steam", acBoss, web(acBoss), "", nil)
-	s.serve(http.MethodGet, "/api/v1/admin/hytale", acBoss, web(acBoss), "", nil)
+	s.serve(http.MethodGet, "/api/v1/admin/steam", acBoss, web(acBoss), "", consoleHeader)
+	s.serve(http.MethodGet, "/api/v1/admin/hytale", acBoss, web(acBoss), "", consoleHeader)
 	s.serve(http.MethodDelete, "/api/v1/admin/hytale?user="+acErin+"&block=1", acBoss, web(acBoss), "", nil)
 
 	// Matty, Disconnect, Delete all.

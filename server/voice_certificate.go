@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -55,6 +56,11 @@ type voiceCertificateVerdict struct {
 
 	// Why it did not pass, "" when it did.
 	problem string
+
+	// What an admin can do about that, in whole sentences, "" where there is
+	// nothing to say. For the admins' card alone: a refused connection and
+	// the log say the problem.
+	advice string
 
 	// When the certificate ends.
 	until time.Time
@@ -122,12 +128,23 @@ func (c voiceCertificateCheck) verify(state tls.ConnectionState) error {
 		if c.name == "" {
 			// x509 would check it for no name at all.
 			verdict.problem = "there is no name to check it for"
-		} else if _, err := leaf.Verify(x509.VerifyOptions{
-			DNSName:       c.name,
-			Roots:         c.roots,
-			Intermediates: intermediates,
-		}); err != nil {
-			verdict.problem = voiceCertificateProblem(leaf, c.name, err)
+		} else {
+			verifyFor := func(name string) error {
+				_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Roots: c.roots, Intermediates: intermediates})
+				return err
+			}
+			if err := verifyFor(c.name); err != nil {
+				// x509 stops at the name, before it looks for an
+				// authority. The rest is what stands between this
+				// certificate and passing for its own name.
+				rest := err
+				var hostname x509.HostnameError
+				if errors.As(err, &hostname) {
+					rest = verifyFor("")
+				}
+				verdict.problem = voiceCertificateProblem(leaf, c.name, err, rest)
+				verdict.advice = voiceCertificateAdvice(leaf, len(state.PeerCertificates) == 1, rest)
+			}
 		}
 	}
 
@@ -147,9 +164,19 @@ const (
 	voiceCertificateNamesLen = 200
 )
 
+// voiceCertificateNamesOf is every name a certificate is for.
+func voiceCertificateNamesOf(leaf *x509.Certificate) []string {
+	names := append([]string(nil), leaf.DNSNames...)
+	for _, ip := range leaf.IPAddresses {
+		names = append(names, ip.String())
+	}
+
+	return names
+}
+
 // voiceCertificateProblem is why a certificate did not pass, as an admin can
-// act on it.
-func voiceCertificateProblem(leaf *x509.Certificate, name string, err error) string {
+// act on it: err for the name, and rest for no name in particular.
+func voiceCertificateProblem(leaf *x509.Certificate, name string, err, rest error) string {
 	var hostname x509.HostnameError
 	var authority x509.UnknownAuthorityError
 	var invalid x509.CertificateInvalidError
@@ -158,10 +185,7 @@ func voiceCertificateProblem(leaf *x509.Certificate, name string, err error) str
 	case errors.As(err, &invalid) && invalid.Reason == x509.Expired && time.Now().After(leaf.NotAfter):
 		return "it ended on " + leaf.NotAfter.UTC().Format("2 January 2006")
 	case errors.As(err, &hostname):
-		names := append([]string(nil), leaf.DNSNames...)
-		for _, ip := range leaf.IPAddresses {
-			names = append(names, ip.String())
-		}
+		names := voiceCertificateNamesOf(leaf)
 		if len(names) == 0 {
 			return "it names no server, as when a Mumble server signs its own, so it is not for " + name
 		}
@@ -170,12 +194,70 @@ func voiceCertificateProblem(leaf *x509.Certificate, name string, err error) str
 			names, more = names[:voiceCertificateNames], " and others"
 		}
 
-		return "it is for " + cutRunes(strings.Join(names, ", "), voiceCertificateNamesLen) + more + ", not for " + name
+		also := ""
+		if errors.As(rest, &authority) {
+			also = ", and no authority this server trusts signed it"
+		}
+
+		return "it is for " + cutRunes(strings.Join(names, ", "), voiceCertificateNamesLen) + more + ", not for " + name + also
+	case errors.As(err, &authority) && !selfIssued(leaf):
+		return "no authority this server trusts signed it"
 	case errors.As(err, &authority):
 		return "no authority this server trusts signed it, as when a Mumble server signs its own"
 	default:
 		return err.Error()
 	}
+}
+
+// voiceCertificateAdvice is what an admin can do about a certificate that did
+// not pass, with rest as voiceCertificateProblem has it, and alone for a
+// server that sent no other certificate with its own.
+//
+// A server on the admin's own network is often set by its address, which no
+// public authority puts on a certificate: the setting for the name is what
+// lets it pass, so it is named here, with the value. Only for a certificate
+// that would pass then, and only as a question of whose name that is: anybody
+// can have a good certificate for a name of their own.
+func voiceCertificateAdvice(leaf *x509.Certificate, alone bool, rest error) string {
+	var authority x509.UnknownAuthorityError
+	if errors.As(rest, &authority) && alone && !selfIssued(leaf) {
+		return "The Mumble server sent only its own certificate. If that is from Let's Encrypt, sslCert in the Mumble server's configuration must be the full chain, fullchain.pem."
+	}
+	if rest != nil {
+		return ""
+	}
+
+	// The names that pass when the setting holds them, which it does without
+	// a full stop at the end. An address written as a host name never does.
+	var names []string
+	wildcard := false
+	for _, name := range voiceCertificateNamesOf(leaf) {
+		if leaf.VerifyHostname(strings.TrimSuffix(name, ".")) == nil {
+			names = append(names, name)
+			wildcard = wildcard || strings.HasPrefix(name, "*.")
+		}
+	}
+
+	switch {
+	case len(names) == 0:
+		return ""
+	case wildcard:
+		return "If your Mumble server has a name like that, write the whole name under " + voiceCertificateNameSetting
+	case len(names) > 1:
+		return "If one of these is your Mumble server, write its name under " + voiceCertificateNameSetting
+	default:
+		return "If " + names[0] + " is your Mumble server, write that name under " + voiceCertificateNameSetting
+	}
+}
+
+// Where the name goes, that it changes nothing else, and what it means when
+// the name is somebody else's.
+const voiceCertificateNameSetting = "Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address. A name you do not know means that another server is answering."
+
+// selfIssued is whether a certificate names itself as its authority, as the
+// one a Mumble server makes does.
+func selfIssued(leaf *x509.Certificate) bool {
+	return bytes.Equal(leaf.RawIssuer, leaf.RawSubject)
 }
 
 // noteVoiceCertificate keeps what a handshake found, for the admins' card,
@@ -197,7 +279,7 @@ type voiceCertificateView struct {
 	// The name it was checked for.
 	Name string `json:"name"`
 
-	// Whether it passed, and why not.
+	// Whether it passed, and why not, with what to do about it.
 	Passed  bool   `json:"passed"`
 	Problem string `json:"problem,omitempty"`
 
@@ -224,6 +306,9 @@ func (p *Plugin) voiceCertificateNow(cfg *configuration) *voiceCertificateView {
 		Passed:  verdict.problem == "",
 		Problem: verdict.problem,
 		Refuse:  cfg.MumbleCertificate == mumbleCertificateRefuse,
+	}
+	if verdict.advice != "" {
+		view.Problem += ". " + verdict.advice
 	}
 	if !verdict.until.IsZero() {
 		view.Until = verdict.until.UnixMilli()

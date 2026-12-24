@@ -4,6 +4,7 @@ import {bannerKindOf, bannerLook, rereadsBanner, usableCrop} from '../bannerLogi
 import {fetchLookPicture, lookPictureURL, removeLook, removeLookPicture, saveLook, setLookPictureCrop, uploadLookPicture} from '../client';
 import {isPasteKey} from '../focusTrap';
 import {
+    chosenBackground,
     chosenPictureProblem,
     inputColor,
     LOOK_ACCENT,
@@ -36,6 +37,8 @@ import {
     PREVIEW_DARK_TEXT,
     PREVIEW_LIGHT_GROUND,
     PREVIEW_LIGHT_TEXT,
+    readableRow,
+    readsOnRow,
     rowColors,
     withChosenPicture,
 } from '../lookLogic';
@@ -67,7 +70,7 @@ const strayKey = (event: React.KeyboardEvent<HTMLElement>): boolean =>
     isPasteKey(event) || (event.key.length === 1 && !(event.ctrlKey || event.metaKey) && !event.altKey);
 
 // One row of Matty's member list, as somebody with colorful names on sees
-// it, on a dark or a light theme: the background, or the picture blurred
+// it, on a dark or a light theme: the background, or the picture softened
 // under the scrim, the face, the name and the second line in the colours
 // the server gave (lookLogic.ts rowColors).
 export const LookRow: React.FC<{entry: LookEntry | null; dark: boolean; name: string; picture?: {url: string; crop: number[] | null}}> = ({entry, dark, name, picture}) => {
@@ -308,12 +311,22 @@ export const ProfileLookSection: React.FC<{userId: string; pictures: boolean}> =
         removeLookPicture().then(() => pictureDone(LOOK_PICTURE_REMOVED)).catch(failed);
     };
 
-    // The look as it stands, with a colour being dragged drawn as chosen
-    // until the server answers for it.
+    // The look as it stands, with a name being dragged drawn as chosen until
+    // the server answers for it, and a background as the server will draw it,
+    // with the name in its colour only where that reads there already.
+    const under = Boolean(mine?.picture);
+    const dragged = draft?.field === 'background' ? readableRow(draft.value, under) : null;
+    const kept = (color: string | undefined) => (dragged && readsOnRow(color, dragged.ground, under) ? color : undefined);
     const shown: LookEntry | null = draft ? {
         ...(mine || {}),
         ...(draft.field === 'name' ? {nameOnDark: draft.value, nameOnLight: draft.value} : {}),
-        ...(draft.field === 'background' ? {background: draft.value, text: undefined} : {}),
+        ...(dragged ? {
+            background: dragged.ground,
+            chosenBackground: draft.value,
+            text: dragged.text,
+            nameOnDark: kept(mine?.nameOnDark),
+            nameOnLight: kept(mine?.nameOnLight),
+        } : {}),
     } : mine;
     const saved = mine?.picture ? {url: lookPictureURL(userId, mine.picture.v), crop: usableCrop(mine.picture.crop)} : undefined;
 
@@ -363,7 +376,7 @@ export const ProfileLookSection: React.FC<{userId: string; pictures: boolean}> =
                 />
                 <ColorField
                     label={LOOK_BACKGROUND}
-                    value={draft?.field === 'background' ? draft.value : mine?.background}
+                    value={draft?.field === 'background' ? draft.value : chosenBackground(mine)}
                     busy={busy}
                     onDraft={(value) => setDraft({field: 'background', value})}
                     onSave={(value) => saveField('background', value)}

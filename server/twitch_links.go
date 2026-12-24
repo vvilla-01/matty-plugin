@@ -18,9 +18,10 @@ import (
 //
 // What is kept about a person is the least that works: their Twitch user id,
 // login and display name, and when they connected. Never a token, a code or
-// an e-mail. Blocking is by Mattermost user only: a list of blocked Twitch ids
-// would be Twitch's data about people who had withdrawn, which Twitch's
-// agreement does not allow VillaNET to keep.
+// an e-mail. What an admin has decided outlives a connection, a block and a
+// 24/7 mark alike, and is by Mattermost user only: a list of Twitch ids would be
+// Twitch's data about people who had withdrawn, which Twitch's agreement does
+// not allow VillaNET to keep.
 //
 // Withdrawing never depends on the switch. Twitch's agreement says to delete a
 // person's data when they withdraw or ask, so Disconnect, an admin's
@@ -58,6 +59,10 @@ var (
 	// as one that failed: see runTwitchPurges.
 	errPurgePanicked = errors.New("removing the hours stopped on an internal error")
 
+	// errTwitchCleared is a connection that started before an admin's Delete
+	// all Twitch data.
+	errTwitchCleared = errors.New("the connection started before everything was deleted")
+
 	errTwitchFull        = errors.New("as many Twitch accounts are connected as this server keeps")
 	errTwitchPurging     = errors.New("that Twitch channel's hours are still being removed")
 	errTwitchBlocked     = errors.New("an admin has turned off Connect Twitch for this person")
@@ -72,6 +77,22 @@ type twitchLinks struct {
 	Purge   map[string]twitchPurgeEntry `json:"purge,omitempty"`
 	Blocked map[string]int64            `json:"blocked,omitempty"` // Mattermost user id -> when, ms
 	Lost    map[string]twitchLost       `json:"lost,omitempty"`    // takeover notices, by previous owner
+
+	// AllDay is the people, by Mattermost user id, whose channel an admin had
+	// marked 24/7 when it left them, however it did (disconnect). Whatever they
+	// connect next has the mark, which moves from here to their entry
+	// (setTwitchLink), so only an admin ever takes it off. Like Blocked it says
+	// nothing about Twitch, and Delete all keeps it.
+	AllDay map[string]bool `json:"allDay,omitempty"`
+
+	// Cleared is when an admin last pressed Delete all Twitch data, ms. A
+	// connection whose state was made no later than this is refused when it
+	// finishes, however long its conversation with Twitch took, so nothing
+	// started before Delete all is written after it. It sits in the document
+	// itself, as Steam's and Hytale's does (accountLinks), so the refusal is
+	// part of the same compare-and-set as the write it refuses, on every node
+	// of a cluster.
+	Cleared int64 `json:"cleared,omitempty"`
 }
 
 type twitchLink struct {
@@ -81,7 +102,8 @@ type twitchLink struct {
 	At      int64  `json:"at"`               // connected, ms
 	Checked int64  `json:"checked"`          // names last confirmed with Get Users, ms
 	Gone    int    `json:"gone,omitempty"`   // daily checks in a row that did not find the account
-	AllDay  bool   `json:"allDay,omitempty"` // an admin marked this channel 24/7
+	AllDay  bool   `json:"allDay,omitempty"` // an admin marked this channel 24/7, or one this person had before
+	Kept    bool   `json:"kept,omitempty"`   // AllDay is from a channel before, so it doesn't go with this one to somebody else
 }
 
 type twitchPurgeEntry struct {
@@ -121,20 +143,53 @@ func decodeTwitchLinks(raw []byte) (*twitchLinks, error) {
 	if doc.Lost == nil {
 		doc.Lost = map[string]twitchLost{}
 	}
+	if doc.AllDay == nil {
+		doc.AllDay = map[string]bool{}
+	}
 
 	return doc, nil
 }
 
 // readTwitchLinks reads the document fresh. errStore when the store did not
 // answer, errTwitchLinksUnreadable when it answered with bytes that will not
-// decode. It never quarantines: the loop and the writers do.
+// decode. It never quarantines: the loop and the writers do. A purge queued in
+// it starts the worker, whoever is reading.
 func (p *Plugin) readTwitchLinks() (*twitchLinks, error) {
+	doc, err := p.storedTwitchLinks()
+	p.kickQueuedPurges(doc)
+
+	return doc, err
+}
+
+// storedTwitchLinks is readTwitchLinks without starting the worker: the
+// worker's own reads are made with it, and an airtime pass's, which comes right
+// after the loop's (readSettledTwitchLinks).
+func (p *Plugin) storedTwitchLinks() (*twitchLinks, error) {
 	raw, appErr := p.API.KVGet(kvTwitchLinks)
 	if appErr != nil {
 		return nil, errStore
 	}
 
 	return decodeTwitchLinks(raw)
+}
+
+// readSettledTwitchLinks is the document read once no write of it on this node
+// is still waiting to be cached, and cached itself before it is returned
+// (twitchStore's rule 3): for the purge worker's queue and for whom an airtime
+// pass pays. Each acts on what is stored now, whoever saved it: this node,
+// another one, or a write that was saved though the store said it had failed.
+func (p *Plugin) readSettledTwitchLinks() (*twitchLinks, error) {
+	s := p.twitchLive()
+	s.linkWriteLock.Lock()
+	defer s.linkWriteLock.Unlock()
+
+	doc, err := p.storedTwitchLinks()
+	if err != nil {
+		return nil, err
+	}
+	s.noteLinks(doc)
+
+	return doc, nil
 }
 
 // twitchIDs is every connected Twitch id, sorted. A nil document has none.
@@ -163,6 +218,15 @@ func (d *twitchLinks) owner(twitchID string) string {
 	return ""
 }
 
+// disconnect takes somebody's connection off the list, which nothing else does,
+// and keeps the 24/7 mark on it for when they connect again.
+func (d *twitchLinks) disconnect(userID string) {
+	if d.Users[userID].AllDay {
+		d.AllDay[userID] = true
+	}
+	delete(d.Users, userID)
+}
+
 // lostFor is somebody's takeover notice while it is still worth showing.
 func (d *twitchLinks) lostFor(userID string, nowMS int64) *twitchLost {
 	lost, found := d.Lost[userID]
@@ -178,18 +242,32 @@ func (d *twitchLinks) lostFor(userID string, nowMS int64) *twitchLost {
 // than once. Bytes that will not decode are copied aside and left exactly
 // where they are, and every caller is told the store could not help: dropping
 // them would orphan Twitch hours that could then never be found to purge.
-// It returns the document as it now stands.
-func (p *Plugin) updateTwitchLinks(nowMS int64, apply func(doc *twitchLinks) (bool, error)) (*twitchLinks, error) {
-	var result *twitchLinks
+//
+// The document as this leaves it is the store's cached one before it returns,
+// whether or not anything was changed, and the read, the write and that caching
+// are one step for this node (twitchStore's rule 1): two writes landing at once
+// are cached in the order they were saved, and pressing a button again brings
+// the list here up to date with a first press that the store saved and called
+// failed.
+//
+// A purge queued in the document starts the worker, whatever came of the write:
+// one that the store called failed may have been saved, and the worker looks.
+func (p *Plugin) updateTwitchLinks(nowMS int64, apply func(doc *twitchLinks) (bool, error)) error {
+	s := p.twitchLive()
+	s.linkWriteLock.Lock()
+	defer s.linkWriteLock.Unlock()
+
+	var latest *twitchLinks
 
 	err := p.casUpdate(kvTwitchLinks, func(raw []byte) ([]byte, error) {
-		result = nil
+		latest = nil
 
 		doc, err := decodeTwitchLinks(raw)
 		if err != nil {
 			p.quarantine(kvTwitchLinks, raw)
 			return nil, err
 		}
+		latest = doc
 
 		changed, err := apply(doc)
 		if err != nil {
@@ -204,27 +282,33 @@ func (p *Plugin) updateTwitchLinks(nowMS int64, apply func(doc *twitchLinks) (bo
 			}
 		}
 
-		result = doc
 		if !changed {
 			return nil, nil
 		}
 
 		return json.Marshal(doc)
 	})
+	p.kickQueuedPurges(latest)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return result, nil
+	s.noteLinks(latest)
+
+	return nil
 }
 
-// setTwitchLink connects who to userID, once Twitch has proved it. previous
-// is whoever had that Twitch account before, when it was taken from them, and
-// purging says the person's own earlier account was queued to be purged.
-func (p *Plugin) setTwitchLink(userID string, who twitchUser, nowMS int64) (doc *twitchLinks, previous string, purging bool, err error) {
-	doc, err = p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
-		previous, purging = "", false
+// setTwitchLink connects who to userID, once Twitch has proved it. startedMS
+// is when the connection's state was made: one made no later than the last
+// Delete all Twitch data is errTwitchCleared. previous is whoever had that
+// Twitch account before, when it was taken from them.
+func (p *Plugin) setTwitchLink(userID string, who twitchUser, startedMS, nowMS int64) (previous string, err error) {
+	err = p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+		previous = ""
 
+		if startedMS <= doc.Cleared {
+			return false, errTwitchCleared
+		}
 		if _, blocked := doc.Blocked[userID]; blocked {
 			return false, errTwitchBlocked
 		}
@@ -232,11 +316,22 @@ func (p *Plugin) setTwitchLink(userID string, who twitchUser, nowMS int64) (doc 
 			return false, errTwitchPurging
 		}
 
+		owner := doc.owner(who.ID)
+		old, had := doc.Users[userID]
+
+		// Only an admin takes a 24/7 mark off. The one an admin put on this
+		// channel comes with it from whoever has it now, and they keep it too.
+		// The person's own, on what they have connected or kept for them since,
+		// is on whatever they connect, and goes to nobody else with it.
+		marked := doc.Users[owner].AllDay && !doc.Users[owner].Kept
+		allDay := marked || old.AllDay || doc.AllDay[userID]
+		delete(doc.AllDay, userID)
+
 		// A verified proof wins, as a publish token does for a stream key.
 		// The channel's Twitch hours stay with the channel, keyed by its
 		// Twitch id, and the person who lost it is told.
-		if owner := doc.owner(who.ID); owner != "" && owner != userID {
-			delete(doc.Users, owner)
+		if owner != "" && owner != userID {
+			doc.disconnect(owner)
 			doc.Lost[owner] = twitchLost{Login: who.Login, At: nowMS}
 			previous = owner
 		}
@@ -246,22 +341,20 @@ func (p *Plugin) setTwitchLink(userID string, who twitchUser, nowMS int64) (doc 
 
 		// Replacing one account with another: the old one is connected to
 		// nobody now, so its data goes.
-		old, had := doc.Users[userID]
 		if had && old.ID != who.ID {
 			doc.Purge[old.ID] = twitchPurgeEntry{User: userID, At: nowMS, Login: old.Login}
-			purging = true
 		}
 
 		if !had && len(doc.Users) >= maxTwitchLinks {
 			return false, errTwitchFull
 		}
 
-		doc.Users[userID] = twitchLink{ID: who.ID, Login: who.Login, Name: who.DisplayName, At: nowMS, Checked: nowMS}
+		doc.Users[userID] = twitchLink{ID: who.ID, Login: who.Login, Name: who.DisplayName, At: nowMS, Checked: nowMS, AllDay: allDay, Kept: allDay && !marked}
 
 		return true, nil
 	})
 
-	return doc, previous, purging, err
+	return previous, err
 }
 
 // tellTwitchChanged tells somebody's open panels to read /me again. Nothing
@@ -277,12 +370,12 @@ func (p *Plugin) tellTwitchChanged(userID string) {
 func (p *Plugin) disconnectTwitch(userID string, block bool, nowMS int64) error {
 	removed := ""
 
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		removed = ""
 		changed := false
 
 		if link, connected := doc.Users[userID]; connected {
-			delete(doc.Users, userID)
+			doc.disconnect(userID)
 			doc.Purge[link.ID] = twitchPurgeEntry{User: userID, At: nowMS, Login: link.Login}
 			removed = link.ID
 			changed = true
@@ -304,12 +397,9 @@ func (p *Plugin) disconnectTwitch(userID string, block bool, nowMS int64) error 
 		return err
 	}
 
-	s := p.twitchLive()
-	s.noteLinks(doc)
-
 	if removed != "" {
+		s := p.twitchLive()
 		s.forgetLive(removed)
-		p.kickTwitchPurges()
 		s.kick()
 		p.refreshSoon()
 	}
@@ -321,7 +411,7 @@ func (p *Plugin) disconnectTwitch(userID string, block bool, nowMS int64) error 
 
 // unblockTwitch lets somebody connect again.
 func (p *Plugin) unblockTwitch(userID string, nowMS int64) error {
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		if _, blocked := doc.Blocked[userID]; !blocked {
 			return false, nil
 		}
@@ -333,7 +423,6 @@ func (p *Plugin) unblockTwitch(userID string, nowMS int64) error {
 		return err
 	}
 
-	p.twitchLive().noteLinks(doc)
 	p.tellTwitchChanged(userID)
 
 	return nil
@@ -341,7 +430,7 @@ func (p *Plugin) unblockTwitch(userID string, nowMS int64) error {
 
 // clearTwitchBlocks empties the block list.
 func (p *Plugin) clearTwitchBlocks(nowMS int64) error {
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	return p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		if len(doc.Blocked) == 0 {
 			return false, nil
 		}
@@ -349,27 +438,28 @@ func (p *Plugin) clearTwitchBlocks(nowMS int64) error {
 
 		return true, nil
 	})
-	if err != nil {
-		return err
-	}
-
-	p.twitchLive().noteLinks(doc)
-
-	return nil
 }
 
 // setTwitchAllDay marks a connected channel 24/7, or not: tagged 24/7, no
-// live badge, no medals and no airtime, like an always-on stream key.
+// live badge, no medals and no airtime, like an always-on stream key. The mark
+// stays until this takes it off, whatever is connected or disconnected
+// meanwhile (twitchLinks.AllDay), so it can be taken off somebody who has
+// nothing connected now, too.
 func (p *Plugin) setTwitchAllDay(userID string, allDay bool, nowMS int64) error {
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		link, connected := doc.Users[userID]
 		if !connected {
-			return false, errTwitchNotLinked
+			if allDay || !doc.AllDay[userID] {
+				return false, errTwitchNotLinked
+			}
+			delete(doc.AllDay, userID)
+
+			return true, nil
 		}
-		if link.AllDay == allDay {
+		if link.AllDay == allDay && !link.Kept {
 			return false, nil
 		}
-		link.AllDay = allDay
+		link.AllDay, link.Kept = allDay, false
 		doc.Users[userID] = link
 
 		return true, nil
@@ -378,7 +468,6 @@ func (p *Plugin) setTwitchAllDay(userID string, allDay bool, nowMS int64) error 
 		return err
 	}
 
-	p.twitchLive().noteLinks(doc)
 	p.refreshSoon()
 
 	return nil
@@ -386,7 +475,7 @@ func (p *Plugin) setTwitchAllDay(userID string, allDay bool, nowMS int64) error 
 
 // dismissTwitchNotice forgets somebody's takeover notice once they have read it.
 func (p *Plugin) dismissTwitchNotice(userID string, nowMS int64) error {
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	return p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		if _, noticed := doc.Lost[userID]; !noticed {
 			return false, nil
 		}
@@ -394,13 +483,6 @@ func (p *Plugin) dismissTwitchNotice(userID string, nowMS int64) error {
 
 		return true, nil
 	})
-	if err != nil {
-		return err
-	}
-
-	p.twitchLive().noteLinks(doc)
-
-	return nil
 }
 
 // renameTwitchLinks keeps the stored names in step with Get Streams, which
@@ -432,7 +514,7 @@ func (p *Plugin) renameTwitchLinks(listed []twitchLive, now time.Time) {
 		return
 	}
 
-	doc, err := p.updateTwitchLinks(now.UnixMilli(), func(doc *twitchLinks) (bool, error) {
+	err := p.updateTwitchLinks(now.UnixMilli(), func(doc *twitchLinks) (bool, error) {
 		changed := false
 		for userID, link := range doc.Users {
 			stream, found := renamed[link.ID]
@@ -448,10 +530,7 @@ func (p *Plugin) renameTwitchLinks(listed []twitchLive, now time.Time) {
 	})
 	if err != nil {
 		p.API.LogWarn("Could not update a connected Twitch account's name; trying again on the next read", "error", err.Error())
-		return
 	}
-
-	s.noteLinks(doc)
 }
 
 // checkTwitchNames is the daily check (§4.7): Get Users for up to a hundred
@@ -537,7 +616,7 @@ func (p *Plugin) checkTwitchNames(ctx context.Context, creds twitchCredentials, 
 	nowMS := now.UnixMilli()
 	gone := map[string]string{} // Mattermost user id -> Twitch id
 
-	doc, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	err = p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		gone = map[string]string{}
 		changed := false
 
@@ -566,7 +645,7 @@ func (p *Plugin) checkTwitchNames(ctx context.Context, creds twitchCredentials, 
 				continue
 			}
 
-			delete(doc.Users, d.userID)
+			doc.disconnect(d.userID)
 			doc.Purge[link.ID] = twitchPurgeEntry{User: d.userID, At: nowMS, Login: link.Login}
 			gone[d.userID] = link.ID
 		}
@@ -583,15 +662,12 @@ func (p *Plugin) checkTwitchNames(ctx context.Context, creds twitchCredentials, 
 		return
 	}
 
-	s.noteLinks(doc)
-
 	for userID, id := range gone {
 		p.API.LogInfo("A connected Twitch account no longer exists on Twitch; disconnecting it", "user", userID)
 		s.forgetLive(id)
 		p.tellTwitchChanged(userID)
 	}
 	if len(gone) > 0 {
-		p.kickTwitchPurges()
 		p.refreshSoon()
 	}
 }
@@ -599,12 +675,21 @@ func (p *Plugin) checkTwitchNames(ctx context.Context, creds twitchCredentials, 
 // The purge worker.
 //
 // At most one, with its own context, started by a kick when none is running:
-// at activation (whatever the switch says), after a disconnect, a takeover or
-// a replaced account, the daily check, and Delete all. It does not run inside
-// the Twitch loop, so it works with the loop stopped, and it only ever touches
-// KV. It purges the oldest queued channel, then the next, and stops when the
-// queue is empty, when the Twitch ledger is halted (whose restart kicks it
-// again), or when the document will not decode.
+// at activation, and whenever the link document is read or changed with a purge
+// queued in it, by the loop's read every minute and by every /me too, so that a
+// queued purge needs nobody to press anything again. It does not run inside the
+// Twitch loop, so it works with the loop stopped and whatever the switch says,
+// and it only ever touches KV. It purges the oldest queued channel, then the
+// next, and stops when the queue is empty, when the Twitch ledger is halted
+// (whose restart kicks it again), or when the document will not decode.
+
+// kickQueuedPurges starts the worker when there is a purge queued in doc, which
+// may be nil.
+func (p *Plugin) kickQueuedPurges(doc *twitchLinks) {
+	if doc != nil && len(doc.Purge) > 0 {
+		p.kickTwitchPurges()
+	}
+}
 
 // startTwitchPurges is OnActivate's: the worker may run again, and runs if
 // there is anything to purge. One read of twitch_links whatever the switch.
@@ -725,7 +810,7 @@ func (p *Plugin) purgeStep(ctx context.Context, now time.Time) (more bool, err e
 		return false, err
 	}
 
-	doc, err := p.readTwitchLinks()
+	doc, err := p.readSettledTwitchLinks()
 	if errors.Is(err, errTwitchLinksUnreadable) {
 		return false, nil
 	}
@@ -749,7 +834,7 @@ func (p *Plugin) purgeStep(ctx context.Context, now time.Time) (more bool, err e
 	// Last, so that a purge interrupted part way is simply done again: every
 	// step of it is safe to repeat.
 	nowMS := now.UnixMilli()
-	updated, err := p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
+	err = p.updateTwitchLinks(nowMS, func(doc *twitchLinks) (bool, error) {
 		if _, queued := doc.Purge[id]; !queued {
 			return false, nil
 		}
@@ -769,7 +854,6 @@ func (p *Plugin) purgeStep(ctx context.Context, now time.Time) (more bool, err e
 		return true, err
 	}
 
-	p.twitchLive().noteLinks(updated)
 	p.forgetMonthPodiums()
 	p.API.LogInfo("Removed a disconnected Twitch channel's hours", "user", entry.User)
 
@@ -902,8 +986,14 @@ func (p *Plugin) purgeTwitchHours(ctx context.Context, id string, now time.Time)
 
 // deleteAllTwitchData is Delete all Twitch data: everybody disconnected, and
 // every Twitch hour, name and id VillaNET holds deleted, set-aside copies
-// included. Broadcast Box hours are not touched, and the block list is kept:
-// it holds only Mattermost ids. Whatever the switch says.
+// included. Broadcast Box hours are not touched, and what an admin has decided
+// is kept, the block list and the 24/7 marks: both hold only Mattermost ids.
+// Whatever the switch says.
+//
+// The document left behind says when this was (Cleared), and setTwitchLink
+// refuses every connection started no later than that, one still talking to
+// Twitch included: once the admin is told that everything is gone, nothing from
+// before is written.
 //
 // In §2.2's lock order: the loop and the purge worker are stopped and waited
 // for under runLock with no stats lock held, then the keys go under
@@ -968,22 +1058,36 @@ func (p *Plugin) deleteTwitchKeys(now time.Time) error {
 		}
 	}
 
-	// The block list survives, in a document that holds nothing else. It is
-	// written by compare-and-set like every other write to it, so a block an
-	// admin saves at this same moment is read again and kept rather than
-	// written over. A read the store refuses writes nothing: the document
-	// stays as it is, block list and all, and the admin is told to press
-	// again. Writing a fresh one then would empty the block list without a
-	// word, and let the people on it connect again. A document that will not
-	// decode cannot say who was blocked, and goes.
-	keep(p.casUpdate(kvTwitchLinks, func(raw []byte) ([]byte, error) {
-		fresh := &twitchLinks{V: twitchLinksVersion, Users: map[string]twitchLink{}}
-		if doc, err := decodeTwitchLinks(raw); err == nil && len(doc.Blocked) > 0 {
-			fresh.Blocked = doc.Blocked
-		}
+	// The block list and the 24/7 marks survive, those on the connections this
+	// takes away included, in a document that otherwise holds only when it was
+	// written, which it says even where nothing was stored, so that a first
+	// connection still on its way is refused too. It is written by
+	// compare-and-set like every other write to it, so a block an admin saves
+	// at this same moment is read again and kept rather than written over. A
+	// read the store refuses writes nothing: the document stays as it is, block
+	// list and all, and the admin is told to press again. A document that will
+	// not decode cannot say who was blocked or marked, and goes.
+	//
+	// linkWriteLock as for every other write: one saved before this has been
+	// cached by now, and what is cached goes once this returns
+	// (deleteAllTwitchData), so nothing older is cached after it.
+	keep(func() error {
+		s := p.twitchLive()
+		s.linkWriteLock.Lock()
+		defer s.linkWriteLock.Unlock()
 
-		return json.Marshal(fresh)
-	}))
+		return p.casUpdate(kvTwitchLinks, func(raw []byte) ([]byte, error) {
+			fresh := &twitchLinks{V: twitchLinksVersion, Users: map[string]twitchLink{}, Cleared: now.UnixMilli()}
+			if doc, err := decodeTwitchLinks(raw); err == nil {
+				for userID := range doc.Users {
+					doc.disconnect(userID)
+				}
+				fresh.Blocked, fresh.AllDay = doc.Blocked, doc.AllDay
+			}
+
+			return json.Marshal(fresh)
+		})
+	}())
 
 	for _, key := range append(twitchLedgerKeys(now), kvTwitchLinks) {
 		if key != kvTwitchLinks {
@@ -997,7 +1101,9 @@ func (p *Plugin) deleteTwitchKeys(now time.Time) error {
 	}
 
 	// Tickets and states expire on their own within ten minutes; they go now
-	// all the same, so nothing started before this can finish after it.
+	// all the same, so a connection that has not come back from Twitch yet
+	// cannot finish. One that already has holds its state in memory, and is
+	// stopped by the document's Cleared instead (setTwitchLink).
 	for _, key := range p.kvKeysWithPrefix("twitch_") {
 		if strings.HasPrefix(key, kvTwitchTicketPrefix) || strings.HasPrefix(key, kvTwitchStatePrefix) {
 			if appErr := p.API.KVDelete(key); appErr != nil {

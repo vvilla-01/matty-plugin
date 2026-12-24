@@ -310,7 +310,7 @@ func TestReportsAndPictureRemoval(t *testing.T) {
 	require.True(t, clips[1].Reported)
 	require.Nil(t, clips[1].Reports, "how often is for admins")
 
-	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Equal(t, clipA, view.Clips[0].ID, "reported first, though older")
 	require.Equal(t, 2, *view.Clips[0].Reports)
 	require.Equal(t, 0, *view.Clips[1].Reports)
@@ -471,7 +471,7 @@ func TestAdminClipWrites(t *testing.T) {
 	require.Equal(t, "uid-bob", w.holder(t))
 
 	admin := func(method, target, body string) *httptest.ResponseRecorder {
-		return w.call(t, "uid-boss", clipCall{method: method, target: target, body: body})
+		return w.call(t, "uid-boss", clipCall{method: method, target: target, body: body, header: consoleHeader})
 	}
 
 	response := admin(http.MethodPost, adminClipsPath+"/block", `{"userId":"uid-bob"}`)
@@ -899,7 +899,7 @@ func TestMeSaysWhatThereIsOfClips(t *testing.T) {
 	require.Equal(t, "1 clip has been reported · Keep clips for was lowered: 1 clip will be removed by 3 Oct 2026 21:00 UTC", alert)
 	require.Empty(t, me("uid-dave").ClipsAlert)
 
-	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Equal(t, adminRetentionView{Days: 1, PendingRemovals: 1, RemovalAt: clipsNow.Add(24 * time.Hour).UnixMilli()}, view.Retention)
 
 	// A halt says what to do about it.
@@ -908,7 +908,7 @@ func TestMeSaysWhatThereIsOfClips(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, me("uid-boss").ClipsAlert, "disable and enable the plugin")
 
-	view = decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	view = decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Equal(t, "the clips document could not be read", view.Halted)
 	require.Len(t, view.Clips, 1, "what this node last held")
 
@@ -1015,7 +1015,7 @@ func TestRenamesShowOnTheNextList(t *testing.T) {
 	require.Equal(t, "Bobbi", one())
 
 	rename("Bobbie")
-	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	view := decodeAdminClips(t, w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Len(t, view.Clips, 2)
 	for _, clip := range view.Clips {
 		require.Equal(t, "Bobbie", clip.Clipper.Name)

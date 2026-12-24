@@ -29,7 +29,7 @@ func TestTheTwitchAdminRoutesAreForSystemAdminsOnly(t *testing.T) {
 	for _, call := range calls {
 		// Linked, or locked: neither is an admin.
 		for _, userID := range []string{twDave, twDan} {
-			response := s.serve(call.method, call.target, userID, web(userID), call.body, nil)
+			response := s.serve(call.method, call.target, userID, web(userID), call.body, consoleHeader)
 			require.Equal(t, http.StatusForbidden, response.Code, "%s %s as %s", call.method, call.target, userID)
 			require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 		}
@@ -37,7 +37,7 @@ func TestTheTwitchAdminRoutesAreForSystemAdminsOnly(t *testing.T) {
 	require.Contains(t, s.links(t).Users, twErin, "nothing a refused caller sent was acted on")
 
 	for _, call := range calls {
-		response := s.serve(call.method, call.target, twBoss, web(twBoss), call.body, nil)
+		response := s.serve(call.method, call.target, twBoss, web(twBoss), call.body, consoleHeader)
 		require.Equal(t, http.StatusOK, response.Code, "%s %s: %s", call.method, call.target, response.Body.String())
 		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	}
@@ -52,7 +52,7 @@ func TestTheTwitchAdminRoutesAreForSystemAdminsOnly(t *testing.T) {
 func adminStatus(t *testing.T, s *twitchScene) (adminTwitchStatus, string) {
 	t.Helper()
 
-	response := s.serve(http.MethodGet, adminTwitchPath, twBoss, web(twBoss), "", nil)
+	response := s.serve(http.MethodGet, adminTwitchPath, twBoss, web(twBoss), "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 
 	var status adminTwitchStatus
@@ -159,7 +159,7 @@ func TestTheAirtimeCardSaysTwitchHoursAreKeptApart(t *testing.T) {
 	airtime := func() airtimeStatus {
 		t.Helper()
 
-		response := s.serve(http.MethodGet, "/api/v1/admin/airtime/status", twBoss, web(twBoss), "", nil)
+		response := s.serve(http.MethodGet, "/api/v1/admin/airtime/status", twBoss, web(twBoss), "", consoleHeader)
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 
 		var status airtimeStatus

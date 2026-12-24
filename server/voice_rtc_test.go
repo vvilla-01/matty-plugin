@@ -323,16 +323,27 @@ func newVoiceScene(t *testing.T) *voiceScene {
 	return s
 }
 
-// freeVoicePort is a UDP port nothing holds just now.
+// freeVoicePort is a port nothing holds just now, UDP or TCP.
 func freeVoicePort(t *testing.T) int {
 	t.Helper()
 
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{})
-	require.NoError(t, err)
-	port := conn.LocalAddr().(*net.UDPAddr).Port
-	require.NoError(t, conn.Close())
+	for range 20 {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{})
+		require.NoError(t, err)
+		port := conn.LocalAddr().(*net.UDPAddr).Port
+		require.NoError(t, conn.Close())
 
-	return port
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{Port: port})
+		if err != nil {
+			continue
+		}
+		require.NoError(t, listener.Close())
+
+		return port
+	}
+	t.Fatal("no port is free for both UDP and TCP")
+
+	return 0
 }
 
 // configure sets talk's settings, edited, and restarts talk as a save does,
@@ -757,13 +768,13 @@ func TestVoiceTalkInAClusterIsOff(t *testing.T) {
 func TestVoiceTalkCard(t *testing.T) {
 	s := newVoiceScene(t)
 
-	refused := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLinked, "", nil)
+	refused := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLinked, "", consoleHeader)
 	requireRefused(t, refused, http.StatusForbidden, codeForbidden, "not an admin")
 
 	phone := newTestVoicePhone(t, 4)
 	s.join(phone, sceneLinked, 1, false)
 
-	card := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", nil)
+	card := s.serve(http.MethodGet, "/api/v1/admin/voice", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, card.Code, card.Body.String())
 	var view voiceAdminView
 	require.NoError(t, json.Unmarshal(card.Body.Bytes(), &view))

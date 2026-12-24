@@ -311,11 +311,11 @@ Additions only; the contract revision stays 2.
   it is parsed); when it has other than exactly one audio and one video section, a turned-down one
   (port 0 without `a=bundle-only`) counted and refused; or when either section's own first direction
   attribute (as pion's `getPeerDirection` reads it, by key) is not `recvonly` or `sendrecv`, or it has
-  none (whatever the session says). A data channel beside them is ignored. Found by the session working on Matty's
-  minimised playback, reading Broadcast Box 2.0.2: an offer with no video section is answered and then
-  ends the whole Broadcast Box process at the stream's next key frame. Neither client sends one, but
-  the route relayed whatever a signed-in person who may watch posted. Not tried on a real Broadcast
-  Box; the stand-in does not reproduce the crash.
+  none (whatever the session says). Later: also unless each section holds a format Broadcast Box plays
+  (`whepFormatInCommon`) and is in the offer's group under a name of its own. The tests answer every
+  offer they call good with pion holding Broadcast Box's formats, and see both tracks start. A data
+  channel beside them is ignored. Every client's offer has always been one of these: the rule is that
+  Broadcast Box is only ever handed an offer it answers with both the sound and the picture.
 - **Where the server's sentence is not yet the wording:** the web panel still words its clip and
   soundboard refusals itself (`clipErrorCopy`, `refusalLine`) and shows the server's sentence only
   for a code it has no words for, so that it reads as it did. Matty shows the server's.
@@ -907,10 +907,9 @@ After 3.2.1's F1, D1-D8 and 3.3.0's P1-P9 (neither was installed):
   active in Mattermost, so nothing is asked of Steam."
 - **A cluster** asks Steam once a minute from each node (three nodes, 4,320 calls a day), and a link
   written on one node shows on the others within a minute.
-- **Twitch's Delete all** (`deleteAllTwitchData`) has the gap the review found in Steam's and Hytale's
-  (sec-1): a Connect Twitch already past its state when it is pressed can write its connection back.
-  3.4.0 leaves Twitch's server byte for byte as it was; the same `cleared` fence would close it in a
-  later Twitch change.
+- **Twitch's Delete all** (`deleteAllTwitchData`) refuses a connection still being made when it is
+  pressed, by the `cleared` fence Steam's and Hytale's have (sec-1), and the switch is looked at again
+  once Twitch has answered: `TestDeleteAllAndTheSwitchStopATwitchConnectionAlreadyOnItsWay`.
 
 ## 3.3.0 (built 13 October; never installed)
 

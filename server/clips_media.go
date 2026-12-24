@@ -232,6 +232,13 @@ func (d *excessLag) observe(arrival, lag, prevTicks int64) (lagVerdict, int64) {
 	for len(d.lows) > d.head && d.lows[len(d.lows)-1].lag >= lag {
 		d.lows = d.lows[:len(d.lows)-1]
 	}
+	// One for each millisecond is enough, whatever the frame rate. A stream of
+	// less than 1,000 frames a second never comes here with a second one: its
+	// frames are further apart than that in their own time, so one that
+	// arrives within a millisecond of another is the less delayed of the two.
+	if n := len(d.lows); n > d.head && arrival-d.lows[n-1].arrival < int64(time.Millisecond) {
+		return lagFine, 0
+	}
 	d.lows = append(d.lows, lagPoint{arrival: arrival, lag: lag})
 	if d.head > 64 && d.head*2 > len(d.lows) {
 		d.lows = append(d.lows[:0], d.lows[d.head:]...)

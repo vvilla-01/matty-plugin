@@ -20,7 +20,8 @@ it: see [Talking from Matty](#talking-from-matty).
 
 ### How it gets the names
 
-The plugin holds **one Mumble client connection** for this, using [gumble](https://github.com/layeh/gumble).
+The plugin holds **one Mumble client connection** for this, using a patched copy of
+[gumble](https://github.com/layeh/gumble) (`third_party/gumble`).
 It never moves from the channel Mumble puts it in, and it hears nobody: Mumble sends it the audio of
 anybody who talks in the channel where it is parked (usually the root), and it drops that unheard. A
 Mumble client is sent every channel and every user connected to the *server*, not only the ones
@@ -151,11 +152,15 @@ signed by an authority the Mattermost server trusts (Let's Encrypt is one), and 
   why in the panel. Choose it once the card says the certificate passed.
 - **Name on the certificate** is the host name it must be for. Blank, that is the host under **Mumble
   server**. If that is an address on your own network, such as `192.168.1.20`, write the name the
-  certificate has here: the plugin goes on connecting to the address, and checks for the name.
+  certificate has here: the plugin goes on connecting to the address, and checks for the name. When
+  the name is all that is wrong, the card says which name the certificate has and that it goes here.
+  Write it only if it is your Mumble server's: a name you do not know means that another server is
+  answering, and somebody in between can have a good certificate too, for a name of their own.
 
 A Mumble server signs its own certificate until you give it one, and that never passes. To give it
 one from Let's Encrypt, set `sslCert` (the full chain, `fullchain.pem`) and `sslKey` (`privkey.pem`)
-in the Mumble server's configuration.
+in the Mumble server's configuration. With `cert.pem` in place of the full chain, the certificate does
+not pass, because the server then leaves out the one that ties it to Let's Encrypt; the card says so.
 
 **After a renewal the Mumble server must load the new files**, or it goes on showing the old
 certificate until that ends, and is then refused. Restart it, or send it `SIGUSR1`, which reloads
@@ -234,6 +239,18 @@ poor connection than over UDP, since a lost packet holds up the ones after it. A
 cannot be opened (another program has it) leaves voice over UDP as it is: the **Talking from Matty**
 card says why, and it is tried again with the voice port, after 30 seconds and then twice as long
 each time.
+
+Once open, the port stays open: when the server cannot take a connection for a moment, it tries again
+within a second. A connection has to begin, within 5 seconds, with a check that names a phone's voice
+session on this server, or it is closed. The port holds at most 256 connections that no phone has
+claimed yet; one more closes the oldest from the address that holds the most of them. A phone claims
+its connection within a moment of opening it, and those of phones in voice are not counted there. One
+phone's session has at most 16 connections (a phone opens one from each network it is on to each
+address it is given); one more closes another of its own, but never the one its voice goes over.
+
+When the server has not been able to take a connection for 10 seconds, the **Talking from Matty** card
+says so with the system's reason, the server log has it once, and Matty offers TCP to nobody new,
+until the port takes connections again. Voice over UDP goes on meanwhile.
 
 ### The address
 
@@ -368,7 +385,7 @@ connects every time. Leave it off while the Mumble server bans as it comes.
 
 **Talking from Matty**, at the end of the Mumble section, shows whether the voice port is open and
 the addresses phones are given, or why not; with **Also take voice over TCP** on, whether its TCP
-port is open, or why not; whether the Mumble server is connected, and whether its
+port is open and takes connections, or why not; whether the Mumble server is connected, and whether its
 certificate passed; how many people
 are talking from Matty through this server now (never who); whether the autoban is marked as off;
 the Mumble server's last refusal of somebody joining, with when (a move it did not answer is not
@@ -596,14 +613,27 @@ more than thirty messages in one, and says so in the log.
   `**name**: message`, and Mattermost reads a mention straight through the bold, so a Mumble user
   called `@all` made the bot post a real `@all` with every message they sent. Every `@` in a name is
   defused, `@alice` included — a name says who is talking, and never needs to mention anybody.
-- **Relayed text cannot become a picture or a disguised link.** Markdown typed in Mumble, such as
-  `![ ](https://tracker.example/p.png)` or `[https://chat.example.com](https://elsewhere.example)`,
-  would otherwise be drawn by every reader's client, which fetches the picture straight from where
-  it is. A zero-width space between `]` and `(` keeps the text reading as typed and inert. A bare
-  address still becomes a link, and that shows where it goes.
-- **A relayed message is one line.** Mumble chat is HTML and can carry newlines, and a newline
-  followed by another bold name is a post that looks like two relayed messages — the second from
-  somebody who never said it.
+- **Relayed text cannot become a picture, a preview or a disguised link.** Nothing is loaded from an
+  address typed in Mumble until a reader opens it:
+  - **A web address stays a link** to click, and the post has no preview of it. The post carries an
+    empty list of `attachments`, which Mattermost shows instead of a preview and no client draws
+    anything for (Mattermost keeps it as `null`), and Mattermost's own `unsafe_links` and
+    `remove_link_preview` properties. With them Mattermost asks the address for nothing, and neither
+    its web app nor a Matty app loads anything from it.
+  - **The address of a GIF is shown as code**, whole, such as `https://example.com/cat.gif`: copy it
+    to open it. So is a GIF's page on Giphy. Matty's desktop app shows those in place, going by the
+    text of the post alone, and code is what it leaves as it is. Anything joined to such an address
+    without an ordinary space goes into the code too, and in a message with one a backtick typed in
+    Mumble shows as an apostrophe, so that it cannot end the code early.
+  - **An address reads as the one it goes to.** The two characters that make the letters after them
+    show in another order (U+202D and U+202E) are left out of the message and of the name.
+  - **Markdown typed in Mumble for a picture or a link** reads as typed: a zero-width space goes
+    between its `]` and `(`.
+  - **A name that is an address** is not a link either. A zero-width space parts it, and it reads the
+    same. A backtick in a name shows as an apostrophe.
+- **A relayed message is one line**, and so is the name it starts with. Mumble chat is HTML and can
+  carry newlines, and a newline followed by another bold name is a post that looks like two relayed
+  messages — the second from somebody who never said it.
 - **Mumble chat is parsed as HTML, not pattern-matched.** It is untrusted input from anybody who
   can connect, a pasted image arrives as a `data:` URI that can run to megabytes, and a regular
   expression over hostile HTML is a bug waiting for the right message. Images become `[image]`.

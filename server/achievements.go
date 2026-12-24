@@ -187,13 +187,17 @@ func channelAchievementSteps(text string) ([]int64, bool) {
 	return tiers, true
 }
 
+// channelAchievementDomain keeps a channel family's id from ever being part of
+// a stream's handle, as twitchHandleDomain does for Twitch.
+const channelAchievementDomain = "achievement\x00"
+
 // channelAchievementID is a channel family's id: "ch-" and the first twelve
 // hex of an HMAC of the key under the handle secret, behind a prefix no stream
 // key can have, so it is stable, never equals a stream handle, and says
 // nothing about the key.
 func (p *Plugin) channelAchievementID(key string) string {
 	mac := hmac.New(sha256.New, p.handleSecret)
-	mac.Write([]byte("achievement\x00" + key))
+	mac.Write([]byte(channelAchievementDomain + key))
 
 	return channelAchPrefix + hex.EncodeToString(mac.Sum(nil))[:12]
 }

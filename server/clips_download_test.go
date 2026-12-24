@@ -217,6 +217,32 @@ func TestAClipNobodyMayWatchCannotBeDownloaded(t *testing.T) {
 	requireDownloadPage(t, s.get(t, "uid-linked", address, nil), http.StatusGone, clipDownloadStale(productName))
 }
 
+// An address lasts ten minutes and no longer: one that says it is good past
+// the longest this server makes any for, with room for two nodes' clocks to
+// differ, is not one of its own.
+func TestADownloadAddressIsOnlyGoodForTenMinutes(t *testing.T) {
+	s := newDownloadScene(t)
+	life := clipAddressSeconds * time.Second
+
+	for ahead, good := range map[time.Duration]bool{
+		0:                      false,
+		time.Millisecond:       true,
+		life:                   true,
+		life + 5*time.Second:   true,
+		life + 6*time.Second:   false,
+		24 * 365 * time.Hour:   false,
+		1000 * 365 * time.Hour: false,
+	} {
+		address, err := s.p.clipDownloadAddress("uid-linked", someClipID, s.now.Add(ahead).UnixMilli())
+		require.NoError(t, err)
+		clipID, ok := s.p.readClipDownloadAddress("uid-linked", address, s.now)
+		require.Equal(t, good, ok, ahead)
+		if good {
+			require.Equal(t, someClipID, clipID)
+		}
+	}
+}
+
 // A clip deleted while its address is still good is not served either.
 func TestADeletedClipIsNotServedFromAnAddressStillGood(t *testing.T) {
 	s := newDownloadScene(t)

@@ -12,7 +12,7 @@ import {installLooks} from './looks';
 import {followSignIn, refreshIdentity, setIdentity} from './identity';
 import {installReconciler, resetWatching, setSidebarOpener} from './watching';
 import {installSessions, stopAllSessions} from './sessions';
-import {getAway, installAway, windowKind} from './away';
+import {forgetSaid, getAway, installAway, windowKind} from './away';
 import {userSettings} from './userSettings';
 import type {UserSettings} from './userSettings';
 import {setMattermostStore, setPanelCloser} from './mattermost';
@@ -306,8 +306,10 @@ export default class Plugin {
             });
         }, () => {
             // Nothing of theirs carries over to whoever signs in next: no
-            // tiles, no small player, nothing waiting for their lock.
+            // tiles, no small player and none of its words, nothing waiting
+            // for their lock.
             signedOut();
+            forgetSaid();
             resetClips();
             forgetTagSearch();
             forgetOwnAnswers();

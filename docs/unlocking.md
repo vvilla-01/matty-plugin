@@ -486,10 +486,13 @@ The token is stored server-side in the plugin's KV store, because profile edits 
 with it. It is never sent to the browser. The stream key, being public, is shown plainly.
 
 **Linked means both halves agree.** A link is two entries in the plugin's store: the person's stream
-key, and the key's owner. Somebody counts as linked only while each names the other. A write that
-failed half way therefore never leaves somebody linked who should not be. Of two accounts linking one
-token at the same moment, only the one whose write landed last is linked. A read of either entry that
-fails is answered as "try again", never as locked or unlocked.
+key, and the key's owner. Somebody counts as linked only while each names the other, and a stream is
+theirs, with its card and its hours, only while each does. A write that failed half way therefore
+never leaves somebody linked who should not be, or a stream credited to somebody who has unlinked
+it. Links are written one at a time on each node. Of two accounts linking one token at the same
+moment, only the one whose write landed last is linked. While either entry cannot be read, what
+somebody may do is answered as "try again", never as locked or unlocked, and a stream's card and its
+row on a board name nobody.
 
 **Match stream keys to usernames** is a weaker alternative, off by default: it attributes a stream whose
 key equals a Mattermost username, and usernames are self-service, so anyone could rename
@@ -514,6 +517,12 @@ Broadcast Box decides how a WHIP bearer is resolved from `STREAM_PROFILE_POLICY`
 | --- | --- |
 | `ANYONE_WITH_RESERVED` (default) | A bearer matching a reserved profile's token streams as that profile. A bearer that *is* a reserved stream key is rejected. Anything else streams ad hoc under that name. |
 | `RESERVED` | Only reserved profiles may stream, and only with their token. Everything else is refused. |
+
+The panel shows a stream under nearly any name, but leaves out one whose name is over 256 characters
+long, has control characters in it, or begins or ends in an unusual kind of space, such as a
+no-break space. Nobody could link such a name either: a linked one is 100 characters at the most, of
+letters, digits, `_`, `-` and `.` alone. Case makes no difference to a name, but two names that
+Broadcast Box tells apart are never taken for one here.
 
 Set `STREAM_PROFILE_POLICY=RESERVED` to guarantee nobody can publish under a name they do not
 hold the token for. Rotate a token without changing the display name via the admin
@@ -553,7 +562,8 @@ Deliberate decisions:
   key, whose sheet asks for the token to be pasted, so a mis-paste is taken out before the title is
   saved —
   either becomes "my stream" — and a title written in Broadcast Box itself is checked again before
-  it reaches a card. Titles everywhere else in the panel (a plan's words, What's on?) are checked
+  it reaches a card. Such a title can be any length there: a card shows its first 200 characters, and
+  one over 4096 bytes counts as none. Titles everywhere else in the panel (a plan's words, What's on?) are checked
   before they are cut to length, so a token pasted at the end of a long one is never left half in.
 - **Editing requires an explicit link, not the username auto-match.** Mattermost usernames are
   self-service, so treating one as proof of ownership would let anybody rename themselves into

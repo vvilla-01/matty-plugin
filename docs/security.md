@@ -12,10 +12,11 @@ What that produced, beyond the fixes themselves:
   watch-or-admin, member, linked) checked by one gate in front of all of them, before any meter is spent or
   anything the request carries is read; a route nobody has classified is linked-only, and a test fails
   if a route in `api.go` has no class or anything is dispatched above the gate without its own check.
-  "Linked" means both of a link's entries agree, and a store that cannot be read is answered 503,
-  never as locked or unlocked. "Member" is linked people and, while
-  [Let everybody in](unlocking.md#let-everybody-in) is on, members too: any account that is not a
-  guest or a bot. A member may then also upvote clips, join plans, and see and choose their own
+  "Linked" means both of a link's entries agree, whether the question is what somebody may do or
+  whose stream it is. While the store cannot be read, what somebody may do is answered 503, never as
+  locked or unlocked, and a stream's card and its row on a board name nobody. "Member" is linked
+  people and, while [Let everybody in](unlocking.md#let-everybody-in) is on, members too: any account
+  that is not a guest or a bot. A member may then also upvote clips, join plans, and see and choose their own
   awards; somebody on the let-in list alone never may. The let-in list is written only by
   compare-and-set and fails closed.
   The panel's lock screen is a courtesy on top. See
@@ -74,14 +75,22 @@ What that produced, beyond the fixes themselves:
   session ends when the person's access goes, and when the Mattermost session they joined from
   signs out, each looked at once a minute. The phone's voice reaches the server over DTLS-SRTP, on
   the one UDP port (or, with **Also take voice over TCP** on, the TCP port of the same number, where
-  the server takes the phone's connection and never opens one of its own), and
-  goes on to Mumble over TLS; the server reads only each packet's audio level and the first bytes
-  that say how long it plays, and never decodes, records or keeps the sound. A person's voice goes
-  up only while they are talking by that level, and never while they, or a Mumble admin, have
-  muted them. The name a person has on the Mumble server is chosen by the server
-  from their Mattermost username, never by the phone, and is never the plugin's own connection's
-  name, one of the names left out, or another phone session's on this server. See
+  the server takes the phone's connection, never opens one of its own, and holds only so many: of
+  those that no phone has claimed, and of each phone's), and goes on to Mumble over TLS; the server
+  reads only each packet's audio level and the first bytes that say how long it plays, and never
+  decodes, records or keeps the sound. A person's voice goes up only while they are talking by that
+  level, and never while they, or a Mumble admin, have muted them. The name a person has on the
+  Mumble server is chosen by the server from their Mattermost username, never by the phone, and is
+  never the plugin's own connection's name, one of the names left out, or another phone session's on
+  this server. See
   [Talking from Matty](voice.md#talking-from-matty).
+- **What the Mumble server sends can cost the connection to it, and never the plugin.** A message
+  that makes no sense is left out. One that goes wrong while it is handled ends that connection with
+  nothing left waiting on it, the admins' card says that it stopped, and the plugin dials again
+  after its ordinary wait: five seconds at first, and up to five minutes for a server that does so
+  each time. What is kept of the server's channels and people is bounded (32 MB; channels more than
+  100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go. The
+  Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
   servers people's phones name, and GitHub. That is the Mumble server for voice, talking from Matty
@@ -313,7 +322,9 @@ What that produced, beyond the fixes themselves:
   being upgraded is not checked, and is drawn as a card once the plugin is back (a forged plan card
   still shows only what the reader's own list of plans says about that id). Its words are the forger's, shown to locked
   readers beside the forger's own name as its author; readers who can watch see only what the server
-  says about the clip, which stays behind the check. (The post types and the props beginning
+  says about the clip, which stays behind the check. A card that says its clip has expired is the
+  exception: the server has nothing left to say about that clip, so everybody sees the words the
+  post carries. (The post types and the props beginning
   `villanet_` keep the names they were given when the plugin was VillaNET, so that posts already
   made go on being drawn and guarded as cards; nobody is shown them.)
 - **The soundboard is the server's, not the panel's.** Every route of it has a class: the board,
@@ -374,6 +385,23 @@ What that produced, beyond the fixes themselves:
   Mattermost. A draft refused because the stream's recording is still warming up or has failed, or
   the server is busy, and a publish refused because the server is busy or its store is not
   answering, give their allowance back.
+- **A picture sent for a clip is checked before it is read, and again before it is decoded.** Before
+  the server reads one for a published clip, it makes sure that the clip is there, has no picture,
+  and is the sender's to give one to. The picture must be a JPEG of at most 200 KB, 1280 × 720 pixels
+  and 64 scans (a browser or a phone draws one in a single scan, and a progressive one has about
+  ten), and only two are decoded at a time. These are the only pictures the plugin decodes. Of the
+  others people send — preview pictures, banners, looks, pictures for announcements — it reads no
+  more than the header, and how many frames a moving one has.
+- **The pictures anybody may ask for are answered from memory.** The artwork (`/static/brand/...`)
+  and announcements' pictures (`/static/announce/<id>`) are served with no session. A picture is
+  read whole from the store once and kept, the artwork for a minute and an announcement's picture for a
+  day, 16 MB of them in all with the least recently used going first, and everybody asking for one while it is read shares that read. "Not modified"
+  is answered from the picture's `ETag` alone, and an address with no picture behind it is one small
+  read that leaves nothing in memory. At most four announcements' pictures are read at once; up to a
+  hundred more wait their turn, for two seconds at most, and past either the answer is a 503 that is
+  not cached. The artwork takes no turns and waits for none of them. Every answer first looks at one
+  small value in the store that an upload or a removal changes, and so does what `/access` and `/me`
+  say of the emblem and the ghost, so either shows at once on every node of a cluster.
 - **Every route under `/api/v1/admin/` requires `manage_system`**, and none of them asks for a bearer
   token, which is why the System Console works for a locked admin: the let-in list and unlinking
   somebody, the airtime export, import and status, and the settings backup, theme, brand, bot's
@@ -386,6 +414,14 @@ What that produced, beyond the fixes themselves:
   clearing reports, blocking and unblocking, resetting a score, and wiping a stream's recording),
   the sounds (the list, each sound's audio, deleting, blocking, **Check again** and **Start the board
   again**), and the push notifications' status, which counts phones by push server and names nobody.
+  A `GET` there is answered only to a request carrying `X-Requested-With: XMLHttpRequest`, which the
+  panel and every Matty put on what they ask for themselves, and is otherwise refused before anything
+  is read. Two kinds of address
+  need no such header. A clip's video and picture and a channel picture's preview are loaded as
+  pictures and video, and cost what the panel's own cost. The files an admin saves (the airtime,
+  levels and settings exports and the history cleanup's run log) can also be opened from the address
+  bar or fetched with a command, and are refused to a request that says it is for something in a page,
+  as a browser's pictures and Matty's do.
   The airtime status is counts and timestamps only, never the tables.
   The airtime routes touch this plugin's own KV documents and nothing else; the plugin still never
   calls Broadcast Box's `/api/admin/*`. One deliberate exception to "no key reaches a browser" lives
@@ -397,8 +433,30 @@ What that produced, beyond the fixes themselves:
 - **User-triggered refreshes are coalesced** through a single-slot channel rather than a goroutine
   per request, so no endpoint multiplies load on the origin, the KV store, or every connected
   client's WebSocket.
-- **Origin input is bounded**: stream count, MOTD length, stream-key shape and character set are all
-  checked before anything is stored or broadcast.
+- **Origin input is bounded**: stream count, MOTD length and every stream key are checked before
+  anything is stored, signed or broadcast. A stream is left out when its key is over 256 characters,
+  has a control character in it, or begins or ends in an unusual kind of space: it is not shown and
+  earns no airtime, and the server log says so, once a day at the most and without the key. A key is
+  linked only if it is up to 100 characters, letters, digits, `_`, `-` and `.` alone. Airtime an
+  earlier version kept under a key of over 4096 bytes is left out whenever its table is read, and
+  goes from the store with the next write of that table, which a month that has ended gets only from
+  an import. A note over 4096 bytes, several times what the panel can save, counts as no note, and
+  that is settled before anything else is done with it. When a stream began is passed on only if it
+  is a time.
+- **The list of who is live** is read with every text in it that is over those 4096 bytes left empty
+  as it goes by, so a long entry takes no room from the others. At most 4 MiB of the list is kept
+  that way, and 256 MiB of it read, in fifteen seconds at the most. Of a list that goes on past
+  that, or breaks off, the streams that were read are shown and counted as ever. Every other stream
+  keeps its last known card, and its streamer the live badge, for three scheduled reads that do not
+  get to it, and its recording, What's on? and airtime are not ended for it at all. The panel and
+  the server log say that the list was not whole for as long as it lasts. If a
+  reverse proxy stands in front of Broadcast Box, let it hold request bodies on its API, other than the
+  stream itself, to 16 KB, which is more than any note needs.
+- **Recordings and clip pictures are bounded**: a recording for clips is held to a size on the disk
+  and to a number of frames and sound packets in memory, 1,000 for each second it may hold. A clip's
+  picture is made on the server from one frame at a time, of 4096 × 2304 at most by the count of
+  blocks it is coded in, and a clip is marked as tried before its video is decoded, so its video is
+  tried once unless it could not be read or the picture not stored.
 
 `make check` runs `go vet`, `gofmt`, `go test -race`, a check that `plugin.json` and the compiled
 `manifestVersion` agree, a check that the webapp is on the React Mattermost 11.11 ships, `tsc`, the
@@ -822,7 +880,9 @@ yourself.
 - **Stream keys never reach the browser.** The panel addresses a stream by an opaque handle — an
   HMAC of the key under a per-installation secret — and the plugin maps it back server-side when it
   relays the WHEP offer. Only keys that are live right now resolve, so the relay cannot be used to
-  probe for keys that are not already being served, and from 3.0.0 the answer it relays back no
+  probe for keys that are not already being served, and only an offer that Broadcast Box can answer
+  with both the sound and the picture is passed on (the `POST /whep` row in
+  [the contract](../contract/README.md) says which those are). From 3.0.0 the answer it relays back no
   longer carries the key (see [Upgrading to 3.0.0](upgrading.md#upgrading-to-300)). The bearer token you paste
   to unlock or link is masked
   behind a **Show** button (on the lock, the eye, **Show token**) that re-hides it after 15 seconds, so sharing your screen after peeking

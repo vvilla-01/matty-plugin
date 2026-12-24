@@ -78,18 +78,35 @@ const (
 	minPollSeconds      = 3
 	maxPollSeconds      = 300
 
-	maxStatusBytes  = 4 << 20  // 4 MiB
+	// How much of Broadcast Box's list of streams is kept, and how much is
+	// read in all: a text over maxOriginText is read past and left out, so
+	// one stream's cannot take the room of the others (readStatus). A longer
+	// list is read as far as that, and no further (errStatusUnfinished).
+	maxStatusBytes = 4 << 20   // 4 MiB
+	maxStatusRead  = 256 << 20 // 256 MiB
+
 	maxSDPBytes     = 1 << 20  // 1 MiB
 	maxProfileBytes = 64 << 10 // 64 KiB
 
 	// Broadcast Box shows the MOTD under the stream name; keep it a caption.
 	maxMOTDLength = 200
 
+	// The longest text taken from Broadcast Box's list of streams, in bytes.
+	// Several times what the longest note the panel saves can take up
+	// (maxMOTDLength characters). A longer text counts as not being there
+	// rather than being cut, since a cut could fall across a stream key and
+	// leave half of it to be shown.
+	maxOriginText = 4096
+
 	// A hostile or broken origin should not be able to hand every connected
 	// client an unbounded payload.
 	maxStreams = 500
 
+	// The longest stream key anybody can link (validStreamKey), and the
+	// longest a stream is taken under at all (usableStreamKey), which leaves
+	// room for one an admin made long on purpose.
 	maxStreamKeyRunes = 100
+	maxListedKeyRunes = 256
 
 	// podiumSize is how many places earn an award badge. The boards themselves
 	// are no longer cut to it: every streamer's hours are listed.
@@ -101,6 +118,8 @@ const (
 	// could never become a thousand-row WebSocket message.
 	maxLeaderboardRows = 50
 
+	// How many streams the airtime tables keep, beside those that always have
+	// a row (tableTrimmer).
 	maxTrackedStreamers = 1000
 
 	// One poll should never credit more than a long day of airtime.
@@ -118,6 +137,8 @@ const (
 
 	// How many status reads may fail in a row before the panel is emptied.
 	// Below this the last known list is kept, with the error shown alongside.
+	// The card of one stream is kept through as many reads that did not get
+	// to it (lastKnown).
 	pollFailuresBeforeEmpty = 3
 
 	// How long to wait before trying again to create the bot, when there is no
@@ -259,6 +280,11 @@ type apiStream struct {
 	// that stands in for it in Live now. The entry stays in the list, so a
 	// Twitch tile somebody is watching keeps playing.
 	CoveredBy string `json:"coveredBy,omitempty"`
+
+	// Whether this is the last known card of a stream that the latest poll
+	// did not read, and how many ticks in a row have not: see lastKnown.
+	unread      bool
+	ticksUnread int
 
 	// Clips, while they can be made and this is not a 24/7 channel (spec
 	// §2.4.6, §2.12): how the server's recording of the stream is doing —
@@ -435,6 +461,11 @@ type Plugin struct {
 	// artworkSeen is which artwork this server has, as last read (brand.go).
 	artworkSeen atomic.Pointer[brandArtworkSeen]
 
+	// The pictures anybody may ask for, as this node keeps them, made on first
+	// use (public_pictures.go).
+	publicPicturesOnce  sync.Once
+	publicPicturesState *publicPictures
+
 	// releaseFound is what the usual start found in the plugin's own folder
 	// (release_check.go); releasePins, when a test sets it, the certificates
 	// to check against instead of the ones built in.
@@ -513,6 +544,13 @@ type Plugin struct {
 	// has. Outlives the poller, which every settings save restarts, so the
 	// next one can tell whether its first poll is a tick. See runPoller.
 	pollerTickedAt atomic.Int64
+
+	// When the log last said that a stream was left out for its key, in
+	// milliseconds, or zero before it ever has. See warnKeysRefused.
+	keysRefusedAt atomic.Int64
+
+	// The same for rows an airtime table had no room for. See tableTrimmer.
+	tableTrimmedAt atomic.Int64
 
 	// The Mumble connection runs on its own lifecycle rather than the poller's:
 	// it is a connection that is held, not a thing that is done every fifteen
@@ -747,6 +785,10 @@ type Plugin struct {
 	// not been watching, which is what makes recovery after a restart right.
 	lastPollAt int64
 
+	// linkWriteLock is held from reading somebody's link to having changed it,
+	// by setLink, clearLink and carryOldLink, which are all that write one.
+	linkWriteLock sync.Mutex
+
 	// statsWriteLock serialises the read-modify-write of the airtime tables.
 	// The poller is the usual writer; an admin restoring a backup or importing
 	// a file is the other, and without this one of them silently wins. The
@@ -961,6 +1003,10 @@ func (p *Plugin) usualStarters() []starter {
 		// moment this is for, and the copy is only ever replaced by a larger
 		// one.
 		{"the airtime format", p.migrateStats},
+
+		// Before the backup, so that the copy has every row under the key it
+		// is looked for under, and before anybody's link is asked for.
+		{"the older spellings", p.carryOldSpellings},
 		{"the airtime backup", func() { p.backupStats(manifestVersion) }},
 
 		// Who chose which awards to show, before the first snapshot carries

@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/Eyevinn/hi264 v0.12.3
+	github.com/Eyevinn/mp4ff v0.65.0
 	github.com/bluenviron/mediacommon/v2 v2.11.0
 	github.com/golang/protobuf v1.5.4
 	github.com/lib/pq v1.12.3
@@ -17,6 +18,7 @@ require (
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
 	github.com/pion/sdp/v3 v3.0.20
+	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.65.0
@@ -26,7 +28,6 @@ require (
 )
 
 require (
-	github.com/Eyevinn/mp4ff v0.65.0 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/abema/go-mp4 v1.8.0 // indirect
 	github.com/beevik/etree v1.8.1 // indirect
@@ -60,7 +61,6 @@ require (
 	github.com/pion/randutil v0.1.0 // indirect
 	github.com/pion/sctp v1.12.3 // indirect
 	github.com/pion/srtp/v3 v3.1.3 // indirect
-	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.7 // indirect
 	github.com/pion/turn/v5 v5.1.4 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
@@ -81,3 +81,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
+
+// A patched copy: third_party/gumble/README.md says what it changes and why.
+replace layeh.com/gumble => ./third_party/gumble

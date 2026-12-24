@@ -153,7 +153,7 @@ func TestADeactivatedPersonIsNotAskedAbout(t *testing.T) {
 	var card struct {
 		People []adminSteamPerson `json:"people"`
 	}
-	response := s.serve(http.MethodGet, "/api/v1/admin/steam", acBoss, web(acBoss), "", nil)
+	response := s.serve(http.MethodGet, "/api/v1/admin/steam", acBoss, web(acBoss), "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code)
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &card))
 	active := map[string]bool{}

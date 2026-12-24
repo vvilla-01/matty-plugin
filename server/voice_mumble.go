@@ -42,6 +42,10 @@ import (
 // and takes that instead. A variable, so that a test can make it shorter.
 var voiceMumbleDialTimeout = 10 * time.Second
 
+// How many people the voice server may name before it lets a new connection
+// in: far more than any holds. A variable, so that a test can make it smaller.
+var voiceMumbleMaxPeople = 1 << 16
+
 const (
 	// How long the voice server may take to let a new connection in.
 	voiceMumbleSyncTimeout = 10 * time.Second
@@ -265,7 +269,8 @@ type voiceMovePending struct {
 }
 
 // voiceWriteDeadline is the connection under gumble.Conn, which gives every
-// write its own deadline: gumble's writes have none.
+// write its own deadline: gumble's is the one its reads have, longer than a
+// phone should wait.
 type voiceWriteDeadline struct {
 	net.Conn
 	timeout time.Duration
@@ -360,6 +365,10 @@ func dialVoiceMumble(ctx context.Context, dial voiceMumbleDial, handler voiceMum
 	return m, nil
 }
 
+// errVoiceMumbleTooMany is a voice server that names more people than a
+// Mumble server holds.
+var errVoiceMumbleTooMany = errors.New("the voice server named more people than it can hold")
+
 // errVoiceMumbleNoSync is a voice server that took the connection and never
 // let it in.
 var errVoiceMumbleNoSync = errors.New("the voice server did not let the connection in in time")
@@ -414,6 +423,10 @@ func (m *voiceMumble) read(synced chan<- error) {
 			}
 			if !in {
 				early[state.GetSession()] = mergeVoiceSelf(early[state.GetSession()], &state)
+				if len(early) > voiceMumbleMaxPeople {
+					synced <- errVoiceMumbleTooMany
+					return
+				}
 				continue
 			}
 			m.userState(&state)

@@ -159,7 +159,9 @@ Every run is recorded:
 ## The routes
 
 The card's requests, all under `/plugins/ceo.villa.matty/api/v1/admin/history`, for system admins
-only (403 for anybody else). None of them deletes anything.
+only (403 for anybody else). None of them deletes anything. `GET /admin/history` is answered only to a
+request carrying `X-Requested-With: XMLHttpRequest` (403 without it); the run log's address can also
+be opened as it is.
 
 | Route | What it does |
 |---|---|

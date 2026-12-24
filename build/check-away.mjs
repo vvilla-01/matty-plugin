@@ -2858,6 +2858,13 @@ check('index.tsx forgets 3.2.0’s own answers, the soundboard and a plan link w
         assert.match(signedOut[1], new RegExp(`^\\s*${forget}\\(\\);$`, 'm'), `${forget} at sign-out`);
         assert.match(uninitialize, new RegExp(`^\\s*${forget}\\(\\);$`, 'm'), `${forget} at uninitialize`);
     }
+
+    // What the small player last said stays in the page, and can name a
+    // channel: gone at sign-out too, and when the listener that says it stops.
+    const away = readFileSync(new URL('../webapp/src/away.ts', import.meta.url), 'utf8');
+    assert.match(signedOut[1], /^\s*forgetSaid\(\);$/m, 'forgetSaid at sign-out');
+    assert.match(away.slice(away.indexOf('export function installAway(')), /^\s*forgetSaid\(\);$/m, 'and when away.ts stops');
+    assert.match(away, /export function forgetSaid\(\): void \{\s*say\(''\);\s*\}/);
 });
 
 check('what is asked in the reader’s own name goes through askOwn, so a late answer cannot land for the next reader', () => {

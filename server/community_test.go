@@ -458,8 +458,10 @@ func TestAQuarantinedScheduleIsNotReportedAsDamagedAirtime(t *testing.T) {
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/airtime/status", nil)
 	request.Header.Set("Mattermost-User-Id", "admin")
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	recorder := httptest.NewRecorder()
 	p.ServeHTTP(nil, recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
 	var status airtimeStatus
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &status))
