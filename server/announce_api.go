@@ -779,21 +779,36 @@ func announceImageType(data []byte) string {
 
 // serveAnnounceImage answers /static/announce/<id> with no session, as the
 // artwork is: whoever can see a copy can load its pictures. A picture's
-// address never changes what it holds, so it may be kept for long.
+// address never changes what it holds, so a client may keep it for long.
 func (p *Plugin) serveAnnounceImage(w http.ResponseWriter, r *http.Request, id string) {
 	if !announceImageIDRE.MatchString(id) {
 		writeError(w, http.StatusNotFound, "Not found.")
 		return
 	}
 
-	raw, appErr := p.API.KVGet(kvAnnounceImagePrefix + id)
-	var stored storedBrand
-	if appErr != nil || len(raw) == 0 || json.Unmarshal(raw, &stored) != nil || len(stored.Data) == 0 || stored.ContentType == "" {
-		writeError(w, http.StatusNotFound, "Not found.")
-		return
+	key := kvAnnounceImagePrefix + id
+	load := func() (*storedBrand, bool, error) {
+		done, err := p.publicPictures().takeTurn()
+		if err != nil {
+			return nil, false, err
+		}
+		defer done()
+
+		raw, appErr := p.API.KVGet(key)
+		if appErr != nil || len(raw) == 0 {
+			return nil, false, nil
+		}
+		var stored storedBrand
+		if json.Unmarshal(raw, &stored) != nil || len(stored.Data) == 0 || stored.ContentType == "" {
+			return nil, true, nil
+		}
+
+		return &stored, true, nil
 	}
 
-	writeImage(w, r, stored.ContentType, stored.Data, "public, max-age=31536000, immutable")
+	if !p.servePublicPicture(w, r, key, "public, max-age=31536000, immutable", load) {
+		writeError(w, http.StatusNotFound, "Not found.")
+	}
 }
 
 // handleAnnouncementChannels is channels an announcement can go to: the

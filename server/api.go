@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -326,6 +329,8 @@ func clientSafeError(err error) string {
 		return ""
 	case errors.Is(err, errStatusDisabled):
 		return "The Broadcast Box status API is turned off on the server."
+	case errors.Is(err, errStatusUnfinished):
+		return "Broadcast Box's list of who is live could not be read to its end, so somebody who is live may be missing here. Ask an admin to check the server."
 	default:
 		return "Broadcast Box is not responding. Ask an admin to check the server."
 	}
@@ -417,6 +422,12 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !p.passAppCheckGate(w, r, c, userID) {
+		return
+	}
+
+	// A read of the System Console's that nobody asked for is refused before
+	// any of its handlers, the clips' included (access.go).
+	if !p.passAdminReadGate(w, r) {
 		return
 	}
 
@@ -1216,7 +1227,8 @@ type accessResponse struct {
 // anything plays, whether it may still watch, and stops when the answer is
 // locked. Asking /me for that reads every connected-account document and
 // builds a page of settings each time; this is the same answer to the one
-// question, from the one read it needs.
+// question, from the read it needs and one small one that callers share, for
+// which artwork there is (brand.go).
 func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent string) {
 	cfg := p.getConfiguration()
 
@@ -1712,7 +1724,7 @@ const (
 	whepCodeNotLive  = "not_live"
 	whepCodeBadOffer = "bad_offer"
 
-	whepBadOffer = "This player asked for the stream in a way Broadcast Box can't serve: it needs to ask for the sound and the picture together."
+	whepBadOffer = "This player asked for the stream in a way Broadcast Box can't serve: it needs to ask for the sound and the picture together, each in a format Broadcast Box plays."
 
 	// A real offer is under 10 KB. Anything much longer is refused before it
 	// is parsed, so that a body of a megabyte costs a read and nothing more.
@@ -1742,10 +1754,10 @@ func (p *Plugin) handleWHEP(w http.ResponseWriter, r *http.Request, userID strin
 	}
 
 	// Before anything is asked of Broadcast Box: an offer it cannot serve is
-	// not passed on (whepOfferServable says why that matters). One far longer
-	// than any player writes is not even read.
+	// not passed on (whepOfferServable). One far longer than any player writes
+	// is not even read.
 	if len(offer) > maxWHEPOfferBytes || !whepOfferServable(string(offer)) {
-		p.API.LogWarn("A playback offer was not passed on to Broadcast Box: it did not ask for one audio and one video stream to receive", "user_id", userID)
+		p.API.LogWarn("A playback offer was not passed on to Broadcast Box: it did not ask for one audio and one video stream to receive, each in a format Broadcast Box plays", "user_id", userID)
 		writeCodedError(w, http.StatusBadRequest, whepBadOffer, whepCodeBadOffer)
 		return
 	}
@@ -1814,26 +1826,14 @@ func (p *Plugin) handleWHEP(w http.ResponseWriter, r *http.Request, userID strin
 }
 
 // whepOfferServable is whether a viewer's offer is one Broadcast Box can be
-// handed: exactly one audio and one video section, both offered and both
-// saying, themselves, that they receive.
+// handed: exactly one audio and one video section, both offered, both saying,
+// themselves, that they receive, and both holding a format Broadcast Box has.
 //
-// Broadcast Box adds an audio and a video track to every viewer's session
-// whatever the offer says, and from then on hands that session every packet
-// of the stream. For an offer with no video section, or one marked inactive,
-// its answer leaves the video track out, the track is never started, and
-// Broadcast Box 2.0.2 then writes to it at the stream's next key frame: a nil
-// pointer in the publisher's own goroutine, with no recover anywhere, which
-// ends the whole process and every stream and viewer with it. Later versions
-// check, and instead ask the publisher for a key frame hundreds of times a
-// second for as long as such a viewer listens. Neither client ever sends such
-// an offer (both ask for audio then video, recvonly), but this route relays
-// whatever a signed-in person who may watch posts to it, so one request could
-// take Broadcast Box down for everybody. Found by reading Broadcast Box's
-// source; nobody has tried it on a real one.
-//
-// So the offer is read as Broadcast Box's own pion reads it, by pion's SDP
-// parser, and the rules are stricter than pion's wherever pion versions
-// differ:
+// Broadcast Box gives every viewer's session a sound and a picture, and every
+// client asks for both (audio, then video, recvonly). So only an offer that
+// takes both is passed on, whoever wrote it. It is read as Broadcast Box's own
+// pion reads it, by pion's SDP parser, and the rules are stricter than pion's
+// wherever pion versions differ:
 //
 //   - An offer that does not parse is refused, and so is one with a carriage
 //     return that does not end a line (pion's parser skips one, so the line
@@ -1844,9 +1844,13 @@ func (p *Plugin) handleWHEP(w http.ResponseWriter, r *http.Request, userID strin
 //   - Each one's own first direction attribute decides, as pion's
 //     getPeerDirection reads it (the attribute's key, before any colon, and
 //     the first one wins). It must be recvonly or sendrecv. A section that
-//     says no direction of its own is refused, whatever the session says:
-//     pion 4.2.6 skips such a section and leaves its track unbound, later
-//     versions take the session's.
+//     says no direction of its own is refused, whatever the session says,
+//     since pion versions differ on whether the session's counts.
+//   - Each one must hold a format Broadcast Box has (whepFormatInCommon), and
+//     be in the offer's group (a=group:BUNDLE) under a name of its own, as
+//     every browser, Matty and Matty Plasma write. One format in common is
+//     enough: nothing is asked about profiles, about which formats come first
+//     or about what else there is.
 //
 // An offer's own section for something else (a data channel) is nobody's
 // business here.
@@ -1859,6 +1863,12 @@ func whepOfferServable(offer string) bool {
 	if err := description.UnmarshalString(offer); err != nil {
 		return false
 	}
+
+	// The names of the sections that go together. pion reads the first group
+	// there is.
+	group, _ := description.Attribute(sdp.AttrKeyGroup)
+	_, names, _ := strings.Cut(group, " ")
+	together := strings.Split(names, " ")
 
 	audio, video := 0, 0
 	for _, section := range description.MediaDescriptions {
@@ -1887,9 +1897,60 @@ func whepOfferServable(offer string) bool {
 		if direction != "recvonly" && direction != "sendrecv" {
 			return false
 		}
+
+		name, _ := section.Attribute(sdp.AttrKeyMID)
+		if name == "" || !slices.Contains(together, name) || !whepFormatInCommon(kind, section) {
+			return false
+		}
+		together = slices.DeleteFunc(together, func(other string) bool { return other == name })
 	}
 
 	return audio == 1 && video == 1
+}
+
+// whepFormats are the formats Broadcast Box plays, each with its clock rate
+// and its channels (its internal/webrtc/codecs/codecs.go). VP8 is not one:
+// Broadcast Box takes no stream in it either, so a player with nothing else
+// has nothing to watch there.
+var whepFormats = map[string]struct {
+	clockRate uint32
+	channels  uint64
+}{
+	"audio/opus": {audioClockRate, 2},
+	"video/h264": {videoClockRate, 1},
+	"video/h265": {videoClockRate, 1},
+	"video/vp9":  {videoClockRate, 1},
+	"video/av1":  {videoClockRate, 1},
+}
+
+// whepFormatInCommon is whether an offer's section holds a format Broadcast
+// Box has, by name, clock rate and channels, which is as much as pion asks: it
+// falls back to those when no profile matches. A clock rate or channels left
+// out are the format's own. A format with an apt only repairs another one
+// (RTX), whatever it calls itself, so it is never the one.
+func whepFormatInCommon(kind string, section *sdp.MediaDescription) bool {
+	offered := (&sdp.SessionDescription{MediaDescriptions: []*sdp.MediaDescription{section}}).GetCodecMap()
+	judged := [math.MaxUint8 + 1]bool{} // each once, however often it is listed
+
+	return slices.ContainsFunc(section.MediaName.Formats, func(listed string) bool {
+		payloadType, err := strconv.ParseUint(listed, 10, 8)
+		if err != nil || judged[payloadType] {
+			return false
+		}
+		judged[payloadType] = true
+
+		codec := offered[uint8(payloadType)]
+		channels, _ := strconv.ParseUint(codec.EncodingParameters, 10, 16)
+		format, has := whepFormats[kind+"/"+strings.ToLower(codec.Name)]
+
+		return has &&
+			(codec.ClockRate == 0 || codec.ClockRate == format.clockRate) &&
+			(channels == 0 || channels == format.channels) &&
+			!slices.ContainsFunc(strings.Split(codec.Fmtp, ";"), func(parameter string) bool {
+				name, _, _ := strings.Cut(strings.TrimSpace(parameter), "=")
+				return strings.EqualFold(name, "apt")
+			})
+	})
 }
 
 // linkedKeyIsLive reports whether the stream a user linked is live right now.

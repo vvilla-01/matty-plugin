@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,10 @@ const (
 	// maxBrandBytes bounds an upload.
 	maxBrandBytes = 512 << 10
 
+	// imageWriteBytes is how much of an image goes into one write to
+	// Mattermost.
+	imageWriteBytes = 64 << 10
+
 	brandLogo = "logo"
 	brandIcon = "icon"
 
@@ -53,8 +58,8 @@ var brandDefaults = map[string]string{
 }
 
 // brandArtworkTTL is how long a node takes the answer to "which pieces does
-// this server have" as given. An upload or a removal on this node clears it at
-// once; other nodes in a cluster follow within it.
+// this server have" as given while the revision of the pictures says that none
+// has changed (public_pictures.go).
 const brandArtworkTTL = time.Minute
 
 // brandArtwork says which of the pieces a server may lack it has: whether
@@ -65,37 +70,60 @@ type brandArtwork struct {
 	Ghost  bool `json:"ghost"`
 }
 
-// brandArtworkSeen is the last answer, and when it was read.
+// brandArtworkSeen is the last answer, the state of the pictures it is for,
+// and until when it holds.
 type brandArtworkSeen struct {
-	at  time.Time
-	art brandArtwork
+	name  string
+	until time.Time
+	art   brandArtwork
 }
 
-// artwork is which pieces this server has, from the store at most once a
-// brandArtworkTTL.
+// artwork is which pieces this server has. It looks at the revision of the
+// pictures, one small read that everybody who asks at the same moment shares,
+// so an upload or a removal on any node shows at the next answer; the pieces
+// themselves are read at most once a brandArtworkTTL. While the store does not
+// answer, it is what it last was.
 func (p *Plugin) artwork() brandArtwork {
-	if seen := p.artworkSeen.Load(); seen != nil && time.Since(seen.at) < brandArtworkTTL {
+	seen := p.artworkSeen.Load()
+	if seen == nil {
+		seen = &brandArtworkSeen{}
+	}
+	at, ok := p.picturesNow()
+	if !ok || (seen.name == at.name && time.Now().Before(seen.until)) {
 		return seen.art
 	}
 
-	art := brandArtwork{
-		Emblem: p.hasBrand(brandLogo),
-		Ghost:  p.hasBrand(brandGhost),
+	ttl := brandArtworkTTL
+	has := func(which string) bool {
+		key, etag := brandKey(which), ""
+		picture, _ := p.publicPictureAt(context.Background(), at, key, p.brandLoader(which))
+		if picture != nil {
+			etag = picture.etag
+		}
+		ttl = min(ttl, at.keepFor(key, etag))
+
+		return picture != nil || brandDefaults[which] != ""
 	}
-	p.artworkSeen.Store(&brandArtworkSeen{at: time.Now(), art: art})
+	art := brandArtwork{Emblem: has(brandLogo), Ghost: has(brandGhost)}
+	p.artworkSeen.Store(&brandArtworkSeen{name: at.name, until: time.Now().Add(ttl), art: art})
 
 	return art
 }
 
-// hasBrand reports whether there is anything to serve for one piece.
-func (p *Plugin) hasBrand(which string) bool {
-	return brandDefaults[which] != "" || p.loadBrand(which) != nil
+// hasUpload reports whether an admin has uploaded one piece.
+func (p *Plugin) hasUpload(which string) bool {
+	return p.publicPicture(brandKey(which), p.brandLoader(which)) != nil
 }
 
-// artworkChanged forgets the last answer and tells every open client, which
-// asks again and draws what there is now.
-func (p *Plugin) artworkChanged() {
-	p.artworkSeen.Store(nil)
+// artworkChanged has every node read the artwork again, and tells every open
+// client, which asks again and draws what there is now. data is the piece's new
+// picture, or nil when it was removed.
+func (p *Plugin) artworkChanged(which string, data []byte) {
+	etag := ""
+	if data != nil {
+		etag = imageETag(data)
+	}
+	p.publicPicturesChanged(brandKey(which), etag)
 	p.tellEverybodyMe()
 }
 
@@ -117,26 +145,39 @@ func validBrandName(which string) bool {
 	return known
 }
 
-// loadBrand returns the uploaded image, or nil when there is none.
-func (p *Plugin) loadBrand(which string) *storedBrand {
+// brandLoader is loadBrand for one piece, for publicPicture to call. It takes
+// no turn: see public_pictures.go.
+func (p *Plugin) brandLoader(which string) pictureLoader {
+	return func() (*storedBrand, bool, error) {
+		stored, found := p.loadBrand(which)
+
+		return stored, found, nil
+	}
+}
+
+// loadBrand reads one uploaded image from the store. found is whether there is
+// anything there; stored is nil when there is not, or when what is there
+// cannot be read. Whole, every time: what is shown to anybody goes through
+// publicPicture, which keeps it.
+func (p *Plugin) loadBrand(which string) (stored *storedBrand, found bool) {
 	raw, appErr := p.API.KVGet(brandKey(which))
 	if appErr != nil || len(raw) == 0 {
-		return nil
+		return nil, false
 	}
 
-	var stored storedBrand
-	if err := json.Unmarshal(raw, &stored); err != nil {
+	var upload storedBrand
+	if err := json.Unmarshal(raw, &upload); err != nil {
 		p.API.LogWarn("The stored artwork could not be read; falling back to the built-in one, if there is one",
 			"which", which, "error", err.Error())
 
-		return nil
+		return nil, true
 	}
 
-	if len(stored.Data) == 0 || stored.ContentType == "" {
-		return nil
+	if len(upload.Data) == 0 || upload.ContentType == "" {
+		return nil, true
 	}
 
-	return &stored
+	return &upload, true
 }
 
 // serveBrand answers /static/brand/<logo|icon|ghost>: the upload, or the
@@ -150,33 +191,28 @@ func (p *Plugin) serveBrand(w http.ResponseWriter, r *http.Request, which string
 		return
 	}
 
-	var contentType string
-	var data []byte
-
-	if stored := p.loadBrand(which); stored != nil {
-		contentType = stored.ContentType
-		data = stored.Data
-	} else {
-		if brandDefaults[which] == "" {
-			writeError(w, http.StatusNotFound, "Not found.")
-			return
-		}
-
-		embedded, err := staticFiles.ReadFile(brandDefaults[which])
-		if err != nil {
-			writeError(w, http.StatusNotFound, "Not found.")
-			return
-		}
-		data = embedded
-
-		// From the bytes, like an upload, rather than assumed: the defaults
-		// used to all be SVG and this said so, and the first PNG default would
-		// have gone out labelled as an SVG — which nosniff then refuses to
-		// draw at all.
-		contentType, _ = imageType(embedded)
+	if p.servePublicPicture(w, r, brandKey(which), "no-cache", p.brandLoader(which)) {
+		return
 	}
 
-	writeImage(w, r, contentType, data, "no-cache")
+	if brandDefaults[which] == "" {
+		writeError(w, http.StatusNotFound, "Not found.")
+		return
+	}
+
+	embedded, err := staticFiles.ReadFile(brandDefaults[which])
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Not found.")
+		return
+	}
+
+	// From the bytes, like an upload, rather than assumed: the defaults
+	// used to all be SVG and this said so, and the first PNG default would
+	// have gone out labelled as an SVG — which nosniff then refuses to
+	// draw at all.
+	contentType, _ := imageType(embedded)
+
+	writeImage(w, r, contentType, embedded, "no-cache")
 }
 
 // writeImage sends an image the plugin holds — shipped or uploaded — with the
@@ -188,9 +224,18 @@ func (p *Plugin) serveBrand(w http.ResponseWriter, r *http.Request, which string
 // with no way to tell why. The ETag makes that revalidation a 304 in the
 // ordinary case. A URL that carries a version of its own can be cached longer.
 func writeImage(w http.ResponseWriter, r *http.Request, contentType string, data []byte, cacheControl string) {
-	sum := sha256.Sum256(data)
-	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	writeImageAs(w, r, contentType, imageETag(data), data, cacheControl)
+}
 
+// imageETag names an image by its contents.
+func imageETag(data []byte) string {
+	sum := sha256.Sum256(data)
+
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+// writeImageAs is writeImage for an image whose ETag is already known.
+func writeImageAs(w http.ResponseWriter, r *http.Request, contentType, etag string, data []byte, cacheControl string) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", cacheControl)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -216,7 +261,16 @@ func writeImage(w http.ResponseWriter, r *http.Request, contentType string, data
 
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+
+	// In pieces, so that an answer under way holds a piece of the image and
+	// not a copy of it all.
+	for len(data) > 0 {
+		piece := data[:min(len(data), imageWriteBytes)]
+		if _, err := w.Write(piece); err != nil {
+			return
+		}
+		data = data[len(piece):]
+	}
 }
 
 // handleBrand is the admin side: what is installed, replacing it, and putting
@@ -236,7 +290,7 @@ func (p *Plugin) handleBrand(w http.ResponseWriter, r *http.Request, userID stri
 		// ghost, only when there is an upload to take away.
 		custom := map[string]bool{}
 		for which := range brandDefaults {
-			custom[which] = p.loadBrand(which) != nil
+			custom[which] = p.hasUpload(which)
 		}
 		writeJSON(w, http.StatusOK, custom)
 
@@ -262,7 +316,7 @@ func (p *Plugin) handleBrand(w http.ResponseWriter, r *http.Request, userID stri
 		} else {
 			p.API.LogWarn("A system admin removed the artwork", "user_id", userID, "which", which)
 		}
-		p.artworkChanged()
+		p.artworkChanged(which, nil)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 
 	default:
@@ -291,7 +345,7 @@ func (p *Plugin) uploadBrand(w http.ResponseWriter, r *http.Request, which, user
 
 	p.API.LogWarn("A system admin changed the artwork",
 		"user_id", userID, "which", which, "bytes", len(image), "type", contentType)
-	p.artworkChanged()
+	p.artworkChanged(which, image)
 
 	writeJSON(w, http.StatusOK, map[string]string{"contentType": contentType})
 }

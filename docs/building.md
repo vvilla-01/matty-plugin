@@ -37,11 +37,16 @@ whether a tool has a known hole.
 
 ```bash
 make check                # both halves below
-make check-server         # go vet, go test -race (the server, the stand-ins and the release checker), gofmt, and that plugin.json and the server agree on the version
+make check-server         # go vet, go test -race (the server, the stand-ins, the release checker and the copy of gumble), gofmt, and that plugin.json and the server agree on the version
 make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs, build/check-banner.mjs and build/check-looks.mjs
 make e2e                  # the real-time WebRTC tests that make check leaves out
 make e2e E2EFLAGS=-race   # the same under the race detector
 ```
+
+The Go libraries come through the module proxy as `go.sum` lists them, but one: gumble, the Mumble
+library, which nobody maintains any more, is a patched copy in `third_party/gumble`, under its own
+licence, the Mozilla Public License 2.0. Its README says what is changed. The plugin people install has
+it built in, so each release's notes say so and where this source is.
 
 `make check` is in two halves so that whoever is working on one can check it while the other is in
 the middle of a change. It passes in any time zone: the birthday tests pin their own zone to UTC.
@@ -588,10 +593,10 @@ from 4.11.0, about connecting Twitch the same way.
 | `PUT /me/banner/crop` | regular members (not guests, not bots), 30 in 10 minutes, from 3.8.0 | `{"crop": [x, y, w, h]}` or `{"crop": null}`, with an optional `"v"`: the picture the part was chosen for (`contract/README.md`, "Profile banners") | `{"v", "type", "crop"?}`, the banner one has now with its new crop | `bad_crop`, `not_found`, `conflict` (the `v` is not the banner now; nothing changed), `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/banner` | anybody signed in | — | `{"ok": true}`, also when there was none | `store` |
 | `DELETE /admin/banner?user=` | system admins | — | `{"ok": true}`, also when there was none | `forbidden`, `bad_request`, `store` |
-| `GET /looks` | anybody signed in, from 4.8.0 | — | `{"version", "people": {"<user id>": {"name"?, "nameOnDark"?, "nameOnLight"?, "background"?, "accent"?, "accentOnDark"?, "accentOnLight"?, "text"?, "picture"?: {"v", "type", "crop"?}}}}` (`contract/README.md`, "Profile looks"); `304` to a client that sends back the `ETag` of the answer it holds | `conflict` (looks are off), `store` |
-| `PUT /me/look` | regular members (not guests, not bots), 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null` | the look as one `people` entry | `bad_look`, `bad_request`, `conflict`, `forbidden`, `rate_limited`, `store` |
+| `GET /looks` | anybody signed in, from 4.8.0 | — | `{"version", "people": {"<user id>": {"name"?, "nameOnDark"?, "nameOnLight"?, "background"?, "chosenBackground"?, "accent"?, "accentOnDark"?, "accentOnLight"?, "text"?, "picture"?: {"v", "type", "crop"?}}}}` (`contract/README.md`, "Profile looks"); `304` to a client that sends back the `ETag` of the answer it holds | `conflict` (looks are off), `store` |
+| `PUT /me/look` | regular members (not guests, not bots), 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null` | the look as one `people` entry | `bad_look` (up to 4.11.0), `bad_request`, `conflict`, `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or looks are off | `store` |
-| `POST /me/look/picture` | regular members, 6 in 10 minutes, from 4.8.0 | the picture, `Content-Type: image/jpeg` or `image/gif`; `?crop=x,y,w,h` for a GIF | `201 {"v", "type", "crop"?}` | `bad_look`, `bad_image`, `too_large`, `bad_crop`, `conflict` (pictures are off), `forbidden`, `rate_limited`, `store` |
+| `POST /me/look/picture` | regular members, 6 in 10 minutes, from 4.8.0 | the picture, `Content-Type: image/jpeg` or `image/gif`; `?crop=x,y,w,h` for a GIF | `201 {"v", "type", "crop"?}` | `bad_look` (up to 4.11.0), `bad_image`, `too_large`, `bad_crop`, `conflict` (pictures are off), `forbidden`, `rate_limited`, `store` |
 | `PUT /me/look/picture/crop` | regular members, 30 in 10 minutes, from 4.8.0 | as `PUT /me/banner/crop` | `{"v", "type", "crop"?}` | `bad_crop`, `not_found`, `conflict`, `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or pictures are off | `store` |
 | `GET /look/picture?user=&v=` | anybody signed in, loaded as a picture, from 4.8.0 | — | the picture's bytes, as they were sent | `conflict` (pictures are off), `not_found` |
@@ -685,8 +690,10 @@ itself:
 
 1. `POST /{steam,hytale}/app-connect`, or from 4.11.0 `/twitch/app-connect` → `url` and `finishAt`.
    `finishAt` is the Site URL with `/plugins/ceo.villa.matty/api/v1/{steam,hytale,twitch}/callback`
-   after it. An app opens no sign-in that ends at any other path, since it would otherwise hand the
-   server the answer to a sign-in for another site.
+   after it. An app opens no sign-in that ends at any other path, or at any other server than the one
+   it asked (scheme, host and port), since it would otherwise hand the server the answer to a sign-in
+   for another site or another server. An app that reaches the server under another name than its
+   Site URL therefore can't connect in its own window; it says so, and names the Site URL.
 2. Open `url` in a sign-in window inside the app (a WebView): https only, certificate errors refused,
    no file or content access, no mixed content, no JavaScript interface, no extra windows, the
    current host shown in its top bar, and plain `loadUrl(url)` with **no headers**, so no Mattermost

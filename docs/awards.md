@@ -155,6 +155,16 @@ How the hours are measured matters, because `/api/status` only ever describes th
 Totals live in three KV documents rather than a row per streamer, so a poll costs a fixed number of
 reads and writes no matter how many people stream. Leaderboard rows never carry a stream key.
 
+Each table keeps 1,000 streams. When there are more, those with the fewest hours that nobody has
+linked make room, and the server log says so, once a day at the most. A stream that somebody has
+linked, that has a line under **Stream names** or is a 24/7 channel keeps its hours however full a
+table is, and everybody live is counted. Whoever was live in the last half hour makes room only after
+the others, up to 500 of them with those who are live. An import and a restored backup follow the same
+rule. What made room is not taken for airtime that went missing, unless that stream comes back. The
+backup below keeps the hours it had of such a stream (another 1,000 streams at the most, those with
+the most hours), and **Restore backup** brings back whoever has more hours than those who took their
+place. A stream that came and made room between two starts is in no backup.
+
 ### Airtime is the one thing here that cannot be rebuilt
 
 Broadcast Box does not remember how long anyone streamed. Once these documents are gone, the hours
@@ -183,8 +193,9 @@ The real hazard is this plugin, and these are the rules that contain it:
   lands. The backup is only ever replaced by a *larger* one, so a build that comes up having lost
   hours cannot quietly overwrite the good copy with its own emptier figures.
 - If the stored total is ever smaller than that backup, the System Console page says so and offers
-  **Restore backup**. A restore merges on the larger figure per streamer, so it can never undo
-  airtime earned since the backup was taken, and running it twice does nothing.
+  **Restore backup**. A restore merges on the larger figure per streamer, so it never lowers what
+  somebody has earned since the backup was taken, and running it twice does nothing. When that makes
+  more than 1,000 streams, those with the fewest hours make room, as above.
 
 **Twitch hours are the exception, by design.** They are kept in a ledger of their own:
 `twitchair_totals`, `twitchair_month_YYYY-MM` and `twitchair_sessions`, keyed by Twitch user id, and
@@ -232,7 +243,10 @@ Three things are *not* protected, and are worth knowing about rather than discov
 - In a Mattermost **HA cluster** every node runs its own poller against the same documents, and the
   read-modify-write is not a compare-and-set, so two nodes writing in the same second could drop a
   few seconds of one streamer's credit. Within a single server the writes are serialised, by the
-  poller and the admin import sharing one lock. `saveStats` says so in a comment.
+  poller and the admin import sharing one lock. `saveStats` says so in a comment. The Twitch hours are
+  written the same way: those of a disconnected channel that one node deletes while another is saving
+  its minute can stay in the store, on no board, until that channel is connected and disconnected again
+  or an admin uses **Delete all Twitch data**.
 - If `stats_sessions` is lost on its own — the totals are fine, the session marks are not — every
   in-flight broadcast looks like it started while the plugin was away, and is credited again from
   its own start. That is the same code path as a genuine restart, and there is no information left
@@ -316,8 +330,8 @@ podium**. A screen reader hears it as a sentence — "Monthly champion, 2 months
 - A month's podium is its board exactly as the board ordered it — hours, then name, then key — so a
   tie comes out the way it did on the board. 24/7 channels never place, as ever.
 - A past month goes to whoever its stream key is linked to **now**, so linking a key later brings
-  its history with it. A key nobody has linked earns nobody a row, and two keys linked to the same
-  person count as that one person.
+  its history with it. A key nobody has linked earns nobody a row. Everybody is linked to one stream
+  at a time, so the months of a key somebody has relinked from are not theirs any more.
 - It is on the **profile**, and everybody's is under the boards in the **trophy menu** (see
   [Airtime and medals](#airtime-and-medals)). The badges beside somebody's name in a post stay what
   they hold this month and all time: a post header has room for an icon per board, and a record

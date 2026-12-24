@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumbleutil"
@@ -53,6 +55,18 @@ const (
 	// Why the connection ended, when it was a panic (recovery.go). The
 	// stack is in the server log.
 	voicePanicProblem = "the voice connection stopped on an internal error"
+
+	// Why it ended, when the voice server had more people and channels, or
+	// more text about them, than the plugin keeps.
+	voiceTooLargeProblem = "the voice server has more people and channels than Matty can keep"
+
+	// How deep under the root a channel is still shown: ten times as deep as
+	// a Mumble server lets them go unless it is told otherwise.
+	voiceMaxDepth = 100
+
+	// How much of a person's or a channel's name is passed on: every panel and
+	// phone gets the whole roster each time it changes.
+	voiceMaxNameRunes = 200
 )
 
 // errVoiceDialPanicked is a dial that panicked, which is a dial that failed.
@@ -171,7 +185,7 @@ type voiceWord struct {
 
 	// TCP is whether this server also takes voice over TCP, on the TCP port
 	// of the voice port's number, from 4.8.0: while Also take voice over TCP
-	// is on and that port is open, and talk is on. Matty offers TCP
+	// is on and that port takes connections, and talk is on. Matty offers TCP
 	// candidates only while it is.
 	TCP bool `json:"tcp,omitempty"`
 }
@@ -341,7 +355,9 @@ func (p *Plugin) storeVoice(next voiceState) {
 }
 
 // holdVoiceConnection dials, stays until the connection ends, and returns why
-// it ended and whether it ever stood up.
+// it ended and whether it ever stood up. One that a message from the voice
+// server ended soon after it came up counts as one that never did, so that a
+// voice server that does so every time is dialled less and less often.
 func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (string, bool) {
 	config := gumble.NewConfig()
 	config.Username = cfg.MumbleUsername
@@ -371,7 +387,8 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 	//
 	// They run on gumble's own goroutine, which reads what the voice server
 	// sends, so each is run safely (recovery.go): a panic over one event is
-	// that event lost, not the plugin.
+	// that event lost, not the plugin. A panic of gumble's own over a message
+	// ends the connection, and is why it ended (endedByVoiceServer).
 	config.Attach(gumbleutil.Listener{
 		Connect: func(event *gumble.ConnectEvent) {
 			p.safely("a voice connect event", func() {
@@ -405,7 +422,13 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 			})
 		},
 		Disconnect: func(event *gumble.DisconnectEvent) {
-			finish(disconnectReason(event))
+			reason := voicePanicProblem
+			p.safely("the end of the voice connection", func() {
+				if reason = p.endedByVoiceServer(event.Err); reason == "" {
+					reason = disconnectReason(event)
+				}
+			})
+			finish(reason)
 		},
 	})
 
@@ -459,6 +482,9 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 		return "", false
 	case outcome := <-attempt:
 		if outcome.err != nil {
+			if problem := p.endedByVoiceServer(outcome.err); problem != "" {
+				return problem, false
+			}
 			p.API.LogWarn("Could not reach the voice server", "error", outcome.err.Error())
 
 			return "could not connect: " + outcome.err.Error(), false
@@ -494,11 +520,35 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 		p.checkSoundBot()
 	}
 
+	up := time.Now()
 	select {
 	case <-ctx.Done():
 		return "", true
 	case reason := <-ended:
-		return reason, true
+		fault := reason == voicePanicProblem || reason == voiceTooLargeProblem
+
+		return reason, !fault || time.Since(up) > voiceMaxBackoff
+	}
+}
+
+// endedByVoiceServer is what the admins are told of a connection that gumble
+// ended over a message from the voice server, "" when that is not how it
+// ended. A panic over one is logged with its stack, as any other the plugin
+// catches (recovery.go).
+func (p *Plugin) endedByVoiceServer(err error) string {
+	var panicked *gumble.PanicError
+
+	switch {
+	case errors.As(err, &panicked):
+		p.API.LogError(panicLogged, "where", "a message from the voice server", "type", panicked.Message, "panic", fmt.Sprint(panicked.Value), "stack", string(panicked.Stack))
+
+		return voicePanicProblem
+	case errors.Is(err, gumble.ErrStateTooLarge):
+		p.API.LogWarn(voiceTooLargeProblem)
+
+		return voiceTooLargeProblem
+	default:
+		return ""
 	}
 }
 
@@ -667,7 +717,7 @@ func (p *Plugin) rosterOf(client *gumble.Client, cfg *configuration) []voicePers
 
 		person := voicePerson{
 			Session: entry.session,
-			Name:    entry.name,
+			Name:    clampRunes(entry.name, voiceMaxNameRunes),
 			Channel: entry.channel,
 			Muted:   entry.muted,
 			Deaf:    entry.deaf,
@@ -772,13 +822,18 @@ func voiceChannelsOf(client *gumble.Client) []voiceChannel {
 	var walk func(entry raw, depth int)
 	walk = func(entry raw, depth int) {
 		// A tree that loops back on itself is a server telling nonsense:
-		// each channel is listed once, where it was first reached.
-		if seen[entry.id] {
+		// each channel is listed once, where it was first reached. One that
+		// goes on for ever is cut off, since a channel's path is as long as it
+		// is deep.
+		if seen[entry.id] || depth > voiceMaxDepth {
 			return
 		}
 		seen[entry.id] = true
 
 		channel := voiceChannel{ID: entry.id, Name: entry.name, Depth: depth, Max: entry.max}
+		if utf8.RuneCountInString(channel.Name) > voiceMaxNameRunes {
+			channel.Name = clampRunes(channel.Name, voiceMaxNameRunes)
+		}
 		if !entry.root {
 			parent := entry.parent
 			channel.Parent = &parent

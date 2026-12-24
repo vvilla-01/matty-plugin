@@ -49,7 +49,29 @@ const (
 	pictureBarSkew = 2
 
 	clipPictureQuality = 85
+
+	// The most scans a picture is decoded with. Browsers and phones make
+	// pictures of one scan, and a progressive picture, which comes sharp in
+	// steps, has about ten.
+	maxPictureScans = 64
+
+	// How many pictures are decoded at one moment, whoever sent them.
+	pictureDecodes = 2
 )
+
+// pictureSlots is the places for decoding a picture. A picture that finds none
+// free waits its turn.
+var pictureSlots = make(chan struct{}, pictureDecodes)
+
+// tooManyScans reports whether a JPEG has more than maxPictureScans.
+//
+// It counts the marker that starts a scan, wherever it is in the file. Every
+// scan starts with one, and compressed pixels never look like one. One that is
+// part of something else, a small preview inside the picture say, is counted
+// too, which the room above an ordinary picture is for.
+func tooManyScans(data []byte) bool {
+	return bytes.Count(data, []byte{0xff, 0xda}) > maxPictureScans
+}
 
 // fitClipPicture is a clip's picture with its black bars cropped away, the
 // same bytes when it has none, and whether it is all black instead.
@@ -57,6 +79,12 @@ func fitClipPicture(data []byte) (fitted []byte, black bool, err error) {
 	if _, problem := checkStill(data); problem != "" {
 		return nil, false, errors.New(problem)
 	}
+	if tooManyScans(data) {
+		return nil, false, errors.New("the picture has too many scans")
+	}
+
+	pictureSlots <- struct{}{}
+	defer func() { <-pictureSlots }()
 
 	picture, err := jpeg.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -382,12 +410,26 @@ func (p *Plugin) handleClipPicture(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 
+	// Asked before the body is read, and again when the picture is stored.
+	may := p.mayPictureClip(userID)
+	err := p.askClipPicture(clipID, now, may)
+	if errors.Is(err, errClipPictured) {
+		writeJSON(w, http.StatusOK, clipOKResponse{OK: true})
+		return
+	}
+	if err != nil {
+		refundClipToken(s.writeLimiter, userID, err)
+		p.writeClipRefusal(w, err)
+
+		return
+	}
+
 	data, ok := p.readClipPicture(w, r)
 	if !ok {
 		return
 	}
 
-	if err := p.giveClipPicture(clipID, userID, data, now); err != nil {
+	if err := p.giveClipPicture(clipID, userID, data, now, may); err != nil {
 		refundClipToken(s.writeLimiter, userID, err)
 		p.writeClipRefusal(w, err)
 
@@ -397,12 +439,16 @@ func (p *Plugin) handleClipPicture(w http.ResponseWriter, r *http.Request, userI
 	writeJSON(w, http.StatusOK, clipOKResponse{OK: true})
 }
 
-// giveClipPicture puts a picture from userID's browser on a clip that has
-// none. One that has a picture by now keeps it.
-func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Time) error {
+// pictureRule decides whether a clip, nil for one there is not, is to have a
+// picture, on the document as stored: nil when it is, and errClipPictured when
+// it needs none.
+type pictureRule func(*clipsDoc, *clipEntry) error
+
+// mayPictureClip is the rule for a picture from userID's browser.
+func (p *Plugin) mayPictureClip(userID string) pictureRule {
 	admin := p.isSystemAdmin(userID)
 
-	err := p.placeClipPicture(clipID, data, now, func(doc *clipsDoc, entry *clipEntry) error {
+	return func(doc *clipsDoc, entry *clipEntry) error {
 		_, blocked := doc.Blocked[userID]
 		switch {
 		case entry == nil:
@@ -418,7 +464,13 @@ func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Ti
 		}
 
 		return nil
-	})
+	}
+}
+
+// giveClipPicture puts a picture from userID's browser on a clip that has
+// none. One that has a picture by now keeps it.
+func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Time, may pictureRule) error {
+	err := p.placeClipPicture(clipID, data, now, may)
 	if errors.Is(err, errClipPictured) {
 		return nil
 	}
@@ -431,12 +483,29 @@ func (p *Plugin) giveClipPicture(clipID, userID string, data []byte, now time.Ti
 	return nil
 }
 
+// askClipPicture is what placeClipPicture would say to a picture for a clip
+// just now, without one. The document is read afresh, because another node may
+// have published the clip a moment ago.
+func (p *Plugin) askClipPicture(clipID string, now time.Time, may pictureRule) error {
+	if p.clips().writableRoot() == "" {
+		return refuseClip(http.StatusServiceUnavailable, clipErrStorageUnavailable)
+	}
+
+	doc, err := p.readClipsFresh(now)
+	if err != nil {
+		return err
+	}
+	nowMS := now.UnixMilli()
+	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
+
+	return may(doc, doc.liveClip(clipID, kept, nowMS))
+}
+
 // placeClipPicture writes a picture for a published clip and names it in the
-// document. may decides whether the clip is to have it, on the document as
-// stored, before the file is written and again in the write: nil when it is,
-// and errClipPictured, which is answered with as it is, when the clip needs
-// none.
-func (p *Plugin) placeClipPicture(clipID string, data []byte, now time.Time, may func(*clipsDoc, *clipEntry) error) error {
+// document. may decides whether the clip is to have it, before the file is
+// written and again in the write; its errClipPictured is answered with as it
+// is.
+func (p *Plugin) placeClipPicture(clipID string, data []byte, now time.Time, may pictureRule) error {
 	s := p.clips()
 
 	root := s.writableRoot()
@@ -471,7 +540,7 @@ func (p *Plugin) placeClipPicture(clipID string, data []byte, now time.Time, may
 		if err := may(doc, entry); err != nil {
 			return false, err
 		}
-		entry.Thumb, entry.ThumbFitted = clipThumbVersion(data), true
+		entry.Thumb, entry.ThumbFitted, entry.ThumbTried = clipThumbVersion(data), true, 0
 
 		return true, nil
 	})

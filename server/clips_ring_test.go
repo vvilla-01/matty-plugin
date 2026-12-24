@@ -421,6 +421,63 @@ func TestByteCapEvictionIsTruncatedNotPartial(t *testing.T) {
 	require.Equal(t, "bitrate above 26 Mbit/s (clips shorter than 5:00)", truncated[0].reason)
 }
 
+func ringSamplesHeld(r *ring) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.video) + len(r.audio)
+}
+
+func TestARingHoldsOnlySoManySamples(t *testing.T) {
+	// Twice the frames a second that a ring is sized for.
+	tp := newMediaTestPipe(t, 30*time.Second, mediaNullSegments)
+	feed := newMediaOpsFeeder(t, tp, 2*ringSamplesPerSecond, 4*ringSamplesPerSecond, 8)
+	feed.audio = true
+	for at := 5 * time.Second; at <= 45*time.Second; at += 5 * time.Second {
+		feed.until(at)
+		require.LessOrEqual(t, ringSamplesHeld(tp.live()), 50_000, "(30 s + 20 s) x 1,000, after %s", at)
+	}
+	require.Less(t, tp.live().size(), int64(1<<20))
+
+	// The newest of it can still be clipped, as with a stream too heavy for
+	// the disk, and an admin is told why it is short.
+	snap, err := tp.live().snapshotRange(feed.at(45*time.Second), 30*time.Second)
+	require.NoError(t, err)
+	defer snap.release()
+	require.True(t, snap.truncated)
+	truncated := tp.eventsOf(pipeEventTruncated)
+	require.NotEmpty(t, truncated)
+	require.Equal(t, "more than 1000 frames and sound packets a second (clips shorter than 0:30)", truncated[0].reason)
+	require.Empty(t, tp.eventsOf(pipeEventRestarted))
+}
+
+func TestASegmentOfTooManySamplesStartsTheRecordingAgain(t *testing.T) {
+	// The same with no second keyframe, so that there is no older segment to
+	// drop.
+	tp := newMediaTestPipe(t, 30*time.Second, mediaNullSegments)
+	feed := newMediaOpsFeeder(t, tp, 2*ringSamplesPerSecond, 1<<30, 8)
+	first := tp.live()
+	feed.until(26 * time.Second)
+
+	restarted := tp.eventsOf(pipeEventRestarted)
+	require.Len(t, restarted, 1)
+	require.Equal(t, restartTooRare, restarted[0].reason)
+	require.True(t, first.isDeleted())
+	require.Zero(t, ringSamplesHeld(tp.live()))
+}
+
+func TestAFastStreamWithSoundKeepsTheWholeWindow(t *testing.T) {
+	// 240 frames and 50 packets a second, as fast as anybody streams.
+	tp := newMediaTestPipe(t, 30*time.Second, mediaNullSegments)
+	feed := newMediaOpsFeeder(t, tp, 240, 480, 8)
+	feed.audio = true
+	feed.until(60 * time.Second)
+
+	require.GreaterOrEqual(t, tp.live().heldMs(), int64(30_000))
+	require.Greater(t, ringSamplesHeld(tp.live()), 290*30)
+	require.Empty(t, tp.eventsOf(pipeEventTruncated))
+	require.Empty(t, tp.eventsOf(pipeEventRestarted))
+}
+
 func TestPinnedSegmentsSurviveEvictionUntilReleased(t *testing.T) {
 	tp := newMediaTestPipe(t, 30*time.Second)
 	feed := newMediaOpsFeeder(t, tp, 30, 60, 1000)

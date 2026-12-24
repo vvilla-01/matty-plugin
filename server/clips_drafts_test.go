@@ -1111,12 +1111,12 @@ func TestAdminSeesHowManyDraftsAreHeld(t *testing.T) {
 	release := holdSlots(t)
 	waiting := d.clickWaiting(t, "uid-dan")
 
-	console := decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	console := decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Equal(t, 2, console.Drafts)
 
 	release()
 	decodeDraft(t, answerOf(t, waiting), http.StatusCreated)
-	console = decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	console = decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Equal(t, 3, console.Drafts)
 }
 

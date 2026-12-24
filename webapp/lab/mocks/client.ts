@@ -43,7 +43,7 @@ import {channelOf, mattermostStore} from '../../src/mattermost';
 import type {HistoryStatus} from '../../src/historyAdmin';
 import type {AdminAppCheck, AdminChannel, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, bannerKindOf, cropNumber} from '../../src/bannerLogic';
-import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE} from '../../src/lookLogic';
+import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
 import type {LookEntry, LookList} from '../../src/lookLogic';
 import {findHashtags} from '../../src/linkify';
 import {PRODUCT_NAME} from '../../src/name';
@@ -3642,6 +3642,15 @@ let labLookPicture: {v: string; type: string; crop?: number[]; url: string; pict
 
 const labLooks = (): LookList => {
     const entry: LookEntry = {...(labLook || {})};
+    if (entry.background || labLookPicture) {
+        const chosen = entry.background || '#000000';
+        const {ground, text} = readableRow(chosen, Boolean(labLookPicture));
+        entry.text = text;
+        if (ground !== chosen) {
+            entry.background = ground;
+            entry.chosenBackground = chosen;
+        }
+    }
     if (labLookPicture) {
         entry.picture = {v: labLookPicture.v, type: labLookPicture.type, ...(labLookPicture.crop ? {crop: labLookPicture.crop} : {})};
     }
@@ -3670,7 +3679,6 @@ export const saveLook = (change: Record<string, string | null>): Promise<LookEnt
     next.nameOnLight = next.name;
     next.accentOnDark = next.accent;
     next.accentOnLight = next.accent;
-    next.text = next.background || labLookPicture ? '#ffffff' : undefined;
     labLook = next;
     labLookCount += 1;
 

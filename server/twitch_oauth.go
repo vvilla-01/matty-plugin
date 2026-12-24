@@ -614,9 +614,9 @@ func (p *Plugin) spendTwitchState(query url.Values, nowMS int64) (twitchState, *
 
 // finishTwitch is the rest of a connection, shared by the browser's callback
 // and Matty's app-finish once each has spent the state and checked who is
-// asking: Twitch's own no, the switch and the block, the proof, the link, and
-// telling everybody who needs to know. previous is whoever the account was
-// taken from, or "".
+// asking: Twitch's own no, the switch and the block, the proof, the switch
+// again, the link, and telling everybody who needs to know. previous is
+// whoever the account was taken from, or "".
 func (p *Plugin) finishTwitch(ctx context.Context, userID string, record twitchState, query url.Values, now time.Time) (who twitchUser, previous string, refusal *twitchRefusal) {
 	if twitchError := query.Get("error"); twitchError != "" {
 		if twitchError == "access_denied" {
@@ -658,8 +658,18 @@ func (p *Plugin) finishTwitch(ctx context.Context, userID string, record twitchS
 		return twitchUser{}, "", &twitchRefusal{page: twitchPageTwitchError, status: http.StatusBadGateway}
 	}
 
-	doc, previous, purging, err := p.setTwitchLink(userID, who, now.UnixMilli())
+	// The conversation with Twitch can take its whole budget, and the switch
+	// can go off meanwhile: nothing is connected while it is off.
+	if !p.getConfiguration().twitchLiveOn() {
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageOff, status: http.StatusNotFound}
+	}
+
+	// A connection that started before an admin deleted everything is refused
+	// inside the write itself.
+	previous, err = p.setTwitchLink(userID, who, record.At, now.UnixMilli())
 	switch {
+	case errors.Is(err, errTwitchCleared):
+		return twitchUser{}, "", &twitchRefusal{page: twitchPageExpired, status: http.StatusBadRequest}
 	case errors.Is(err, errTwitchFull):
 		return twitchUser{}, "", &twitchRefusal{page: twitchPageFull, status: http.StatusConflict}
 	case errors.Is(err, errTwitchPurging):
@@ -671,11 +681,7 @@ func (p *Plugin) finishTwitch(ctx context.Context, userID string, record twitchS
 	}
 
 	s := p.twitchLive()
-	s.noteLinks(doc)
 	s.kick()
-	if purging {
-		p.kickTwitchPurges()
-	}
 	p.refreshSoon()
 	p.tellTwitchChanged(userID)
 	if previous != "" {

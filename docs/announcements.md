@@ -141,7 +141,8 @@ them. **Post announcements** is in it.
 ## The routes
 
 The System Console card uses these, under `/plugins/ceo.villa.matty`. Each needs a system admin's
-session (`manage_system`), like every route under `/api/v1/admin/`, and answers a refusal as
+session (`manage_system`), like every route under `/api/v1/admin/`, and a `GET` needs the header
+`X-Requested-With: XMLHttpRequest` too. A refusal is
 `{"error": "<sentence>", "code": "<a word>"}`. `contract/README.md`, "For system admins", describes
 them for a client that is not the System Console.
 
@@ -158,7 +159,8 @@ them for a client that is not the System Console.
 - `POST /api/v1/admin/announcements/image`, the picture as the body: `{"url"}`.
 - `GET /api/v1/admin/announcements/channels?q=<words or team/channel>`: `{"channels": [{"id",
   "name", "private"?}], "note"?}`, at most 20.
-- `GET /static/announce/<id>`: an uploaded picture, with no session needed.
+- `GET /static/announce/<id>`: an uploaded picture, with no session needed; 404 when there is none,
+  and 503, never cached, when too many others are being read just then.
 
 ## For testers
 

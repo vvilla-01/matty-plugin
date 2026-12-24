@@ -12,10 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/Eyevinn/hi264/pkg/decoder"
 	"github.com/Eyevinn/hi264/pkg/frame"
+	"github.com/Eyevinn/mp4ff/avc"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/pmp4"
@@ -33,9 +36,10 @@ import (
 // can do is panic, and that is caught here.
 
 const (
-	// The largest frame decoded, in pixels: 4096 × 2304. Holding one takes
-	// about 14 MB.
-	maxFramePixels = 4096 * 2304
+	// The largest frame decoded, in the 16 × 16 blocks H.264 codes it in:
+	// 4096 × 2304. One this large takes about 175 MB until it is a picture,
+	// 4K about 155 MB and 1080p about 40 MB. See frameMemory.
+	maxFrameBlocks = 256 * 144
 
 	// The largest keyframe read into memory.
 	maxKeyframeBytes = 16 << 20
@@ -57,6 +61,26 @@ const (
 	clipPicturesPerPass = 10
 )
 
+// frameMemory is held while a frame is decoded and made into a picture, one at
+// a time, and counts the blocks of those decoded since the memory they took was
+// last given back. It is given back here, rather than when Go would next
+// collect it, as soon as one more frame would come to more than the largest one
+// allowed takes by itself. That much, and the keyframe as it is in the file, is
+// the most that making pictures ever holds.
+var frameMemory struct {
+	sync.Mutex
+	blocks int
+}
+
+// giveBackFrameMemory collects what decoding frames has left behind. Callers
+// hold frameMemory.
+func giveBackFrameMemory() {
+	if frameMemory.blocks > 0 {
+		debug.FreeOSMemory()
+		frameMemory.blocks = 0
+	}
+}
+
 // errNoClipFrame is a video no picture can be had from, now or later.
 var errNoClipFrame = errors.New("no frame of the clip can be used")
 
@@ -64,10 +88,19 @@ var errNoClipFrame = errors.New("no frame of the clip can be used")
 // A clip whose video has no usable frame is marked and left alone from then
 // on, though a browser may still give it one; one whose file cannot be read
 // just now, or is not on this node, is tried again on a later pass.
+//
+// The mark goes on before the video is decoded and comes off again if nothing
+// was found out about it, so a video is tried once unless it could not be read
+// or its picture could not be stored. A mark the store does not let go of then
+// is taken off before anything else in a later pass.
 func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 	s := p.clips()
 	root := s.writableRoot()
 	if halted, _ := s.halt.state(); halted || root == "" {
+		return 0
+	}
+	if !p.unmarkPictures(now) {
+		// The store takes no pictures either just now.
 		return 0
 	}
 
@@ -75,6 +108,12 @@ func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 	if err != nil {
 		return 0
 	}
+
+	defer func() {
+		frameMemory.Lock()
+		defer frameMemory.Unlock()
+		giveBackFrameMemory()
+	}()
 
 	nowMS := now.UnixMilli()
 	kept := clipClockOf(doc, p.getConfiguration().clipRetentionDays(), nowMS)
@@ -93,15 +132,18 @@ func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 			continue
 		}
 		tried++
+		if !p.markPictureTried(entry.ID, now) {
+			continue
+		}
 
 		data, err := pictureFromClip(ctx, path, entry.LeadMs, entry.DurationMs)
 		if errors.Is(err, errNoClipFrame) {
 			p.API.LogInfo("A clip has no frame its picture could be made from", "clip_id", entry.ID, "reason", err.Error())
-			p.markPictureTried(entry.ID, now)
 
 			continue
 		}
 		if err != nil {
+			p.unmarkPictures(now, entry.ID)
 			if ctx.Err() == nil {
 				p.API.LogWarn("Could not read a clip to make its picture", "clip_id", entry.ID, "error", err.Error())
 			}
@@ -113,7 +155,7 @@ func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 			switch {
 			case entry == nil:
 				return refuseClip(http.StatusGone, clipErrClipGone)
-			case !entry.lacksPicture():
+			case entry.Thumb != "" || entry.ThumbRemoved:
 				return errClipPictured
 			}
 
@@ -123,6 +165,7 @@ func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 		case err == nil:
 			given++
 		case !errors.Is(err, errClipPictured):
+			p.unmarkPictures(now, entry.ID)
 			p.API.LogWarn("Could not give a clip the picture made from its video", "clip_id", entry.ID, "error", err.Error())
 		}
 	}
@@ -135,24 +178,77 @@ func (p *Plugin) fillClipPictures(ctx context.Context, now time.Time) int {
 }
 
 // lacksPicture reports whether the server is to make a clip's picture: it has
-// none, no admin took it down, and it has not been tried in vain.
+// none, no admin took it down, and it has not been tried yet.
 func (e *clipEntry) lacksPicture() bool {
 	return e.Thumb == "" && !e.ThumbRemoved && e.ThumbTried < clipFrameMaker && validClipID(e.ID)
 }
 
-func (p *Plugin) markPictureTried(clipID string, now time.Time) {
-	_, err := p.clipsCAS(now, func(doc *clipsDoc, _ *clipsWrite) (bool, error) {
+// markPictureTried marks a clip whose video is about to be tried for a
+// picture. It reports whether it did: a clip that has a picture by now, or that
+// another node is trying, is left as it is.
+func (p *Plugin) markPictureTried(clipID string, now time.Time) bool {
+	done := false
+	err := p.notePicturesTried(now, func(doc *clipsDoc) bool {
 		entry := doc.clip(clipID)
-		if entry == nil || !entry.lacksPicture() {
-			return false, nil
+		if done = entry != nil && entry.lacksPicture(); done {
+			entry.ThumbTried = clipFrameMaker
 		}
-		entry.ThumbTried = clipFrameMaker
 
-		return true, nil
+		return done
+	})
+	if err != nil {
+		// A write that ends in an error may have been made all the same.
+		p.clips().untried[clipID] = true
+
+		return false
+	}
+
+	return done
+}
+
+// unmarkPictures takes that mark off again, from the clips given and from
+// those it could not be taken off before. It reports whether none is left.
+func (p *Plugin) unmarkPictures(now time.Time, clipIDs ...string) bool {
+	untried := p.clips().untried
+	for _, clipID := range clipIDs {
+		untried[clipID] = true
+	}
+	if len(untried) == 0 {
+		return true
+	}
+
+	err := p.notePicturesTried(now, func(doc *clipsDoc) bool {
+		changed := false
+		for clipID := range untried {
+			if entry := doc.clip(clipID); entry != nil && entry.Thumb == "" && entry.ThumbTried == clipFrameMaker {
+				entry.ThumbTried = 0
+				changed = true
+			}
+		}
+
+		return changed
+	})
+	if err != nil {
+		return false
+	}
+	clear(untried)
+
+	return true
+}
+
+// notePicturesTried is the write for both. change says whether it changed any
+// clip.
+func (p *Plugin) notePicturesTried(now time.Time, change func(*clipsDoc) bool) error {
+	_, err := p.clipsCAS(now, func(doc *clipsDoc, write *clipsWrite) (bool, error) {
+		write.unseen = true
+
+		return change(doc), nil
 	})
 	if err != nil && !errors.Is(err, errClipsHalted) {
-		p.API.LogWarn("Could not note that a clip has no usable frame", "clip_id", clipID, "error", err.Error())
+		p.API.LogWarn("Could not note whether a clip's video was tried for a picture", "error", err.Error())
 	}
+
+	return err
 }
 
 // pictureFromClip makes a clip's picture from the keyframes of its file: the
@@ -194,7 +290,8 @@ func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64)
 		return nil, fmt.Errorf("%w: it has no H.264 video", errNoClipFrame)
 	}
 	width, height, ok := spsSize(codec.SPS)
-	if !ok || width <= 0 || height <= 0 || width > maxFramePixels/height {
+	blocks := frameBlocks(codec.SPS)
+	if !ok || width <= 0 || height <= 0 || blocks <= 0 || blocks > maxFrameBlocks {
 		return nil, fmt.Errorf("%w: a frame of %d × %d", errNoClipFrame, width, height)
 	}
 
@@ -215,14 +312,10 @@ func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64)
 			return nil, err
 		}
 
-		decoded, err := decodeKeyframe(codec, payload)
+		data, light, err := keyframePicture(codec, payload, blocks, width, height)
 		if err != nil {
 			reason = err
 			continue
-		}
-		data, light, err := framePicture(decoded, width, height)
-		if err != nil {
-			return nil, err
 		}
 		fitted, black, err := fitClipPicture(data)
 		if err != nil || black {
@@ -292,6 +385,37 @@ func pictureKeyframes(track *pmp4.Track, leadMs, durationMs int64) []int {
 	return order
 }
 
+// frameBlocks is how many blocks each frame of a video is coded in, or 0 when
+// its parameter set cannot be read. It is read with the decoder's own parser,
+// so the two never disagree.
+func frameBlocks(sps []byte) int {
+	parsed, err := avc.ParseSPSNALUnit(sps, true)
+	if err != nil {
+		return 0
+	}
+
+	return int((parsed.Width+15)/16) * int((parsed.Height+15)/16)
+}
+
+// keyframePicture makes a clip's picture of one keyframe, and says how bright
+// it is, within the memory frameMemory allows.
+func keyframePicture(codec *codecs.H264, payload []byte, blocks, width, height int) ([]byte, int, error) {
+	frameMemory.Lock()
+	defer frameMemory.Unlock()
+
+	if frameMemory.blocks+blocks > maxFrameBlocks {
+		giveBackFrameMemory()
+	}
+	frameMemory.blocks += blocks
+
+	decoded, err := decodeKeyframe(codec, payload)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return framePicture(decoded, width, height)
+}
+
 // decodeKeyframe decodes one keyframe, with the parameter sets the file
 // carries and none the frame might.
 func decodeKeyframe(codec *codecs.H264, payload []byte) (*frame.Frame, error) {
@@ -320,7 +444,7 @@ func framePicture(decoded *frame.Frame, width, height int) ([]byte, int, error) 
 	crop := widescreenWithin(image.Rect(0, 0, width, height))
 	outWidth, outHeight := min(framePictureWidth, crop.Dx()), min(framePictureHeight, crop.Dy())
 	if outWidth < minStillWidth || outHeight < minStillHeight {
-		return nil, 0, fmt.Errorf("%w: a frame of %d × %d", errNoClipFrame, width, height)
+		return nil, 0, fmt.Errorf("a frame of %d × %d", width, height)
 	}
 
 	convert := frameColours(decoded, height)

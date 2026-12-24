@@ -753,8 +753,7 @@ export function installAway(next: Deps): () => void {
         miniShownThisDetour = false;
         focusAtDisplacement = null;
         dockedFromAwayAt = -Infinity;
-        announcement = {text: '', n: announcement.n + 1};
-        Array.from(announcers).forEach((listener) => listener());
+        forgetSaid();
         publish();
     };
 }
@@ -894,8 +893,19 @@ export function announce(words: string): void {
         return;
     }
 
+    say(words);
+}
+
+function say(words: string): void {
     announcement = {text: words, n: announcement.n + 1};
     Array.from(announcers).forEach((listener) => listener());
+}
+
+// The region keeps its last words for as long as the page is open, and they
+// can name a channel. Whoever signs in next has no part in what was said to
+// the reader before them.
+export function forgetSaid(): void {
+    say('');
 }
 
 export function useAnnouncement(): {text: string; n: number} {

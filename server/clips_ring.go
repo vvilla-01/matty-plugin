@@ -32,8 +32,9 @@ import (
 // leaves a draft starting on a frame that cannot be decoded. A segment is kept
 // while any part of it could still start a draft (its successor starts inside
 // the window), and the ring as a whole is held to a byte cap sized from the
-// stream's measured bitrate. Losing minutes to that cap is reported as
-// truncation, never as the stream being young.
+// stream's measured bitrate, for the disk, and to a number of samples, for the
+// index in memory. Losing minutes to either is reported as truncation, never
+// as the stream being young.
 //
 // Nothing that touches the disk runs under the ring's lock. The writer writes
 // each payload before it takes the lock to publish it, and segments are
@@ -72,7 +73,7 @@ const (
 )
 
 // ringSample is one frame or one Opus packet in the index: 40 bytes, about
-// 80 of them a second.
+// 80 of them a second, and never more than ringSampleCap of them.
 type ringSample struct {
 	wall  int64  // unix ns: arrivalClock mapping of this sample's RTP time
 	ticks int64  // unwrapped RTP ts relative to the epoch base, track clock (90000 / 48000)
@@ -85,12 +86,13 @@ type ringSample struct {
 }
 
 type ringSegment struct {
-	seq   uint32
-	f     segmentFile // O_RDWR|O_CREATE|O_TRUNC, 0600; payloads only, no headers
-	path  string
-	start int64 // wall ns of its first (key) video sample
-	bytes int64 // payload bytes published into it
-	pins  int
+	seq     uint32
+	f       segmentFile // O_RDWR|O_CREATE|O_TRUNC, 0600; payloads only, no headers
+	path    string
+	start   int64 // wall ns of its first (key) video sample
+	bytes   int64 // payload bytes published into it
+	samples int   // and how many payloads
+	pins    int
 }
 
 // pendingSample is the newest sample of a track. Its payload is already on
@@ -254,6 +256,14 @@ func ringCap(window time.Duration, bytesPerSecond float64) int64 {
 	return min(int64(ringMaxBytes), int64((window+ringSlack).Seconds()*rate))
 }
 
+// ringSampleCap is the most frames and Opus packets a ring may hold, for the
+// same window and margin. It is far above the fastest stream anybody sends, and
+// it holds a ring's index to 13 MB at the longest clip length, and with it what
+// an export copies.
+func ringSampleCap(window time.Duration) int {
+	return int((window + ringSlack).Seconds() * ringSamplesPerSecond)
+}
+
 // bitrateMeter adds up the bytes appended over the last bitrateWindow of wall
 // time, a second at a time.
 type bitrateMeter struct {
@@ -329,7 +339,7 @@ var errRingGone = errors.New("the ring was deleted")
 type ringAppend struct {
 	started   bool  // this sample is the epoch's first IDR
 	startedAt int64 // its wall time
-	tooRare   bool  // the newest segment alone has outgrown the cap
+	tooRare   bool  // the newest segment alone has outgrown a cap
 	truncated bool  // this append began a stretch of truncation
 }
 
@@ -570,6 +580,7 @@ func (r *ring) commitLocked(w *ringWrite) (ringAppend, ringCleanup, error) {
 func (r *ring) publishLocked(seg *ringSegment, sample ringSample) {
 	size := int64(sample.size)
 	seg.bytes += size
+	seg.samples++
 	r.bytes += size
 	r.meter.add(sample.wall, size)
 }
@@ -650,11 +661,11 @@ func shiftWalls(samples []ringSample, shift int64) {
 }
 
 // evictLocked drops whole segments from the front: those that can no longer
-// start a draft, then those over the byte cap. It never drops a pinned
-// segment, nor anything from a tail. It reports whether the newest segment
-// alone is over the cap (keyframes too rare), whether this call began a
-// stretch of truncation, and the segments the caller must close once it has
-// let go of the lock.
+// start a draft, then those over the byte cap or the cap on samples. It never
+// drops a pinned segment, nor anything from a tail. It reports whether the
+// newest segment alone is over either cap (keyframes too rare), whether this
+// call began a stretch of truncation, and the segments the caller must close
+// once it has let go of the lock.
 //
 // The keyframe test sizes the cap from the bitrate measured so far as well as
 // the one it was set with: a first segment is sized before anything has been
@@ -670,18 +681,27 @@ func (r *ring) evictLocked() (tooRare, truncated bool, dropped []*ringSegment) {
 	for len(r.segs) >= 2 && r.segs[0].pins == 0 && r.segs[1].start <= cutoff {
 		dropped = append(dropped, r.dropFirstLocked())
 	}
-	for r.bytes > r.capBytes && len(r.segs) >= 2 && r.segs[0].pins == 0 {
+	samples := ringSampleCap(r.window)
+	for len(r.segs) >= 2 && r.segs[0].pins == 0 {
+		heavy, crowded := r.bytes > r.capBytes, len(r.video)+len(r.audio) > samples
+		if !heavy && !crowded {
+			break
+		}
 		if r.lastWallLocked(r.segs[0]) > cutoff {
 			if r.truncatedUntil <= r.now {
 				truncated = true
 			}
 			r.truncatedUntil = r.now + int64(r.window)
 			r.truncation = truncationReason(r.capBytes, r.window)
+			if !heavy {
+				r.truncation = crowdedReason(r.window)
+			}
 		}
 		dropped = append(dropped, r.dropFirstLocked())
 	}
 	limit := max(r.capBytes, ringCap(r.window, r.meter.perSecond(r.now)))
-	return r.segs[len(r.segs)-1].bytes > limit, truncated, dropped
+	newest := r.segs[len(r.segs)-1]
+	return newest.bytes > limit || newest.samples > samples, truncated, dropped
 }
 
 // lastWallLocked is the wall time of the newest indexed sample in seg. The
@@ -703,8 +723,17 @@ func (r *ring) lastWallLocked(seg *ringSegment) int64 {
 // 1 GiB cap and 5:00 that is about 26 Mbit/s.
 func truncationReason(capBytes int64, window time.Duration) string {
 	mbits := float64(capBytes) * 8 / (window + ringSlack).Seconds() / 1e6
+	return fmt.Sprintf("bitrate above %d Mbit/s (%s)", int(mbits), shorterThan(window))
+}
+
+// crowdedReason is the same for the cap on samples.
+func crowdedReason(window time.Duration) string {
+	return fmt.Sprintf("more than %d frames and sound packets a second (%s)", ringSamplesPerSecond, shorterThan(window))
+}
+
+func shorterThan(window time.Duration) string {
 	seconds := int(window / time.Second)
-	return fmt.Sprintf("bitrate above %d Mbit/s (clips shorter than %d:%02d)", int(mbits), seconds/60, seconds%60)
+	return fmt.Sprintf("clips shorter than %d:%02d", seconds/60, seconds%60)
 }
 
 // dropFirstLocked takes the oldest segment out of the ring and its samples out
@@ -921,7 +950,7 @@ type rangeSnap struct {
 	audio      []ringSample
 	files      map[uint32]*ringSegment
 	partial    bool // the epoch began inside the window
-	truncated  bool // the byte cap dropped part of the window
+	truncated  bool // a cap dropped part of the window
 	released   bool
 }
 
@@ -1115,7 +1144,8 @@ const (
 	// The epoch was wiped with no tail (keyframes too rare, the disk failed,
 	// or a wipe). State "starting" until the next IDR.
 	pipeEventRestarted
-	// The byte cap is dropping minutes the window should hold.
+	// The byte cap, or the cap on samples, is dropping minutes the window
+	// should hold.
 	pipeEventTruncated
 )
 

@@ -160,7 +160,7 @@ use the default; on a server with a name of its own, that name stands where they
   [Levels](awards.md#levels).
 - **Colours and a picture behind the name.** If an admin switches profile looks on, people choose
   the colour of their name, a background behind it in Matty's member list and an accent, and, while
-  the admin allows it, a blurred picture behind their name. Off by default; see
+  the admin allows it, a picture behind their name. Off by default; see
   [Profile looks](panel.md#profile-looks).
 - **Everybody in.** If an admin switches **Let everybody in** on, everybody signed in who is not a
   guest or a bot can use Matty without a token: watch, upvote clips, join plans and choose their own
@@ -381,9 +381,9 @@ not mark `secret`.
 | Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
 | Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
 | **Streams** | | |
-| 24/7 stream keys | *(blank)* | Comma separated, such as `radio`. Listed and tagged `24/7`; never badges anyone, earns airtime or is recorded for Clips. See [24/7 channels](panel.md#247-channels). |
+| 24/7 stream keys | *(blank)* | Comma separated, such as `radio`; a key can be up to 256 characters long. Listed and tagged `24/7`; never badges anyone, earns airtime or is recorded for Clips. See [24/7 channels](panel.md#247-channels). |
 | 24/7 pictures | *(none)* | A square picture for each 24/7 stream, in place of a profile picture, and a wide card picture for its Live now card. See [24/7 stream pictures](panel.md#247-stream-pictures). |
-| Stream names | *(blank)* | `streamKey = Display Name`, one per line, for streams no Mattermost account owns, such as `radio = Lo-fi radio`. A stream with neither an account nor a name here reads "Stream" and the start of its handle. |
+| Stream names | *(blank)* | `streamKey = Display Name`, one per line, for streams no Mattermost account owns, such as `radio = Lo-fi radio`; a key can be up to 256 characters long. A stream with neither an account nor a name here reads "Stream" and the start of its handle. |
 | Stream notes | *(blank)* | `streamKey = note`, one per line, such as `radio = Music around the clock.` Only fills a stream that has no note of its own. See [Stream notes](unlocking.md#stream-notes). |
 | Match stream keys to usernames | off | A key equal to a username is credited automatically. Usernames are self-service, so linking a key is the stronger option; see [How a person gets a red dot](unlocking.md#how-a-person-gets-a-red-dot). A match never unlocks the panel. |
 | **Name and artwork** | | |
@@ -504,8 +504,8 @@ not mark `secret`.
 | Channel for levels reached | *(blank)* | `team/channel`, using the names in the URL. The bot joins it. |
 | XP on the server | *(none)* | Set or reset somebody's XP, reset everybody's, **Export** and **Import**. See [Levels](awards.md#levels). |
 | **Profile looks** | | |
-| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and refuses a background no text can be read on. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
-| Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, blurred and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
+| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
+| Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
 
 **The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
 Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in

@@ -77,6 +77,10 @@ func stillRequest(t *testing.T, p *Plugin, method, target string, body []byte, u
 
 	request := httptest.NewRequest(method, target, bytes.NewReader(body))
 	request.Header.Set("Mattermost-User-Id", userID)
+	if strings.HasPrefix(target, adminPathRoot) {
+		// The System Console marks its own requests (consoleHeader).
+		request.Header.Set("X-Requested-With", "XMLHttpRequest")
+	}
 	recorder := httptest.NewRecorder()
 
 	p.ServeHTTP(nil, recorder, request)

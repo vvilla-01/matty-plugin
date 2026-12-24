@@ -119,13 +119,44 @@ func (p *Plugin) handleMediaSearch(w http.ResponseWriter, r *http.Request) {
 // settings let that site in.
 //
 // That is a fact about browsers. A native client chooses its own headers, so
-// this guards only reads that are cheap and stay on this server (the caller's
-// own stream profile, the soundboard's own files). Whatever reaches a provider
+// this guards only reads that stay on this server (the caller's own stream
+// profile, the soundboard's own files, the System Console's reads). Whatever reaches a provider
 // outside is a POST instead: see handleMediaSearch. And a native client keeps
 // its half: it never sends this header on anything it loads as a picture or as
 // video (contract/README.md, "What a client must do").
 func madeByScript(r *http.Request) bool {
 	return r.Header.Get("X-Requested-With") == "XMLHttpRequest"
+}
+
+// loadedIntoAPage reports whether a request says of itself that it is for
+// something shown in a page or a message, such as a picture in a post, and not
+// for an address somebody opened, a link they saved or a command they ran.
+//
+// It goes by what a request says it is for, where madeByScript wants a sign
+// that it was meant, so it is only for the few addresses people do come to
+// without that header.
+func loadedIntoAPage(r *http.Request) bool {
+	// A browser says what it wants an address for, and nothing in a page can
+	// change what it says: "document" for one that is opened, "empty" for a
+	// link that is saved.
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "document", "empty":
+		return false
+	case "":
+	default:
+		return true
+	}
+
+	// It says so only over https. Over plain http, a picture is asked for by
+	// the kinds of picture the browser can show, and a page by text/html.
+	accept := r.Header.Get("Accept")
+	if strings.Contains(accept, "image/") && !strings.Contains(accept, "text/html") {
+		return true
+	}
+
+	// A Matty marks every request of its own, so one without the mark is for
+	// a picture or a video it is showing.
+	return strings.HasPrefix(r.UserAgent(), mattyUserAgent)
 }
 
 // handleMediaImage answers /api/v1/media/image?ref=…&size=thumb|cover|backdrop

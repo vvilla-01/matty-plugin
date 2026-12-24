@@ -323,6 +323,12 @@ type fakeMumble struct {
 	// What the server answers a PermissionQuery with, by channel: nothing
 	// until a test says so.
 	onPermissionQuery func(channelID uint32)
+
+	// Sent to each connection just before it is let in.
+	beforeSync []protoMessage
+
+	// When each connection was taken.
+	dials []time.Time
 }
 
 func u32(v uint32) *uint32 { return &v }
@@ -367,66 +373,82 @@ func newFakeMumbleTLS(t *testing.T, config *tls.Config, users ...*MumbleProto.Us
 	t.Cleanup(func() { _ = listener.Close() })
 
 	go func() {
-		raw, err := listener.Accept()
-		if err != nil {
-			return
-		}
-
-		conn := gumble.NewConn(raw)
-		conn.Timeout = time.Minute
-		f.lock.Lock()
-		f.conn = conn
-		f.lock.Unlock()
-
-		// The client's Version and Authenticate.
-		for range 2 {
-			if _, _, err := conn.ReadPacket(); err != nil {
-				return
-			}
-		}
-
-		f.send(&MumbleProto.ChannelState{ChannelId: u32(0), Name: str("Root")})
-		f.send(&MumbleProto.ChannelState{ChannelId: u32(7), Parent: u32(0), Name: str("Lounge")})
-		f.send(&MumbleProto.ChannelState{ChannelId: u32(8), Parent: u32(0), Name: str("Games")})
-		f.send(&MumbleProto.UserState{Session: u32(1), Name: str("VillaNET"), ChannelId: u32(0)})
-		for _, user := range users {
-			f.send(user)
-		}
-		f.send(&MumbleProto.ServerSync{Session: u32(1), MaxBandwidth: u32(558000)})
-
-		audio := 0
 		for {
-			kind, data, err := conn.ReadPacket()
+			raw, err := listener.Accept()
 			if err != nil {
 				return
 			}
 
-			frame := mumbleFrame{at: time.Now(), kind: kind, data: append([]byte(nil), data...)}
-
 			f.lock.Lock()
-			onFrame, onQuery := f.onFrame, f.onPermissionQuery
+			f.dials = append(f.dials, time.Now())
 			f.lock.Unlock()
 
-			if kind == 20 && onQuery != nil {
-				var query MumbleProto.PermissionQuery
-				if query.XXX_Unmarshal(frame.data) == nil && query.ChannelId != nil {
-					onQuery(*query.ChannelId)
-				}
-			}
-			if onFrame != nil {
-				onFrame(frame, audio)
-			}
-			if kind == 1 {
-				audio++
-			}
-
-			f.lock.Lock()
-			f.frames = append(f.frames, frame)
-			f.lock.Unlock()
+			go f.serve(raw, users)
 		}
 	}()
 
 	return f
+}
+
+// serve is one connection to the fake server, the newest being the one it
+// sends to.
+func (f *fakeMumble) serve(raw net.Conn, users []*MumbleProto.UserState) {
+	conn := gumble.NewConn(raw)
+	conn.Timeout = time.Minute
+	f.lock.Lock()
+	f.conn = conn
+	beforeSync := f.beforeSync
+	f.lock.Unlock()
+
+	// The client's Version and Authenticate.
+	for range 2 {
+		if _, _, err := conn.ReadPacket(); err != nil {
+			return
+		}
+	}
+
+	f.send(&MumbleProto.ChannelState{ChannelId: u32(0), Name: str("Root")})
+	f.send(&MumbleProto.ChannelState{ChannelId: u32(7), Parent: u32(0), Name: str("Lounge")})
+	f.send(&MumbleProto.ChannelState{ChannelId: u32(8), Parent: u32(0), Name: str("Games")})
+	f.send(&MumbleProto.UserState{Session: u32(1), Name: str("VillaNET"), ChannelId: u32(0)})
+	for _, user := range users {
+		f.send(user)
+	}
+	for _, message := range beforeSync {
+		f.send(message)
+	}
+	f.send(&MumbleProto.ServerSync{Session: u32(1), MaxBandwidth: u32(558000)})
+
+	audio := 0
+	for {
+		kind, data, err := conn.ReadPacket()
+		if err != nil {
+			return
+		}
+
+		frame := mumbleFrame{at: time.Now(), kind: kind, data: append([]byte(nil), data...)}
+
+		f.lock.Lock()
+		onFrame, onQuery := f.onFrame, f.onPermissionQuery
+		f.lock.Unlock()
+
+		if kind == 20 && onQuery != nil {
+			var query MumbleProto.PermissionQuery
+			if query.XXX_Unmarshal(frame.data) == nil && query.ChannelId != nil {
+				onQuery(*query.ChannelId)
+			}
+		}
+		if onFrame != nil {
+			onFrame(frame, audio)
+		}
+		if kind == 1 {
+			audio++
+		}
+
+		f.lock.Lock()
+		f.frames = append(f.frames, frame)
+		f.lock.Unlock()
+	}
 }
 
 type protoMessage interface {
@@ -441,9 +463,9 @@ func (f *fakeMumble) send(message protoMessage) {
 	conn := f.conn
 	f.lock.Unlock()
 
-	if err := conn.WriteProto(message); err != nil {
-		f.t.Logf("fake Mumble could not send: %v", err)
-	}
+	// Not said: a client that has hung up is what some of these tests are
+	// about, and by then the test may be over.
+	_ = conn.WriteProto(message)
 }
 
 // grantWhisper answers the client's PermissionQuery for a channel with

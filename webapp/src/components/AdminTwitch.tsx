@@ -483,7 +483,7 @@ export const AdminTwitch: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                     describedBy={ids.deleteAll}
                     onPress={(event) => {
                         if (!disabled && confirm.press('deleteall', 'Click again to disconnect everybody and delete all Twitch data. This cannot be undone.', event)) {
-                            act('deleteall', deleteAllTwitch, 'Deleted all Twitch data. Everybody is disconnected; the block list is kept.');
+                            act('deleteall', deleteAllTwitch, 'Deleted all Twitch data. Everybody is disconnected; the block list and the 24/7 marks are kept.');
                         }
                     }}
                 >{'Delete all Twitch data'}</AdminPill>

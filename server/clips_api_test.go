@@ -73,7 +73,7 @@ var panelClipCalls = []clipCall{
 
 // Every route and method under /api/v1/admin/clips, the same way.
 var consoleClipCalls = []clipCall{
-	{method: http.MethodGet, target: "/api/v1/admin/clips"},
+	{method: http.MethodGet, target: "/api/v1/admin/clips", header: consoleHeader},
 	{method: http.MethodGet, target: "/api/v1/admin/clips/video?id=" + someClipID, header: map[string]string{"Range": "bytes=0-99"}},
 	{method: http.MethodHead, target: "/api/v1/admin/clips/video?id=" + someClipID},
 	{method: http.MethodGet, target: "/api/v1/admin/clips/video?id=nonsense"},
@@ -526,7 +526,7 @@ func TestAdminRoutesNeedAnAdminNotALink(t *testing.T) {
 			return response
 		}
 
-		response := call(clipCall{method: http.MethodGet, target: adminClipsPath})
+		response := call(clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader})
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 		view := decodeAdminClips(t, response)
 		require.Len(t, view.Clips, 1)
@@ -575,7 +575,7 @@ func TestClipRoutesAnswerUnknownPathsAndMethodsFirst(t *testing.T) {
 		{method: http.MethodGet, target: "/api/v1/clips/nope"},
 		{method: http.MethodGet, target: "/api/v1/clips/"},
 		{method: http.MethodGet, target: "/api/v1/clips/clip/" + someClipID},
-		{method: http.MethodGet, target: "/api/v1/admin/clips/nope?id=" + someClipID},
+		{method: http.MethodGet, target: "/api/v1/admin/clips/nope?id=" + someClipID, header: consoleHeader},
 	} {
 		response, reads := scene.call(t, "uid-unlinked", c)
 
@@ -590,7 +590,7 @@ func TestClipRoutesAnswerUnknownPathsAndMethodsFirst(t *testing.T) {
 		{method: http.MethodPost, target: "/api/v1/clips/video?id=" + someClipID},
 		{method: http.MethodGet, target: "/api/v1/clips/vote?id=" + someClipID},
 		{method: http.MethodPut, target: "/api/v1/admin/clips"},
-		{method: http.MethodGet, target: "/api/v1/admin/clips/clip?id=" + someClipID},
+		{method: http.MethodGet, target: "/api/v1/admin/clips/clip?id=" + someClipID, header: consoleHeader},
 	} {
 		response, reads := scene.call(t, "uid-unlinked", c)
 
@@ -603,7 +603,7 @@ func TestClipRoutesAnswerUnknownPathsAndMethodsFirst(t *testing.T) {
 	// Not a clip route at all: the System Console's paths answer 404 from
 	// memory, and anything else is a path the front gate has no class for,
 	// which is for linked people only, so somebody locked is refused there.
-	response, reads := scene.call(t, "uid-unlinked", clipCall{method: http.MethodGet, target: "/api/v1/admin/clipsx"})
+	response, reads := scene.call(t, "uid-unlinked", clipCall{method: http.MethodGet, target: "/api/v1/admin/clipsx", header: consoleHeader})
 	require.Equal(t, http.StatusNotFound, response.Code)
 	require.Empty(t, reads)
 

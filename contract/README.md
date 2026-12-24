@@ -130,7 +130,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `DELETE /me/banner` | anybody signed in, never metered | `{ok: true}`, also when there was none. |
 | `DELETE /admin/banner?user=` | a system admin, whatever the lock | `{ok: true}`, also when there was none. |
 | `GET /looks` | anybody signed in, from 4.8.0 | Everybody's profile look (see "Profile looks", `fixtures/looks.json`). `ETag` and `304` as above. `409 conflict` "Profile looks are off on this server." while they are off. |
-| `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`); `400 bad_look` with the server's sentence (`fixtures/refusal-bad-look.json`). |
+| `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`; `fixtures/look-moved.json` with a background that had to be moved). |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while looks are off. |
 | `POST /me/look/picture` | anybody signed in who is a regular member, 6 in 10 minutes, from 4.8.0 | The picture behind the reader's name as the body, `image/jpeg` or `image/gif`, a GIF with `?crop=`. `201 {v, type, crop?}`, `type` as `image/jpeg` or `image/gif`. |
 | `PUT /me/look/picture/crop` | the same, 30 in 10 minutes, from 4.8.0 | As `PUT /me/banner/crop`, for the picture behind the reader's name. |
@@ -162,7 +162,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
 | `GET /sounds`, `POST /sounds`, `POST /sounds/play`, `/edit`, `/remove` and `/remove-mine`, `GET /sounds/audio` | linked; removing one's own for anybody signed in | The soundboard (`fixtures/sounds.json`). See [the soundboard](#the-soundboard). |
 | `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
-| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
+| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
 Events (names after `custom_ceo.villa.matty_`):
@@ -505,7 +505,7 @@ The codes a client of the routes above meets:
 | `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
 | `bad_crop` | `POST /me/banner`, `PUT /me/banner/crop` | The crop is not one: not four plain decimals, outside the picture, too thin, far from three wide by one high on the picture, or (for the `PUT`) a body that is not exactly `{"crop": …}` with at most a `"v"` beside it. The rules are under "Profile banners". Asking again with the same crop never works. |
 | `not_found` | `GET /banner`, `PUT /me/banner/crop` | Nobody's banner at that `user` and `v`: none, or not that one any more. For the `PUT`: the reader has no banner whose crop could change. |
-| `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 | No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
+| `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 to 4.11.0 | Never from 4.11.1, which moves such a background instead. No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
 | `bad_image`, `too_large`, `bad_crop`, `forbidden`, `conflict`, `not_found` | the picture behind a name's routes, from 4.8.0 | As for a banner, by the picture behind a name's own limits (see "Profile looks"); `conflict` also while pictures behind names are off. |
 | `conflict` | `PUT /me/banner/crop` | The body names, by its `v`, a picture that is not the reader's banner any more: another device set a new one while this part was being chosen. Nothing changed. Asking again with the same `v` never works; read `GET /banners` again and choose a part of the new picture. |
 | `clip_gone` | the clip routes | The clip has expired or been deleted (`410`). |
@@ -594,7 +594,8 @@ off if the reader still has a connection or a notice, so that Disconnect can alw
    (`fixtures/twitch-app-connect.json`): the address to open in the sign-in window, always on
    `https://id.twitch.tv`; the address Twitch sends the person back to, whose path always ends in
    `/plugins/ceo.villa.matty/api/v1/twitch/callback` (a client opens no sign-in that ends anywhere
-   else); and how long the sign-in lasts, in seconds, 600.
+   else, nor at any other server than the one it asked: scheme, host and port are compared too); and
+   how long the sign-in lasts, in seconds, 600.
 2. When the window is about to go to `finishAt` (the same scheme, host, port and path), the client
    does not load it. It takes the raw query, closes the window and clears it.
 3. `POST /twitch/app-finish` `{"query": "<that raw query>"}` answers `{ok: true, account}`
@@ -981,9 +982,10 @@ Dave a GIF behind his name, with the part of it that shows:
   "people": {                                  // always there, {} when nobody has a look
     "<Mattermost user id>": {
       "name": "#2f6fdb",                       // as chosen; every field of an entry is optional
-      "nameOnDark": "#4e90ff",                 // the name on a dark surface
+      "nameOnDark": "#fdfeff",                 // the name on a dark surface
       "nameOnLight": "#2665d1",                // the name on a light surface
-      "background": "#1d2b4f",                 // behind the name in the member list
+      "background": "#163d79",                 // behind the name in the member list, as it is drawn
+      "chosenBackground": "#1b4a92",           // from 4.11.1, only when background is a shade moved from it
       "accent": "#e0802f",                     // the profile's accent, as chosen
       "accentOnDark": "#e0802f",
       "accentOnLight": "#a45500",
@@ -995,7 +997,7 @@ Dave a GIF behind his name, with the part of it that shows:
 ```
 
 - Every colour is `#rrggbb` in lower case. The server works every one out; a client draws what it
-  is given and never works a colour out itself.
+  is given and never works a colour out itself, but to show a choice before it is saved.
 - **Which name colour.** A client draws `nameOnDark` on a surface whose relative luminance (WCAG
   2.1) is under 0.18, and `nameOnLight` otherwise. On a row with a `background`, the surface is the
   background; on a row with a `picture`, it is the scrim's colour, the `background` or black
@@ -1005,39 +1007,53 @@ Dave a GIF behind his name, with the part of it that shows:
   accent is drawn on. The name colour is shown only to a reader who has colorful names on; the
   background and the picture show to every reader.
 - **`text`** is in every entry with a `background` or a `picture`: `#ffffff` or `#111114`, reading
-  at least 4.5:1 on the row. On such a row every text and chip but a coloured name (the second
-  line, a bot tag, a level chip, and the name of a reader who has colorful names off) is drawn in
-  `text`, and dimming for somebody offline applies to the avatar alone.
+  at least 4.5:1 on the row. A background where neither does, in the middle between light and dark,
+  is moved from 4.11.1 on (before, it was refused): `background` is then the nearest shade of it
+  where one does, and `chosenBackground` the colour as it was chosen, for an editor to start from.
+  It goes toward black until `#ffffff` reads on a dark surface, or toward white until `#111114`
+  reads on one that is not dark, every channel by the same whole number of hundredths of the way:
+  `floor((c × (100 - n) + t × n + 50) / 100)` with `t` 0 or 255, and `n` the least that does in
+  either direction (as many both ways: toward black when the colour chosen is dark). With a picture
+  that can be a good part of the way: `#ff0000` is drawn as `#b30000`, `#808080` as `#b2b2b2`. A
+  background is worked out for the row as it is, so the same choice may be moved with a picture
+  behind the name and not without one. A client that does not know `chosenBackground` draws the row
+  as readably, and may send `background` back as it was given with the other colours: the shade
+  drawn, with a picture or without, is not taken for a new choice, and the colour chosen stays. On
+  such a row every text and chip but a coloured name (the second line, a bot tag, a level chip, and
+  the name of a reader who has colorful names off) is drawn in `text`, and dimming for somebody
+  offline applies to the avatar alone.
 - **The picture** is drawn to fill the row, its `crop` (as a banner's, see "Profile banners")
-  filling it, or its middle without one; blurred with a radius of 12 (dp in Matty, CSS pixels in
-  the panel); and under a scrim of the `background` (black without one) at an opacity of 0.7. The
-  scrim over any pixel lies, per channel in sRGB, between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 ×
-  255`, B the scrim's colour, and the server holds `text` and the name drawn on the row to 4.5:1
-  on both, so the words read whatever the picture is. `type` is `jpeg` or `gif`; a GIF plays only
-  while the row shows and the app is in front.
+  filling it, or its middle without one; softened by a Gaussian blur of a standard deviation of 1
+  (dp in Matty, CSS pixels in the panel), so that what it shows can still be made out (up to 4.11.0
+  this said a radius of 12, which left only its colours); and under a scrim of the `background`
+  (black without one) at an opacity of 0.7. The scrim over any pixel lies, per channel in sRGB,
+  between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 × 255`, B the scrim's colour, and the server holds
+  `text` and the name drawn on the row to 4.5:1 on both, so the words read whatever the picture is.
+  `type` is `jpeg` or `gif`; a GIF plays only while the row shows and the app is in front.
 - **`GET /look/picture?user=<id>&v=<v>`** is the picture, exactly as it was sent, with the headers
   of `GET /banner`.
 - **`PUT /me/look`** `{"name"?: "#rrggbb" | null, "background"?: "#rrggbb" | null, "accent"?:
   "#rrggbb" | null}`: each colour named is set, or cleared by `null`; the others are kept; `{}`
-  changes nothing. The body is exactly that object, each key once, at most 1 KiB, a colour in
-  either case; anything else is `400 bad_request` "Colours are written as #rrggbb.". A name or an
-  accent that does not read is not refused: it is lightened or darkened as above, and the answer
-  says how (`fixtures/look-saved.json`, the look as one `people` entry, `{}` for none). A
-  background no text can be read on is refused `400 bad_look` with one of the server's sentences
-  (`fixtures/refusal-bad-look.json`), checked against the picture the reader has now. `403
-  forbidden` for a guest account or a bot, `429 rate_limited` with `retryAfterMs` (30 in 10
-  minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
-- **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`**
-  are `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
+  changes nothing. The body is exactly that object, each key once, at most 1 KiB, a colour in either
+  case; anything else is `400 bad_request` "Colours are written as #rrggbb.". A colour that does not
+  read is not refused: it is lightened or darkened as above, and the answer says how
+  (`fixtures/look-saved.json`, the look as one `people` entry, `{}` for none;
+  `fixtures/look-moved.json`, one with its background moved). Up to 4.11.0, a background no text
+  could be read on, with the picture the reader had then, was refused `400 bad_look` with a sentence
+  to show. `403 forbidden` for a guest account or a bot, `429 rate_limited` with `retryAfterMs` (30
+  in 10 minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
+- **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`** are
+  `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
   reader's name, with these limits: a JPEG cut to the row, from 5 to 7.5 times as wide as it is
   high, 80 to 600 pixels wide and 16 to 100 high, at most 256 KiB; or a GIF, each side of its
   logical screen from 16 to 640, at most 150 frames covering at most 61,440,000 pixels, at most 1
   MiB, with `?crop=` from 5 to 7.5 times as wide as it is high on the picture (a GIF with no such
-  part at all is too tall, in the sentence of its `bad_crop`). No PNG. A picture
-  is refused `400 bad_look` when the reader's colours could not be read over it, before anything
-  is spent. Its sentences are its own ("A picture behind your name must be …"). `409 conflict`
-  "Pictures behind names are off on this server." while `LookPictures` (or looks) is off, except
-  for the `DELETE`.
+  part at all is too tall, in the sentence of its `bad_crop`). No PNG. Up to 4.11.0 a picture was
+  refused `400 bad_look`, before anything was spent, when the background saved carried no text over
+  a picture, whatever the picture; a client that has to work with such a server saves a background
+  that does, then sends the picture again. Its sentences are its own ("A picture behind your name
+  must be …"). `409 conflict` "Pictures behind names are off on this server." while `LookPictures`
+  (or looks) is off, except for the `DELETE`.
 - **`DELETE /admin/look?user=<id>`**: a system admin takes somebody's colours and picture away,
   whatever the settings say. `{ok: true}`.
 - **When to read it.** When the member list or a profile is shown and `snapshot.looks.version` is
@@ -1148,7 +1164,7 @@ The codes these answer, beyond `locked`, `watch_only`, `bad_request`, `rate_limi
 | `publishing` | 409 | It is being published already. |
 | `bad_range`, `too_short` | 400 | The part is not inside the draft. It is under 5 seconds. |
 | `duplicate` | 409 | The reader has already published most of that moment. |
-| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, or is too large. |
+| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, is too large, or has more than 64 scans, which no ordinary one has. |
 | `clip_gone` | 410 | The clip has expired or been deleted. |
 | `not_allowed`, `forbidden` | 403 | Not this reader's to do. A bot, or somebody reporting their own clip. |
 | `own_clip` | 403 | From `POST /clips/vote`: nobody votes for their own clip. |
@@ -1311,6 +1327,11 @@ what to do, and is shown as it is sent. Where no code is named below, `code` is 
 status. Banners, looks, plugin updates, the app check, push, voice and the settings page have their
 own places above and below.
 
+Every `GET` under `/admin/` is answered only to a request with `X-Requested-With`, as a client's own
+requests are, and is `403 forbidden` without it. A client asks for the two files the same way, `GET
+/admin/levels/export` and `GET /admin/history/runs`. Only `GET /admin/clips/video` and `GET
+/admin/clips/thumb` are loaded and not asked for, and need no such header.
+
 A client asks before it does what cannot be taken back: a reset, a removal, a block that also
 disconnects somebody, or Delete all.
 
@@ -1464,8 +1485,7 @@ saved.
 
 ### Sounds
 
-`GET /admin/sounds` is `{on, readable, bot, totals, sounds, blocked}`. It is answered only to a request
-with `X-Requested-With`, as a client's own requests are.
+`GET /admin/sounds` is `{on, readable, bot, totals, sounds, blocked}`.
 
 - `bot` is `{ok, line?}`: whether the plugin's Mumble user can play, and a sentence that says so.
   `POST /admin/sounds/check` looks now and answers the same.
@@ -1502,7 +1522,7 @@ that service's data clears it. The changes, for `twitch`, `steam` and `hytale` a
 | `DELETE /admin/twitch?user=` | Disconnects somebody. With `&block=1`, stops them connecting again too. |
 | `DELETE /admin/twitch?all=1` | Deletes everything kept of that service. |
 | `POST /admin/twitch/block` `{"userId", "blocked"}` | Blocks somebody, which also disconnects them, or unblocks them. `{"all": true, "blocked": false}` unblocks everybody. `409` at 500 people. |
-| `POST /admin/twitch/allday` `{"userId", "allDay"}` | Twitch only: says that a channel is on the air around the clock, or that it is not. `404` for somebody who has not connected. |
+| `POST /admin/twitch/allday` `{"userId", "allDay"}` | Twitch only: says that a channel is on the air around the clock, or that it is not. `404` for somebody who has not connected, unless this takes off a mark kept from their last connection. |
 
 ## Levels
 
@@ -1785,10 +1805,10 @@ A client offers joining only while it is `on`, and asks again after a `503 unava
 voice route.
 
 From 4.8.0, `voice` also carries `tcp: true` while the server takes voice over TCP as well
-(**Also take voice over TCP** on, its TCP port open, and `talk` `on`; `fixtures/access-voice-tcp.json`);
-absent otherwise. A client offers TCP candidates (active, RFC 6544) only while it is `true`: the
-server counts them against the offer's limit (below), and before 4.8.0, or with it absent, takes
-none of them.
+(**Also take voice over TCP** on, its TCP port open and taking connections, and `talk` `on`;
+`fixtures/access-voice-tcp.json`); absent otherwise. A client offers TCP candidates (active, RFC
+6544) only while it is `true`: the server counts them against the offer's limit (below), and before
+4.8.0, or with it absent, takes none of them.
 
 | Route | For | Notes |
 | --- | --- | --- |
@@ -1796,7 +1816,7 @@ none of them.
 | `POST /voice/move` `{channel}` | linked or let in, 60 a minute with `/voice/state` | `200 {channel}` (`fixtures/voice-move.json`). From 4.4.0 a move can take up to a second longer than the voice server's answer, waiting for its turn as a join's move does, and a move to the channel the session is in answers at once, even one that **Channels to show** leaves out. |
 | `POST /voice/state` `{muted, deafened}` | the same | `200 {muted, deafened}` as asked (`fixtures/voice-state.json`), at once, without waiting for the voice server to take them: `self` says when it has. Deafened is muted too. From 4.4.0, asking again for what was asked while `self` still says otherwise sends it to the voice server again in the session's next turn. |
 | `POST /voice/leave` | anybody signed in, never metered | `200 {left}` (`fixtures/voice-leave.json`): whether there was a session to end. Answered whatever `talk` says, whatever the reader's access and whatever the app check found: leaving is never refused. |
-| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.10.0, `certificate` is what the last connection to the voice server found of its certificate, `{name, passed, problem?, refuse, until?}`: the name it was checked for, whether it passed, the sentence for why not (from 4.11.1 with what to do about it, as sentences after it, where the server knows), whether one that fails is refused, and when it ends (ms), absent until the voice server has been reached under the settings as they are; from 4.8.0, while talk is on, `tcp` is whether **Also take voice over TCP** is on, `tcpOpen` whether phones are given its TCP port, and `tcpProblem` the sentence for why not, each absent while false or empty; from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
+| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.10.0, `certificate` is what the last connection to the voice server found of its certificate, `{name, passed, problem?, refuse, until?}`: the name it was checked for, whether it passed, the sentence for why not (from 4.11.1 with what to do about it, as sentences after it, where the server knows), whether one that fails is refused, and when it ends (ms), absent until the voice server has been reached under the settings as they are; from 4.8.0, while talk is on, `tcp` is whether **Also take voice over TCP** is on, `tcpOpen` whether phones are given its TCP port and it takes connections, and `tcpProblem` the sentence for why not, each absent while false or empty; from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
 
 **The offer** has exactly one audio section with `a=sendonly` offering Opus (the microphone, with
 the `urn:ietf:params:rtp-hdrext:ssrc-audio-level` header extension: without it the reader is never
@@ -1885,7 +1905,8 @@ channel may still say deafened, and a later one follows once the voice server ta
 
 1. **Never dress a loaded address as its own request.** `X-Requested-With: XMLHttpRequest` says
    "this client decided to make this request". Some reads here are answered only with it (the
-   soundboard's audio, the caller's stream profile), because in a browser a picture in a post
+   soundboard's audio, the caller's stream profile, the reads
+   [for system admins](#for-system-admins)), because in a browser a picture in a post
    cannot carry it. A native client chooses its own headers, so it keeps the rule itself: nothing
    it loads as a picture, as video or as a download sends that header. Such loads send the session
    token only, and only to the signed-in server's exact origin. (Whatever reaches a provider
