@@ -2,6 +2,47 @@
 
 # Upgrading
 
+## Upgrading to 4.11.1
+
+4.11.1 goes with Matty 0.1.43 for Android. Nothing has to be set up, and either works with the
+other's older versions as before.
+
+- **A script that reads the System Console's routes** (`GET /api/v1/admin/…`) with a token has to send
+  `X-Requested-With: XMLHttpRequest`; without it the answer is 403. The console, Matty for Android and
+  Matty Plasma already do. Airtime, levels, the exports of the settings and of the history, a clip's
+  video and picture and a channel's picture answer as before.
+- **The Mumble server's certificate.** If the **Talking from Matty** card says the certificate is for
+  another name, fill in **Name on the certificate** as it says. What passes and what is refused is
+  unchanged. See [The Mumble server's certificate](voice.md#the-mumble-servers-certificate).
+- **The picture behind a name** is only slightly softened now, so people can see what it is, and no
+  picture or background colour is refused: a background that words can't be read on is drawn a bit
+  darker or lighter instead. See [Profile looks](panel.md#profile-looks).
+- **Links are matched to the exact name of a stream.** At the first start, what was kept under another
+  spelling of the same name is carried over once.
+- **Stream keys** longer than 256 characters, or with control characters in them, are not shown. Keys
+  that can be linked are at most 100 characters.
+- **Clips**: a picture that takes far more work to draw than its size suggests is refused, and a very
+  long recording with a very high frame rate is cut shorter.
+- **When Broadcast Box's list ends early**, the streams that were live stay on their cards for three
+  reads, and the panel says that the list was not whole.
+- **Airtime** keeps 1,000 streams, always with those that somebody has linked, that have a name or are
+  24/7, and that are live. In a full table the ones with the fewest hours make room; the backup keeps
+  the hours it had of them at the last start, and **Restore backup** brings back whoever has more hours
+  than those who took their place. Before, a full table counted nobody new.
+- **Twitch**: an admin's 24/7 mark stays with the person when they disconnect, and goes with the channel
+  when it moves straight to somebody else. Only an admin takes it off, for one person at a time.
+- **Connecting Twitch, Steam or Hytale from Matty for Android 0.1.43** works where Matty is signed in at
+  the server's **Site URL**. At any other address of the same server Matty names the one to use.
+  Accounts already connected stay connected.
+- **Voice over TCP** holds a bounded number of connections, and its card says when the port takes none.
+  See [voice.md](voice.md).
+- **At your reverse proxy**, a small limit on the size of a request to Broadcast Box's own API, other
+  than the stream itself, is a good idea: see [security.md](security.md).
+- **No contract change.** Revision 4 stays; `chosenBackground` in `GET /looks` is an addition.
+- **Going back to 4.11.0**: people whose stream's name has an `İ` link it once more, 24/7 marks kept for
+  people who have disconnected are forgotten, and a picture over a background that words can't be read
+  on is not shown until 4.11.1 is back. What was chosen is kept.
+
 ## Upgrading to 4.11.0
 
 4.11.0 is what the newer Matty for Android asks of the server. Nothing has to be set up.
