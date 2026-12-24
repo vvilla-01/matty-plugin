@@ -140,6 +140,10 @@ console.log('check-voice: the In voice row by channel, its order, its marks and 
     const failedText = 'The voice server’s certificate did not pass the check for 192.168.1.20: it is for mumble.example.com, not for 192.168.1.20.';
     assert.deepEqual(texts({...base, certificate: failed})[2],
         ['error', `${failedText} Voice works all the same, because a server that fails is not refused.`]);
+    // From 4.11.1 the server's words can go on with what to do about it.
+    const advice = 'If mumble.example.com is your Mumble server, write that name under Name on the certificate, in the Mumble settings. Matty goes on connecting to the same address. A name you do not know means that another server is answering.';
+    assert.deepEqual(texts({...base, certificate: {...failed, problem: `${failed.problem}. ${advice}`}})[2],
+        ['error', `${failedText} ${advice} Voice works all the same, because a server that fails is not refused.`]);
     assert.deepEqual(texts({...base, connected: false, certificate: {...failed, refuse: true}})[2],
         ['error', `${failedText} Matty refuses it, so voice is off.`]);
     assert.deepEqual(texts({...base, on: false, certificate: {name: 'mumble.example.com', passed: true, refuse: true}})[1],
