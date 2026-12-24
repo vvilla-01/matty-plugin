@@ -34,14 +34,17 @@ other's older versions as before.
 - **Connecting Twitch, Steam or Hytale from Matty for Android 0.1.43** works where Matty is signed in at
   the server's **Site URL**. At any other address of the same server Matty names the one to use.
   Accounts already connected stay connected.
+- **Chat relayed from Mumble** shows its web addresses as plain links, without Mattermost's preview
+  under them, and the address of a GIF as code, to be copied. See [voice.md](voice.md).
 - **Voice over TCP** holds a bounded number of connections, and its card says when the port takes none.
   See [voice.md](voice.md).
 - **At your reverse proxy**, a small limit on the size of a request to Broadcast Box's own API, other
   than the stream itself, is a good idea: see [security.md](security.md).
 - **No contract change.** Revision 4 stays; `chosenBackground` in `GET /looks` is an addition.
-- **Going back to 4.11.0**: people whose stream's name has an `İ` link it once more, 24/7 marks kept for
-  people who have disconnected are forgotten, and a picture over a background that words can't be read
-  on is not shown until 4.11.1 is back. What was chosen is kept.
+- **Going back to 4.11.0**: people whose stream's name has an `İ` are locked until they link it once
+  more (their hours are theirs then, there and after upgrading again). 24/7 marks kept for people who
+  have disconnected are forgotten. A picture over a background that words can't be read on is not shown
+  until 4.11.1 is back. What was chosen is kept.
 
 ## Upgrading to 4.11.0
 
