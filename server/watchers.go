@@ -179,6 +179,21 @@ func (s *watcherStore) observe(raw []bbStream, now time.Time) {
 	}
 }
 
+// holdUnread is for a poll whose list was not read to its end, before observe:
+// a session on a stream that is not among read, the streams it did read, may
+// be open or not. It is kept as if it had been listed, as one is through a poll
+// that cannot reach Broadcast Box.
+func (s *watcherStore) holdUnread(read map[string]bool, now time.Time) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	for _, session := range s.sessions {
+		if !read[session.handle] {
+			session.seen = now
+		}
+	}
+}
+
 // list returns who is watching handle, by user id, earliest first: the
 // distinct people with a remembered session on it among sessions, which the
 // caller has already cleared of peeks. Somebody with two tabs open is listed
@@ -282,11 +297,12 @@ func (s *watcherStore) sweep(now time.Time, enabled bool) {
 
 // dropWatchersWhenOff is for a poll that publishes without calling decorate:
 // one with nothing to reach Broadcast Box by, or one that cannot reach it and
-// carries the last list forward. Those cards were made under the settings of
-// the time, and the setting may have been switched off since — switching it
-// off is itself what restarts the poller — so with it off their faces come
-// off, with the count beside them, and the store is emptied as decorate would
-// have emptied it.
+// carries the last list forward. It is also for one whose list was not read to
+// its end, which carries the cards it did not get to (lastKnown). Those cards
+// were made under the settings of the time, and the setting may have been
+// switched off since — switching it off is itself what restarts the poller —
+// so with it off their faces come off, with the count beside them, and the
+// store is emptied as decorate would have emptied it.
 //
 // On a copy, because the carried-forward slice is the published snapshot's,
 // which readers hold without a lock. With the setting on, the faces stay and

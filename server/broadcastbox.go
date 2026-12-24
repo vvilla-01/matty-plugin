@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // bbVideoTrack is one inbound video track reported by GET /api/status.
@@ -75,7 +81,14 @@ func (s bbStream) bitrate() int64 {
 // off, which it signals with HTTP 503.
 var errStatusDisabled = fmt.Errorf("the Broadcast Box status API is disabled on the server")
 
+// errStatusUnfinished is returned, with the streams read so far, when Broadcast
+// Box's list was not read to its end: it is longer than the plugin reads, it
+// took too long, or it broke off. What was read of it counts. A stream that was
+// not read may be on the air or not.
+var errStatusUnfinished = errors.New("the Broadcast Box status response was not read to its end")
+
 // fetchStatus calls GET /api/status, adding HTTP Basic Auth when configured.
+// With errStatusUnfinished it also returns the streams it did read, if any.
 func (p *Plugin) fetchStatus(ctx context.Context, cfg *configuration) ([]bbStream, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.BroadcastBoxURL+"/api/status", nil)
 	if err != nil {
@@ -101,17 +114,155 @@ func (p *Plugin) fetchStatus(ctx context.Context, cfg *configuration) ([]bbStrea
 		return nil, fmt.Errorf("Broadcast Box returned HTTP %d for /api/status", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxStatusBytes))
-	if err != nil {
-		return nil, err
-	}
+	body, unfinished := readStatus(resp.Body, maxStatusBytes, maxStatusRead)
 
 	var streams []bbStream
-	if err := json.Unmarshal(body, &streams); err != nil {
+	if unfinished != nil {
+		streams = wholeStreams(body)
+		unfinished = fmt.Errorf("%w (%d streams read): %w", errStatusUnfinished, len(streams), unfinished)
+	} else if err := json.Unmarshal(body, &streams); err != nil {
 		return nil, fmt.Errorf("could not parse the Broadcast Box status response: %w", err)
 	}
 
-	return streams, nil
+	// Before anything else sees them, so that no key the plugin does not take
+	// is stored, signed or shown.
+	listed := len(streams)
+	streams = slices.DeleteFunc(streams, func(stream bbStream) bool { return !usableStreamKey(stream.StreamKey) })
+	if left := listed - len(streams); left > 0 {
+		p.warnKeysRefused(left)
+	}
+
+	return streams, unfinished
+}
+
+// usableStreamKey is whether the plugin takes a stream under this key, as
+// Broadcast Box listed it. Every key in the list is held to it in one place
+// (fetchStatus), before anything is done with the stream.
+//
+// Broadcast Box lets anybody stream under a name nobody has reserved, and
+// takes nearly any text for one, so this is not validStreamKey: a stream whose
+// name has a space or an emoji in it cannot be linked, and is shown all the
+// same. A key is taken when it has:
+//
+//   - at least one character, and maxListedKeyRunes at the most (readStatus
+//     leaves a far longer one empty);
+//   - no control character;
+//   - no space at either end, or after a "Bearer", but the ordinary one.
+//
+// Whatever is refused could not be linked either (validStreamKey).
+func usableStreamKey(listed string) bool {
+	if strings.ContainsFunc(listed, unicode.IsControl) {
+		return false
+	}
+
+	key := cleanStreamKey(listed)
+	before, whole := strings.CutSuffix(strings.TrimRight(listed, " "), key)
+	if !whole || strings.ContainsFunc(before, func(r rune) bool { return unicode.IsSpace(r) && r != ' ' }) {
+		return false
+	}
+
+	return key != "" && utf8.RuneCountInString(key) <= maxListedKeyRunes
+}
+
+// warnKeysRefused tells the admin why a stream is missing from the panel, once
+// a day at the most, however many polls list one, and never what its key is.
+func (p *Plugin) warnKeysRefused(streams int) {
+	if !onceADay(&p.keysRefusedAt) {
+		return
+	}
+
+	p.API.LogWarn("Leaving out a stream that Broadcast Box lists: its stream key is too long, or has a character in it that no stream key has",
+		"streams", streams, "limit", maxListedKeyRunes)
+}
+
+// onceADay is whether something that every poll may find again is to be said in
+// the log now. last is when it last was, in milliseconds, or zero before it
+// ever has been.
+func onceADay(last *atomic.Int64) bool {
+	now := time.Now()
+	if said := last.Load(); said != 0 && now.Sub(time.UnixMilli(said)) < 24*time.Hour {
+		return false
+	}
+	last.Store(now.UnixMilli())
+
+	return true
+}
+
+// errStatusTooLong is why readStatus stopped before the end of an answer.
+var errStatusTooLong = errors.New("it is longer than the plugin reads")
+
+// readStatus reads the answer to GET /api/status, with every text in it that
+// is over maxOriginText left empty as it goes by. Nothing the plugin uses is
+// that long, and what one stream's entry says must neither cost memory nor
+// use up the room the other streams' entries need.
+//
+// keep is how much of it may be kept, and most how much may be read. An error
+// is why it was not read to its end, errStatusTooLong when it goes on past
+// either, and body is then what was read until there.
+func readStatus(answer io.Reader, keep, most int) (body []byte, err error) {
+	var (
+		chunk   = make([]byte, 32<<10)
+		read    = 0
+		inText  = false // between a text's two quotes
+		escaped = false // straight after a backslash, so a quote is only a quote
+		long    = false // in a text over the limit, which is being left out
+		start   = 0     // where in body the text began, after its quote
+	)
+
+	for {
+		n, err := answer.Read(chunk)
+		for _, c := range chunk[:n] {
+			switch {
+			case !inText:
+				body = append(body, c)
+				if c == '"' {
+					inText, long, start = true, false, len(body)
+				}
+			case c == '"' && !escaped:
+				inText = false
+				body = append(body, c)
+			case long:
+				escaped = c == '\\' && !escaped
+			case len(body)-start == maxOriginText:
+				body, long = body[:start], true
+				escaped = c == '\\' && !escaped
+			default:
+				body = append(body, c)
+				escaped = c == '\\' && !escaped
+			}
+		}
+
+		read += n
+		if len(body) > keep || read > most {
+			return body, errStatusTooLong
+		}
+		if errors.Is(err, io.EOF) {
+			return body, nil
+		}
+		if err != nil {
+			return body, err
+		}
+	}
+}
+
+// wholeStreams is every stream of a list that ended early, up to the entry it
+// ended in.
+func wholeStreams(body []byte) []bbStream {
+	entries := json.NewDecoder(bytes.NewReader(body))
+	if opening, err := entries.Token(); err != nil || opening != json.Delim('[') {
+		return nil
+	}
+
+	var streams []bbStream
+	for entries.More() {
+		var stream bbStream
+		if entries.Decode(&stream) != nil {
+			break
+		}
+		streams = append(streams, stream)
+	}
+
+	return streams
 }
 
 // candidateLines pulls the ICE candidates out of an SDP. These decide where

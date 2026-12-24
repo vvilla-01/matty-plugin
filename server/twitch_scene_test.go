@@ -67,6 +67,8 @@ type twitchFake struct {
 	accounts      map[string]twitchUser
 	streamsStatus int
 	rate          http.Header
+	whoseHold     chan struct{}
+	whoseArrived  chan struct{}
 }
 
 func newTwitchFake(t *testing.T) *twitchFake {
@@ -129,10 +131,14 @@ func newTwitchFake(t *testing.T) *twitchFake {
 			return
 		}
 
+		auth := r.Header.Get("Authorization")
+		if strings.HasPrefix(auth, "Bearer utok-") {
+			f.waitForWhose()
+		}
+
 		f.lock.Lock()
 		defer f.lock.Unlock()
 
-		auth := r.Header.Get("Authorization")
 		var data []map[string]string
 		switch {
 		case auth == "Bearer app-token":
@@ -198,6 +204,39 @@ func fakeIDToken(claims map[string]any) string {
 	body, _ := json.Marshal(claims)
 
 	return header + "." + base64.RawURLEncoding.EncodeToString(body) + ".c2lnbmF0dXJl"
+}
+
+// holdWhose keeps Twitch from saying whose a new connection's token is until
+// the returned release is called; arrived says when a connection has come to
+// ask.
+func (f *twitchFake) holdWhose() (arrived <-chan struct{}, release func()) {
+	hold, came := make(chan struct{}), make(chan struct{}, 4)
+
+	f.lock.Lock()
+	f.whoseHold, f.whoseArrived = hold, came
+	f.lock.Unlock()
+
+	var once sync.Once
+
+	return came, func() {
+		once.Do(func() {
+			f.lock.Lock()
+			f.whoseHold, f.whoseArrived = nil, nil
+			f.lock.Unlock()
+			close(hold)
+		})
+	}
+}
+
+func (f *twitchFake) waitForWhose() {
+	f.lock.Lock()
+	hold, came := f.whoseHold, f.whoseArrived
+	f.lock.Unlock()
+
+	if hold != nil {
+		came <- struct{}{}
+		<-hold
+	}
 }
 
 func (f *twitchFake) grant(code string, grant fakeGrant) {

@@ -50,6 +50,7 @@ const (
 	ringBitrateHeadroom     = 1.25
 	ringSlack               = 20 * time.Second // segment + GOP margin
 	ringMaxBytes            = 1 << 30          // one ring or tail
+	ringSamplesPerSecond    = 1000             // frames and Opus packets together: 240 a second with sound is under 300
 	ringBudgetBytes         = 4 << 30          // all rings and tails together
 	maxKeyframeGap          = 60 * time.Second // a single segment over the cap, or no IDR for this long, starts a new epoch
 
@@ -274,8 +275,9 @@ type clipEntry struct {
 	ThumbFitted  bool `json:"thumbFitted,omitempty"`
 	ThumbRemoved bool `json:"thumbRemoved,omitempty"`
 
-	// The clipFrameMaker that looked for a frame to make its picture from and
-	// found none it could use; 0 for none yet (clips_frame.go).
+	// The clipFrameMaker that last looked in its video for a frame to make its
+	// picture from, noted before it looks; 0 for none yet, and once it has a
+	// picture (clips_frame.go).
 	ThumbTried int `json:"thumbTried,omitempty"`
 
 	// When each person voted for it, and reported it, in milliseconds.
@@ -800,6 +802,12 @@ type clipsStore struct {
 	disk      clipsDisk
 	freeSpace func(path string) (free, total uint64, ok bool)
 
+	// The clips that may be marked as tried for a picture although nothing was
+	// found out about their videos, until the store has taken the mark off.
+	// Only the pass that gives clips pictures uses it, and only one of those
+	// runs at a time. See clips_frame.go.
+	untried map[string]bool
+
 	// Shared clips' posts: the passes the hooks check, the marks waiting to
 	// land, and the shares of the last minute. See clips_share.go.
 	shares clipShares
@@ -843,6 +851,7 @@ func newClipsStore() *clipsStore {
 		schedule:   scheduleClipsSweep,
 		afterFunc:  afterClipsDelay,
 		freeSpace:  freeBytes,
+		untried:    map[string]bool{},
 		recordings: noClipRecordings{},
 		every:      everyClipsInterval,
 	}

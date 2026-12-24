@@ -72,7 +72,7 @@ type exportResult struct {
 	startAt     int64  // ms since the epoch: the wall time of the first frame
 	requestedMs int64  // L
 	partial     bool   // the stream's epoch began inside the window
-	truncated   bool   // the ring's byte cap had dropped part of the window
+	truncated   bool   // one of the ring's caps had dropped part of the window
 	bytes       int64
 	width       int
 	height      int

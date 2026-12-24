@@ -293,7 +293,7 @@ func keyedLines(setting string) map[string]string {
 			continue
 		}
 
-		key := strings.ToLower(strings.TrimSpace(line[:separator]))
+		key := lowerKey(strings.TrimSpace(line[:separator]))
 		value := strings.TrimSpace(line[separator+1:])
 		if key != "" && value != "" {
 			values[key] = value

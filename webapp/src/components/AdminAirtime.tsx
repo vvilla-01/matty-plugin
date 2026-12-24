@@ -185,7 +185,7 @@ export const AdminAirtime: React.FC<Props> = ({id, label, disabled}) => {
                     <p className='vntv-admin-line'>
                         {'Recorded airtime is '}
                         <b>{formatDuration(missing)}</b>
-                        {' short of that backup. Restore backup puts back what is missing and takes nothing away.'}
+                        {' short of that backup. Restore backup puts back what is missing.'}
                     </p>
                 </div>
             )}

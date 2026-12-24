@@ -342,6 +342,19 @@ func (p *Plugin) recordTwitchTime(listed []twitchLive, cfg *configuration, now t
 		return
 	}
 
+	// Who is connected is read again here, with statsWriteLock held, which a
+	// purge takes too, and a channel is off the stored list before its hours are
+	// deleted. So on this server nothing pays a channel once its hours have been
+	// deleted. In a cluster each server has a statsWriteLock of its own, and hours
+	// that another's purge deletes between the first read of this pass and its
+	// last write can come back with those writes: a few reads' time, and not that
+	// of Twitch's answer (twitchStore).
+	links, err := p.readSettledTwitchLinks()
+	if err != nil {
+		p.API.LogWarn("Could not read who has connected Twitch; skipping this pass", "error", err.Error())
+		return
+	}
+
 	nowMS := now.UnixMilli()
 
 	// Twitch's own evidence of having been watching: the marks across a
@@ -350,7 +363,6 @@ func (p *Plugin) recordTwitchTime(listed []twitchLive, cfg *configuration, now t
 	s.lock.Lock()
 	observedAt := max(lastObserved(marks), s.creditAt)
 	s.creditAt = nowMS
-	links := s.links
 	s.lock.Unlock()
 
 	paid, err := p.loadTwitchPaid()
@@ -367,7 +379,7 @@ func (p *Plugin) recordTwitchTime(listed []twitchLive, cfg *configuration, now t
 
 	for _, stream := range listed {
 		key := stream.TwitchID
-		if key == "" || links == nil {
+		if key == "" {
 			continue
 		}
 		owner := links.owner(key)

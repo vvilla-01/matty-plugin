@@ -162,7 +162,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
 | `GET /sounds`, `POST /sounds`, `POST /sounds/play`, `/edit`, `/remove` and `/remove-mine`, `GET /sounds/audio` | linked; removing one's own for anybody signed in | The soundboard (`fixtures/sounds.json`). See [the soundboard](#the-soundboard). |
 | `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
-| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
+| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
 Events (names after `custom_ceo.villa.matty_`):
@@ -594,7 +594,8 @@ off if the reader still has a connection or a notice, so that Disconnect can alw
    (`fixtures/twitch-app-connect.json`): the address to open in the sign-in window, always on
    `https://id.twitch.tv`; the address Twitch sends the person back to, whose path always ends in
    `/plugins/ceo.villa.matty/api/v1/twitch/callback` (a client opens no sign-in that ends anywhere
-   else); and how long the sign-in lasts, in seconds, 600.
+   else, nor at any other server than the one it asked: scheme, host and port are compared too); and
+   how long the sign-in lasts, in seconds, 600.
 2. When the window is about to go to `finishAt` (the same scheme, host, port and path), the client
    does not load it. It takes the raw query, closes the window and clears it.
 3. `POST /twitch/app-finish` `{"query": "<that raw query>"}` answers `{ok: true, account}`
@@ -1163,7 +1164,7 @@ The codes these answer, beyond `locked`, `watch_only`, `bad_request`, `rate_limi
 | `publishing` | 409 | It is being published already. |
 | `bad_range`, `too_short` | 400 | The part is not inside the draft. It is under 5 seconds. |
 | `duplicate` | 409 | The reader has already published most of that moment. |
-| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, or is too large. |
+| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, is too large, or has more than 64 scans, which no ordinary one has. |
 | `clip_gone` | 410 | The clip has expired or been deleted. |
 | `not_allowed`, `forbidden` | 403 | Not this reader's to do. A bot, or somebody reporting their own clip. |
 | `own_clip` | 403 | From `POST /clips/vote`: nobody votes for their own clip. |
@@ -1326,6 +1327,11 @@ what to do, and is shown as it is sent. Where no code is named below, `code` is 
 status. Banners, looks, plugin updates, the app check, push, voice and the settings page have their
 own places above and below.
 
+Every `GET` under `/admin/` is answered only to a request with `X-Requested-With`, as a client's own
+requests are, and is `403 forbidden` without it. A client asks for the two files the same way, `GET
+/admin/levels/export` and `GET /admin/history/runs`. Only `GET /admin/clips/video` and `GET
+/admin/clips/thumb` are loaded and not asked for, and need no such header.
+
 A client asks before it does what cannot be taken back: a reset, a removal, a block that also
 disconnects somebody, or Delete all.
 
@@ -1479,8 +1485,7 @@ saved.
 
 ### Sounds
 
-`GET /admin/sounds` is `{on, readable, bot, totals, sounds, blocked}`. It is answered only to a request
-with `X-Requested-With`, as a client's own requests are.
+`GET /admin/sounds` is `{on, readable, bot, totals, sounds, blocked}`.
 
 - `bot` is `{ok, line?}`: whether the plugin's Mumble user can play, and a sentence that says so.
   `POST /admin/sounds/check` looks now and answers the same.
@@ -1517,7 +1522,7 @@ that service's data clears it. The changes, for `twitch`, `steam` and `hytale` a
 | `DELETE /admin/twitch?user=` | Disconnects somebody. With `&block=1`, stops them connecting again too. |
 | `DELETE /admin/twitch?all=1` | Deletes everything kept of that service. |
 | `POST /admin/twitch/block` `{"userId", "blocked"}` | Blocks somebody, which also disconnects them, or unblocks them. `{"all": true, "blocked": false}` unblocks everybody. `409` at 500 people. |
-| `POST /admin/twitch/allday` `{"userId", "allDay"}` | Twitch only: says that a channel is on the air around the clock, or that it is not. `404` for somebody who has not connected. |
+| `POST /admin/twitch/allday` `{"userId", "allDay"}` | Twitch only: says that a channel is on the air around the clock, or that it is not. `404` for somebody who has not connected, unless this takes off a mark kept from their last connection. |
 
 ## Levels
 
@@ -1800,10 +1805,10 @@ A client offers joining only while it is `on`, and asks again after a `503 unava
 voice route.
 
 From 4.8.0, `voice` also carries `tcp: true` while the server takes voice over TCP as well
-(**Also take voice over TCP** on, its TCP port open, and `talk` `on`; `fixtures/access-voice-tcp.json`);
-absent otherwise. A client offers TCP candidates (active, RFC 6544) only while it is `true`: the
-server counts them against the offer's limit (below), and before 4.8.0, or with it absent, takes
-none of them.
+(**Also take voice over TCP** on, its TCP port open and taking connections, and `talk` `on`;
+`fixtures/access-voice-tcp.json`); absent otherwise. A client offers TCP candidates (active, RFC
+6544) only while it is `true`: the server counts them against the offer's limit (below), and before
+4.8.0, or with it absent, takes none of them.
 
 | Route | For | Notes |
 | --- | --- | --- |
@@ -1811,7 +1816,7 @@ none of them.
 | `POST /voice/move` `{channel}` | linked or let in, 60 a minute with `/voice/state` | `200 {channel}` (`fixtures/voice-move.json`). From 4.4.0 a move can take up to a second longer than the voice server's answer, waiting for its turn as a join's move does, and a move to the channel the session is in answers at once, even one that **Channels to show** leaves out. |
 | `POST /voice/state` `{muted, deafened}` | the same | `200 {muted, deafened}` as asked (`fixtures/voice-state.json`), at once, without waiting for the voice server to take them: `self` says when it has. Deafened is muted too. From 4.4.0, asking again for what was asked while `self` still says otherwise sends it to the voice server again in the session's next turn. |
 | `POST /voice/leave` | anybody signed in, never metered | `200 {left}` (`fixtures/voice-leave.json`): whether there was a session to end. Answered whatever `talk` says, whatever the reader's access and whatever the app check found: leaving is never refused. |
-| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.10.0, `certificate` is what the last connection to the voice server found of its certificate, `{name, passed, problem?, refuse, until?}`: the name it was checked for, whether it passed, the sentence for why not, whether one that fails is refused, and when it ends (ms), absent until the voice server has been reached under the settings as they are; from 4.8.0, while talk is on, `tcp` is whether **Also take voice over TCP** is on, `tcpOpen` whether phones are given its TCP port, and `tcpProblem` the sentence for why not, each absent while false or empty; from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
+| `GET /admin/voice` | system admins | The System Console's card (`fixtures/admin-voice.json`); from 4.10.0, `certificate` is what the last connection to the voice server found of its certificate, `{name, passed, problem?, refuse, until?}`: the name it was checked for, whether it passed, the sentence for why not, whether one that fails is refused, and when it ends (ms), absent until the voice server has been reached under the settings as they are; from 4.8.0, while talk is on, `tcp` is whether **Also take voice over TCP** is on, `tcpOpen` whether phones are given its TCP port and it takes connections, and `tcpProblem` the sentence for why not, each absent while false or empty; from 4.4.0, while the voice server is connected, `unmatched` is the lines of **Channels to show** that name no channel, and `several` the ones that name more than one: `[{line, paths, more?}]`, `paths` being the first five channels the line names, each as a line would name that channel alone (`/Lobby` right under the root, `Gaming/Duo` deeper, the root as `Lobby (the root)`), and `more` how many more it names. Whether the voice server is connected or not, `tooLong` is the lines of the setting longer than 256 characters, which are not used, each as its first 40 characters and `…`, and `dropped` how many lines come after the first 200, which are not used either. |
 
 **The offer** has exactly one audio section with `a=sendonly` offering Opus (the microphone, with
 the `urn:ietf:params:rtp-hdrext:ssrc-audio-level` header extension: without it the reader is never
@@ -1900,7 +1905,8 @@ channel may still say deafened, and a later one follows once the voice server ta
 
 1. **Never dress a loaded address as its own request.** `X-Requested-With: XMLHttpRequest` says
    "this client decided to make this request". Some reads here are answered only with it (the
-   soundboard's audio, the caller's stream profile), because in a browser a picture in a post
+   soundboard's audio, the caller's stream profile, the reads
+   [for system admins](#for-system-admins)), because in a browser a picture in a post
    cannot carry it. A native client chooses its own headers, so it keeps the rule itself: nothing
    it loads as a picture, as video or as a download sends that header. Such loads send the session
    token only, and only to the signed-in server's exact origin. (Whatever reaches a provider

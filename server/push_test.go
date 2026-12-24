@@ -206,6 +206,7 @@ func (s *pushScene) call(method, target, userID, session string, body any) *http
 
 	request := httptest.NewRequest(method, target, strings.NewReader(text))
 	request.Header.Set("Mattermost-User-Id", userID)
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	recorder := httptest.NewRecorder()
 	s.p.ServeHTTP(&plugin.Context{SessionId: session}, recorder, request)
 

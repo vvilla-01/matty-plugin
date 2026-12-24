@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +195,23 @@ func TestMumbleMessagesAreRelayedExceptTheFurniture(t *testing.T) {
 	require.Equal(t, "**Victor**: evening all", (*posted)[0].Message)
 }
 
+// A message is cut to length before the rest is done to it, and so is a name.
+func TestALongMumbleMessageIsCutFirst(t *testing.T) {
+	p, _, posted := bridgePlugin(t)
+	cfg := bridgeConfig()
+	p.setConfiguration(cfg)
+
+	began := time.Now()
+	p.relayFromMumble(gumbleText(strings.Repeat("&", 1<<20), strings.Repeat("&", 1<<20)), cfg)
+	require.Less(t, time.Since(began), 5*time.Second)
+	require.Len(t, *posted, 1)
+	require.LessOrEqual(t, utf8.RuneCountInString((*posted)[0].Message), maxBridgedRunes+voiceMaxNameRunes+10)
+
+	// The start of it is what is shown, line breaks and all.
+	p.relayFromMumble(gumbleText("Victor", "<br/><br/>first<br/>"+strings.Repeat("second ", maxBridgedRunes)), cfg)
+	require.Contains(t, (*posted)[1].Message, "first \u23ce second second")
+}
+
 // A private message in Mumble is private. Reposting one into a public channel
 // would publish something somebody deliberately said to one listener.
 func TestAPrivateMumbleMessageIsNotPublished(t *testing.T) {
@@ -225,7 +245,9 @@ func TestAMumbleNameCannotSmuggleMarkdown(t *testing.T) {
 // that are only brackets, and everything else, read as typed.
 func TestAMumbleMessageCannotSmuggleALinkOrAPicture(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"![ ](https://x/p.png)", "![ ]\u200b(https://x/p.png)"},
+		{"![ ](/p.png)", "![ ]\u200b(/p.png)"},
+		{"![a](https://x/p.png)", "![a]\u200b(https://x/p.png)"},
+		{"![a](https://x/p.gif)", "`![a]\u200b(https://x/p.gif)`"},
 		{"[a](https://b)", "[a]\u200b(https://b)"},
 		{"<p>[https://chat.example.com/login](https://evil.example/login)</p>", "[https://chat.example.com/login]\u200b(https://evil.example/login)"},
 		{"[image]", "[image]"},
@@ -241,6 +263,291 @@ func TestAMumbleMessageCannotSmuggleALinkOrAPicture(t *testing.T) {
 		require.Len(t, *posted, 1, tc.in)
 		require.Equal(t, "**Victor**: "+tc.want, (*posted)[0].Message, tc.in)
 	}
+}
+
+// Nothing in a post from Mumble is loaded by a client before a reader opens it:
+// Mattermost is told to make no preview, and an app that looks for pictures'
+// addresses in the text itself finds none there.
+func TestAnAddressFromMumbleIsNothingAClientLoads(t *testing.T) {
+	long := strings.Repeat("words ", (maxBridgedRunes-20)/6)
+
+	for _, tc := range []struct{ name, in string }{
+		{"Victor", "https://x.example/page"},
+		{"Victor", "https://x.example/p.png"},
+		{"Victor", "http://x.example/p.gif"},
+		{"Victor", "HTTPS://X.EXAMPLE/P.GIF"},
+		{"Victor", "https://x.example/p.gıf https://x.example/p.gİf"},
+		{"Victor", "https://x.example/p.gif?size=2 https://x.example/p.gif#top https://x.example/?p=.gif"},
+		{"Victor", "https://giphy.com/gifs/cat-abcDEF123 https://www.giphy.com/gifs/abcDEF123?a=b"},
+		{"Victor", "look: https://x.example/p.gif, and (https://y.example/q.gif) too"},
+		{"Victor", "&lt;https://x.example/p.gif&gt;"},
+		{"Victor", "![ ](https://x.example/p.gif)"},
+		{"Victor", `[a](https://x.example/p.gif "title")`},
+		{"Victor", "see:https://x.example/p.gif"},
+		{"Victor", "_https://x.example/p.gif_ **https://x.example/p.gif** ~~https://x.example/p.gif~~"},
+		{"Victor", `\https://x.example/p.gif`},
+		{"Victor", "a<br/>https://x.example/p.gif<br/>b"},
+		{"Victor", `<a href="https://x.example/p.gif">https://x.example/p.gif</a>`},
+		{"Victor", "a\u00a0https://x.example/p.gif\u00a0b\vhttps://x.example/p.gif\u200bhttps://x.example/p.gif"},
+		// One address beside another, in either order and with nothing between.
+		{"Victor", "https://x.example/page https://x.example/p.gif https://y.example/page"},
+		{"Victor", "https://x.example/p.gif https://x.example/page https://y.example/q.gif"},
+		{"Victor", "https://x.example/page,https://x.example/p.gif"},
+		{"Victor", "https://x.example/p.gif,https://x.example/page"},
+		{"Victor", "https://x.example/p.gif&lt;https://y.example/q.gif&gt;https://x.example/page"},
+		{"Victor", "https://x.example/page\u00a0https://x.example/p.gif\u2003www.x.example"},
+		// The message's own backticks, wherever they stand.
+		{"Victor", "`https://x.example/p.gif`"},
+		{"Victor", "a ` b https://x.example/p.gif"},
+		{"Victor", "`a` https://x.example/p.gif ` https://x.example/page `` https://y.example/q.gif"},
+		{"Victor", "``` https://x.example/p.gif"},
+		{"Victor", "https://x.example/`/p.gif"},
+		{"Victor", "https://x.example/p.gif`"},
+		{"Victor", "`https://x.example/page https://x.example/p.gif"},
+		{"Victor", "ht`tps://x.example/p.gif https`://x.example/p.gif https://x.example/p.gif"},
+		{"Victor", "(((https://x.example/p.gif [[[https://x.example/p.gif '\"'https://x.example/p.gif'\"'"},
+		// Cut short in the middle of one.
+		{"Victor", long + "https://x.example/" + strings.Repeat("a", 60) + "/p.gif"},
+		{"Victor", long + "https://x.example/p.gif" + strings.Repeat("a", 60)},
+		// And a name.
+		{"https://x.example/p.gif", "hello"},
+		{"HTTP://x.example/p.gif", "hello"},
+		{"[a](https://x.example/p.gif)", "hello"},
+		{"![](https://x.example/p.gif)", "hello"},
+		{"a`b", "https://x.example/p.gif"},
+		{"`", "` https://x.example/p.gif"},
+	} {
+		p, _, posted := bridgePlugin(t)
+		cfg := bridgeConfig()
+		p.setConfiguration(cfg)
+
+		p.relayFromMumble(gumbleText(tc.name, tc.in), cfg)
+		require.Len(t, *posted, 1, tc.in)
+		post := (*posted)[0]
+
+		requireNoPreview(t, post)
+		require.Empty(t, desktopPictures(post.Message), "%q from %q went through as %q", tc.in, tc.name, post.Message)
+		require.Zero(t, mattermostPictures(post.Message), "%q from %q went through as %q", tc.in, tc.name, post.Message)
+		require.LessOrEqual(t, utf8.RuneCountInString(post.Message), model.PostMessageMaxRunesV1, "still short enough to post")
+	}
+}
+
+// What stands in for the desktop app here does find a picture where one would
+// be drawn, so that finding none means something.
+func TestTheDesktopAppsPicturesAreFoundInAPlainPost(t *testing.T) {
+	for _, message := range []string{
+		"**Victor**: https://x.example/p.gif",
+		"**Victor**: https://x.example/page https://x.example/p.gıf?a=b",
+		"**Victor**: <HTTPS://X.EXAMPLE/P.GIF>",
+		"**Victor**: a ` b `https://x.example/p.gif`",
+		"**Victor**: https://giphy.com/gifs/abcDEF123",
+	} {
+		require.Len(t, desktopPictures(message), 1, message)
+	}
+}
+
+// The properties that ask for no preview reach Mattermost, which is handed a
+// plugin's post in a form that leaves out what is empty: it goes by the list of
+// attachments being there, not by what is in it.
+func TestARelayedPostStillAsksForNoPreviewWhereMattermostReadsIt(t *testing.T) {
+	p, _, posted := bridgePlugin(t)
+	cfg := bridgeConfig()
+	p.setConfiguration(cfg)
+
+	p.relayFromMumble(gumbleText("Victor", "https://x.example/page"), cfg)
+	require.Len(t, *posted, 1)
+
+	var wire bytes.Buffer
+	require.NoError(t, gob.NewEncoder(&wire).Encode((*posted)[0]))
+
+	received := &model.Post{}
+	require.NoError(t, gob.NewDecoder(&wire).Decode(received))
+	requireNoPreview(t, received)
+}
+
+// An address of a page, or of a picture no app draws by itself, is the link it
+// was typed as, and a reader can click it. So is every one beside the address
+// of a GIF.
+func TestAnAddressFromMumbleStaysALink(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		links    []string
+	}{
+		{"https://x.example/a?b=c&d=e#f", "https://x.example/a?b=c&d=e#f", []string{"https://x.example/a?b=c&d=e#f"}},
+		{"look at https://x.example/p.png, it is new!", "look at https://x.example/p.png, it is new!", []string{"https://x.example/p.png"}},
+		{"is it www.x.example?", "is it www.x.example?", []string{"http://www.x.example"}},
+		{"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", []string{"https://www.youtube.com/watch?v=dQw4w9WgXcQ"}},
+		{"(see https://x.example/a) or https://x.example/b.", "(see https://x.example/a) or https://x.example/b.", []string{"https://x.example/a", "https://x.example/b"}},
+		{"https://x.example/a.gift https://x.example/gif https://gif.example/", "https://x.example/a.gift https://x.example/gif https://gif.example/", []string{"https://x.example/a.gift", "https://x.example/gif", "https://gif.example/"}},
+		{"[words](https://x.example/a)", "[words]\u200b(https://x.example/a)", []string{"https://x.example/a"}},
+		{"run `make all`, see https://x.example/a", "run `make all`, see https://x.example/a", []string{"https://x.example/a"}},
+		{"https://x.example/a https://x.example/p.gif https://x.example/b", "https://x.example/a `https://x.example/p.gif` https://x.example/b", []string{"https://x.example/a", "https://x.example/b"}},
+		{"`https://x.example/p.gif` https://x.example/a", "'`https://x.example/p.gif`' https://x.example/a", []string{"https://x.example/a"}},
+	} {
+		p, _, posted := bridgePlugin(t)
+		cfg := bridgeConfig()
+		p.setConfiguration(cfg)
+
+		p.relayFromMumble(gumbleText("Victor", tc.in), cfg)
+
+		require.Len(t, *posted, 1, tc.in)
+		require.Equal(t, "**Victor**: "+tc.want, (*posted)[0].Message, tc.in)
+		require.Equal(t, tc.links, mattermostLinks((*posted)[0].Message), tc.in)
+	}
+}
+
+// The address of a GIF stays whole, so that a reader can copy it and open it,
+// and a message without one is not touched, its own code included.
+func TestTheAddressOfAGIFFromMumbleCanStillBeCopied(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"https://x.example/p.gif?b=c&d=e#f", "`https://x.example/p.gif?b=c&d=e#f`"},
+		{"look at https://x.example/p.gif, it is new!", "look at `https://x.example/p.gif`, it is new!"},
+		{"is it www.x.example/p.gif?", "is it `www.x.example/p.gif`?"},
+		{`the "https://x.example/p.gif" one`, "the \"`https://x.example/p.gif`\" one"},
+		{"https://x.example/Foo_(bar).gif", "`https://x.example/Foo_(bar).gif`"},
+		{"(see https://x.example/a.gif) or (https://x.example/b.gif).", "(see `https://x.example/a.gif`) or (`https://x.example/b.gif`)."},
+		{"[https://x.example/p.gif]", "[`https://x.example/p.gif`]"},
+		{"&lt;https://x.example/p.gif&gt;", "`<https://x.example/p.gif>`"},
+		{"`https://x.example/p.gif`", "'`https://x.example/p.gif`'"},
+		{"https://giphy.com/gifs/cat-abcDEF123", "`https://giphy.com/gifs/cat-abcDEF123`"},
+		{"run `make all` first, it writes `p.gif`", "run `make all` first, it writes `p.gif`"},
+		{"awww. that is http and www and p.gif", "awww. that is http and www and p.gif"},
+		{"steam://connect/192.0.2.1", "steam://connect/192.0.2.1"},
+		{"x.example/p.gif is down", "x.example/p.gif is down"},
+	} {
+		p, _, posted := bridgePlugin(t)
+		cfg := bridgeConfig()
+		p.setConfiguration(cfg)
+
+		p.relayFromMumble(gumbleText("Victor", tc.in), cfg)
+
+		require.Len(t, *posted, 1, tc.in)
+		require.Equal(t, "**Victor**: "+tc.want, (*posted)[0].Message, tc.in)
+	}
+}
+
+// An address reads as the one it goes to, whatever the message or the name before
+// it holds, and what is taken out for that puts nothing together that is defused.
+func TestAnAddressFromMumbleReadsAsTheOneItGoesTo(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"Victor", "\u202ehttps://x.example/a\u202c", "**Victor**: https://x.example/a\u202c"},
+		{"Vic\u202etor", "\u202dhttps://x.example/a", "**Victor**: https://x.example/a"},
+		{"Victor", "![a]\u202e(https://x.example/p.png)", "**Victor**: ![a]\u200b(https://x.example/p.png)"},
+		{"Victor", "https://x.example/p.g\u202eif", "**Victor**: `https://x.example/p.gif`"},
+		{"Victor", "@\u202eall @a\u202dll", "**Victor**: @\u200ball @\u200ball"},
+		{"@\u202eall http\u202es://x.example", "hello", "**@\u200ball https\u200b://x.example**: hello"},
+		{"Victor", "שלום \u200fאבג https://x.example/a", "**Victor**: שלום \u200fאבג https://x.example/a"},
+	} {
+		p, _, posted := bridgePlugin(t)
+		cfg := bridgeConfig()
+		p.setConfiguration(cfg)
+
+		p.relayFromMumble(gumbleText(tc.name, tc.in), cfg)
+
+		require.Len(t, *posted, 1, tc.in)
+		require.Equal(t, tc.want, (*posted)[0].Message, tc.in)
+	}
+}
+
+// A name that is an address is no link in any client, and reads as it did.
+func TestAMumbleNameIsNeverALink(t *testing.T) {
+	for _, name := range []string{
+		"https://x.example/page", "HTTP://x.example", "www.x.example/p.gif", "www2.x.example",
+		"[a](https://x.example/page)", "![](https://x.example/p.png)", "a https://x.example",
+	} {
+		p, _, posted := bridgePlugin(t)
+		cfg := bridgeConfig()
+		p.setConfiguration(cfg)
+
+		p.relayFromMumble(gumbleText(name, "hello"), cfg)
+		require.Len(t, *posted, 1, name)
+		message := (*posted)[0].Message
+
+		require.Empty(t, mattermostLinks(message), "%q went through as %q", name, message)
+		require.NotRegexp(t, `(?i)https?://|\bwww\d*\.`, message, "%q went through as %q", name, message)
+		require.Equal(t, name, strings.NewReplacer(zeroWidthSpace, "", `\`, "", "**: hello", "", "**", "").Replace(message))
+	}
+}
+
+// requireNoPreview is a post Mattermost makes no preview of, whatever its text
+// is: one with a list of attachments, empty or not, gets that instead.
+func requireNoPreview(t *testing.T, post *model.Post) {
+	t.Helper()
+
+	_, ok := post.GetProps()[model.PostPropsAttachments]
+	require.True(t, ok, "the list of attachments stands in for a preview")
+	require.Empty(t, post.Attachments(), "and there is nothing in it to draw")
+	require.Equal(t, "true", post.GetProp(model.PostPropsUnsafeLinks))
+	require.Equal(t, "true", post.GetProp(model.PostPropsRemoveLinkPreview))
+}
+
+// mattermostLinks is every address Mattermost's own Markdown parser finds in a
+// post, as a link or as a picture.
+func mattermostLinks(message string) []string {
+	var links []string
+
+	markdown.Inspect(message, func(node any) bool {
+		switch v := node.(type) {
+		case *markdown.Autolink:
+			links = append(links, v.Destination())
+		case *markdown.InlineLink:
+			links = append(links, v.Destination())
+		case *markdown.InlineImage:
+			links = append(links, v.Destination())
+		case *markdown.ReferenceLink:
+			links = append(links, v.ReferenceDefinition.Destination())
+		case *markdown.ReferenceImage:
+			links = append(links, v.ReferenceDefinition.Destination())
+		}
+
+		return true
+	})
+
+	return links
+}
+
+// mattermostPictures is how many pictures Mattermost's own Markdown parser finds
+// in a post.
+func mattermostPictures(message string) int {
+	pictures := 0
+
+	markdown.Inspect(message, func(node any) bool {
+		switch node.(type) {
+		case *markdown.InlineImage, *markdown.ReferenceImage:
+			pictures++
+		}
+
+		return true
+	})
+
+	return pictures
+}
+
+// desktopAddress finds the addresses in a post's text the way Matty's desktop
+// app does (_GIF_TOKEN in its formatting.py), code first. It has that app's
+// spaces, which are more than Go's, and it leaves out the app's condition on
+// what stands before an address, so it finds one more rather than one less.
+var desktopAddress = regexp.MustCompile("(?i)(?P<code>`+[^`]*`+)|" +
+	`!?\[[^\]\n]*\]\((?P<markdown>(?:https?://|/api/v4/)[^\s\v\x1c-\x1f\x85\pZ)<>]+)(?:[\s\v\x1c-\x1f\x85\pZ]+"[^"]*")?\)|` +
+	`<(?P<angle>https?://[^\s\v\x1c-\x1f\x85\pZ<>]+)>|` +
+	"(?P<bare>https?://[^\\s\\v\\x1c-\\x1f\\x85\\pZ<>`]+)")
+
+// desktopPictures is every address Matty's desktop app would draw a picture for,
+// from the text of a post alone.
+func desktopPictures(message string) []string {
+	gif := regexp.MustCompile(`(?i)\.g[iıİ]f(?:[?#]|$)`)
+	share := regexp.MustCompile(`^https://(?:www\.)?giphy\.com/gifs/`)
+
+	var pictures []string
+
+	for _, found := range desktopAddress.FindAllStringSubmatch(message, -1) {
+		address := found[2] + found[3] + strings.TrimRight(found[4], ".,!?:;)]}")
+		if gif.MatchString(address) || share.MatchString(address) {
+			pictures = append(pictures, address)
+		}
+	}
+
+	return pictures
 }
 
 // Mumble chat is HTML, and a pasted image arrives as a data: URI that can run
@@ -590,6 +897,12 @@ func TestARelayedMessageCannotImpersonateTheNextSpeaker(t *testing.T) {
 	require.Len(t, *posted, 1)
 	require.NotContains(t, (*posted)[0].Message, "\n", "a relayed line is one line")
 	require.Contains(t, (*posted)[0].Message, "I quit", "and none of it is lost")
+
+	// Nor can a name be more than one line.
+	p.relayFromMumble(gumbleText("Victor\r\n\r\nDave", "morning"), cfg)
+
+	require.Len(t, *posted, 2)
+	require.Equal(t, "**Victor \u23ce Dave**: morning", (*posted)[1].Message)
 }
 
 // Murmur measures its limit in bytes, and escaping is what makes text grow.

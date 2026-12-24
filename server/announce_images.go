@@ -209,6 +209,7 @@ func (p *Plugin) sweepAnnounceImages(now time.Time) {
 		}
 	}
 	if removed > 0 {
+		p.publicPicturesChanged("", "")
 		p.API.LogInfo("Removed announcement pictures nothing uses", "pictures", removed)
 	}
 }

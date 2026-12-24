@@ -104,10 +104,9 @@ func (s *medalScene) seedMonth(t *testing.T, month string, table statTable) {
 	s.store[kvStatsMonthPrefix+month] = data
 }
 
-// link attributes a stream key to an account the way setLink leaves it, which
-// is the only half of a link the boards read.
+// link attributes a stream key to an account the way setLink leaves it.
 func (s *medalScene) link(streamKey, userID string) {
-	s.store[kvLinkByKeyPrefix+normalizeKey(streamKey)] = []byte(userID)
+	linkForTest(s.store, userID, streamKey)
 }
 
 // tally is what one poll would put on the snapshot at now: a fresh resolver,
@@ -397,17 +396,17 @@ func TestARenameShowsOnTheNextPoll(t *testing.T) {
 	require.Equal(t, 1, scene.readings(), "a rename is no reason to read the months again")
 }
 
-// Somebody with two stream keys is one person with one profile, and one row
-// on each month's board: the keys are added up before the top three is cut
-// (design/twitch-live.md §7.8), so in July Dave's two keys make one Gold
-// (900 + 500 against Bob's 100), and Bob is second, not third behind a second
-// Dave.
-func TestMonthMedalsMergeTwoKeysOfOnePerson(t *testing.T) {
+// Somebody is linked to one stream at a time, so the months of another key are
+// not theirs, even where an entry left behind still names them: only the key
+// their own entry names counts (getLinkedUser). In July that is second place
+// for Dave, behind a stream nobody is linked to, and third for Bob.
+func TestMonthMedalsCountOnlyTheKeySomebodyIsLinkedToNow(t *testing.T) {
 	scene := newMedalScene(t)
 
-	scene.link("videokey-dave", "u-dave")
 	scene.link("videokey-dave-late", "u-dave")
+	scene.link("videokey-dave", "u-dave")
 	scene.link("videokey-bob", "u-bob")
+	require.Equal(t, "u-dave", string(scene.store[kvLinkByKeyPrefix+"videokey-dave-late"]), "left behind")
 
 	scene.seedMonth(t, "2026-05", statTable{
 		"videokey-dave": {Seconds: 900, Title: "Dave"},
@@ -424,9 +423,9 @@ func TestMonthMedalsMergeTwoKeysOfOnePerson(t *testing.T) {
 	})
 
 	require.Equal(t, []monthMedals{
-		{UserID: "u-bob", Username: "bob", DisplayName: "Bob", Silver: []string{"2026-05", "2026-06", "2026-07"}},
-		{UserID: "u-dave", Username: "dave", DisplayName: "Dave", Gold: []string{"2026-05", "2026-06", "2026-07"}},
-	}, scene.tally(inSeptember), "one entry for the person, one place a month, each month in order")
+		{UserID: "u-bob", Username: "bob", DisplayName: "Bob", Silver: []string{"2026-05", "2026-06"}, Bronze: []string{"2026-07"}},
+		{UserID: "u-dave", Username: "dave", DisplayName: "Dave", Gold: []string{"2026-05"}, Silver: []string{"2026-07"}},
+	}, scene.tally(inSeptember), "each month in order")
 }
 
 // The whole point of the cache: a poll every few seconds must not list the
@@ -449,6 +448,7 @@ func TestTheMonthsAreNotReadOnEveryPoll(t *testing.T) {
 		require.Equal(t, []monthMedals{{UserID: "u-dave", Username: "dave", DisplayName: "Dave", Gold: []string{"2026-07", "2026-08"}}}, current.MonthMedals)
 		require.Equal(t, poll+1, scene.calls("KVGet", kvLinkByKeyPrefix+"videokey-dave"),
 			"one lookup of who owns the stream per poll, shared by both boards and the tally")
+		require.Equal(t, poll+1, scene.calls("KVGet", kvLinkByUserPrefix+"u-dave"), "and one of whether they agree")
 	}
 
 	require.Equal(t, 1, scene.readings(), "read once, not once a poll")

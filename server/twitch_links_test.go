@@ -2,12 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -279,6 +284,91 @@ func TestDeleteAllNeverLosesTheBlockList(t *testing.T) {
 	})
 }
 
+// Dave's connection has spent its state, so Delete all cannot take that away,
+// and Twitch is still being asked who he is when an admin deletes all Twitch
+// data, or switches Twitch off, or both. When Twitch answers, the connection is
+// refused and nothing of it is written: in the browser and in Matty.
+func TestDeleteAllAndTheSwitchStopATwitchConnectionAlreadyOnItsWay(t *testing.T) {
+	for _, how := range []string{"browser", "Matty"} {
+		for _, then := range []struct {
+			name                 string
+			switchOff, deleteAll bool
+		}{
+			{name: "everything deleted", deleteAll: true},
+			{name: "switched off", switchOff: true},
+			{name: "switched off, then everything deleted", switchOff: true, deleteAll: true},
+		} {
+			t.Run(how+", "+then.name, func(t *testing.T) {
+				s := newTwitchScene(t)
+				s.putLinks(t, &twitchLinks{Users: map[string]twitchLink{}, Blocked: map[string]int64{twDan: 5}})
+
+				start, finish := s.startConnect, s.callback
+				session := web(twDave)
+				if how == "Matty" {
+					start, finish, session = s.appStart, s.appFinish, matty(twDave)
+				}
+
+				state, nonce := start(t, twDave)
+				s.fake.grant("the-code", fakeGrant{sub: daveTwitch.ID, nonce: nonce, who: daveTwitch})
+				arrived, release := s.fake.holdWhose()
+				t.Cleanup(release)
+
+				finished := make(chan *httptest.ResponseRecorder, 1)
+				go func() { finished <- finish(twDave, session, "code=the-code&scope=openid&state="+state) }()
+				<-arrived
+				require.Nil(t, s.kv(kvTwitchStatePrefix+state), "the state is spent already")
+
+				if then.switchOff {
+					cfg := s.p.getConfiguration().Clone()
+					cfg.EnableTwitchLive = false
+					s.p.setConfiguration(cfg)
+					s.p.restartTwitchLive()
+				}
+				if then.deleteAll {
+					response := s.serve(http.MethodDelete, adminTwitchPath+"?all=1", twBoss, web(twBoss), "", nil)
+					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+				}
+				release()
+				response := <-finished
+
+				switch {
+				case how == "Matty" && then.switchOff:
+					requireRefused(t, response, http.StatusNotFound, accountCodeOff, then.name)
+				case how == "Matty":
+					requireRefused(t, response, http.StatusBadRequest, accountCodeExpired, then.name)
+				case then.switchOff:
+					requirePage(t, response, http.StatusNotFound, "Twitch is switched off")
+				default:
+					requirePage(t, response, http.StatusBadRequest, "This link has run out")
+				}
+
+				doc := s.links(t)
+				require.Empty(t, doc.Users, "nothing is written once Twitch has answered")
+				require.Equal(t, map[string]int64{twDan: 5}, doc.Blocked)
+				for _, gone := range []string{daveTwitch.ID, daveTwitch.Login, daveTwitch.DisplayName, twDave} {
+					require.NotContains(t, string(s.kv(kvTwitchLinks)), gone)
+				}
+				require.Equal(t, 1, s.requestsTo("/oauth2/revoke"), "and Twitch's token is revoked all the same")
+			})
+		}
+	}
+}
+
+// Delete all is not a block: whoever starts again afterwards connects, and the
+// time everything was deleted stays in the document through that write.
+func TestATwitchConnectionStartedAfterDeleteAllGoesThrough(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connectAs(t, twDave, daveTwitch)
+	deleted := s.now().UnixMilli()
+	require.NoError(t, s.p.deleteAllTwitchData(s.now()))
+	require.JSONEq(t, fmt.Sprintf(`{"v":1,"users":{},"cleared":%d}`, deleted), string(s.kv(kvTwitchLinks)))
+
+	s.clock.advance(time.Millisecond)
+	s.connectAs(t, twDave, daveTwitch)
+	require.Equal(t, "1001", s.links(t).Users[twDave].ID)
+	require.Equal(t, deleted, s.links(t).Cleared)
+}
+
 func TestWithdrawalWorksWithTheSwitchOff(t *testing.T) {
 	for _, off := range []struct {
 		name   string
@@ -368,6 +458,391 @@ func TestARenameWhoseWriteFailsNeverMisdirectsThePlayer(t *testing.T) {
 	s.step(t)
 	require.Equal(t, "dave_new", s.links(t).Users[twDave].Login, "written once the store takes it")
 	require.Equal(t, "erin_streams", s.links(t).Users[twErin].Login)
+}
+
+// Dave presses Disconnect while the loop is reading the list of connections,
+// and his hours are deleted before the loop goes on. The list the loop read
+// still has him, and is dropped: he is paid nothing more, and has no card.
+func TestADisconnectDuringTheLoopsReadLeavesNoTwitchHours(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch, twErin: erinTwitch})
+	s.fake.goLive(daveTwitch, "Live", "Chess", 1, s.now())
+	s.fake.goLive(erinTwitch, "Live", "Art", 1, s.now())
+	s.clock.advance(time.Minute)
+	s.step(t)
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+
+	s.clock.advance(time.Minute)
+	disconnected := errors.New("the loop never read the list")
+	hookRead(t, s.p, kvTwitchLinks, func() {
+		disconnected = s.p.disconnectTwitch(twDave, false, s.now().UnixMilli())
+		s.waitForPurges()
+	})
+	s.step(t)
+	require.NoError(t, disconnected)
+
+	require.NotContains(t, s.links(t).Users, twDave)
+	require.Empty(t, s.links(t).Purge, "his hours were deleted")
+	require.NotContains(t, s.table(t, kvTwitchAirTotals), daveTwitch.ID, "and stay deleted")
+	require.NotContains(t, s.table(t, twitchMonthBucket(s.now())), daveTwitch.ID)
+	marks, err := s.p.loadSessionMarks(kvTwitchAirSessions)
+	require.NoError(t, err)
+	require.NotContains(t, marks, daveTwitch.ID)
+	paid, err := s.p.loadTwitchPaid()
+	require.NoError(t, err)
+	require.NotContains(t, paid, twDave)
+
+	streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+	require.Len(t, streams, 1, "nobody but Erin has a card")
+	require.Equal(t, twErin, streams[0].UserID)
+	require.EqualValues(t, 120, s.seconds(t, kvTwitchAirTotals, erinTwitch.ID), "and hers goes on counting")
+}
+
+// savedButFailed answers the first compare-and-set of key with an error though
+// it was saved, as a store does whose answer is lost on the way.
+type savedButFailed struct {
+	plugin.API
+
+	key   string
+	fired atomic.Bool
+}
+
+func (h *savedButFailed) KVCompareAndSet(key string, oldValue, newValue []byte) (bool, *model.AppError) {
+	written, appErr := h.API.KVCompareAndSet(key, oldValue, newValue)
+	if written && appErr == nil && key == h.key && h.fired.CompareAndSwap(false, true) {
+		return false, model.NewAppError("KVCompareAndSet", "kv.write", nil, "the answer was lost", http.StatusInternalServerError)
+	}
+
+	return written, appErr
+}
+
+// The store saves Dave's Disconnect and says that it failed, so he is told to
+// try again. His hours go whether or not he does, and once he has, he has no
+// card either.
+func TestADisconnectTheStoreSavedAndCalledFailedIsFinished(t *testing.T) {
+	scene := func(t *testing.T) *twitchScene {
+		t.Helper()
+
+		s := newTwitchScene(t)
+		s.connected(t, map[string]twitchUser{twDave: daveTwitch, twErin: erinTwitch})
+		s.fake.goLive(daveTwitch, "Live", "Chess", 1, s.now())
+		s.fake.goLive(erinTwitch, "Live", "Art", 1, s.now())
+		s.clock.advance(time.Minute)
+		s.step(t)
+		require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+
+		original := s.p.API
+		s.p.API = &savedButFailed{API: original, key: kvTwitchLinks}
+		t.Cleanup(func() { s.p.API = original })
+
+		return s
+	}
+	press := func(s *twitchScene) int {
+		return s.serve(http.MethodDelete, twitchLinkPath, twDave, web(twDave), "", nil).Code
+	}
+
+	t.Run("pressed once", func(t *testing.T) {
+		s := scene(t)
+		require.Equal(t, http.StatusServiceUnavailable, press(s))
+		s.waitForPurges()
+
+		require.NotContains(t, s.links(t).Users, twDave)
+		require.Empty(t, s.links(t).Purge)
+		require.NotContains(t, s.table(t, kvTwitchAirTotals), daveTwitch.ID)
+		require.NotContains(t, s.table(t, twitchMonthBucket(s.now())), daveTwitch.ID)
+		require.Contains(t, s.table(t, kvTwitchAirTotals), erinTwitch.ID, "nobody else's")
+	})
+
+	t.Run("pressed again", func(t *testing.T) {
+		// Without the worker, which would bring the list up to date as well.
+		s := scene(t)
+		s.p.twitchLive().purgeOff = true
+		require.Equal(t, http.StatusServiceUnavailable, press(s))
+		require.Equal(t, http.StatusOK, press(s))
+
+		streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+		require.Len(t, streams, 1, "nobody but Erin has a card")
+		require.Equal(t, twErin, streams[0].UserID)
+	})
+}
+
+// Whoever reads the list of connections and finds a purge waiting in it starts
+// the worker, so hours that are to go never wait for a press or a restart.
+func TestAQueuedPurgeIsStartedByWhoeverReadsTheList(t *testing.T) {
+	for _, reader := range []struct {
+		name string
+		read func(t *testing.T, s *twitchScene)
+	}{
+		{"the loop", func(t *testing.T, s *twitchScene) { s.step(t) }},
+		{"the first poll after a start", func(t *testing.T, s *twitchScene) {
+			s.p.twitchLive().clearLive(true)
+			_, err := s.p.twitchLive().owners(s.p.getConfiguration())
+			require.NoError(t, err)
+		}},
+		{"somebody's panel, with Twitch switched off", func(t *testing.T, s *twitchScene) {
+			cfg := s.p.getConfiguration().Clone()
+			cfg.EnableTwitchLive = false
+			s.p.setConfiguration(cfg)
+			s.me(t, twBob)
+		}},
+		{"the System Console", func(t *testing.T, s *twitchScene) {
+			require.Equal(t, 1, s.p.adminTwitchStatus().Hours.Purging)
+		}},
+		{"a Disconnect with nothing to take", func(t *testing.T, s *twitchScene) {
+			require.NoError(t, s.p.disconnectTwitch(twDan, false, s.now().UnixMilli()))
+		}},
+	} {
+		t.Run(reader.name, func(t *testing.T) {
+			s := newTwitchScene(t)
+			s.seedTable(t, kvTwitchAirTotals, statTable{"1001": {Seconds: 600}, "1002": {Seconds: 60}})
+			s.putLinks(t, &twitchLinks{
+				Users: map[string]twitchLink{},
+				Purge: map[string]twitchPurgeEntry{"1001": {User: twDave, At: 1}},
+			})
+
+			reader.read(t, s)
+			s.waitForPurges()
+
+			require.Empty(t, s.links(t).Purge)
+			require.NotContains(t, s.table(t, kvTwitchAirTotals), "1001")
+			require.Contains(t, s.table(t, kvTwitchAirTotals), "1002", "nobody else's")
+		})
+	}
+}
+
+// nthReadHook runs afterRead once, right after the nth read of key from now
+// has been answered.
+type nthReadHook struct {
+	plugin.API
+
+	key       string
+	left      atomic.Int32
+	afterRead func()
+}
+
+func (h *nthReadHook) KVGet(key string) ([]byte, *model.AppError) {
+	raw, appErr := h.API.KVGet(key)
+	if key == h.key && h.left.Add(-1) == 0 {
+		h.afterRead()
+	}
+
+	return raw, appErr
+}
+
+// The purge worker is already at work when Dave's Disconnect is saved, and the
+// loop goes to pay people before that Disconnect has been cached. Whichever of
+// the two is first, nothing pays him once his hours are gone.
+func TestNothingPaysAChannelWhoseHoursAreGone(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch})
+	s.p.twitchLive().purgeOff = true // the purge is driven by hand here
+	start := s.now()
+	pay := func() error { s.tw(s.now(), twOf(daveTwitch, start)); return nil }
+	s.clock.advance(time.Minute)
+	require.NoError(t, pay())
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+	s.clock.advance(time.Minute)
+
+	var purged, paid chan error
+	hookWrite(t, s.p, kvTwitchLinks, func() {
+		purged = meanwhile(func() error {
+			_, err := s.p.purgeStep(t.Context(), s.now())
+			return err
+		})
+		paid = meanwhile(pay)
+	})
+	require.NoError(t, s.p.disconnectTwitch(twDave, false, s.now().UnixMilli()))
+	require.NoError(t, <-purged)
+	require.NoError(t, <-paid)
+
+	require.Empty(t, s.links(t).Purge)
+	require.NotContains(t, s.table(t, kvTwitchAirTotals), daveTwitch.ID)
+	require.NotContains(t, s.table(t, twitchMonthBucket(s.now())), daveTwitch.ID)
+}
+
+// Dave's Disconnect was saved without this node caching it, as when another node
+// saved it, so the list in memory here still has him. The worker brings that
+// list up to date as it reads its queue, and the loop pays by the stored one, so
+// nothing pays him once his hours are gone.
+func TestNothingPaysAChannelWhoseHoursWereQueuedElsewhere(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch})
+	s.p.twitchLive().purgeOff = true // the purge is driven by hand here
+	start := s.now()
+	pay := func() error { s.tw(s.now(), twOf(daveTwitch, start)); return nil }
+	s.clock.advance(time.Minute)
+	require.NoError(t, pay())
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+	s.clock.advance(time.Minute)
+
+	saved, err := json.Marshal(&twitchLinks{
+		V:     twitchLinksVersion,
+		Users: map[string]twitchLink{},
+		Purge: map[string]twitchPurgeEntry{daveTwitch.ID: {User: twDave, At: s.now().UnixMilli(), Login: daveTwitch.Login}},
+	})
+	require.NoError(t, err)
+	s.setKV(kvTwitchLinks, saved)
+
+	// The worker's read of its queue, and its next, for taking the finished
+	// purge off the list: the hours are gone by then.
+	var paid chan error
+	original := s.p.API
+	reads := &nthReadHook{API: original, key: kvTwitchLinks, afterRead: func() { paid = meanwhile(pay) }}
+	reads.left.Store(2)
+	s.p.API = reads
+	t.Cleanup(func() { s.p.API = original })
+
+	_, err = s.p.purgeStep(t.Context(), s.now())
+	require.NoError(t, err)
+	require.NotNil(t, paid, "the loop paid as the purge finished")
+	require.NoError(t, <-paid)
+
+	require.Empty(t, s.links(t).Purge)
+	require.NotContains(t, s.table(t, kvTwitchAirTotals), daveTwitch.ID)
+	require.NotContains(t, s.table(t, twitchMonthBucket(s.now())), daveTwitch.ID)
+}
+
+// The loop has read the list, with Dave on it, and has yet to ask Twitch, when
+// another server of a cluster finishes his Disconnect and deletes his hours.
+// Whom to pay is read again once Twitch has answered, so he is paid nothing, and
+// the read is good for the cards too.
+func TestAPassPaysWhoIsConnectedOnceTwitchHasAnswered(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch, twErin: erinTwitch})
+	s.fake.goLive(daveTwitch, "Live", "Chess", 1, s.now())
+	s.fake.goLive(erinTwitch, "Live", "Art", 1, s.now())
+	s.clock.advance(time.Minute)
+	s.step(t)
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+
+	without := s.links(t)
+	delete(without.Users, twDave)
+	saved, err := json.Marshal(without)
+	require.NoError(t, err)
+
+	s.clock.advance(time.Minute)
+	deleted := errors.New("the loop never read the list")
+	hookRead(t, s.p, kvTwitchLinks, func() {
+		s.setKV(kvTwitchLinks, saved)
+		deleted = s.p.purgeTwitchHours(t.Context(), daveTwitch.ID, s.now())
+	})
+	s.step(t)
+	require.NoError(t, deleted)
+
+	for _, table := range []string{kvTwitchAirTotals, twitchMonthBucket(s.now())} {
+		require.NotContains(t, s.table(t, table), daveTwitch.ID)
+		require.EqualValues(t, 120, s.seconds(t, table, erinTwitch.ID), "and hers goes on counting")
+	}
+	streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+	require.Len(t, streams, 1, "nobody but Erin has a card")
+	require.Equal(t, twErin, streams[0].UserID)
+}
+
+// A pass that cannot read whom to pay pays nobody, and the next one pays for its
+// time too, that of a stream it was the first to see included.
+func TestAPassThatCannotReadWhomToPayLosesNothing(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch, twErin: erinTwitch})
+	s.fake.goLive(daveTwitch, "Live", "Chess", 1, s.now())
+	s.clock.advance(time.Minute)
+	s.step(t)
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+
+	s.fake.goLive(erinTwitch, "Live", "Art", 1, s.now())
+	s.clock.advance(time.Minute)
+	hookRead(t, s.p, kvTwitchLinks, func() { s.faults.failRead(kvTwitchLinks) })
+	s.step(t)
+	require.EqualValues(t, 60, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+	require.Zero(t, s.seconds(t, kvTwitchAirTotals, erinTwitch.ID))
+
+	s.faults.healRead(kvTwitchLinks)
+	s.clock.advance(time.Minute)
+	s.step(t)
+	require.EqualValues(t, 180, s.seconds(t, kvTwitchAirTotals, daveTwitch.ID))
+	require.EqualValues(t, 120, s.seconds(t, kvTwitchAirTotals, erinTwitch.ID))
+}
+
+// Twitch's list of connections is cached in the order it was saved in, as
+// Steam's and Hytale's are, and never goes back to an older one.
+func TestTwitchLinkWritesAreCachedInTheOrderTheyWereSaved(t *testing.T) {
+	scene := func(t *testing.T) *twitchScene {
+		t.Helper()
+
+		s := newTwitchScene(t)
+		s.p.twitchLive().purgeOff = true
+		s.connected(t, map[string]twitchUser{twDave: daveTwitch, twErin: erinTwitch})
+
+		return s
+	}
+	cached := func(t *testing.T, s *twitchScene) map[string]twitchLink {
+		t.Helper()
+
+		links, err := s.p.twitchLive().cachedLinks()
+		require.NoError(t, err)
+
+		return links.Users
+	}
+
+	t.Run("two Disconnects at once", func(t *testing.T) {
+		// Erin presses Disconnect just after Dave's has been saved, before it
+		// has been cached. Hers waits for his to be cached.
+		s := scene(t)
+
+		var erins chan error
+		hookWrite(t, s.p, kvTwitchLinks, func() {
+			erins = meanwhile(func() error { return s.p.disconnectTwitch(twErin, false, s.now().UnixMilli()) })
+		})
+		require.NoError(t, s.p.disconnectTwitch(twDave, false, s.now().UnixMilli()))
+		require.NoError(t, <-erins)
+
+		require.Empty(t, s.links(t).Users)
+		require.Empty(t, cached(t, s))
+	})
+
+	t.Run("a Disconnect that changes nothing", func(t *testing.T) {
+		// Dan has nothing to take. His Disconnect reads the list while it
+		// still has Dave, whose own lands before Dan's goes on.
+		s := scene(t)
+
+		var daves chan error
+		hookRead(t, s.p, kvTwitchLinks, func() {
+			daves = meanwhile(func() error { return s.p.disconnectTwitch(twDave, false, s.now().UnixMilli()) })
+		})
+		require.NoError(t, s.p.disconnectTwitch(twDan, false, s.now().UnixMilli()))
+		require.NoError(t, <-daves)
+
+		require.NotContains(t, cached(t, s), twDave)
+		require.Contains(t, cached(t, s), twErin)
+	})
+
+	t.Run("a first read overtaken by Delete all", func(t *testing.T) {
+		// Nothing is cached yet, as just after a start, so a poll reads the
+		// list itself, and everything is deleted before the poll goes on.
+		s := scene(t)
+		s.p.twitchLive().clearLive(true)
+
+		deleted := errors.New("the poll never read the list")
+		hookRead(t, s.p, kvTwitchLinks, func() { deleted = s.p.deleteAllTwitchData(s.now()) })
+		require.Empty(t, cached(t, s))
+		require.NoError(t, deleted)
+		require.Empty(t, cached(t, s), "and nothing older was kept")
+	})
+
+	t.Run("a block saved as everything is deleted", func(t *testing.T) {
+		// The block is saved, with everybody still connected, and Delete all
+		// lands before it has been cached.
+		s := scene(t)
+
+		var deleted chan error
+		hookWrite(t, s.p, kvTwitchLinks, func() {
+			deleted = meanwhile(func() error { return s.p.deleteAllTwitchData(s.now()) })
+		})
+		require.NoError(t, s.p.disconnectTwitch(twDan, true, s.now().UnixMilli()))
+		require.NoError(t, <-deleted)
+
+		require.Empty(t, cached(t, s))
+		require.Contains(t, s.links(t).Blocked, twDan)
+	})
 }
 
 // The worker and the loop can each be stopped while they are inside a store

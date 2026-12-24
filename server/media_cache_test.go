@@ -1080,6 +1080,7 @@ func adminCache(t *testing.T, p *Plugin, method, userID string) *httptest.Respon
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(method, "/api/v1/admin/media/cache", nil)
 	request.Header.Set("Mattermost-User-Id", userID)
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	p.ServeHTTP(nil, recorder, request)
 
 	return recorder

@@ -436,6 +436,46 @@ const (
 // TestAdminRoutesIgnoreTheLock finds every one of them in api.go.
 const adminPathRoot = "/api/v1/admin"
 
+// passAdminReadGate answers a GET of the System Console's only when a client
+// asked for it, and not when it was loaded for something on show, such as a
+// picture in a post: it wants the header a client puts on its own requests
+// (madeByScript). Several of these routes read a great deal of the store, so
+// a refusal comes before anything is read, and before the question of who is
+// an admin. True when the request may go on; otherwise it has answered.
+//
+// That is the rule for a route added later too. The exceptions are below, and
+// say why.
+func (p *Plugin) passAdminReadGate(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet || !underPath(r.URL.Path, adminPathRoot) || madeByScript(r) {
+		return true
+	}
+
+	switch r.URL.Path {
+	// Loaded as the picture or the video it is, by the console and, for a
+	// clip's, by Matty: neither puts that header on one (contract/README.md,
+	// "What a client must do"). They cost what the panel's own cost.
+	case adminClipsPath + "/video", adminClipsPath + "/thumb":
+		return true
+	case "/api/v1/admin/channel-pictures":
+		if query := r.URL.Query(); query.Has("handle") || query.Has("key") {
+			return true
+		}
+
+	// Files an admin saves, which are also come for by opening the address or
+	// with a command (docs/awards.md): answered unless the request itself
+	// says that it is for a picture.
+	case "/api/v1/admin/airtime", "/api/v1/admin/levels/export", "/api/v1/admin/history/runs", "/api/v1/admin/settings":
+		if !loadedIntoAPage(r) {
+			return true
+		}
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	writeError(w, http.StatusForbidden, "Ask from the panel.")
+
+	return false
+}
+
 // routeClasses is every route ServeHTTP's switch serves outside the admin
 // paths and the clip family, by path and then method. TestEveryRouteHasAnAccessClass
 // holds it to api.go.

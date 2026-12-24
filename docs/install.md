@@ -381,9 +381,9 @@ not mark `secret`.
 | Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
 | Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
 | **Streams** | | |
-| 24/7 stream keys | *(blank)* | Comma separated, such as `radio`. Listed and tagged `24/7`; never badges anyone, earns airtime or is recorded for Clips. See [24/7 channels](panel.md#247-channels). |
+| 24/7 stream keys | *(blank)* | Comma separated, such as `radio`; a key can be up to 256 characters long. Listed and tagged `24/7`; never badges anyone, earns airtime or is recorded for Clips. See [24/7 channels](panel.md#247-channels). |
 | 24/7 pictures | *(none)* | A square picture for each 24/7 stream, in place of a profile picture, and a wide card picture for its Live now card. See [24/7 stream pictures](panel.md#247-stream-pictures). |
-| Stream names | *(blank)* | `streamKey = Display Name`, one per line, for streams no Mattermost account owns, such as `radio = Lo-fi radio`. A stream with neither an account nor a name here reads "Stream" and the start of its handle. |
+| Stream names | *(blank)* | `streamKey = Display Name`, one per line, for streams no Mattermost account owns, such as `radio = Lo-fi radio`; a key can be up to 256 characters long. A stream with neither an account nor a name here reads "Stream" and the start of its handle. |
 | Stream notes | *(blank)* | `streamKey = note`, one per line, such as `radio = Music around the clock.` Only fills a stream that has no note of its own. See [Stream notes](unlocking.md#stream-notes). |
 | Match stream keys to usernames | off | A key equal to a username is credited automatically. Usernames are self-service, so linking a key is the stronger option; see [How a person gets a red dot](unlocking.md#how-a-person-gets-a-red-dot). A match never unlocks the panel. |
 | **Name and artwork** | | |

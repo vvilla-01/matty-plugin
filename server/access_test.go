@@ -684,6 +684,104 @@ func TestAdminRoutesIgnoreTheLock(t *testing.T) {
 	}
 }
 
+// How an address in a post is asked for: a browser's picture, over https and
+// over plain http (where a browser says less), and a picture in a Matty.
+var pictureInAPost = map[string]map[string]string{
+	"a browser": {
+		"Accept":         "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+		"Sec-Fetch-Dest": "image", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "same-origin",
+	},
+	"a browser over http": {"Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"},
+	"Matty":               {"User-Agent": "Matty/0.1.42 (Android 17; Mattermost client)"},
+}
+
+// A picture in a post is refused on the System Console's routes before the
+// store is read at all, but for the few that are pictures and video
+// themselves: on every route in api.go, those yet to be added to it, and the
+// clips'.
+func TestAPictureInAPostReadsNothingFromTheStoreOnAnAdminRoute(t *testing.T) {
+	s := newAccessScene(t)
+
+	shown := map[string]bool{adminClipsPath + "/video": true, adminClipsPath + "/thumb": true}
+	paths := adminRoutesInAPI(t)
+	for path, methods := range adminClipRoutes {
+		if _, read := methods[http.MethodGet]; read && !shown[path] {
+			paths = append(paths, path)
+		}
+	}
+	require.Contains(t, paths, "/api/v1/admin/airtime/status")
+	require.Contains(t, paths, adminClipsPath)
+
+	for _, path := range paths {
+		for who, headers := range pictureInAPost {
+			for _, target := range []string{path + "?1", path + "?which=icon&id=" + someClipID} {
+				s.resetReads()
+				asked := len(s.api.Calls)
+				response := s.serve(http.MethodGet, target, sceneLockedAdmin, "", headers)
+
+				about := target + " by " + who
+				requireRefused(t, response, http.StatusForbidden, codeForbidden, about)
+				require.Zero(t, s.totalReads(), about)
+				for _, call := range s.api.Calls[asked:] {
+					require.NotContains(t, call.Method, "KV", about)
+				}
+			}
+		}
+	}
+}
+
+// What a client asks for itself is answered whoever the client is: the
+// System Console and the panel, and a Matty on a phone or a computer. And a
+// file an admin saves is answered however they come for it: its address
+// opened, a link to it followed or saved, or the command in docs/awards.md.
+func TestWhatAnAdminAsksForIsStillAnswered(t *testing.T) {
+	s := newAccessScene(t)
+	s.p.bridgeLock.Lock()
+	s.p.botUserID = "uid-bot"
+	s.p.bridgeLock.Unlock()
+
+	const marked = "XMLHttpRequest"
+	for _, path := range adminRoutesInAPI(t) {
+		for who, agent := range map[string]string{
+			"a browser":      "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+			"Matty":          "Matty/0.1.41 (Android 17; Mattermost client)",
+			"a Matty Plasma": "Matty/0.37.0 (Linux; KDE Plasma)",
+		} {
+			response := s.serve(http.MethodGet, path, sceneLockedAdmin, "", map[string]string{"User-Agent": agent, "X-Requested-With": marked})
+			require.NotEqual(t, http.StatusForbidden, response.Code, "%s by %s: %s", path, who, response.Body.String())
+		}
+	}
+
+	page := "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+	for _, path := range []string{"/api/v1/admin/airtime", "/api/v1/admin/levels/export", "/api/v1/admin/history/runs", "/api/v1/admin/settings"} {
+		for how, headers := range map[string]map[string]string{
+			"opened":           {"Accept": page, "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"},
+			"opened over http": {"Accept": page},
+			"a link saved":     {"Accept": page, "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "navigate"},
+			"curl":             {"Accept": "*/*", "User-Agent": "curl/8.17.0"},
+			"nothing said":     nil,
+		} {
+			response := s.serve(http.MethodGet, path, sceneLockedAdmin, "", headers)
+			require.Equal(t, http.StatusOK, response.Code, "%s, %s: %s", path, how, response.Body.String())
+			require.Contains(t, response.Header().Get("Content-Disposition"), "attachment", "%s, %s", path, how)
+		}
+	}
+
+	// The pictures and the video the console itself shows, as a browser and
+	// Matty load them.
+	require.Equal(t, http.StatusOK, channelAdmin(t, s.p, http.MethodPost, "?key=videokey-watts", pngBytes, sceneLockedAdmin).Code)
+	for who, headers := range pictureInAPost {
+		preview := s.serve(http.MethodGet, "/api/v1/admin/channel-pictures?handle="+s.p.streamHandle("videokey-watts"), sceneLockedAdmin, "", headers)
+		require.Equal(t, http.StatusOK, preview.Code, "%s: %s", who, preview.Body.String())
+		require.Equal(t, pngBytes, preview.Body.Bytes(), who)
+
+		for _, path := range []string{adminClipsPath + "/thumb", adminClipsPath + "/video"} {
+			response := s.serve(http.MethodGet, path+"?id="+someClipID, sceneLockedAdmin, "", headers)
+			require.Contains(t, []int{http.StatusNotFound, http.StatusGone}, response.Code, "%s by %s, of a clip there is not: %s", path, who, response.Body.String())
+		}
+	}
+}
+
 // codedErrorOrEmpty is the code of an answer that has one.
 func codedErrorOrEmpty(recorder *httptest.ResponseRecorder) string {
 	var answer errorResponse
@@ -853,7 +951,7 @@ func (s *accessScene) letInPost(by, username string) *httptest.ResponseRecorder 
 func (s *accessScene) letInList(t *testing.T) letInListResponse {
 	t.Helper()
 
-	response := s.serve(http.MethodGet, "/api/v1/admin/let-in", sceneLockedAdmin, "", nil)
+	response := s.serve(http.MethodGet, "/api/v1/admin/let-in", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 
@@ -879,7 +977,7 @@ func TestLetInDocument(t *testing.T) {
 
 	// Only a system admin, asked before anything is read, locked or not.
 	requireRefused(t, s.letInPost(sceneLinked, "dan"), http.StatusForbidden, "forbidden", "not an admin")
-	requireRefused(t, s.serve(http.MethodGet, "/api/v1/admin/let-in", sceneLetIn, "", nil), http.StatusForbidden, "forbidden", "not an admin")
+	requireRefused(t, s.serve(http.MethodGet, "/api/v1/admin/let-in", sceneLetIn, "", consoleHeader), http.StatusForbidden, "forbidden", "not an admin")
 	require.Empty(t, s.kv(kvLetIn))
 
 	// Created on an empty store.
@@ -1630,7 +1728,7 @@ func TestAdminUnlink(t *testing.T) {
 
 	requireRefused(t, unlink(sceneLockedAdmin, "nobody-here"), http.StatusNotFound, "no_user", "no such user")
 	requireRefused(t, unlink(sceneLockedAdmin, ""), http.StatusBadRequest, "bad_request", "nobody")
-	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodGet, "/api/v1/admin/unlink", sceneLockedAdmin, "", nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodGet, "/api/v1/admin/unlink", sceneLockedAdmin, "", consoleHeader).Code)
 
 	s.faults.failRead(kvLinkByUserPrefix + sceneLetIn)
 	requireRefused(t, unlink(sceneLockedAdmin, "erin"), http.StatusServiceUnavailable, accessCodeStore, "store")

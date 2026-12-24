@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -254,7 +256,11 @@ func (p *Plugin) relayFromMumble(event *gumble.TextMessageEvent, cfg *configurat
 		return
 	}
 
-	text := clampRunes(oneLine(defuseLinks(defuseMentions(htmlToText(event.Message)))), maxBridgedRunes)
+	// Cut to length before the rest is done to it, and again after, which can
+	// make it longer. The addresses last: cutting the text short after them
+	// could take the end of one, and what is put round it, away.
+	text := clampRunes(oneLine(readsAsWritten.Replace(htmlToText(event.Message))), maxBridgedRunes)
+	text = quoteDrawnAddresses(clampRunes(defuseLinks(defuseMentions(text)), maxBridgedRunes))
 	if text == "" {
 		return
 	}
@@ -268,7 +274,8 @@ func (p *Plugin) relayFromMumble(event *gumble.TextMessageEvent, cfg *configurat
 	if _, appErr := p.API.CreatePost(&model.Post{
 		UserId:    botID,
 		ChannelId: channelID,
-		Message:   "**" + escapeMarkdown(defuseName(sender)) + "**: " + text,
+		Message:   "**" + escapeMarkdown(defuseName(oneLine(clampRunes(sender, voiceMaxNameRunes)))) + "**: " + text,
+		Props:     noPreviewProps(),
 	}); appErr != nil {
 		p.API.LogWarn("Could not relay a Mumble message", "error", appErr.Error())
 	}
@@ -492,6 +499,12 @@ func htmlToText(source string) string {
 // so what is left is an @ on its own and a plain word after it.
 const zeroWidthSpace = "\u200b"
 
+// readsAsWritten takes out the two characters that show the letters after them
+// in the order they say rather than the one they stand in. An address is a
+// link, and it has to read as the one it goes to. It runs before anything looks
+// for what has to be defused, so that nothing comes together once they are gone.
+var readsAsWritten = strings.NewReplacer("\u202d", "", "\u202e", "")
+
 // defuseLinks stops relayed text becoming a picture or a link that reads as
 // one address and goes to another, posted by the bot for somebody with no
 // Mattermost account. Mumble's own HTML is flattened to its text, but text
@@ -502,9 +515,120 @@ const zeroWidthSpace = "\u200b"
 // a zero-width space there leaves the text reading as typed and inert. A
 // reference-style link cannot be made at all: its definition has to start a
 // line, and a relayed message is one line that starts with the sender's
-// name. A bare address still becomes a link, and that shows where it goes.
+// name. A bare address still becomes a link, and that shows where it goes; what
+// a client would load from one by itself is noPreviewProps' and
+// quoteDrawnAddresses' to deal with.
 func defuseLinks(value string) string {
 	return strings.ReplaceAll(value, "](", "]"+zeroWidthSpace+"(")
+}
+
+// noPreviewProps are what a relayed post carries so that nothing is loaded from
+// an address in it before a reader opens it.
+//
+// The address stays a link, and Mattermost makes a preview of the first link in
+// a post, with a picture that every reader's client loads. A relayed post gets
+// none, because it can come from somebody with no account here.
+//
+// Mattermost gives a post one embed, and one that has attachments gets those
+// instead of a preview, be it of a page, of a picture, of a video or of another
+// message. It goes by the property being there, so an empty list is enough, and
+// no client draws anything for one. Mattermost keeps an empty list from a
+// plugin as null, which reads the same everywhere.
+//
+// The other two are Mattermost's own marks: for addresses nobody here vouches
+// for, which leaves pictures out as well, and for a preview a person took away.
+// Both Matty apps draw previews and pictures from what the server found and
+// nothing else, but for the one kind that quoteDrawnAddresses is about.
+func noPreviewProps() model.StringInterface {
+	return model.StringInterface{
+		model.PostPropsAttachments:       []any{},
+		model.PostPropsUnsafeLinks:       "true",
+		model.PostPropsRemoveLinkPreview: "true",
+	}
+}
+
+var (
+	// webAddress is where a web address starts, as Mattermost and the apps find
+	// one in a post: http:// or https:// anywhere, or www. (www2. too) that does
+	// not carry on a word. Mattermost makes links of ftp, mailto and tel
+	// addresses as well, and of the kinds an admin adds, but nothing is ever
+	// loaded from those.
+	webAddress = regexp.MustCompile(`(?i)https?://|(?:^|[^\pL\pN])www\d{0,3}\.`)
+
+	// drawnAddress is what in an address makes an app draw a picture in place of
+	// it, going by the text alone. Matty's desktop app does that for a GIF and
+	// for a GIF's page on Giphy. A GIF's ending is one wherever no letter or
+	// digit carries it on, so before a ? as well. The dotless and the dotted i
+	// are in it because that app takes them for an i where case doesn't count,
+	// and Go does not.
+	drawnAddress = regexp.MustCompile(`(?i)\.g[iıİ]f(?:[^\pL\pN]|$)|giphy\.com/gifs/`)
+
+	// spacelessText is a stretch of text with no space in it, which is as far
+	// as an address can reach.
+	spacelessText = regexp.MustCompile(`\S+`)
+
+	// nameAddress is where a web address starts in a name, cut where defuseName
+	// parts it.
+	nameAddress = regexp.MustCompile(`(?i)(https?|www\d{0,3})(://|\.)`)
+)
+
+// quoteDrawnAddresses writes the address of a GIF as code, and leaves every
+// other address the link it is.
+//
+// No property of a post keeps an app that goes by the text itself from drawing
+// what an address in it leads to (drawnAddress). It does not look into code,
+// where the address still stands whole, to be copied and opened by whoever
+// wants to.
+//
+// Code goes from one backtick to the next, so the message's own backticks
+// would pair with these and leave the address outside: in a message with such
+// an address they become apostrophes. The code takes in everything up to the
+// spaces on either side, a second address without a space between them too, so
+// that nothing before it, a backslash say, can undo it, but for the quotes and
+// brackets round an address and the punctuation after it, which are no part of
+// it.
+func quoteDrawnAddresses(value string) string {
+	isDrawn := func(word string) bool {
+		return drawnAddress.MatchString(word) && webAddress.MatchString(word)
+	}
+
+	if !slices.ContainsFunc(spacelessText.FindAllString(value, -1), isDrawn) {
+		return value
+	}
+
+	return spacelessText.ReplaceAllStringFunc(strings.ReplaceAll(value, "`", "'"), func(word string) string {
+		if !isDrawn(word) {
+			return word
+		}
+
+		rest := strings.TrimLeft(word, `'"([`)
+		if webAddress.FindStringIndex(rest)[0] != 0 {
+			// Something else comes first, so what was taken off is not round
+			// the address.
+			rest = word
+		}
+		address := trimAddress(rest)
+
+		return word[:len(word)-len(rest)] + "`" + address + "`" + rest[len(address):]
+	})
+}
+
+// trimAddress takes the end of a sentence off an address: punctuation, and a
+// closing bracket that was not opened in it.
+func trimAddress(address string) string {
+	for address != "" {
+		switch last := address[len(address)-1]; {
+		case strings.IndexByte(`'".,:;!?`, last) >= 0:
+		case last == ')' && strings.Count(address, ")") > strings.Count(address, "("):
+		case last == ']' && strings.Count(address, "]") > strings.Count(address, "["):
+		default:
+			return address
+		}
+
+		address = address[:len(address)-1]
+	}
+
+	return address
 }
 
 // defuseMentions stops relayed text ringing everybody's phone.
@@ -635,8 +759,16 @@ func defuseReferences(value string) string {
 // Every @ rather than the three words. A name says who is talking, so it never
 // needs to mention anybody, @victor included. And its references first, as
 // defuseMentions does, so that &#64; cannot stand in for one.
+//
+// Nor does it need to be a link: an address is parted where it starts, and
+// reads the same. And a backtick in it, which would pair with those round an
+// address in the message (quoteDrawnAddresses), is an apostrophe. Nor does it
+// say in which order the message after it is shown (readsAsWritten).
 func defuseName(name string) string {
-	return strings.ReplaceAll(defuseReferences(name), "@", "@"+zeroWidthSpace)
+	name = strings.ReplaceAll(defuseReferences(readsAsWritten.Replace(name)), "@", "@"+zeroWidthSpace)
+	name = nameAddress.ReplaceAllString(name, "${1}"+zeroWidthSpace+"${2}")
+
+	return strings.ReplaceAll(name, "`", "'")
 }
 
 // oneLine keeps a relayed message from impersonating anybody.
@@ -644,7 +776,8 @@ func defuseName(name string) string {
 // htmlToText emits newlines for block elements, so a Mumble message can carry
 // them — and a newline plus another bold name is a post that looks exactly like
 // two relayed messages, the second from somebody who never said it. A relayed
-// line is one line.
+// line is one line, and so is the name it starts with, which a voice server
+// somebody else runs could put a newline in.
 func oneLine(value string) string {
 	return strings.Join(strings.FieldsFunc(value, func(r rune) bool {
 		return r == '\n' || r == '\r'

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -47,8 +48,23 @@ func cleanStreamKey(streamKey string) string {
 	return trimmed
 }
 
+// normalizeKey is the spelling a stream key is kept and looked up under,
+// whatever case it was written in.
 func normalizeKey(streamKey string) string {
-	return strings.ToLower(cleanStreamKey(streamKey))
+	return lowerKey(cleanStreamKey(streamKey))
+}
+
+// lowerKey is a stream key in lower case. Names are compared as Broadcast Box
+// compares them, with strings.EqualFold, so a letter whose lower case is
+// another letter there stays as it is.
+func lowerKey(streamKey string) string {
+	return strings.Map(func(r rune) rune {
+		if lower := unicode.ToLower(r); strings.EqualFold(string(r), string(lower)) {
+			return lower
+		}
+
+		return r
+	}, streamKey)
 }
 
 // publishToken is how Broadcast Box expects a bearer to arrive: base64 encoded.
@@ -85,13 +101,35 @@ func (p *Plugin) getLinkedToken(userID string) string {
 	return string(data)
 }
 
-// getLinkedUser is who the reverse entry names, with a read that fails taken
-// as nobody. Only for attribution (whose stream a card shows), which decides
-// nobody's access; anything that does uses linkedUser or linkOf.
+// getLinkedUser is whose stream this is, or nobody's: linkOf's rule, asked from
+// the stream's end. The reverse entry names somebody, and their own entry has
+// to name this key back; a reverse entry by itself counts for nothing. Compared
+// as normalizeKey has them, since the forward entry keeps the key as Broadcast
+// Box wrote it.
+//
+// Only for attribution (whose card a stream is, and whose hours), which
+// decides nobody's access, so a read that fails is taken as nobody; anything
+// that does decide it uses linkedUser or linkOf. That is two reads for a
+// stream somebody has linked: whoever asks about the same streams again and
+// again within a poll keeps the answer (identityResolver).
 func (p *Plugin) getLinkedUser(streamKey string) string {
-	owner, _ := p.linkedUser(streamKey)
+	owner, _ := p.streamOwner(streamKey)
 
 	return owner
+}
+
+// streamOwner is getLinkedUser, telling "nobody's" from "could not read".
+func (p *Plugin) streamOwner(streamKey string) (string, error) {
+	owner, err := p.linkedUser(streamKey)
+	if err != nil || owner == "" {
+		return "", err
+	}
+	own, err := p.linkedKey(owner)
+	if err != nil || normalizeKey(own) != normalizeKey(streamKey) {
+		return "", err
+	}
+
+	return owner, nil
 }
 
 // linkedUser is who the reverse entry for a stream key names, telling "no
@@ -156,11 +194,19 @@ func (p *Plugin) hasLink(userID string) bool {
 //
 // Whoever it takes the key from is told at once, as the person linking is
 // told by handleLink: for them it is an unlink.
+//
+// One link is written at a time on a node (linkWriteLock), whoever's it is, so
+// that what was read is still so when it is acted on. Two nodes can still write
+// at once; what that can leave behind counts for nothing (linkOf,
+// getLinkedUser).
 func (p *Plugin) setLink(userID, streamKey, token string) error {
 	streamKey = cleanStreamKey(streamKey)
 	if streamKey == "" {
 		return p.clearLink(userID)
 	}
+
+	p.linkWriteLock.Lock()
+	defer p.linkWriteLock.Unlock()
 
 	normalized := normalizeKey(streamKey)
 
@@ -260,7 +306,11 @@ func (p *Plugin) holdsLinkEntries(userID string) (bool, error) {
 	return len(token) > 0, nil
 }
 
+// clearLink takes somebody's link away, one write at a time as in setLink.
 func (p *Plugin) clearLink(userID string) error {
+	p.linkWriteLock.Lock()
+	defer p.linkWriteLock.Unlock()
+
 	previous, err := p.linkedKey(userID)
 	if err != nil {
 		return err
@@ -290,7 +340,9 @@ func (p *Plugin) clearLink(userID string) error {
 	return nil
 }
 
-// kvKeysWithPrefix pages through the whole KV namespace collecting matches.
+// kvKeysWithPrefix pages through the whole KV namespace collecting the keys
+// that begin with any of the prefixes: one walk for all of them, since it is
+// the walk that costs.
 //
 // Deduplicated, because the paging is by OFFSET over a namespace that ordinary
 // users can now write to. A key inserted between two pages shifts every later
@@ -306,7 +358,7 @@ func (p *Plugin) clearLink(userID string) error {
 // the next click. Anything that would remember the answer for longer must not
 // take it from here, which is why the monthly medals read their months by name
 // (see readEndedPodiums).
-func (p *Plugin) kvKeysWithPrefix(prefix string) []string {
+func (p *Plugin) kvKeysWithPrefix(prefixes ...string) []string {
 	seen := map[string]bool{}
 
 	for page := 0; ; page++ {
@@ -319,7 +371,7 @@ func (p *Plugin) kvKeysWithPrefix(prefix string) []string {
 			break
 		}
 		for _, key := range keys {
-			if strings.HasPrefix(key, prefix) {
+			if slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(key, prefix) }) {
 				seen[key] = true
 			}
 		}
