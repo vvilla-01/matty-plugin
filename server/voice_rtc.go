@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/ice/v4"
@@ -22,6 +24,7 @@ import (
 	"github.com/pion/logging"
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
+	"github.com/pion/stun/v4"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -74,12 +77,29 @@ const (
 	// On the TCP port: how many packets a phone's connection holds unread,
 	// how much it holds unsent (some seconds of voice; past it packets are
 	// dropped rather than held), how long a connection has to send its first
-	// connection check, and how long one whose check names no phone's
-	// connection is kept.
+	// connection check, how long that check may be (as pion has it), and how
+	// long pion keeps a connection whose session ended just as its check came
+	// in.
 	voiceTCPReadPackets  = 64
 	voiceTCPWriteBuffer  = 64 << 10
 	voiceTCPFirstCheck   = 5 * time.Second
+	voiceTCPFirstPacket  = 512
 	voiceTCPUnknownAlive = 10 * time.Second
+
+	// Also on the TCP port: how many connections may be open that no phone
+	// has claimed yet; how many one phone's session may have (a phone opens
+	// one from each network it is on to each address it is given, and more
+	// as it moves between networks); how long the port waits before it tries
+	// again to take a connection it could not take, at first and at most; how
+	// long that has to go on before the card says so; and how long after the
+	// last try that failed the port works again (one that waits for a
+	// connection has none that fails).
+	voiceTCPUnclaimedMost  = 256
+	voiceTCPSessionMost    = 16
+	voiceTCPAcceptWaitLow  = 5 * time.Millisecond
+	voiceTCPAcceptWaitHigh = time.Second
+	voiceTCPTroubleAfter   = 10 * time.Second
+	voiceTCPTroubleOver    = 5 * time.Second
 
 	// The data channel the phone opens, and the one message type it sends
 	// on it.
@@ -142,6 +162,17 @@ func voiceTalkTCPPortText(port int, err error) string {
 	}
 
 	return fmt.Sprintf("The voice port %d (TCP) could not be opened: %s.", port, why)
+}
+
+// voiceTalkTCPTroubleText is the voice port's TCP side open, but unable to
+// take connections for a while now, with the system's reason.
+func voiceTalkTCPTroubleText(port int, err error) string {
+	var opError *net.OpError
+	if errors.As(err, &opError) && opError.Err != nil {
+		err = opError.Err
+	}
+
+	return fmt.Sprintf("The voice port %d (TCP) cannot take connections just now: %s.", port, err)
 }
 
 // voiceTalkUnresolvedText is a host name for phones that leads nowhere.
@@ -434,6 +465,10 @@ func resolveVoiceAddress(ctx context.Context, line string, lookup voiceLookup) (
 type voiceListener struct {
 	safely func(where string, f func()) bool
 
+	// Told once why the open TCP port has not been able to take connections
+	// for a while.
+	troubled func(problem string)
+
 	lock sync.Mutex
 
 	// The port asked for and the socket on it, with pion's mux over it.
@@ -464,13 +499,13 @@ type voiceListener struct {
 	peers map[*voicePhonePeer]struct{}
 }
 
-func newVoiceListener(safely func(string, func()) bool) *voiceListener {
-	return &voiceListener{safely: safely, peers: map[*voicePhonePeer]struct{}{}}
+func newVoiceListener(safely func(string, func()) bool, troubled func(string)) *voiceListener {
+	return &voiceListener{safely: safely, troubled: troubled, peers: map[*voicePhonePeer]struct{}{}}
 }
 
 // voiceListenerState is the listener as the card and the voice word see it:
-// with voice over TCP wanted, whether new phones are given the TCP port, or
-// why not.
+// with voice over TCP wanted, whether new phones are given the TCP port and it
+// takes their connections, or why not.
 type voiceListenerState struct {
 	up        bool
 	port      int
@@ -500,6 +535,11 @@ func (l *voiceListener) state() voiceListenerState {
 	if l.conn != nil {
 		if address, ok := l.conn.LocalAddr().(*net.UDPAddr); ok {
 			state.port = address.Port
+		}
+	}
+	if mux, ok := l.tcpMux.(voiceTCPMux); ok {
+		if err := mux.port.trouble(time.Now()); err != nil {
+			state.tcpUp, state.tcpProblem = false, voiceTalkTCPTroubleText(l.tcpPort, err)
 		}
 	}
 
@@ -553,13 +593,13 @@ func (l *voiceListener) open(port int) error {
 // openTCP makes sure the TCP port of this number is open, for voice over
 // TCP: kept when it already is, else opened on every interface, IPv4 only,
 // with pion's ICE-TCP mux over it. One that cannot be opened is kept as a
-// problem for the card; UDP goes on without it.
-func (l *voiceListener) openTCP(port int) {
+// problem for the card, and returned; UDP goes on without it.
+func (l *voiceListener) openTCP(port int) string {
 	l.lock.Lock()
 	l.tcpWanted = true
 	if l.tcpMux != nil && l.tcpPort == port {
 		l.lock.Unlock()
-		return
+		return ""
 	}
 	l.lock.Unlock()
 
@@ -572,18 +612,15 @@ func (l *voiceListener) openTCP(port int) {
 
 	if err != nil {
 		l.tcpProblem = voiceTalkTCPPortText(port, err)
-		return
+		return l.tcpProblem
 	}
 
 	l.tcpPort, l.tcpProblem = port, ""
-	l.tcpMux = voiceTCPMux{ice.NewTCPMuxDefault(ice.TCPMuxParams{
-		Listener:                     voiceOneAddressListener{listener},
-		Logger:                       voiceSilentLogs.NewLogger("voice-tcp"),
-		ReadBufferSize:               voiceTCPReadPackets,
-		WriteBufferSize:              voiceTCPWriteBuffer,
-		FirstStunBindTimeout:         voiceTCPFirstCheck,
-		AliveDurationForConnFromStun: voiceTCPUnknownAlive,
-	})}
+	l.tcpMux = newVoiceTCPMux(listener, func(err error) {
+		l.safely("telling that voice over TCP is down", func() { l.troubled(voiceTalkTCPTroubleText(port, err)) })
+	})
+
+	return ""
 }
 
 // closeTCP closes the TCP port, if it is open; with wanted false, voice over
@@ -753,37 +790,403 @@ func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string) (*webrtc.AP
 // on another of them (behind a router, on the LAN address) would find none.
 // Kept under one, every local address shares one connection, and a phone
 // finds it whichever address it came in on.
+//
+// It also tells the port which sessions there are: a session's connection is
+// asked for by its name (ICE's ufrag) before the answer that gives the phone
+// that name is sent, and let go of when the session ends.
 type voiceTCPMux struct {
 	ice.TCPMux
+	port *voiceTCPListener
+}
+
+func newVoiceTCPMux(listener net.Listener, troubled func(error)) voiceTCPMux {
+	port := newVoiceTCPListener(listener, troubled)
+
+	return voiceTCPMux{port: port, TCPMux: ice.NewTCPMuxDefault(ice.TCPMuxParams{
+		Listener:                     port,
+		Logger:                       voiceSilentLogs.NewLogger("voice-tcp"),
+		ReadBufferSize:               voiceTCPReadPackets,
+		WriteBufferSize:              voiceTCPWriteBuffer,
+		FirstStunBindTimeout:         voiceTCPFirstCheck,
+		AliveDurationForConnFromStun: voiceTCPUnknownAlive,
+	})}
 }
 
 // voiceTCPLocal is the one local address voiceTCPMux keys connections under.
 var voiceTCPLocal = net.IPv4zero
 
 func (m voiceTCPMux) GetConnByUfrag(ufrag string, isIPv6 bool, _ net.IP) (net.PacketConn, error) {
-	return m.TCPMux.GetConnByUfrag(ufrag, isIPv6, voiceTCPLocal)
-}
-
-// voiceOneAddressListener hands pion's ICE-TCP mux each connection as come in
-// on voiceTCPLocal, the port kept.
-type voiceOneAddressListener struct {
-	net.Listener
-}
-
-func (l voiceOneAddressListener) Accept() (net.Conn, error) {
-	conn, err := l.Listener.Accept()
+	conn, err := m.TCPMux.GetConnByUfrag(ufrag, isIPv6, voiceTCPLocal)
 	if err != nil {
 		return nil, err
 	}
+	m.port.begin(ufrag)
 
-	return voiceOneAddressConn{conn}, nil
+	return voiceTCPSessionConn{conn}, nil
 }
 
-type voiceOneAddressConn struct {
+func (m voiceTCPMux) RemoveConnByUfrag(ufrag string) {
+	m.port.end(ufrag)
+	m.TCPMux.RemoveConnByUfrag(ufrag)
+}
+
+// voiceTCPSessionConn is what pion reads a session's packets from, whichever
+// of its connections they come in on.
+type voiceTCPSessionConn struct {
+	net.PacketConn
+}
+
+// ReadFrom is the session's next packet. However one of its connections ends,
+// that one ends alone, and the session is read on. pion's mux gives an error
+// with an address for a connection, and one without for the session.
+func (c voiceTCPSessionConn) ReadFrom(into []byte) (int, net.Addr, error) {
+	for {
+		n, from, err := c.PacketConn.ReadFrom(into)
+		if err == nil || from == nil {
+			return n, from, err
+		}
+	}
+}
+
+// voiceTCPListener hands pion's ICE-TCP mux each connection as come in on
+// voiceTCPLocal, the port kept, and keeps the port working for as long as it
+// is open, by these rules.
+//
+// The only error pion is handed is that the listener was closed; any other is
+// waited out, and the port tries again. When no connection can be taken for a
+// while, the port says so (trouble), and tells it once.
+//
+// Only so many connections that no phone has claimed are held. One more is
+// taken, and closes the oldest of the address that holds the most of them. A
+// phone claims its connection within a moment of opening it, and keeps its
+// place until then while its address holds fewer than another does. One
+// address has no limit of its own, for many phones may share it, behind the
+// same router.
+//
+// A connection's first packet is a connection check that names a session there
+// is now. Any other connection is closed before pion is handed anything of it
+// (voiceTCPConn.Read).
+//
+// A session has only so many connections (join).
+type voiceTCPListener struct {
+	net.Listener
+
+	closing sync.Once
+	closed  chan struct{}
+
+	// The connections no phone has claimed yet, the oldest first, and how
+	// many of them each address holds.
+	lock      sync.Mutex
+	unclaimed []*voiceTCPConn
+	held      map[string]int
+
+	// The sessions there are now, by name.
+	sessions map[string]*voiceTCPSession
+
+	// The tries to take a connection that have failed in a row: when the
+	// first and the last did, that one's error, and whether they have gone on
+	// for so long that troubled was told.
+	failing  time.Time
+	failed   time.Time
+	failure  error
+	told     bool
+	troubled func(error)
+}
+
+// voiceTCPSession is one phone's session on the TCP port.
+type voiceTCPSession struct {
+	// The connections that have named it, the oldest first, under the
+	// listener's lock.
+	conns []*voiceTCPConn
+
+	// The one its voice goes over: the last that this server sent anything
+	// but a connection check or its answer on, which pion does on no other.
+	voice atomic.Pointer[voiceTCPConn]
+}
+
+func newVoiceTCPListener(listener net.Listener, troubled func(error)) *voiceTCPListener {
+	return &voiceTCPListener{
+		Listener: listener,
+		closed:   make(chan struct{}),
+		held:     map[string]int{},
+		sessions: map[string]*voiceTCPSession{},
+		troubled: troubled,
+	}
+}
+
+// begin is a session there is from now on, by its name; end is one that is
+// over.
+func (l *voiceTCPListener) begin(name string) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if l.sessions[name] == nil {
+		l.sessions[name] = &voiceTCPSession{}
+	}
+}
+
+func (l *voiceTCPListener) end(name string) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	delete(l.sessions, name)
+}
+
+// join puts a connection under the session it names, or is false when there
+// is none. If that makes too many for the session, another of its own is
+// closed: the oldest that nothing has been sent on yet, or else the oldest,
+// but never the one its voice goes over.
+func (l *voiceTCPListener) join(conn *voiceTCPConn, name string) bool {
+	l.lock.Lock()
+	session := l.sessions[name]
+	if session == nil || conn.over {
+		l.lock.Unlock()
+		return false
+	}
+
+	var gone *voiceTCPConn
+	if len(session.conns) >= voiceTCPSessionMost {
+		voice := session.voice.Load()
+		for _, other := range session.conns {
+			if other != voice && (gone == nil || gone.claimed && !other.claimed) {
+				gone = other
+			}
+		}
+		l.leaveLocked(gone)
+	}
+	conn.session = session
+	session.conns = append(session.conns, conn)
+	l.lock.Unlock()
+
+	if gone != nil {
+		_ = gone.Close()
+	}
+
+	return true
+}
+
+// claimLocked takes a connection out of the unclaimed ones.
+func (l *voiceTCPListener) claimLocked(conn *voiceTCPConn) {
+	if conn.claimed {
+		return
+	}
+	conn.claimed = true
+
+	l.unclaimed = slices.DeleteFunc(l.unclaimed, func(other *voiceTCPConn) bool { return other == conn })
+	if l.held[conn.from]--; l.held[conn.from] == 0 {
+		delete(l.held, conn.from)
+	}
+}
+
+// leaveLocked takes a connection that is over out of all it is counted in.
+func (l *voiceTCPListener) leaveLocked(conn *voiceTCPConn) {
+	conn.over = true
+	l.claimLocked(conn)
+	if conn.session != nil {
+		conn.session.conns = slices.DeleteFunc(conn.session.conns, func(other *voiceTCPConn) bool { return other == conn })
+	}
+}
+
+func (l *voiceTCPListener) Accept() (net.Conn, error) {
+	wait := voiceTCPAcceptWaitLow
+	for {
+		conn, err := l.Listener.Accept()
+		if err == nil {
+			return l.admit(conn), nil
+		}
+		if errors.Is(err, net.ErrClosed) {
+			return nil, err
+		}
+		l.fail(err, time.Now())
+
+		select {
+		case <-l.closed:
+			return nil, net.ErrClosed
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, voiceTCPAcceptWaitHigh)
+	}
+}
+
+// fail notes a try to take a connection that failed just now.
+func (l *voiceTCPListener) fail(err error, now time.Time) {
+	l.lock.Lock()
+	if now.Sub(l.failed) > voiceTCPTroubleOver {
+		l.failing, l.told = now, false
+	}
+	l.failed, l.failure = now, err
+	tell := !l.told && now.Sub(l.failing) >= voiceTCPTroubleAfter
+	l.told = l.told || tell
+	l.lock.Unlock()
+
+	if tell {
+		l.troubled(err)
+	}
+}
+
+// trouble is why the port takes no connections, once it has not been able to
+// for voiceTCPTroubleAfter; nil while it can.
+func (l *voiceTCPListener) trouble(now time.Time) error {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	if !l.told || now.Sub(l.failed) > voiceTCPTroubleOver {
+		return nil
+	}
+
+	return l.failure
+}
+
+// Close closes the port, and ends an Accept that is waiting to try again.
+func (l *voiceTCPListener) Close() error {
+	l.closing.Do(func() { close(l.closed) })
+
+	return l.Listener.Close()
+}
+
+// admit counts a new connection as unclaimed, and if that makes too many,
+// closes the oldest unclaimed one of the address that holds the most. The
+// port works, then, whatever failed before.
+func (l *voiceTCPListener) admit(conn net.Conn) *voiceTCPConn {
+	from := conn.RemoteAddr().String()
+	if host, _, err := net.SplitHostPort(from); err == nil {
+		from = host
+	}
+	admitted := &voiceTCPConn{Conn: conn, listener: l, from: from}
+
+	l.lock.Lock()
+	l.failed, l.told = time.Time{}, false
+	l.unclaimed = append(l.unclaimed, admitted)
+	l.held[from]++
+
+	var gone *voiceTCPConn
+	if len(l.unclaimed) > voiceTCPUnclaimedMost {
+		for _, other := range l.unclaimed {
+			if gone == nil || l.held[other.from] > l.held[gone.from] {
+				gone = other
+			}
+		}
+		l.leaveLocked(gone)
+	}
+	l.lock.Unlock()
+
+	if gone != nil {
+		_ = gone.Close()
+	}
+
+	return admitted
+}
+
+// voiceTCPConn is one connection on the TCP port. It is claimed at the first
+// thing this server writes on it, for only a phone's own connection writes,
+// and only in answer to a connection check that carries the password this
+// server gave that phone.
+type voiceTCPConn struct {
 	net.Conn
+
+	listener *voiceTCPListener
+	from     string
+	claim    sync.Once
+
+	// Whether it is claimed, or over, and so not among the unclaimed; whether
+	// it is over; and the session it named, set once, before anything is sent
+	// on it. All under the listener's lock.
+	claimed bool
+	over    bool
+	session *voiceTCPSession
+
+	// Whether the first packet has been read and names a session, and what
+	// of it pion has not read yet. Only pion's one reader touches them.
+	named bool
+	first []byte
 }
 
-func (c voiceOneAddressConn) LocalAddr() net.Addr {
+// errVoiceTCPNoSession is a connection whose first packet is not a check that
+// names a session there is.
+var errVoiceTCPNoSession = errors.New("no voice session has that name")
+
+// Read hands on what comes in, from the first packet on, once that names a
+// session there is. Until then it gives an error, at which pion closes the
+// connection. pion sets how long the first packet may take.
+func (c *voiceTCPConn) Read(into []byte) (int, error) {
+	if !c.named {
+		first, name, err := voiceTCPFirstName(c.Conn)
+		if err != nil {
+			return 0, err
+		}
+		if !c.listener.join(c, name) {
+			return 0, errVoiceTCPNoSession
+		}
+		c.named, c.first = true, first
+	}
+
+	if len(c.first) > 0 {
+		n := copy(into, c.first)
+		c.first = c.first[n:]
+
+		return n, nil
+	}
+
+	return c.Conn.Read(into)
+}
+
+// voiceTCPHeader is how many bytes come in front of each packet on a
+// connection: its length (RFC 4571).
+const voiceTCPHeader = 2
+
+// voiceTCPFirstName reads a connection's first packet, with its length in
+// front, and the session its check names: the part of the username before the
+// colon, as the one who answers a check comes first there (RFC 8445, 7.2.2).
+func voiceTCPFirstName(conn io.Reader) ([]byte, string, error) {
+	packet := make([]byte, voiceTCPHeader+voiceTCPFirstPacket)
+	if _, err := io.ReadFull(conn, packet[:voiceTCPHeader]); err != nil {
+		return nil, "", err
+	}
+	length := int(binary.BigEndian.Uint16(packet))
+	if length > voiceTCPFirstPacket {
+		return nil, "", io.ErrShortBuffer
+	}
+	packet = packet[:voiceTCPHeader+length]
+	if _, err := io.ReadFull(conn, packet[voiceTCPHeader:]); err != nil {
+		return nil, "", err
+	}
+
+	check := &stun.Message{Raw: packet[voiceTCPHeader:]}
+	if err := check.Decode(); err != nil {
+		return nil, "", err
+	}
+	username, err := check.Get(stun.AttrUsername)
+	if err != nil {
+		return nil, "", err
+	}
+	name, _, _ := strings.Cut(string(username), ":")
+
+	return packet, name, nil
+}
+
+func (c *voiceTCPConn) Write(packet []byte) (int, error) {
+	c.claim.Do(func() {
+		c.listener.lock.Lock()
+		defer c.listener.lock.Unlock()
+
+		c.listener.claimLocked(c)
+	})
+	if c.session != nil && len(packet) > voiceTCPHeader && !stun.IsMessage(packet[voiceTCPHeader:]) {
+		c.session.voice.Store(c)
+	}
+
+	return c.Conn.Write(packet)
+}
+
+func (c *voiceTCPConn) Close() error {
+	c.listener.lock.Lock()
+	c.listener.leaveLocked(c)
+	c.listener.lock.Unlock()
+
+	return c.Conn.Close()
+}
+
+func (c *voiceTCPConn) LocalAddr() net.Addr {
 	address, ok := c.Conn.LocalAddr().(*net.TCPAddr)
 	if !ok {
 		return c.Conn.LocalAddr()

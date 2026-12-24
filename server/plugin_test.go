@@ -233,6 +233,7 @@ func TestDecorateTakesTheOwnersPublishTokenOutOfTheNote(t *testing.T) {
 
 	api := &plugintest.API{}
 	api.On("KVGet", kvLinkByKeyPrefix+"videokey-villa").Return([]byte("uid-villa"), nil)
+	api.On("KVGet", kvLinkByUserPrefix+"uid-villa").Return([]byte("videokey-villa"), nil)
 	api.On("KVGet", kvLinkTokenPrefix+"uid-villa").Return([]byte(token), nil)
 	api.On("KVGet", mock.Anything).Return(nil, nil)
 	api.On("GetUser", "uid-villa").Return(&model.User{Id: "uid-villa", Username: "villa", Nickname: "Villa"}, nil)

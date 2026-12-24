@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -446,33 +447,137 @@ func TestTheResyncEpochAppliesOncePerSessionAndThenExpires(t *testing.T) {
 	require.Zero(t, p.resyncEpoch(armed.Add(time.Duration(sessionRetentionMS)*time.Millisecond+time.Minute).UnixMilli()))
 }
 
-// At the tracking cap a new streamer earns nothing, but the plugin must not
-// record them as paid: the time would then be lost even if room appeared.
-func TestTheTrackingCapDoesNotSilentlyMarkTimeAsPaid(t *testing.T) {
+// fullTable is an airtime table with as many streams as the plugin keeps: the
+// given ones, and streams nobody has linked, stream-0 with the fewest seconds
+// of those.
+func fullTable(rows statTable) statTable {
+	table := statTable{}
+	for key, row := range rows {
+		table[key] = row
+	}
+	for i := 0; len(table) < maxTrackedStreamers; i++ {
+		table["stream-"+strconv.Itoa(i)] = statEntry{Seconds: int64(100 + i)}
+	}
+
+	return table
+}
+
+// Everybody live is counted, however many streams the airtime tables have. In
+// a full one the stream with the fewest seconds makes room, but never one that
+// somebody has linked or that the admin named or marked 24/7.
+func TestAFullAirtimeTableMakesRoomForWhoeverIsLive(t *testing.T) {
+	p, store, faults := kvBackedPluginWithFaults(map[string][]byte{})
+	cfg := leaderboardConfig()
+	cfg.StreamNameOverrides = "videokey-radio = Radio"
+	linkForTest(store, "uid-bob", "videokey-bob")
+	linkForTest(store, "uid-dave", "videokey-dave")
+
+	stay := statTable{"videokey-bob": {Seconds: 1}, "videokey-watts": {Seconds: 1}, "videokey-radio": {Seconds: 1}}
+	start := atUTC(9, 18, 10)
+	month := monthBucket(start)
+	for _, name := range []string{kvStatsTotals, month} {
+		require.NoError(t, p.saveStats(name, fullTable(stay)))
+	}
+
+	on := func(key string) apiStream { return live(key, "", start.Format(time.RFC3339Nano)) }
+	kept := func(gone ...string) {
+		t.Helper()
+
+		for _, name := range []string{kvStatsTotals, month} {
+			table := mustLoad(t, p, name)
+			require.Len(t, table, maxTrackedStreamers, name)
+			for key, row := range stay {
+				require.Equal(t, row, table[key], "%s in %s", key, name)
+			}
+			for _, key := range gone {
+				require.NotContains(t, table, key, name)
+			}
+		}
+	}
+
+	// Somebody linked, and somebody who is not.
+	streams := []apiStream{on("videokey-dave"), on("videokey-newcomer")}
+	p.recordStreamTime(streams, cfg, start.Add(time.Minute))
+	kept("stream-0", "stream-1")
+	require.EqualValues(t, 60, hours(p, kvStatsTotals, "videokey-dave"))
+	require.EqualValues(t, 60, hours(p, month, "videokey-newcomer"))
+
+	// They have a row now, so nobody else makes room for them.
+	p.recordStreamTime(streams, cfg, start.Add(2*time.Minute))
+	kept()
+	require.EqualValues(t, 120, hours(p, kvStatsTotals, "videokey-newcomer"))
+	require.EqualValues(t, 102, hours(p, kvStatsTotals, "stream-2"))
+
+	// Whose stream-2 is cannot be read, so it stays, and the next one goes.
+	faults.failRead(kvLinkByKeyPrefix + "stream-2")
+	p.recordStreamTime(append(streams, on("videokey-another")), cfg, start.Add(3*time.Minute))
+	kept("stream-3")
+	require.EqualValues(t, 102, hours(p, kvStatsTotals, "stream-2"))
+
+	// The log says so once, not on every poll.
+	api, ok := p.API.(*plugintest.API)
+	require.True(t, ok)
+	require.Len(t, logged(api, "LogWarn", "The airtime table is full: the streams with the fewest hours that nobody has linked make room for new ones"), 1)
+}
+
+// However many streams come and go, what is read and written on every poll
+// stays the same size, and somebody who has linked theirs is counted.
+func TestTheAirtimeTablesStayTheirSizeWhoeverStreams(t *testing.T) {
 	p, store := kvBackedPlugin()
 	cfg := leaderboardConfig()
-
-	full := statTable{}
-	for i := 0; i < maxTrackedStreamers; i++ {
-		full["streamer-"+strconv.Itoa(i)] = statEntry{Seconds: 60}
-	}
-	seedTotals(t, store, full)
+	linkForTest(store, "uid-bob", "videokey-bob")
+	linkForTest(store, "uid-dave", "videokey-dave")
+	seedTotals(t, store, statTable{"videokey-bob": {Seconds: 1}})
 
 	start := atUTC(9, 18, 10)
-	iso := start.Format(time.RFC3339Nano)
-	newcomer := []apiStream{live("videokey-newcomer", "Newcomer", iso)}
+	const polls = 4
+	for poll := 1; poll <= polls; poll++ {
+		streams := []apiStream{}
+		for i := range maxStreams {
+			streams = append(streams, live(fmt.Sprintf("stream-%d-%d", poll, i), "", start.Format(time.RFC3339Nano)))
+		}
+		if poll == polls {
+			streams[maxStreams-1] = live("videokey-dave", "Dave", start.Format(time.RFC3339Nano))
+		}
+		p.recordStreamTime(streams, cfg, start.Add(time.Duration(poll)*time.Minute))
+	}
 
-	p.recordStreamTime(newcomer, cfg, start.Add(time.Hour))
-	require.Zero(t, hours(p, kvStatsTotals, "videokey-newcomer"))
+	require.EqualValues(t, 60, hours(p, kvStatsTotals, "videokey-dave"))
+	require.EqualValues(t, 1, hours(p, kvStatsTotals, "videokey-bob"))
+	require.Len(t, mustLoad(t, p, kvStatsTotals), maxTrackedStreamers)
+	require.Len(t, mustLoad(t, p, monthBucket(start)), maxTrackedStreamers)
 
+	// Whoever is live keeps their mark, and so do those seen last.
 	marks, err := p.loadSessions()
 	require.NoError(t, err)
-	require.EqualValues(t, 0, marks["videokey-newcomer"].Credited,
-		"an uncredited stream must not be marked as already paid")
+	require.Len(t, marks, maxTrackedStreamers)
+	require.Contains(t, marks, "videokey-dave")
+	require.Contains(t, marks, "stream-3-0")
+	require.NotContains(t, marks, "stream-1-0")
+}
 
-	// And the streamers who were already being tracked are untouched.
-	totals := mustLoad(t, p, kvStatsTotals)
-	require.Len(t, totals, maxTrackedStreamers)
+// An import follows the same rule: somebody linked gets their hours back
+// however full the table is.
+func TestAnImportIntoAFullTableKeepsWhoeverIsLinked(t *testing.T) {
+	for _, mode := range []string{"merge", "replace"} {
+		p, store := kvBackedPlugin()
+		linkForTest(store, "uid-dave", "videokey-dave")
+		seedTotals(t, store, fullTable(nil))
+
+		incoming := fullTable(nil)
+		incoming["videokey-dave"] = statEntry{Seconds: 5, Title: "Dave"}
+		incoming["videokey-erin"] = statEntry{Seconds: 9000}
+		changed, err := p.applyTable(kvStatsTotals, incoming, mode)
+		require.NoError(t, err)
+		require.Equal(t, map[string]int{"merge": 2, "replace": maxTrackedStreamers}[mode], changed, "those that are kept")
+
+		table := mustLoad(t, p, kvStatsTotals)
+		require.Len(t, table, maxTrackedStreamers, mode)
+		require.EqualValues(t, 5, table["videokey-dave"].Seconds, mode)
+		require.EqualValues(t, 9000, table["videokey-erin"].Seconds, mode)
+		require.NotContains(t, table, "stream-0", mode)
+		require.NotContains(t, table, "stream-1", mode)
+	}
 }
 
 // The 24/7 channel is live for ever. If a poll that sees only that channel
@@ -669,6 +774,7 @@ func TestTheAdminStatusCarriesNoStreamKeys(t *testing.T) {
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/admin/airtime/status", nil)
 	request.Header.Set("Mattermost-User-Id", "admin-user")
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
 	recorder := httptest.NewRecorder()
 
 	p.ServeHTTP(nil, recorder, request)
@@ -688,6 +794,33 @@ func TestTheAdminStatusCarriesNoStreamKeys(t *testing.T) {
 	require.Equal(t, "1.12.0", status.BackupVersion)
 }
 
+// The card's months and set-aside documents are both found by going through
+// every key the plugin has, which is once and not once for each.
+func TestTheAdminStatusGoesThroughTheKeysOnce(t *testing.T) {
+	s := newAccessScene(t)
+	for month := 1; month <= 12; month++ {
+		s.setKV(fmt.Sprintf("%s2026-%02d", kvStatsMonthPrefix, month), []byte(`{}`))
+	}
+	s.setKV(kvQuarantinePrefix+kvStatsTotals, []byte("damaged"))
+	s.setKV(kvQuarantinePrefix+kvSchedule, []byte("damaged"))
+
+	response := s.serve(http.MethodGet, "/api/v1/admin/airtime/status", sceneLockedAdmin, "", map[string]string{"X-Requested-With": "XMLHttpRequest"})
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	var status airtimeStatus
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &status))
+	require.Equal(t, 12, status.Months)
+	require.Equal(t, []string{kvStatsTotals}, status.Quarantined, "airtime's own, and not the schedule's")
+
+	pages := 0
+	for _, call := range s.api.Calls {
+		if call.Method == "KVList" {
+			pages++
+		}
+	}
+	require.Equal(t, 1, pages)
+}
+
 // And the same endpoint is closed to everybody else.
 func TestTheAdminStatusRequiresSystemAdmin(t *testing.T) {
 	p, _, _ := kvBackedPluginWithFaults(map[string][]byte{})
@@ -699,6 +832,7 @@ func TestTheAdminStatusRequiresSystemAdmin(t *testing.T) {
 	for _, path := range []string{"/api/v1/admin/airtime", "/api/v1/admin/airtime/status"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.Header.Set("Mattermost-User-Id", "ordinary-user")
+		request.Header.Set("X-Requested-With", "XMLHttpRequest")
 		recorder := httptest.NewRecorder()
 
 		p.ServeHTTP(nil, recorder, request)

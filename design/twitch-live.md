@@ -368,7 +368,7 @@ The three new entries, appended to the section's `settings` array after `TwitchC
   `!sameTwitchLive(previous, &cfg)`, call `p.restartTwitchLive()`. `previous` may be nil on the first
   call, and nil counts as "changed".
 - `OnActivate`: call `p.restartTwitchLive()` after `p.restartPoller()`. Then call
-  `p.kickTwitchPurges()` (§4.6) **whatever the switch says**: it reads `twitch_links` once and starts
+  `p.startTwitchPurges()` (§4.6) **whatever the switch says**: it reads `twitch_links` once and starts
   the purge worker only if there is something to purge.
 - `OnDeactivate`: call `p.stopTwitchLive()` and `p.stopTwitchPurges()` right after `stopPoller` (and
   Clips' `stopClips`), before `clearAllBadges`.
@@ -378,7 +378,8 @@ The three new entries, appended to the section's `settings` array after `TwitchC
   Turning the switch off therefore removes every Twitch card on the poll that the settings save
   triggers anyway. Badges come off after the usual grace.
 - **Lock order** (the only one allowed, so nothing can deadlock): `store.runLock` (lifecycle), then
-  `p.statsWriteLock`, then `store.lock`. Stopping the loop or the purge worker cancels its context and
+  `p.statsWriteLock`, then `store.linkWriteLock` (each write of the link document, §4.6), then
+  `store.lock`. Stopping the loop or the purge worker cancels its context and
   waits for it **with no stats lock held**. The loop and the worker take `statsWriteLock` only inside a
   step, and every KV read inside a step checks `ctx.Err()` first, so a cancel ends a purge of 80
   month tables within one KV read rather than holding up the System Console's Save.
@@ -695,9 +696,8 @@ a live state of their own.
    `errTwitchPurging` to 409 `purging`, `errTwitchBlocked` to 403 `blocked`, anything else to 503
    `store`.
 10. Afterwards:
-    - `store.noteLinks(doc)` updates the cached document;
-    - `store.kick()` reads Twitch soon;
-    - `p.kickTwitchPurges()` when step 9 queued a purge (a replaced account);
+    - `store.kick()` reads Twitch soon (the write itself has updated the cached document, and started
+      the purge worker when it queued a replaced account, §4.6);
     - `p.refreshSoon()`;
     - `PublishWebSocketEvent(wsEventTwitchLink, {}, &WebsocketBroadcast{UserId: userID})`, and the same
       to the previous owner if the account was taken over (their panel then shows the takeover
@@ -761,7 +761,9 @@ poller needs every connected id on every read, which rules out per-user keys and
     "<twitchId>": {"user": "<mmUserId>", "at": 1727870000000}
   },
   "blocked": {"<mmUserId>": 1727870000000},
-  "lost": {"<mmUserId>": {"login": "twitchdev", "at": 1727870000000}}
+  "lost": {"<mmUserId>": {"login": "twitchdev", "at": 1727870000000}},
+  "allDay": {"<mmUserId>": true},
+  "cleared": 1727870000000
 }
 ```
 
@@ -772,6 +774,8 @@ type twitchLinks struct {
     Purge   map[string]twitchPurgeEntry `json:"purge,omitempty"`
     Blocked map[string]int64            `json:"blocked,omitempty"` // Mattermost user id -> when, ms
     Lost    map[string]twitchLost       `json:"lost,omitempty"`    // takeover notices, by previous owner
+    AllDay  map[string]bool             `json:"allDay,omitempty"`  // Mattermost user ids with a 24/7 mark and nothing connected
+    Cleared int64                       `json:"cleared,omitempty"` // the last Delete all, ms (§4.6)
 }
 type twitchLink struct {
     ID      string `json:"id"`
@@ -780,7 +784,8 @@ type twitchLink struct {
     At      int64  `json:"at"`               // connected, ms
     Checked int64  `json:"checked"`          // names last confirmed with Get Users, ms
     Gone    int    `json:"gone,omitempty"`   // daily checks in a row that did not find the account
-    AllDay  bool   `json:"allDay,omitempty"` // an admin marked this channel 24/7
+    AllDay  bool   `json:"allDay,omitempty"` // an admin marked this channel 24/7, or one this person had before
+    Kept    bool   `json:"kept,omitempty"`   // allDay is from a channel before
 }
 type twitchPurgeEntry struct {
     User string `json:"user"`
@@ -796,13 +801,13 @@ type twitchLost struct {
 
 **Invariants:** a Twitch id appears under at most one user; a user has at most one Twitch id; at most
 `maxTwitchLinks` (500) users and 500 blocked people. An id under `purge` cannot be connected until its
-purge finishes. A blocked user has no entry under `users`. `lost` entries older than 30 days are
-dropped on every write.
+purge finishes. A user under `blocked` or `allDay` has no entry under `users`. `lost` entries older than
+30 days are dropped on every write.
 
-**Blocking is by Mattermost user only.** Keeping a list of blocked *Twitch* ids would keep Twitch Data
-about people after they withdrew, which the agreement does not allow (§1.3). A blocked person cannot
-connect any Twitch account, which is what an admin needs: a Twitch channel can only be connected by
-someone who can sign in to it.
+**Blocking is by Mattermost user only**, and so is a 24/7 mark kept without a connection. Keeping a
+list of *Twitch* ids would keep Twitch Data about people after they withdrew, which the agreement does
+not allow (§1.3). A blocked person cannot connect any Twitch account, which is what an admin needs: a
+Twitch channel can only be connected by someone who can sign in to it.
 
 **Who may connect.** Broadcast Box publishers are reserved profiles that the admin creates out of band
 (`LOCKDOWN.md` §1, `STREAM_PROFILE_POLICY=RESERVED`), and always-on stream keys are kept off the badge
@@ -820,7 +825,15 @@ afterwards:
   Broadcast Box card (§5.4), and earns no airtime (§7.2). Hours it earned before stay, as they do for
   a stream key added to Always-on stream keys. While it is 24/7 its session mark is kept current
   without crediting, the way a paused Broadcast Box stream's is (`B stats.go:352-363`), so clearing
-  the flag never back-pays the hours it was 24/7.
+  the flag never back-pays the hours it was 24/7. **Only an admin takes the mark off.** It goes with
+  the channel to somebody it moves to, and it stays with whoever had it: every way an entry leaves
+  `users` (`twitchLinks.disconnect`: a Disconnect, an admin's, a block, a takeover, an account gone from
+  Twitch, Delete all) keeps it as `allDay[user]`, which holds nothing about Twitch, and whatever that
+  person connects next has it (`setTwitchLink` below). It is by person because which channel it was on
+  is Twitch Data. A mark that came with the person is `kept` on what they connect: it goes to nobody
+  else with that channel, since no admin marked it. An untick takes it off that person, and whoever had
+  the channel before keeps theirs until it is unticked there, too: `allDay` holds Mattermost user ids and
+  nothing more, so which channel one was on is not known. The route also takes a kept mark off somebody with nothing connected; it puts none on.
 
 Twitch's `is_mature` flag is deprecated and always false (T8), so mature streams cannot be filtered;
 the help text says so and points at these levers. An allow-list mode (only listed people may connect)
@@ -849,21 +862,27 @@ purge.
    Twitch account with another: `purge[old.ID] = {userID, nowMS}`. The old account is no longer
    connected to anyone, so its data goes.
 5. If `users[userID]` does not exist and `len(users) >= maxTwitchLinks`, return `errTwitchFull`.
-6. `users[userID] = {who.ID, who.Login, who.DisplayName, nowMS, nowMS, 0}`. Return the encoding.
+6. `users[userID] = {who.ID, who.Login, who.DisplayName, nowMS, nowMS, 0, marked}`, where `marked` is
+   whether the entry that had `who.ID` before step 3 was marked 24/7 and not `kept`, or
+   `users[userID]` was marked, or `allDay[userID]` was there, which is deleted now. It is `kept` unless
+   the first of the three holds. Return the encoding.
 
 ### 4.6 Disconnecting, and purging
 
 **`DELETE /api/v1/twitch/link`** and the admin's `?user=`, **whatever the switch says**: `casUpdate`.
 If the user has no entry, change nothing and answer 200 `{"ok":true}`, so the route is idempotent
 (with `block=1` it still sets `blocked`). Otherwise delete `users[user]` and set
-`purge[id] = {user, nowMS}`. Then:
+`purge[id] = {user, nowMS}`. The write itself updates the cached document and starts the purge worker
+(below). Then:
 
-- `store.noteLinks(doc)`, and `store.forgetLive(id)`, so the very next poll has no card for them;
-- `p.kickTwitchPurges()`;
+- `store.forgetLive(id)`, so the very next poll has no card for them;
 - `store.kick()` (a no-op while the loop is not running) and `p.refreshSoon()`;
 - the WebSocket event to that user.
 
 A store failure answers 503 `{"error":"VillaNET could not disconnect Twitch just now. Try again in a moment."}`.
+The store may have saved the change all the same, when it is only its answer that was lost. The worker
+is started then too, and deletes the hours if they are queued; and a second press, which finds nothing
+to take and answers 200, brings the cached document up to date, so their card goes.
 
 **Why withdrawal does not depend on the switch.** The agreement requires deleting a person's data
 when they withdraw or ask (§VI.F, `facts/dsa.txt:144`). If Disconnect and the purge needed the switch,
@@ -872,10 +891,42 @@ Disconnect, and an admin's Disconnect would remove the link but leave the hours 
 is KV-only, so it needs no Twitch traffic and keeps the "nothing is asked of Twitch while off"
 promise.
 
+**The cached document never goes back to an older one** while a read of the stored one is out, by the
+rules Steam's and Hytale's keep (`design/3.4.0.md` §2.13), so nobody is shown from a list that a
+Disconnect on this server has already changed:
+
+1. Every write of the document goes through `updateTwitchLinks`, which holds `store.linkWriteLock`
+   from the read before the compare-and-set to the caching of the result (`noteLinks`), and counts it.
+   One that changed nothing caches what it read, which no other write here can have changed since.
+   Delete all takes the same lock, and counts too.
+2. A read is cached only when the counter is still what it was when the read began.
+3. The purge worker's read of its queue, and the airtime pass's read of whom to pay (§7.2 step 4), are
+   made under `linkWriteLock`, and are cached and counted as a write is.
+
+**What holds on one server, and what in a cluster.** A channel is off the stored document before its
+hours are deleted, and both a purge and an airtime pass hold `statsWriteLock`, the pass reading the
+stored document while it does. So **on one server, nothing pays a channel once its hours have been
+deleted**, and nobody disconnected keeps a card. The locks, the counter and the cached document are
+each server's own, so **with several**:
+
+- a change saved on one is in another's cached document by that one's next pass, normally within a
+  minute, and until then the other can still show the card;
+- a Twitch pass on any of them pays by the stored document, so none that begins after a Disconnect was
+  saved pays that channel;
+- hours that one server's purge deletes while another is in the middle of a pass over the same tables,
+  between its first read and its last write, can come back with those writes. That is the time of a few
+  KV reads and writes, and never that of a request to Twitch. Such hours belong to nobody connected and
+  are on no board, and they go when the channel is connected and disconnected again, or with Delete
+  all. The airtime tables have the same limit in a cluster (`docs/awards.md`), since they are written
+  without a compare-and-set.
+
 **The purge worker** (`p.kickTwitchPurges()`, `p.stopTwitchPurges()`, in `twitch_links.go`). One
-goroutine at most, with its own context and `done` channel under `store.runLock`, started by a kick
-when none is running: from `OnActivate`, a disconnect, a takeover or replacement, the daily gone check
-and Delete all. It does not run inside the Twitch loop, so it works with the loop stopped. It loops:
+goroutine at most, with its own context and `done` channel under `store.purgeLock`, started by a kick
+when none is running: from `OnActivate`, and whenever `twitch_links` is read or changed with anything
+under `purge` (`kickQueuedPurges`), so by the loop every minute, by every `/me` and by the admin's card,
+whatever the switch says, and by whichever write queued it, even one the store called failed. A queued
+purge therefore never waits for a press or a restart. It does not run inside the Twitch loop, so it
+works with the loop stopped. It loops:
 read `twitch_links` (a KV error: wait 60 s on the injected clock and retry); if `purge` is empty,
 exit; if the Twitch ledger is halted (§7.6), exit (the halt clears only on a restart, whose
 `OnActivate` kicks it again); otherwise run **one purge step** for the oldest entry, holding
@@ -907,8 +958,10 @@ order, which is §2.2's lock order:
 
 1. Take `store.runLock`. Stop the Twitch loop and the purge worker and wait for both, **with no stats
    lock held** (each ends within one KV read or one request, §2.2).
-2. Take `statsWriteLock`. Delete `twitch_links` (keeping only its `blocked` map, rewritten as a fresh
-   document that holds nothing else), `twitchair_totals`, `twitchair_sessions`, `twitchair_paid`,
+2. Take `statsWriteLock`. Delete `twitch_links` (keeping only its `blocked` map and the 24/7 marks,
+   those of the connections it takes away included, rewritten as a fresh document that holds nothing
+   else but `cleared`, the time of this Delete all, written even where nothing was stored),
+   `twitchair_totals`, `twitchair_sessions`, `twitchair_paid`,
    every `twitchair_month_*` by name, and the `quarantine_` copies of each of those names, plus every
    `twitch_state_*` and `twitch_ticket_*` key a `KVList` finds (they expire anyway). Release it.
 3. Clear the store (live list, pictures, cached links) and the Twitch ledger halt.
@@ -1151,8 +1204,10 @@ Constants:
 and tests call `step` directly with a fake clock and fake hosts.
 
 1. If `!cfg.twitchLiveOn()`: `clearLive()` and return. (The loop is not running then anyway.)
-2. Read `twitch_links` and cache it. On an error, keep the old cache and continue. On an undecodable
-   document, quarantine it, clear the live list, set the problem, and return.
+2. Read `twitch_links` and cache it, unless a link write was cached meanwhile (§4.6). This is the list
+   to ask Twitch about; whom to pay is read again in step 6. On an error,
+   keep the old cache and continue. On an undecodable document, quarantine it, clear the live list,
+   set the problem, and return.
 3. If now is before `nextAt`: skip to step 7.
 4. If the cache has nobody connected: the live list is empty, no request is made, and skip to step 7.
 5. Ask Get Streams for the connected ids, sorted, in batches of 100: `GET /helix/streams` with
@@ -1193,7 +1248,8 @@ request):
 | `owners(cfg) (map[string]string, error)` | boards, medals, `twitchStreams` | Twitch id to Mattermost user id, from the cached document; see "the first read" below. |
 | `peopleIfOn(cfg) (map[string]bool, error)` | `recordStreamTime` | Connected Mattermost user ids (24/7 channels included, so paid spans stay exact when the flag is cleared), or an empty map and no error when `!cfg.twitchLiveOn()`; see "the first read" below. |
 | `twitchLiveFor(userID) bool` | `/me`, `handleSetNowPlaying` | Whether that person's Twitch id is in `liveNow`. |
-| `noteLinks(doc)` | connect, disconnect, names | Replace the cached document after a successful write. |
+| `noteLinks(doc)` | `updateTwitchLinks`, `readSettledTwitchLinks` | Replace the cached document after a write, or by what the purge worker or the airtime pass read, and count it (§4.6). |
+| `noteRead(doc, noted)` | the loop | Replace the cached document after a read, unless a write was counted since `noted` (§4.6). |
 | `forgetLive(twitchID)` | disconnect, takeover | Drop one entry and its picture now. |
 | `clearLive()` | switch off, Delete all | Drop the live list, pictures, failure and rate state (keeps the cached document unless Delete all). |
 | `kick()` | connect, disconnect | Ask for a pass no sooner than `lastTry + twitchKickGap`; coalesced, never blocks. |
@@ -1977,13 +2033,16 @@ Called by the Twitch loop after a good read (§5.2 step 6), never by `pollOnce`.
    - an undecodable table is quarantined and halts **only** the Twitch ledger (`twitchHaltOrSkip`,
      modelled on `watchHaltOrSkip`, `B watchtime.go:92-110`);
    - a KV error skips this pass.
-4. **Evidence of watching** is Twitch's own: `observedAt = max(lastObserved(marks), store.creditAt)`,
+4. Read `twitch_links` again (`readSettledTwitchLinks`), for whom to pay: Twitch may have taken its
+   whole time to answer (§4.6 says what this holds on one server, and what in a cluster). An error skips
+   the pass, and the next one pays for its time.
+5. **Evidence of watching** is Twitch's own: `observedAt = max(lastObserved(marks), store.creditAt)`,
    then `store.creditAt = nowMS`. Nothing here reads or moves `p.lastPollAt`, which stays Broadcast
    Box's evidence (`B plugin.go:429-433`).
-5. Load `twitchair_paid` (§7.3). A KV error skips the pass. An undecodable document is quarantined and
+6. Load `twitchair_paid` (§7.3). A KV error skips the pass. An undecodable document is quarantined and
    replaced with an empty one, which is the same as a restart, as `loadSessions` does.
-6. For each listed stream, with `key = TwitchID` and `owner` = its Mattermost user from the cached link
-   document (skip it if there is none):
+7. For each listed stream, with `key = TwitchID` and `owner` = its Mattermost user from the document
+   step 4 read (skip it if there is none):
    - Parse `StartedAt`, compute `elapsed`, and skip one that is unparsable or in the future.
    - A new mark, or one with a different `Start`:
      `Credited = max(claimable(elapsed, nowMS, observedAt), secondsFrom(start, link.At))`, where
@@ -1997,8 +2056,8 @@ Called by the Twitch loop after a good read (§5.2 step 6), never by `pollOnce`.
      through `months.creditSpan` on the Twitch month prefix. Add the parts' seconds to the totals.
      Record each credited part as paid **by this Twitch id** (`withPaid(…, twitchID)`); parts already
      paid keep their payer. Advance the mark to `elapsed` either way.
-7. Marks not seen for 30 minutes are swept, as in `B stats.go:418-440`.
-8. Write in this order: totals, then months, then `twitchair_paid`, then marks. A failure at any step
+8. Marks not seen for 30 minutes are swept, as in `B stats.go:418-440`.
+9. Write in this order: totals, then months, then `twitchair_paid`, then marks. A failure at any step
    stops the later ones, which is the same "replay rather than lose" rule as `B stats.go:442-476`.
    After the months (and before their error is checked, as 2.11.0 does), call
    `p.forgetMonthPodiums()` if `months.reachesBeforeMonth(now)`. **Not** `reachesBefore(monthBucket(now))`:
@@ -2068,7 +2127,7 @@ only, `B stats.go:497-511`). A stream matched by username (`AutoLinkByUsername`,
 stays the board row `"k:"+key`, so splitting its seconds with the person's `"u:"` Twitch row would
 put half a simulcast on each of two rows.
 
-- **Twitch pass** (§7.2 step 6): credits only `unpaidParts`, and records them with `Tw = twitchID`.
+- **Twitch pass** (§7.2 step 7): credits only `unpaidParts`, and records them with `Tw = twitchID`.
 - **Broadcast Box pass** (`recordStreamTime`): before the loop,
   `people, err := p.twitchLive().peopleIfOn(cfg)` (an empty map when the switch is off); an error
   skips the whole pass (§5.2, "the first read"). For each stream whose `boardOwner` is in `people`:
@@ -2383,11 +2442,13 @@ house voice:
 > medals are recalculated without them; a minute you were live on Broadcast Box and Twitch at once is
 > a Broadcast Box minute, so you keep it. Disconnect works even while an admin has Twitch switched
 > off. **Removing VillaNET in Twitch's Settings > Connections does not disconnect you here** (VillaNET
-> keeps no token, so it cannot see that); press Disconnect as well. One exception to "deletes all of
-> it": if VillaNET ever found its Twitch data damaged, it set aside a copy for the admin, which may
-> still hold your Twitch name and hours until the admin uses Delete all Twitch data (the admin's
-> Twitch connections panel says when such a copy exists). Nothing is shared with anyone outside this
-> Mattermost server.
+> keeps no token, so it cannot see that); press Disconnect as well. Two exceptions to "deletes all of
+> it". What an admin has decided about you stays, as your Mattermost user id on a list and nothing about
+> Twitch: that you are blocked from connecting, with when, and that your channel was marked 24/7, which
+> whatever channel you connect next then has too, until an admin takes the mark off. And if VillaNET
+> ever found its Twitch data damaged, it set aside a copy for the admin, which may still hold your
+> Twitch name and hours until the admin uses Delete all Twitch data (the admin's Twitch connections
+> panel says when such a copy exists). Nothing is shared with anyone outside this Mattermost server.
 >
 > **What an admin controls.** Anyone signed in can connect. An admin can disconnect a person, block
 > them from connecting again, or mark a channel 24/7 (tagged 24/7, no live badge, no airtime), in
@@ -2571,6 +2632,7 @@ fake, be a link prefix (`https://www.twitch.tv/`), or be the player host the web
 | `TestCallbackPagesAreSafe` | CSP (with the script hash matching the fixed text), `no-store`, `nosniff`, `no-referrer`; a display name `<img src=x>` comes out escaped. |
 | `TestAVerifiedProofTakesTheAccountOver` | A had X, B proves X: A removed, B linked, `lost[A]` holds X's login and the time, A's `/me` carries `twitch.lost`, the WebSocket event to both, page has `takenover`, X's ledger rows untouched. `POST /api/v1/twitch/notice` as A clears it; a `lost` entry 31 days old is dropped on the next write. |
 | `TestABlockedPersonCannotConnect` | Disconnect and block: link gone, purge queued, `blocked[user]` set; the ticket POST answers 403; a callback already in flight answers 403 `blocked`; unblock lets them connect again. Delete all keeps the block list; Clear the block list empties it. |
+| `TestOnlyAnAdminTakesA247MarkOff` | The mark is on whatever the person connects next, after every way a channel can leave them, and on a marked channel that moves to somebody else; the person's own mark goes to nobody else; an admin's untick stays through the same, for whoever had the channel before as well; what is kept meanwhile is a Mattermost id and nothing else. |
 | `TestA247ChannelGetsNoBadgeAndNoAirtime` | `allDay` on: the entry has `AlwaysOn`, sorts last, is never covered, gets no ranks, no badge, no Twitch credit and no paid spans; clearing it does not back-pay the 24/7 stretch. |
 | `TestReplacingYourTwitchAccountPurgesTheOldOne` | `purge[old]` set; the old ledger rows gone after one `step`. |
 | `TestAChannelBeingPurgedCannotBeConnected` | 409 `purging`. |
@@ -3018,7 +3080,7 @@ why.
 | 19 | minor | feasibility | Several lab states could not be produced (window.open calls not swappable; no simulcast, theatre-ends or resize states) | `M lab/webpack.config.js:60-62` | Accepted | `openConnectWindow` and `openOutside` live in `twitchEmbed.tsx`, mocked with "Pop-up blocked" and "Desktop app" toggles and toasts; lab states 16-20 added (§6.2, §11.3). |
 | 20 | minor | feasibility | 400×300 inline needs a panel of about 440 px, which Mattermost allows only in windows of 1201 px or more; a card click at narrower widths needed a second click | `M styles.ts:573-580` (12 px padding); MM master `_sidebar-right.scss:17-45`; `rhsWidth.ts` | Accepted | Stated plainly in §6.4, help text and README; M9 corrected (400 px max below 1201, not 304); `watchOrOpen` opens the theatre in the same click (§6.9); upward-only hysteresis (408 in, below 400 out) because Twitch's floor may not be broken; lab width 464; T9. |
 | 21 | minor | feasibility | §8 missed BB-only assumptions: ClipsModal's `anybodyLive`, ClipViewer's give-back, the card body click, README :682, `uninitialize` | `M ClipsModal.tsx:289, :378`; `M ClipViewer.tsx:74-90`; `M Sidebar.tsx:1190`, `LiveCard.tsx:204, :301`; `M README.md:682, :1288`; `M index.tsx:401-402` | Accepted | §8 rows 35-40, §5.9 `onWatchOnly` row, §10.2 README edits. ClipViewer restores a Twitch sound holder knowingly (one reload) rather than leaving two sounds playing. |
-| 22 | minor | feasibility | `reachesBefore(monthBucket(now))` can never fire for `twitchair_month_…` keys | B `stats.go:69, :128-136, :191-199` | Accepted | `reachesBeforeMonth(now)` using `m.prefix`, adopted by all callers (§7.2 step 8, §7.3). Test `TestTwitchTimeInAnEndedMonthForgetsThePodiums`. |
+| 22 | minor | feasibility | `reachesBefore(monthBucket(now))` can never fire for `twitchair_month_…` keys | B `stats.go:69, :128-136, :191-199` | Accepted | `reachesBeforeMonth(now)` using `m.prefix`, adopted by all callers (§7.2 step 9, §7.3). Test `TestTwitchTimeInAnEndedMonthForgetsThePodiums`. |
 | 23 | minor | feasibility | Paid spans used `UserID` (username matches included) while the boards attribute only manual links, splitting one person across two rows | B `poller.go:425-440`; B `stats.go:497-511` | Accepted | One `boardOwner(stream)` (manual links only) shared by paid spans and the boards (§7.3). Test `TestPaidSpansFollowTheBoardsOwnership`. |
 | 24 | minor | feasibility | Build plan stale: min server 9.3.0, split Makefile, Makefile ownership, order relative to `recorders().reconcile` | `M plugin.json:9`; `M clips_share.go:1046-1049`; `M Makefile:80-92`; `clips-addendum.md:50`; v9.3.0 `handlers.go:239-256` (CSP unchanged) | Accepted | M12 and §6.11 say 9.3.0; §12.2 runs `check-server`/`check-webapp` per builder and the full check at join points; the server builder owns the Makefile line; `mergeStreams` runs after `recorders().reconcile` (§5.4). |
 | 25 | minor | feasibility | §6.1's reason for not using Twitch's JS player was incomplete: a plugin-served wrapper page could load it | v9.3.0 `channels.go:214-217`, `server.go:923-967` (no CSP on plugin routes) | Accepted | §6.1 restated (possible, refused because it would run Twitch's code with the viewer's Mattermost session); fact M15; Q6 offers the alternative with its cost. |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"sort"
@@ -175,14 +176,19 @@ func (p *Plugin) handleAirtimeStatus(w http.ResponseWriter, r *http.Request, use
 		status.Streamers = len(totals)
 	}
 
-	status.Months = len(p.kvKeysWithPrefix(kvStatsMonthPrefix))
+	// The months and what is set aside, from one listing: it goes through every
+	// key the plugin has.
+	for _, key := range p.kvKeysWithPrefix(kvStatsMonthPrefix, kvQuarantinePrefix) {
+		document, setAside := strings.CutPrefix(key, kvQuarantinePrefix)
+		if !setAside {
+			status.Months++
+			continue
+		}
 
-	// Only airtime documents. The quarantine is shared with the schedule, and
-	// telling an admin their irreplaceable streaming history is damaged because
-	// somebody's plan to stream on Friday would not decode is the wrong alarm
-	// at the wrong volume.
-	for _, key := range p.kvKeysWithPrefix(kvQuarantinePrefix) {
-		document := strings.TrimPrefix(key, kvQuarantinePrefix)
+		// Only airtime documents. The quarantine is shared with the schedule,
+		// and telling an admin their irreplaceable streaming history is damaged
+		// because somebody's plan to stream on Friday would not decode is the
+		// wrong alarm at the wrong volume.
 		if !strings.HasPrefix(document, "stats_") {
 			continue
 		}
@@ -372,7 +378,9 @@ var errStatsUnreadable = errors.New("the stored airtime could not be read")
 // applyTable writes one imported table. In merge mode the larger figure wins
 // per streamer, so an old export can never take hours off somebody who has
 // streamed since; replace overwrites the document outright, which is the
-// deliberate "put it back exactly as it was" case.
+// deliberate "put it back exactly as it was" case. A table with more streams
+// than it keeps is cut by the poll's own rule (trimTable). It returns how many
+// streams that are kept have changed.
 func (p *Plugin) applyTable(key string, incoming statTable, mode string) (int, error) {
 	// Any month can be rewritten here, including one that has ended, and the
 	// medals in people's profiles are read from a copy of those months' podiums.
@@ -406,32 +414,32 @@ func (p *Plugin) applyTable(key string, incoming statTable, mode string) (int, e
 		}
 	}
 
-	changed := 0
+	changed := map[string]bool{}
 	for rawKey, entry := range incoming {
 		streamKey := normalizeKey(rawKey)
 		if streamKey == "" || !validStreamKey(streamKey) || entry.Seconds < 0 {
 			continue
 		}
-		if len(target) >= maxTrackedStreamers {
-			if _, tracked := target[streamKey]; !tracked {
-				continue
-			}
-		}
 
 		current := target[streamKey]
 		if mode == "replace" || entry.Seconds > current.Seconds {
 			current.Seconds = entry.Seconds
-			changed++
+			changed[streamKey] = true
 		}
 		if entry.Title != "" {
 			current.Title = entry.Title
 		}
 		target[streamKey] = current
 	}
+	if err := p.trimTable(target); err != nil {
+		return 0, errStatsUnreadable
+	}
 
 	if err := p.saveStats(key, target); err != nil {
 		return 0, err
 	}
 
-	return changed, nil
+	maps.DeleteFunc(changed, func(key string, _ bool) bool { _, there := target[key]; return !there })
+
+	return len(changed), nil
 }

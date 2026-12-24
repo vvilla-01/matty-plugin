@@ -441,7 +441,7 @@ func (p *Plugin) startSoundPlayer(client *gumble.Client) *soundPlayer {
 
 // stop ends the player, a sound playing included, and waits for it; and it is
 // no longer the one presses are handed to. A player stuck in a write to a
-// server that has stopped reading (gumble sets no write deadline) is freed by
+// server that has stopped reading (a write has twenty seconds) is freed by
 // closing the connection under it, which is going anyway.
 func (pl *soundPlayer) stop() {
 	pl.stopOnce.Do(func() {

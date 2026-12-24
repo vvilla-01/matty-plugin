@@ -19,7 +19,7 @@ import (
 func (s *accountsScene) adminCard(t *testing.T, prov *accountProvider, userID string) []byte {
 	t.Helper()
 
-	response := s.serve(http.MethodGet, "/api/v1/admin/"+prov.id, userID, web(userID), "", nil)
+	response := s.serve(http.MethodGet, "/api/v1/admin/"+prov.id, userID, web(userID), "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 
@@ -196,7 +196,7 @@ func TestAdminAccountRoutesAreForSystemAdminsOnly(t *testing.T) {
 			{http.MethodPost, "/api/v1/admin/" + prov.id + "/block", `{"userId":"` + acErin + `","blocked":true}`},
 		} {
 			for _, caller := range []string{acDave, acLetIn, acDan} {
-				response := s.serve(request.method, request.target, caller, web(caller), request.body, nil)
+				response := s.serve(request.method, request.target, caller, web(caller), request.body, consoleHeader)
 				require.Equal(t, http.StatusForbidden, response.Code, "%s %s by %s", request.method, request.target, caller)
 				require.Contains(t, response.Body.String(), "Only a system admin can manage "+prov.name+" connections.")
 			}
@@ -206,7 +206,7 @@ func TestAdminAccountRoutesAreForSystemAdminsOnly(t *testing.T) {
 
 	// Wrong methods and bad requests.
 	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodPut, "/api/v1/admin/steam", acBoss, web(acBoss), "", nil).Code)
-	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodGet, "/api/v1/admin/hytale/block", acBoss, web(acBoss), "", nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodGet, "/api/v1/admin/hytale/block", acBoss, web(acBoss), "", consoleHeader).Code)
 	require.Equal(t, http.StatusBadRequest, s.serve(http.MethodDelete, "/api/v1/admin/steam?user=nobody", acBoss, web(acBoss), "", nil).Code)
 	require.Equal(t, http.StatusBadRequest, s.serve(http.MethodPost, "/api/v1/admin/steam/block", acBoss, web(acBoss), "{", nil).Code)
 	require.Equal(t, http.StatusBadRequest, s.serve(http.MethodPost, "/api/v1/admin/steam/block", acBoss, web(acBoss), `{"userId":"x","blocked":true}`, nil).Code)

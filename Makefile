@@ -4,9 +4,9 @@
 #   make lab           build dist/matty-lab.html, the panel in a browser
 #   make check         both halves below
 #   make check-server  go vet, the Go tests under -race (the stand-ins' own,
-#                      and the plugin's against them, too, and the release
-#                      checker's), gofmt, and that plugin.json and the server
-#                      agree on the version
+#                      and the plugin's against them, too, the release
+#                      checker's and third_party/gumble's), gofmt, and that
+#                      plugin.json and the server agree on the version
 #   make check-webapp  the React rule (build/check-react.py), TypeScript, the
 #                      stylesheet (build/check-styles.py), its build-time
 #                      squeeze (build/check-squeeze.mjs), the side-panel rules
@@ -148,13 +148,15 @@ check: check-server check-webapp
 
 # The stand-ins (build/fakebb) are checked with the server they stand beside:
 # their own tests, and, under the tag the stand-in build is made with, the
-# plugin's own code against them (server/standin_test.go).
+# plugin's own code against them (server/standin_test.go). The patched copy of
+# gumble is a module of its own, which ./... out here never reaches.
 check-server:
 	$(GO) vet ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) vet -tags villanet_standin ./server/...
 	$(GO) test -race ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) test -race -tags villanet_standin -run '^TestStandIn' ./server/...
-	@test -z "$$(gofmt -l server/ build/fakebb/ build/checkrelease/)" || (echo "gofmt needed:"; gofmt -l server/ build/fakebb/ build/checkrelease/; exit 1)
+	cd third_party/gumble && $(GO) vet ./... && $(GO) test -race ./...
+	@test -z "$$(gofmt -l server/ build/fakebb/ build/checkrelease/ third_party/)" || (echo "gofmt needed:"; gofmt -l server/ build/fakebb/ build/checkrelease/ third_party/; exit 1)
 	python3 build/check-version.py
 
 check-webapp:

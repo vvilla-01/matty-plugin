@@ -421,28 +421,39 @@ Broadcast Box minute, so you keep it. **Removing this server's Twitch applicatio
 Settings > Connections does not disconnect you here** (the plugin keeps no token, so it cannot see
 that); press Disconnect as well.
 
-One exception to "deletes all of it": if the plugin ever found its Twitch data damaged, it set aside a
-copy for the admin, which may still hold your Twitch name and hours until the admin uses **Delete all
-Twitch data** (the admin's Twitch connections card says when such a copy exists). Nothing is shared
-with anyone outside this Mattermost server.
+Two exceptions to "deletes all of it". What an admin has decided about you stays, as your Mattermost
+user id on a list and nothing about Twitch: that you are blocked from connecting, with when, and that
+your channel was marked **24/7**, which whatever channel you connect next then has too, until an admin
+takes the mark off. And if the plugin ever found its Twitch data damaged, it set aside a copy for the
+admin, which may still hold your Twitch name and hours until the admin uses **Delete all Twitch data**
+(the admin's Twitch connections card says when such a copy exists). Nothing is shared with anyone
+outside this Mattermost server.
 
 ### What an admin controls
 
 Anybody who has linked their stream can connect. In System Console > Plugins > Matty > Twitch, on
 the **Twitch connections** card, an admin can disconnect a person, **Disconnect and block** them from connecting again,
 or mark a channel **24/7** (tagged 24/7, no live badge, no airtime, like an always-on stream key).
+Only an admin takes the 24/7 mark off. It goes with the channel to somebody else it moves to, and it
+stays with whoever had it: while they have nothing connected the plugin keeps it as it keeps a block, by
+their Mattermost account alone, and whatever channel they connect next has it, with the box ticked on
+this card to clear. It is cleared for one person at a time.
 The card also shows the OAuth Redirect URL with **Copy**, whether the Client ID and Secret are set,
 whether Twitch's player can run at this server's address, when Twitch was last asked and how many
 connected people were live, the blocked list with **Unblock**, the Twitch hours held, and **Delete
 all Twitch data**, which disconnects everybody and deletes every Twitch hour, name and id the plugin
-holds, set-aside copies included, and keeps the block list. All of it works whether or not the
-switch is on, so connections can always be taken away. At most 500 people can be connected at once.
+holds, set-aside copies included, and keeps the block list and the 24/7 marks. A connection somebody was
+still in the middle of making when it was pressed is refused when Twitch answers, so nothing is written
+after it.
+All of it works whether or not the switch is on, so connections can always be taken away. At most 500
+people can be connected at once.
 
 Twitch no longer marks mature streams, so the plugin cannot hide them; blocking is the remedy.
 
-While the switch is off, nothing is asked of Twitch, nobody can connect, and no Twitch card shows.
-Connections and Twitch hours are kept, the hours left off every board, and they come back when it is
-switched on again. Delete all Twitch data is the way to remove them for good.
+While the switch is off, nothing is asked of Twitch, no Twitch card shows, and nobody can connect,
+somebody halfway through connecting when it went off included. Connections and Twitch hours are kept,
+the hours left off every board, and they come back when it is switched on again. Delete all Twitch
+data is the way to remove them for good.
 
 ### How live is noticed
 

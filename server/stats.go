@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,6 +51,18 @@ type sessionMark struct {
 }
 
 type sessionMarks map[string]sessionMark
+
+// paidUntil is up to when a session was credited, or passed over while it was
+// paused, in seconds: the last time its stream was read. Zero for a start that
+// is no time.
+func (m sessionMark) paidUntil() int64 {
+	start, err := time.Parse(time.RFC3339Nano, m.Start)
+	if err != nil {
+		return 0
+	}
+
+	return start.Unix() + m.Credited
+}
 
 // leaderEntry is one row of a leaderboard, as handed to the panel. It never
 // carries a stream key.
@@ -222,8 +236,18 @@ func credit(table statTable, key, title string, seconds int64) {
 }
 
 // recordStreamTime credits every live, attended stream with the time that has
-// elapsed since it was last seen.
+// elapsed since it was last seen. streams is a whole listing.
 func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now time.Time) {
+	p.creditStreamTime(streams, cfg, now, true)
+}
+
+// creditStreamTime is recordStreamTime for a listing that may not have been
+// read to its end, which is what whole says. The streams that were read are
+// credited all the same. But such a poll was not watching the rest, so it
+// neither forgets a mark whose stream it does not have nor counts as the last
+// time everything was seen, which is how far back a new mark may reach (see
+// claimable): a stream that was not read is paid in full once it is.
+func (p *Plugin) creditStreamTime(streams []apiStream, cfg *configuration, now time.Time, whole bool) {
 	if !cfg.EnableLeaderboard {
 		return
 	}
@@ -289,7 +313,9 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 	if p.lastPollAt > observedAt {
 		observedAt = p.lastPollAt
 	}
-	p.lastPollAt = nowMS
+	if whole {
+		p.lastPollAt = nowMS
+	}
 
 	present := make(map[string]bool, len(streams))
 	months := newMonthTables(p, kvStatsMonthPrefix)
@@ -349,10 +375,12 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 		// other reason the timestamp goes with it, so it is exact for as long
 		// as anything is being credited — which matters, because how far back
 		// a new mark may reach is measured from it.
-		if nowMS-mark.LastSeen > lastSeenRefreshMS {
-			marksDirty = true
+		if whole {
+			if nowMS-mark.LastSeen > lastSeenRefreshMS {
+				marksDirty = true
+			}
+			mark.LastSeen = nowMS
 		}
-		mark.LastSeen = nowMS
 
 		// The first time this session is seen after a settings change that
 		// made backdated airtime unwanted, it is brought up to date and earns
@@ -399,18 +427,6 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 			continue
 		}
 
-		if len(totals) >= maxTrackedStreamers {
-			if _, tracked := totals[key]; !tracked {
-				// The mark is deliberately NOT advanced: this stream was not
-				// paid, and recording it as paid would lose the time for good
-				// if room appears later.
-				marks[key] = mark
-				p.API.LogWarn("Not counting a new streamer: the airtime table is full", "limit", maxTrackedStreamers)
-
-				continue
-			}
-		}
-
 		// Credited across every month the interval really covers, rather than
 		// billed wholesale to the month the poll happens to run in. A delta is
 		// normally one poll interval and lands in one bucket; after a gap it
@@ -446,7 +462,7 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 	// is what made an OBS reconnect — or a pause, which leaves the listing
 	// entirely on some builds — credit the whole session over again.
 	for key, mark := range marks {
-		if present[key] {
+		if present[key] || !whole {
 			continue
 		}
 
@@ -461,11 +477,25 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 			continue
 		}
 
-		if nowMS-mark.LastSeen < sessionRetentionMS {
+		// A list that was not whole leaves LastSeen as it was, and pays all the same.
+		if nowMS-max(mark.LastSeen, mark.paidUntil()*1000) < sessionRetentionMS {
 			continue
 		}
 
 		delete(marks, key)
+		marksDirty = true
+	}
+	if dropOldestMarks(marks, present) {
+		// Whoever comes back without a mark is paid from now on, and not from
+		// the last whole listing: up to now their old mark may have paid them.
+		// The marks say so themselves (lastObserved), in the write that has the
+		// others gone.
+		for key := range present {
+			if mark, marked := marks[key]; marked {
+				mark.LastSeen = nowMS
+				marks[key] = mark
+			}
+		}
 		marksDirty = true
 	}
 
@@ -476,6 +506,12 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 	// where one table saved and the other did not, which is the cheaper
 	// mistake of the two.
 	if credited {
+		trim := p.tableTrimmer(cfg, present, marks)
+		trim(totals)
+		for _, table := range months.loaded {
+			trim(table)
+		}
+
 		if err := p.saveStats(kvStatsTotals, totals); err != nil {
 			p.API.LogWarn("Could not save all-time airtime; it will be counted again on the next poll", "error", err.Error())
 			return
@@ -513,6 +549,34 @@ func (p *Plugin) recordStreamTime(streams []apiStream, cfg *configuration, now t
 	if marksDirty {
 		p.saveSessions(marks)
 	}
+}
+
+// dropOldestMarks keeps the session marks to maxTrackedStreamers by dropping
+// those of the streams longest gone, and reports whether any went. A stream
+// that was read this time keeps its mark, and one that comes back without it is
+// paid from this poll on (claimable).
+func dropOldestMarks(marks sessionMarks, present map[string]bool) bool {
+	over := len(marks) - maxTrackedStreamers
+	if over <= 0 {
+		return false
+	}
+
+	gone := make([]string, 0, len(marks))
+	until := make(map[string]int64, len(marks))
+	for key, mark := range marks {
+		if !present[key] {
+			gone = append(gone, key)
+			until[key] = mark.paidUntil()
+		}
+	}
+	slices.SortFunc(gone, func(a, b string) int {
+		return cmp.Or(cmp.Compare(until[a], until[b]), strings.Compare(a, b))
+	})
+	for _, key := range gone[:min(over, len(gone))] {
+		delete(marks, key)
+	}
+
+	return len(gone) > 0
 }
 
 // identityResolver answers "who owns this stream key" once per poll instead of
@@ -584,7 +648,7 @@ type boardRow struct {
 // resolves to a person only through its link (resolve.user), as it always
 // did; a Twitch id only through its connection, and a Twitch row with neither
 // (a purge still pending, an account gone) is left out. Two rows of one
-// person, two linked keys or a key and a Twitch channel, are one row.
+// person, their linked key's and their Twitch channel's, are one row.
 //
 // The order is total, as rankRows's is: seconds, then the name, then the id.
 // A snapshot that changes order between polls pushes a message to every

@@ -63,6 +63,11 @@ const (
 	clipTicketSeconds  = 60
 	clipAddressSeconds = 600
 
+	// How far ahead of this node's clock another node's may be, as for a
+	// Twitch ticket (twitchWatchClockSlack): an address that lapses later
+	// than that is no address this server made.
+	clipAddressClockSlack = 5000
+
 	// Ten tickets per person per ten minutes: far more Download presses than
 	// anybody makes, and few enough five-minute files that nobody can keep
 	// the disk busy for the rest.
@@ -381,7 +386,8 @@ func (p *Plugin) clipDownloadAddress(userID, clipID string, untilMS int64) (stri
 }
 
 // readClipDownloadAddress is the clip a download address is for, when it was
-// made for this person and has not lapsed.
+// made for this person, has not lapsed, and lapses no later than any this
+// server makes.
 func (p *Plugin) readClipDownloadAddress(userID, address string, now time.Time) (string, bool) {
 	parts := clipAddressPattern.FindStringSubmatch(address)
 	if parts == nil {
@@ -390,7 +396,7 @@ func (p *Plugin) readClipDownloadAddress(userID, address string, now time.Time) 
 	clipID, until, signature := parts[1], parts[2], parts[3]
 
 	untilMS, err := strconv.ParseInt(until, 10, 64)
-	if err != nil || now.UnixMilli() >= untilMS {
+	if err != nil || now.UnixMilli() >= untilMS || untilMS-now.UnixMilli() > clipAddressSeconds*1000+clipAddressClockSlack {
 		return "", false
 	}
 

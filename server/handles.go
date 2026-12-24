@@ -67,6 +67,11 @@ func (p *Plugin) streamHandle(streamKey string) string {
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 
+// twitchHandleDomain goes before a Twitch id when its handle is made, so that no
+// Twitch stream's handle is also a Broadcast Box stream's. Whatever the handle
+// secret signs, but for a stream key, begins with a word and a NUL of its own.
+const twitchHandleDomain = "villanet-twitch\x00"
+
 // twitchHandle is a Twitch stream's handle: an HMAC under the same secret,
 // over the Twitch id with a prefix no stream key can have, so it can never
 // collide with a Broadcast Box handle. Never streamHandle, which would make a
@@ -77,7 +82,7 @@ func (p *Plugin) twitchHandle(twitchID string) string {
 	}
 
 	mac := hmac.New(sha256.New, p.handleSecret)
-	mac.Write([]byte("villanet-twitch\x00" + twitchID))
+	mac.Write([]byte(twitchHandleDomain + twitchID))
 
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }

@@ -756,6 +756,20 @@ func (v *clipViewers) seen(raw []bbStream, handleOf func(streamKey string) strin
 	v.pruneLocked(now)
 }
 
+// holdUnread is for a poll whose list was not read to its end, before seen: a
+// session on a stream that is not among read, the streams it did read, is as
+// open or as closed as the poll before found it.
+func (v *clipViewers) holdUnread(read map[string]bool, now time.Time) {
+	v.lock.Lock()
+	defer v.lock.Unlock()
+
+	for _, session := range v.sessions {
+		if !read[session.handle] && !v.lastPollAt.IsZero() && session.lastSeen.Equal(v.lastPollAt) {
+			session.lastSeen = now
+		}
+	}
+}
+
 // watching is the live rule: somebody has a session on the stream that the
 // latest successful poll listed, or that they opened in the last minute,
 // before Broadcast Box could list it.

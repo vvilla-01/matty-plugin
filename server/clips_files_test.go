@@ -698,7 +698,7 @@ func TestPerPersonShare(t *testing.T) {
 	require.Equal(t, bobUses, mine)
 	require.Equal(t, bobUses+third.Bytes+1000, used)
 
-	response := w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath})
+	response := w.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader})
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	view := decodeAdminClips(t, response)
 	require.Equal(t, int64(10)<<30, view.LimitBytes)

@@ -639,9 +639,8 @@ sent to everybody, and a refusal always says why in the same form.
   carries nothing, and still means "ask again who you are".
 - **A playback request has to ask for the sound and the picture together.** `POST /api/v1/whep`
   answers `400 bad_offer` to an offer that does not have exactly one audio and one video section,
-  each to receive. Both clients have always sent exactly that. The check is there because the
-  route used to pass on whatever a signed-in person who may watch posted to it, and Broadcast Box
-  2.0.2 stops altogether, for everybody, when it is handed an offer with no picture to receive.
+  each to receive. Both clients have always sent exactly that. Broadcast Box gives every viewer
+  both, so it is only ever handed an offer that takes both.
 - **Every refusal says why in the same form**: `{"error", "code"}`, and `retryAfterMs` with every
   "too often". The sentences on the lock screen are the server's now; they read as they did.
 - **Coming from 3.4.x or earlier?** 3.6.0 carries everything 3.5.0 changed, so read

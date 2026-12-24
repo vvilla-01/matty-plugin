@@ -263,8 +263,9 @@ func (m *clipRecorders) shutdown(now time.Time) {
 //     it has missed the offline grace, stops, its end kept as a tail. Only a
 //     tick counts a miss (ticked is pollOnce's): a poll somebody's click
 //     asked for, a moment after one, would otherwise stop a recording while
-//     OBS was still reconnecting. Any poll that lists the stream again starts
-//     the count afresh.
+//     OBS was still reconnecting. Nor does a poll that did not read the list
+//     to its end, which is no evidence of a stream gone. Any poll that lists
+//     the stream again starts the count afresh.
 //
 // Only the settings as they are now are acted on. A poll reads them once, as
 // it starts, and a save can land while it is out asking Broadcast Box: that
@@ -333,8 +334,16 @@ func (m *clipRecorders) reconcile(streams []apiStream, cfg *configuration, now t
 	listed := map[string]bool{}
 	eligible := map[string]apiStream{}
 	off := map[string]apiStream{}
+	unread := []string{}
 	for _, stream := range streams {
 		if stream.Handle == "" {
+			continue
+		}
+
+		// The last known card of a stream the poll did not read (lastKnown):
+		// nothing starts for it, and nothing it has stops or stops waiting.
+		if stream.unread {
+			unread = append(unread, stream.Handle)
 			continue
 		}
 		listed[stream.Handle] = true
@@ -441,6 +450,11 @@ func (m *clipRecorders) reconcile(streams []apiStream, cfg *configuration, now t
 	}
 
 	m.mu.Lock()
+	for _, handle := range unread {
+		if held, known := m.waiting[handle]; known {
+			waiting[handle] = held
+		}
+	}
 	m.waiting = waiting
 	m.mu.Unlock()
 

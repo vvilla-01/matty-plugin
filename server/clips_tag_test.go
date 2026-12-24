@@ -105,7 +105,7 @@ func TestDraftCapturesTheStreamsTag(t *testing.T) {
 	response = d.call(t, "uid-dan", clipCall{method: http.MethodGet, target: clipsPath + "/clip?id=" + draft.ID})
 	require.Equal(t, want, decodeClipView(t, response, http.StatusOK).Tag)
 
-	console := decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath}))
+	console := decodeAdminClips(t, d.call(t, "uid-boss", clipCall{method: http.MethodGet, target: adminClipsPath, header: consoleHeader}))
 	require.Len(t, console.Clips, 1)
 	require.Equal(t, want, console.Clips[0].Tag)
 

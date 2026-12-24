@@ -192,12 +192,13 @@ func (p *Plugin) refreshSoon() {
 // ticked is whether the poll is on the poller's clock. Every grace counted in
 // polls means that many intervals: OfflineGraceChecks for a badge, What's on?,
 // a Clips recording and the swap between a Twitch card and a Broadcast Box
-// one, and pollFailuresBeforeEmpty for an unreachable Broadcast Box. A poll
-// somebody's click asks for (refreshSoon), or a settings save, can come a
-// moment after a tick, and counted it would have one OBS reconnect take a
-// badge off and delete what was on. So only a tick counts a miss or a
-// failure. Any poll publishes what it read, and any poll that sees a stream
-// again starts its grace afresh: that is evidence, whatever the clock says.
+// one, and pollFailuresBeforeEmpty for an unreachable Broadcast Box, or for a
+// stream its list was not read as far as. A poll somebody's click asks for
+// (refreshSoon), or a settings save, can come a moment after a tick, and
+// counted it would have one OBS reconnect take a badge off and delete what was
+// on. So only a tick counts a miss or a failure. Any poll publishes what it
+// read, and any poll that sees a stream again starts its grace afresh: that is
+// evidence, whatever the clock says.
 func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 	cfg := p.getConfiguration()
 
@@ -265,7 +266,14 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 			return
 		}
 		p.API.LogWarn("Could not read the Broadcast Box status", "error", err.Error())
+	}
 
+	// A list that was not read to its end (errStatusUnfinished) says what a
+	// whole one would of the streams that were read. Of any other it says
+	// nothing, and for those this is a poll that failed: whatever takes a
+	// stream's absence for its end is told whether the list was whole.
+	whole := err == nil
+	if !whole && len(raw) == 0 {
 		// One hiccup must not empty every viewer's panel. A request that
 		// times out because the origin is briefly busy used to publish an
 		// empty list, which tore down whatever was playing for everyone at
@@ -291,7 +299,7 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 			// The last Broadcast Box cards, in a list of their own: the
 			// Twitch ones are merged afresh below, from Twitch's own reads,
 			// which Broadcast Box being down says nothing about.
-			current.Streams = broadcastBoxOnly(previous.Streams)
+			current.Streams = lastKnown(previous.Streams, nil, ticked)
 			current.AllTime, current.AllTimeTotal = previous.AllTime, previous.AllTimeTotal
 			current.Month, current.MonthTotal = previous.Month, previous.MonthTotal
 			current.MonthLabel = previous.MonthLabel
@@ -357,15 +365,40 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 
 	p.resetPollFailures()
 
+	// The last known cards of the streams that were not read. What this node
+	// remembers of those streams is held too, before decorate lets go of
+	// whatever a list no longer has.
+	var read map[string]bool
+	var unread []apiStream
+	if !whole {
+		read = p.handlesOf(raw)
+		unread = lastKnown(p.getSnapshot().Streams, read, ticked)
+		for _, stream := range unread {
+			p.stills().seen(stream.Handle, time.Now())
+		}
+		p.watchers().holdUnread(read, time.Now())
+	}
+
 	streams := p.decorate(raw, cfg)
 
+	// Time is credited from what was read alone, never from a last known card.
+	// The airtime of a stream that was not read is paid once it is
+	// (creditStreamTime). Watching one is not counted for as long as it lasts.
 	now := time.Now().UTC()
-	p.recordStreamTime(streams, cfg, now)
+	p.creditStreamTime(streams, cfg, now, whole)
 	p.recordWatchTime(raw, streams, cfg, now)
 
 	// Which panel sessions Broadcast Box still lists, for the watch gate
 	// (A§2.1). From memory alone, so a poll never waits on it.
+	if !whole {
+		p.clips().viewers.holdUnread(read, now)
+	}
 	p.noteClipSessions(raw, now)
+
+	if len(unread) > 0 {
+		streams = append(streams, unread[:min(len(unread), max(maxStreams-len(streams), 0))]...)
+		sort.SliceStable(streams, func(i, j int) bool { return streamBefore(streams[i], streams[j]) })
+	}
 
 	// The Twitch streams, from memory, after everything above that reads
 	// Broadcast Box's own: airtime and watching are credited from each
@@ -375,6 +408,7 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 	current := &snapshot{
 		Streams:      streams,
 		Configured:   true,
+		Error:        clientSafeError(err),
 		FetchedAt:    nowMillis(),
 		LivePreviews: cfg.LivePreviews,
 		TwitchOn:     cfg.twitchLiveOn(),
@@ -388,17 +422,23 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 	p.refreshAwardDocs(false)
 	p.loadSoundsForPoll(cfg)
 
+	// The last known cards were made under the settings of their time.
+	if len(unread) > 0 {
+		p.dropWatchersWhenOff(current, cfg)
+	}
+
 	// After the schedule, which a plan's title is read from, and before the
-	// boards, which write their medals onto the cards this replaces.
-	p.addNowPlaying(current, cfg, now, true, ticked)
+	// boards, which write their medals onto the cards this replaces. Only a
+	// whole list counts a stream as off the air, here and for the recorders.
+	p.addNowPlaying(current, cfg, now, true, ticked && whole)
 
 	// Which streams are recorded for clipping (spec §2.4.5), on this poll's
-	// listing, as only a successful poll can say a stream has gone. After
+	// listing, as only a whole list can say a stream has gone. After
 	// what is on, so a recorder hands over the end of a stream with the
 	// game, movie or show it was tagged with (A§4.14). It only changes the
 	// manager; addClips tells the panels. Never handed a Twitch stream:
 	// Twitch's video is only ever shown through Twitch's own player.
-	p.recorders().reconcile(broadcastBoxOnly(current.Streams), cfg, now, ticked)
+	p.recorders().reconcile(broadcastBoxOnly(current.Streams), cfg, now, ticked && whole)
 
 	// One poll's answers about people for the boards, biggest fans and
 	// achievements together, so nobody is looked up twice.
@@ -638,8 +678,8 @@ func (p *Plugin) mergeStreams(bb, twitch []apiStream, ticked bool) []apiStream {
 
 	covers := make(map[string]twitchCover, len(twitch))
 	for _, entry := range twitch {
-		// Only a hostile origin could make a Broadcast Box handle collide
-		// with a domain-separated Twitch one.
+		// The two kinds of handle are made apart (twitchHandleDomain), and one
+		// handle is one card in any case.
 		if handles[entry.Handle] {
 			p.twitchApp().warnOnce("twitch-handle", "Ignoring a Twitch stream whose handle a Broadcast Box stream already has")
 			continue
@@ -715,6 +755,42 @@ func streamBefore(a, b apiStream) bool {
 	return a.Handle < b.Handle
 }
 
+// lastKnown is the Broadcast Box cards of the last list as a poll that did not
+// read their streams carries them forward: in a list of their own, without
+// those in read, the handles of the streams the poll did read.
+//
+// Not having been read is no evidence that a stream has ended, so its card is
+// kept, through pollFailuresBeforeEmpty ticks in a row and no longer. Counted
+// by card, since one poll may read a list further than the next.
+func lastKnown(previous []apiStream, read map[string]bool, ticked bool) []apiStream {
+	kept := []apiStream{}
+	for _, stream := range broadcastBoxOnly(previous) {
+		if read[stream.Handle] {
+			continue
+		}
+		if ticked {
+			stream.ticksUnread++
+		}
+		if stream.ticksUnread > pollFailuresBeforeEmpty {
+			continue
+		}
+		stream.unread = true
+		kept = append(kept, stream)
+	}
+
+	return kept
+}
+
+// handlesOf is the handles of the streams in a listing, on the air or not.
+func (p *Plugin) handlesOf(raw []bbStream) map[string]bool {
+	handles := make(map[string]bool, len(raw))
+	for _, source := range raw {
+		handles[p.streamHandle(cleanStreamKey(source.StreamKey))] = true
+	}
+
+	return handles
+}
+
 // broadcastBoxOnly is a new slice of the Broadcast Box entries of a list, with
 // AlsoTwitch cleared: for a poll that carries the last list forward, and for
 // the clip recorders, which are never handed a Twitch stream.
@@ -786,7 +862,7 @@ func (p *Plugin) decorate(raw []bbStream, cfg *configuration) []apiStream {
 			Handle:      p.streamHandle(streamKey),
 			AlwaysOn:    alwaysOn[normalizeKey(streamKey)],
 			MOTD:        source.MOTD,
-			StreamStart: source.StreamStart,
+			StreamStart: cleanStreamStart(source.StreamStart),
 			Paused:      source.isPaused(),
 			Viewers:     len(counted),
 			Bitrate:     source.bitrate(),
@@ -830,7 +906,11 @@ func (p *Plugin) decorate(raw []bbStream, cfg *configuration) []apiStream {
 			stream.ThumbnailVersion = p.channelImageVersion(channelThumbKind, streamKey, now)
 		}
 
-		if isDefaultMOTD(stream.MOTD, stream.StreamKey) {
+		// A note over maxOriginText is no note, and that is settled first, so
+		// that the work below is only ever done on a note of ordinary size:
+		// the cut to what a card shows comes last, since a key has to be
+		// looked for in the whole of a note.
+		if len(stream.MOTD) > maxOriginText || isDefaultMOTD(stream.MOTD, stream.StreamKey) {
 			stream.MOTD = ""
 		} else {
 			// The owner's publish token too, and first, as withoutOwnKey does:
@@ -924,7 +1004,10 @@ func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, stri
 	}
 
 	if cfg.AutoLinkByUsername {
-		if user, err := p.API.GetUserByUsername(normalizeKey(streamKey)); err == nil && user != nil {
+		// Only the account that has this very name, whatever Mattermost finds
+		// when it is asked for it.
+		name := normalizeKey(streamKey)
+		if user, err := p.API.GetUserByUsername(name); err == nil && user != nil && normalizeKey(user.Username) == name {
 			// A username match must not override someone's explicit link to a
 			// different key.
 			if linked := p.getLinkedKey(user.Id); linked == "" || normalizeKey(linked) == normalizeKey(streamKey) {
@@ -934,6 +1017,21 @@ func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, stri
 	}
 
 	return "", ""
+}
+
+// cleanStreamStart is when a stream began, as Broadcast Box wrote it, or
+// nothing when that is not a time: it goes to every client as it is. A time
+// takes up 35 characters at the most; the length is asked for as well because
+// time.Parse takes a fraction of a second of any number of digits.
+func cleanStreamStart(start string) string {
+	if len(start) > 64 {
+		return ""
+	}
+	if _, err := time.Parse(time.RFC3339Nano, start); err != nil {
+		return ""
+	}
+
+	return start
 }
 
 // isDefaultMOTD reports whether a note is Broadcast Box's auto-generated

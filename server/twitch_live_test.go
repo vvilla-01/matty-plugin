@@ -561,7 +561,11 @@ func TestTwitchBoardsAreRebuiltWhileBroadcastBoxIsDown(t *testing.T) {
 
 	carried := off.poll(t)
 	require.Equal(t, good.AllTime, carried.AllTime)
-	require.Equal(t, good.Streams, carried.Streams)
+	require.Len(t, carried.Streams, 1)
+	card := carried.Streams[0]
+	require.True(t, card.unread)
+	card.unread, card.ticksUnread = false, 0
+	require.Equal(t, good.Streams, []apiStream{card})
 	for failure := 2; failure <= 4; failure++ {
 		carried = off.poll(t)
 	}

@@ -1240,7 +1240,7 @@ func TestACardReadNeverPutsBackAnOlderDocument(t *testing.T) {
 			return nil
 		})
 	})
-	response := s.serve(http.MethodGet, "/api/v1/admin/levels", sceneLockedAdmin, "", nil)
+	response := s.serve(http.MethodGet, "/api/v1/admin/levels", sceneLockedAdmin, "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.NotNil(t, flushed)
 	require.NoError(t, <-flushed)
@@ -1346,7 +1346,7 @@ func TestTheLevelsCard(t *testing.T) {
 	s.p.flushLevels(true)
 
 	admin := func(method, target, body string) (int, levelsAdminView, string) {
-		response := s.serve(method, target, sceneLockedAdmin, body, nil)
+		response := s.serve(method, target, sceneLockedAdmin, body, consoleHeader)
 		var view levelsAdminView
 		_ = json.Unmarshal(response.Body.Bytes(), &view)
 
@@ -1415,7 +1415,7 @@ func TestTheLevelsCard(t *testing.T) {
 
 	// Only for system admins.
 	for _, target := range []string{"/api/v1/admin/levels", "/api/v1/admin/levels/export", "/api/v1/admin/levels/import"} {
-		refused := s.serve(http.MethodGet, target, sceneLinked, "", nil)
+		refused := s.serve(http.MethodGet, target, sceneLinked, "", consoleHeader)
 		require.Equal(t, http.StatusForbidden, refused.Code, target)
 		require.Equal(t, "Only a system admin can change the levels.", refusalOf(t, refused).Error)
 	}

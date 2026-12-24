@@ -279,9 +279,11 @@ most 40 KB a sound), never on disk.
 - **With "Also take voice over TCP" on (off by default), also the TCP port of the same number**,
   on every interface, IPv4 only, for phones on networks that let no UDP through. The same WebRTC
   connections arrive there (ICE-TCP, then DTLS-SRTP), answered only for a join's connection: a
-  TCP connection that sends no connectivity check within 5 seconds is closed, and so is one whose
-  check names no join's connection, after 10 seconds. Open it to the same phones, TCP. Off, the
-  port is not listened on.
+  TCP connection that sends no connectivity check within 5 seconds is closed, and one whose check
+  names no join's connection is closed at once, with nothing kept of it. At most 256 connections
+  that no phone has claimed are held; one more closes the oldest from the address that holds the
+  most of them. A join has at most 16 connections; one more closes another of its own, never the
+  one its voice goes over. Open it to the same phones, TCP. Off, the port is not listened on.
 - **Towards the Mumble server, one more client connection for each person talking**, from the
   Mattermost server's address, as the roster connection is made (TLS, the certificate checked, and
   refused when it fails only if an admin says so, **Server password**). What goes there: the name `<username> (Matty)`, the person's voice as their
@@ -331,7 +333,8 @@ Only somebody who has unlocked the panel with their own bearer token can connect
 and a connection unlocks nothing: it is not a link, and it never lets anybody in. What the plugin
 keeps for it (each connected person's Twitch user id, login and display name, and their Twitch
 hours, never a Twitch password or token) is in its key-value store, under `twitch_links` and
-`twitchair_`, and goes when they disconnect.
+`twitchair_`, and goes when they disconnect. What an admin has decided stays, by Mattermost user id and
+with nothing about Twitch: who is blocked, and whose channel was marked 24/7.
 
 **Steam, only if an admin switches on "Show people's Steam status"** (off by default). The
 Mattermost server then contacts `steamcommunity.com` once per connection (to confirm the sign-in

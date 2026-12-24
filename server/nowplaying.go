@@ -309,7 +309,7 @@ func (p *Plugin) settleNowPlaying(entries map[string]nowPlayingEntry, streams []
 	// on just the same, and it settles when that stream ends.
 	onAir := map[string]bool{}
 	for _, stream := range streams {
-		if stream.UserID != "" && !stream.AlwaysOn && (stream.LinkSource == linkSourceManual || stream.LinkSource == linkSourceTwitch) {
+		if stream.UserID != "" && !stream.AlwaysOn && !stream.unread && (stream.LinkSource == linkSourceManual || stream.LinkSource == linkSourceTwitch) {
 			onAir[stream.UserID] = true
 		}
 	}

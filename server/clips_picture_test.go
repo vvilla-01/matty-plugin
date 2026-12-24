@@ -3,13 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,6 +37,15 @@ func barredJPEG(t *testing.T, width, height int, inside image.Rectangle) []byte 
 	require.NoError(t, jpeg.Encode(&out, picture, &jpeg.Options{Quality: 72}))
 
 	return out.Bytes()
+}
+
+// withScanMarkers is a JPEG with a comment added to it, which a decoder passes
+// over, that holds the marker a scan starts with as often as asked.
+func withScanMarkers(picture []byte, markers int) []byte {
+	comment := bytes.Repeat([]byte{0xff, 0xda}, markers)
+	header := binary.BigEndian.AppendUint16([]byte{0xff, 0xfe}, uint16(len(comment)+2))
+
+	return slices.Concat(picture[:2], header, comment, picture[2:])
 }
 
 // picturedClip is a clip of a stream of its own, so that several can be made at
@@ -110,6 +123,49 @@ func TestFitClipPictureLeavesTheRest(t *testing.T) {
 
 	_, _, err = fitClipPicture([]byte("not a picture"))
 	require.Error(t, err)
+}
+
+// A picture may have up to maxPictureScans scans. They are counted by the
+// marker each starts with, wherever that is in the file.
+func TestAPictureOfTooManyScansIsRefused(t *testing.T) {
+	// Drawn in one scan, which is counted with the markers added.
+	picture := barredJPEG(t, 480, 270, image.Rect(0, 0, 480, 270))
+
+	for _, scans := range []int{1, 10, maxPictureScans} {
+		data := withScanMarkers(picture, scans-1)
+		fitted, black, err := fitClipPicture(data)
+		require.NoError(t, err, "%d scans", scans)
+		require.False(t, black)
+		require.Equal(t, data, fitted)
+	}
+
+	_, _, err := fitClipPicture(withScanMarkers(picture, maxPictureScans))
+	require.EqualError(t, err, "the picture has too many scans")
+}
+
+// Only so many pictures are decoded at one moment, whoever sent them; the
+// next one waits its turn, and is then fitted as ever.
+func TestPicturesAreDecodedAFewAtATime(t *testing.T) {
+	for range pictureDecodes {
+		pictureSlots <- struct{}{}
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := fitClipPicture(barredJPEG(t, 480, 270, image.Rect(0, 0, 480, 270)))
+		done <- err
+	}()
+	select {
+	case <-done:
+		t.Fatal("a picture was decoded with every place taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	for range pictureDecodes {
+		<-pictureSlots
+	}
+	require.NoError(t, <-done)
+	require.Empty(t, pictureSlots, "every place is given back")
 }
 
 // putClipPictureFile replaces a published clip's picture on the disk, and the
@@ -230,4 +286,50 @@ func TestClipPictureRoute(t *testing.T) {
 	code, _ = put("uid-bob", clipA, picture)
 	require.Equal(t, http.StatusForbidden, code)
 	require.False(t, exists(filepath.Join(h.root, clipsFilesDir, clipA+clipThumbExt)))
+}
+
+// unreadBody is a request's body that must not be read.
+type unreadBody struct{ t *testing.T }
+
+func (b unreadBody) Read([]byte) (int, error) {
+	b.t.Error("the body was read")
+	return 0, io.EOF
+}
+
+// A picture that would be turned down whatever it shows is turned down before
+// it is read, with the answer a good one would get.
+func TestAPictureNobodyAskedForIsNotRead(t *testing.T) {
+	w, _ := startedClipsWorld(t, "uid-bob", "uid-dave", "uid-boss")
+	clipsAdmins(w.api, "uid-boss")
+	made := clipsNow.Add(-time.Hour)
+	publishFixtureClip(t, w.p, picturedClip(clipA, made), false)
+	publishFixtureClip(t, w.p, picturedClip(clipB, made), true)
+	publishFixtureClip(t, w.p, picturedClip(clipC, made), false)
+	_, err := w.p.clipsCAS(clipsNow, func(doc *clipsDoc, _ *clipsWrite) (bool, error) {
+		doc.clip(clipC).ThumbRemoved = true
+		return true, nil
+	})
+	require.NoError(t, err)
+
+	put := func(userID, id string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPut, clipsPath+"/picture?id="+id, unreadBody{t})
+		request.Header.Set("Mattermost-User-Id", userID)
+		response := httptest.NewRecorder()
+		w.p.ServeHTTP(nil, response, request)
+
+		return response
+	}
+
+	requireClipError(t, put("uid-bob", someClipID), http.StatusGone, clipErrClipGone, "a clip there is not")
+	requireClipError(t, put("uid-dave", clipA), http.StatusForbidden, clipErrNotAllowed, "somebody else's clip")
+	requireClipError(t, put("uid-bob", clipC), http.StatusForbidden, clipErrNotAllowed, "an admin took its picture down")
+	require.Equal(t, http.StatusOK, put("uid-bob", clipB).Code, "it has a picture, which it keeps")
+	require.Equal(t, http.StatusOK, put("uid-boss", clipB).Code)
+
+	_, err = w.p.clipsCAS(clipsNow, func(doc *clipsDoc, _ *clipsWrite) (bool, error) {
+		doc.Blocked = map[string]clipMark{"uid-bob": {}}
+		return true, nil
+	})
+	require.NoError(t, err)
+	requireClipError(t, put("uid-bob", clipA), http.StatusForbidden, clipErrBlocked, "somebody blocked from clips")
 }

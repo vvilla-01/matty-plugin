@@ -434,7 +434,10 @@ game is streamed on a 16:9 canvas, are found by the server and cropped away. Pic
 this are cropped at the first sweep after the upgrade, and one that is all black is taken off its
 clip. A clip left without a picture, new or old, is given one by the server from the clip's own video,
 usually within a minute or two and with nobody opening anything; never one whose picture an admin has
-taken down since. A clip that is black from end to end stays without.
+taken down since. A clip that is black from end to end stays without, and so does one whose frames are
+larger than 4096 × 2304. The server tries a clip's video once, and again a minute or so later when
+the video could not be read or the picture not stored. Should Mattermost be stopped before that is
+done, the clip is left for its clipper's browser, or an admin's, to give it one.
 
 ### Clips and voting
 
@@ -530,7 +533,7 @@ the page: the browser saves it straight from the plugin's own address, as it wou
    a **download address** for that one download.
 3. The download address serves the file: `Content-Disposition: attachment`, `video/mp4`, never
    cached, with ranges, so an interrupted download resumes. It is signed for that person, lasts ten
-   minutes and is checked against every rule on every request. It exists because the Mattermost
+   minutes at the most and is checked against every rule on every request. It exists because the Mattermost
    desktop app asks for a download a second time after its own save dialog, and a browser resumes
    from the same address; a spent ticket would refuse both.
 
@@ -747,7 +750,8 @@ locked has no panel to be told in. An admin can wipe any stream's recording from
 - **Processor and memory**: about 4% of one core and 25 MB for each 6 Mbit/s stream, as measured
   against Broadcast Box v2.0.2 while this was designed. Cutting a clip copies; it re-encodes
   nothing. Two clips are cut at a time; a third waits up to fifteen seconds and is still the moment
-  that was asked for.
+  that was asked for. Making a clip's picture from its video takes about 40 MB more for a moment at
+  1080p and 155 MB at 4K, one frame at a time and never past 175 MB, given back when it is done.
 - **The network**: each recorded stream once more, at its full bitrate, from Broadcast Box to the
   Mattermost server, on the LAN.
 - **Broadcast Box**: one more viewer per recorded stream, and a keyframe request to the publisher
@@ -790,7 +794,8 @@ every recording has been failing for five minutes.
   the recorder.
 - **Very high bitrates give shorter clips.** A recording holds at most 1 GiB, about 26 Mbit/s for five
   minutes; above that a press keeps what fitted, and the editor says "Only 1:24 fitted — this stream’s
-  bitrate is higher than clips are sized for."
+  bitrate is higher than clips are sized for." The same goes for a stream of more than 1,000 frames and
+  sound packets a second together; one of 240 frames a second, with sound, has fewer than 300.
 - **A disk too slow to keep up** breaks the recording rather than holding up the stream's packets, and
   it starts again at the next keyframe; the admin's reason says "disk too slow".
 - **More than four streams**: the fifth reads "Clipping is busy with other streams right now" until a
@@ -1189,7 +1194,9 @@ is turned off with the power switch on its picture.
   empty list to every connected client, which tore down whatever everyone was watching. The last
   known list is now kept, with the error shown alongside, until three scheduled reads in a row have
   failed. A failed read made between them (after a save) shows the error but does not bring the
-  emptying forward.
+  emptying forward. A list that could only be read part of the way shows the streams that were read,
+  for as long as they are, and each of the others is kept through as many reads that did not get to
+  it. The panel says that somebody may be missing.
 - **TUNING means tuning.** The tile's TUNING screen clears when pictures arrive, not when the SDP
   answer is accepted, and a connection that fails afterwards says so. A tile that negotiates happily
   and then receives nothing — which is what a paused publisher does, since it stays in the list and
@@ -1375,6 +1382,10 @@ not ask for them then.
 That is also why they are sent as `no-cache` with an `ETag` rather than cached for a week: a long
 cache would mean uploading new artwork and seeing the old artwork for seven days with no way to tell
 why. The ETag makes the revalidation a 304 in the ordinary case.
+
+The server answers from its own memory, which holds the uploads for a minute and forgets them as soon
+as one is replaced or removed, on every node of a cluster. So a new picture is still what the very
+next request gets, and every node says at once whether there is an emblem and a ghost.
 
 An upload is identified **from its bytes**, never from the `Content-Type` the browser sent.
 Serving an HTML file back as `text/html` from this origin because somebody labelled it `image/png`

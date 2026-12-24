@@ -140,19 +140,57 @@ type twitchStatus struct {
 // and kept for the life of the plugin, so a poller or loop restart loses
 // nothing. Nothing in it is ever written to KV.
 //
+// The cached document never goes back to an older one while a read of the
+// stored one is out, by the rules Steam's and Hytale's keep (accounts_live.go):
+//
+//  1. Every write of the document on this node holds linkWriteLock from its
+//     read to the caching of its result, and bumps linkWrites as it caches it
+//     (updateTwitchLinks, noteLinks). One that changed nothing caches what it
+//     read, which nothing here can have changed since.
+//  2. A read is cached only when linkWrites is still what it was when the read
+//     began (noteRead, cachedLinks).
+//  3. The purge worker's read of its queue, and an airtime pass's read of whom
+//     to pay, are made only when no write is waiting to be cached, and are
+//     cached as a write is (readSettledTwitchLinks).
+//
+// So whoever a Disconnect on this server took off the list stays off it here,
+// and has no card. Nothing pays them on this server once their hours have been
+// deleted, either: an airtime pass reads the stored list with statsWriteLock
+// held, which a purge takes too (recordTwitchTime).
+//
+// The locks, the counter and the cached list are each server's own. In a
+// cluster, a change saved on one server is on another's list by its next pass,
+// normally within a minute, and until then the other can still show the card.
+// Its passes pay by the stored list all the same. But hours that one server's
+// purge deletes while another is in the middle of a pass over the same tables,
+// between its first read and its last write, can come back with those writes,
+// connected to nobody and shown on no board, until that channel is connected and
+// disconnected again or all Twitch data is deleted. The airtime tables have the
+// same limit in a cluster (docs/awards.md).
+//
 // Locks, in the only order any of them is taken together: runLock (starting
-// and stopping the loop), then the plugin's statsWriteLock, then lock. The
-// purge worker's own purgeLock is only ever taken alone.
+// and stopping the loop), then the plugin's statsWriteLock, then
+// linkWriteLock, then lock. The purge worker's own purgeLock is taken under any
+// of them, for a moment and with nothing taken under it.
 type twitchStore struct {
 	plugin *Plugin
 
 	now   func() time.Time                     // time.Now; tests replace it
 	after func(time.Duration) <-chan time.Time // time.After; tests replace it
 
+	// linkWriteLock is held by each write of the link document on this node
+	// (rule 1); never taken while lock is held.
+	linkWriteLock sync.Mutex
+
 	lock     sync.Mutex
 	live     map[string]twitchLive // by Twitch id
 	links    *twitchLinks          // cached document, nil before the first read
 	linksBad bool                  // the stored document will not decode
+
+	// linkWrites counts the link writes cached so far (rule 1), the reads that
+	// are cached as a write is (rule 3) and Delete all included.
+	linkWrites uint64
+
 	lastTry  time.Time
 	lastGood time.Time
 	fails    int
@@ -356,9 +394,12 @@ func (s *twitchStore) step(ctx context.Context, cfg *configuration, now time.Tim
 		return
 	}
 
-	// The document, read fresh every pass: one KV read a minute. A read that
+	// The document, read fresh every pass: one KV read a minute, and one more
+	// for whom to pay once Twitch has answered (recordTwitchTime). A read that
 	// fails keeps the copy in hand; bytes that will not decode are set aside
-	// and show no Twitch card at all until an admin starts again.
+	// and show no Twitch card at all until an admin starts again. A write that
+	// lands while the read is out is newer than it, and stays.
+	noted := s.linkWritesNow()
 	doc, err := p.readTwitchLinks()
 	switch {
 	case errors.Is(err, errTwitchLinksUnreadable):
@@ -367,7 +408,7 @@ func (s *twitchStore) step(ctx context.Context, cfg *configuration, now time.Tim
 	case err != nil:
 		p.API.LogWarn("Could not read the list of Twitch connections; using the last one read", "error", err.Error())
 	default:
-		s.noteLinks(doc)
+		s.noteRead(doc, noted)
 	}
 
 	s.lock.Lock()
@@ -654,32 +695,36 @@ func (s *twitchStore) liveEntry(twitchID string, now time.Time) (twitchLive, boo
 // decode are errTwitchLinksUnreadable, a standing problem rather than a
 // passing one, which the callers take as "nobody connected to Twitch":
 // Broadcast Box is paid in full and the boards are its own. Quarantining is
-// left to the loop.
+// left to the loop. A read that Delete all overtook is dropped, and made again.
 func (s *twitchStore) cachedLinks() (*twitchLinks, error) {
-	s.lock.Lock()
-	links, bad := s.links, s.linksBad
-	s.lock.Unlock()
+	for {
+		s.lock.Lock()
+		links, bad, noted := s.links, s.linksBad, s.linkWrites
+		s.lock.Unlock()
 
-	if bad {
-		return nil, errTwitchLinksUnreadable
+		if bad {
+			return nil, errTwitchLinksUnreadable
+		}
+		if links != nil {
+			return links, nil
+		}
+
+		doc, err := s.plugin.readTwitchLinks()
+		if err != nil {
+			return nil, err
+		}
+
+		s.lock.Lock()
+		if s.links == nil && s.linkWrites == noted {
+			s.links = doc
+		}
+		links = s.links
+		s.lock.Unlock()
+
+		if links != nil {
+			return links, nil
+		}
 	}
-	if links != nil {
-		return links, nil
-	}
-
-	doc, err := s.plugin.readTwitchLinks()
-	if err != nil {
-		return nil, err
-	}
-
-	s.lock.Lock()
-	defer s.lock.Unlock()
-
-	if s.links == nil {
-		s.links = doc
-	}
-
-	return s.links, nil
 }
 
 // owners maps each connected Twitch id to the Mattermost user it belongs to,
@@ -759,28 +804,68 @@ func (s *twitchStore) twitchLiveFor(userID string) bool {
 	return live
 }
 
-// noteLinks replaces the cached document after a read or a successful write.
+// linkWritesNow is the counter of link writes, for a read to note before it
+// begins (rule 2).
+func (s *twitchStore) linkWritesNow() uint64 {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	return s.linkWrites
+}
+
+// noteLinks is rule 1: a write's own result becomes the cached document, and
+// the counter moves, so a read that began before it is not cached over it. The
+// reads of rule 3 are cached the same way. With linkWriteLock held.
 func (s *twitchStore) noteLinks(doc *twitchLinks) {
 	if doc == nil {
 		return
 	}
 
 	s.lock.Lock()
-	recovered := s.linksBad
+	s.linkWrites++
+	recovered := s.cacheLinksLocked(doc)
+	s.lock.Unlock()
+
+	if recovered {
+		s.resyncRecovered()
+	}
+}
+
+// noteRead is rule 2: a fresh read becomes the cached document, unless a write
+// has been cached since the read noted the counter, which is newer.
+func (s *twitchStore) noteRead(doc *twitchLinks, noted uint64) {
+	s.lock.Lock()
+	if s.linkWrites != noted {
+		s.lock.Unlock()
+		return
+	}
+	recovered := s.cacheLinksLocked(doc)
+	s.lock.Unlock()
+
+	if recovered {
+		s.resyncRecovered()
+	}
+}
+
+// cacheLinksLocked replaces the cached document with one that decoded, with
+// lock held. recovered is whether the last one read had not.
+func (s *twitchStore) cacheLinksLocked(doc *twitchLinks) (recovered bool) {
+	recovered = s.linksBad
 	s.links = doc
 	s.linksBad = false
 	if s.problem == twitchLinksProblem {
 		s.problem = ""
 	}
-	s.lock.Unlock()
 
-	// While the document would not decode, Broadcast Box was paid in full
-	// with no paid spans kept, and Twitch was credited nothing. Sessions
-	// running now earn nothing for that stretch, once each, as when the
-	// switch goes on: backdating it would pay a simulcast twice.
-	if recovered {
-		s.plugin.armTwitchResync(s.now().UnixMilli())
-	}
+	return recovered
+}
+
+// resyncRecovered is told that the document decodes again. While it would not,
+// Broadcast Box was paid in full with no paid spans kept, and Twitch was
+// credited nothing. Sessions running now earn nothing for that stretch, once
+// each, as when the switch goes on: backdating it would pay a simulcast twice.
+func (s *twitchStore) resyncRecovered() {
+	s.plugin.armTwitchResync(s.now().UnixMilli())
 }
 
 // forgetLive drops one stream and its picture now, so the very next poll has
@@ -794,7 +879,8 @@ func (s *twitchStore) forgetLive(twitchID string) {
 }
 
 // clearLive drops the live list, the pictures, and the failure and rate
-// state. The cached document goes too only for Delete all Twitch data.
+// state. The cached document goes too only for Delete all Twitch data, which
+// counts as a write, so that no read begun before it is cached after it.
 func (s *twitchStore) clearLive(links bool) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
@@ -812,6 +898,7 @@ func (s *twitchStore) clearLive(links bool) {
 	if links {
 		s.links = nil
 		s.linksBad = false
+		s.linkWrites++
 	}
 }
 

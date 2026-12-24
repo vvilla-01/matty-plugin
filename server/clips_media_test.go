@@ -408,6 +408,19 @@ func TestExcessLagLooksBackAMinute(t *testing.T) {
 	require.Equal(t, lagFine, lateStretch(&d, 61_000*ms))
 }
 
+func TestExcessLagRemembersOneFrameAMillisecondAtMost(t *testing.T) {
+	// Two frames a millisecond for 70 s, none of them ever a new least.
+	var d excessLag
+	for i := range int64(140_000) {
+		verdict, _ := d.observe(i*500_000, i*1000, 0)
+		require.Equal(t, lagFine, verdict)
+	}
+	require.LessOrEqual(t, len(d.lows)-d.head, 60_001, "one a millisecond, over a minute")
+
+	// The base is still the least of the last minute.
+	require.InDelta(t, 20_000*1000, d.lows[d.head].lag, 10_000)
+}
+
 func TestForwardJumpWhileTheClockSettlesIsACut(t *testing.T) {
 	// A second into the epoch, inside the clock's anchoring window, RTP
 	// leaps 10 s ahead with the frame on time.
