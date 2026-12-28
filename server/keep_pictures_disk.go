@@ -51,6 +51,7 @@ var errKeptPictureTorn = errors.New("not a whole copy as this plugin keeps one")
 // keptPictureHeader is what is known of a copy.
 type keptPictureHeader struct {
 	Key      string       `json:"key"`               // the address, hashed (picfetch.Address.Key)
+	Uses     []string     `json:"uses"`              // and how a message names it (picfetch.Address.Uses)
 	Site     string       `json:"site"`              // the site's name, for the list of sites left alone
 	Via      []string     `json:"via,omitempty"`     // and those it was sent on to
 	Reached  []netip.Addr `json:"reached,omitempty"` // the addresses they were at, for the networks on it
@@ -77,6 +78,18 @@ func (h *keptPictureHeader) fresh(now time.Time) bool {
 // usable is whether the copy may be served at all.
 func (h *keptPictureHeader) usable(now time.Time) bool {
 	return fetchedBy(time.UnixMilli(h.At), now) && now.Sub(time.UnixMilli(h.Until)) < keptPictureStale
+}
+
+// uses is Uses, read.
+func (h *keptPictureHeader) uses() []picfetch.Use {
+	uses := []picfetch.Use{}
+	for _, text := range h.Uses {
+		if use, ok := picfetch.ParseUse(text); ok {
+			uses = append(uses, use)
+		}
+	}
+
+	return uses
 }
 
 // etag names the copy by what is in it.
@@ -128,7 +141,7 @@ func decodeKeptHeader(block []byte, name string, size int64) (*keptPictureHeader
 			return nil, errKeptPictureTorn
 		}
 	}
-	if keptPictureName(header.Key) != name || header.Bytes <= 0 || header.Bytes > maxKeptPictureBytes ||
+	if keptPictureName(header.Key) != name || len(header.uses()) == 0 || header.Bytes <= 0 || header.Bytes > maxKeptPictureBytes ||
 		size != keptPictureHead+header.Bytes || header.At <= 0 || header.Until < header.At {
 		return nil, errKeptPictureTorn
 	}

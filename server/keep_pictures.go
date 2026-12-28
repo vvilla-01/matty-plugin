@@ -180,6 +180,11 @@ type pictureKeeper struct {
 	entries int
 	bytes   int64
 
+	// When the messages were last gone through for what still shows a copy, and
+	// whose turn it is (keep_pictures_unused.go).
+	lookedAt time.Time
+	looking  chan struct{}
+
 	// One rename, tidy or clearing at a time.
 	writes  sync.Mutex
 	pending sync.WaitGroup
@@ -199,6 +204,7 @@ type pictureKeeper struct {
 	freeSpace  func(path string) (free, total uint64, ok bool)
 	every      func(interval time.Duration, run func()) clipsJob
 	newClient  func(picfetch.Options) pictureFetcher
+	shown      func(*Plugin) (shownTexts, error)
 }
 
 func (p *Plugin) pictureKeeper() *pictureKeeper {
@@ -211,11 +217,13 @@ func (p *Plugin) pictureKeeper() *pictureKeeper {
 			people:     newRateLimiter(keptPicturesPerPerson, time.Minute),
 			hourly:     newRateLimiter(keptPicturesMiBAnHour, time.Hour),
 			sites:      newRateLimiter(keptPicturesFromOneSite, time.Minute),
+			looking:    make(chan struct{}, 1),
 			maxEntries: maxKeptPictures,
 			now:        time.Now,
 			freeSpace:  freeBytes,
 			every:      everyClipsInterval,
 			newClient:  func(options picfetch.Options) pictureFetcher { return picfetch.New(options) },
+			shown:      (*Plugin).shownSQL,
 		}
 	})
 
@@ -254,6 +262,7 @@ func (p *Plugin) startKeptPictures() {
 
 	job := k.every(keptPicturesTidyEvery, func() {
 		p.safely("tidying the kept pictures", func() { p.tidyPictureKeeper() })
+		p.safely("looking for kept pictures that nothing shows", func() { p.keptPicturesUnusedDue(ctx) })
 	})
 	k.lock.Lock()
 	k.job = job
@@ -845,8 +854,12 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 	}
 
 	now := k.now()
+	uses := []string{}
+	for _, use := range address.Uses() {
+		uses = append(uses, use.String())
+	}
 	header := keptPictureHeader{
-		Key: key, Site: address.Host(), Via: picture.Via, Reached: picture.Reached, Type: picture.Type,
+		Key: key, Uses: uses, Site: address.Host(), Via: picture.Via, Reached: picture.Reached, Type: picture.Type,
 		At: now.UnixMilli(), Until: now.Add(keptPictureFresh(picture)).UnixMilli(),
 		Bytes: picture.Bytes, Sum: hex.EncodeToString(picture.Sum[:]),
 		ETag: picture.ETag, Modified: picture.Modified,

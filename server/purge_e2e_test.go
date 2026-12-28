@@ -31,24 +31,35 @@ import (
 func purgeE2E(t *testing.T, without ...string) (*purgeSQL, *sql.DB) {
 	t.Helper()
 
+	tables := []string{}
+	for _, table := range []string{"posts", "fileinfo", "propertygroups", "channelbookmarks"} {
+		if !contains(without, table) {
+			tables = append(tables, table)
+		}
+	}
+	for _, table := range purgeByPost {
+		if name := strings.ToLower(table.Name); !contains(without, name) {
+			tables = append(tables, name)
+		}
+	}
+	db := e2eSchema(t, tables...)
+
+	return &purgeSQL{db: &lentDB{db: db}}, db
+}
+
+// e2eSchema is a schema of a test's own with empty tables shaped exactly like
+// these of Mattermost's, and nothing else to be seen.
+func e2eSchema(t *testing.T, tables ...string) *sql.DB {
+	t.Helper()
+
 	admin := historyE2EDatabase(t)
 	schema := fmt.Sprintf("matty_purge_e2e_%d", rand.Int63())
 	_, err := admin.Exec("CREATE SCHEMA " + schema)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
-
-	tables := []string{"posts", "fileinfo", "propertygroups", "channelbookmarks"}
-	for _, table := range purgeByPost {
-		tables = append(tables, strings.ToLower(table.Name))
-	}
 	for _, table := range tables {
-		var there bool
-		require.NoError(t, admin.QueryRow(`SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&there))
-		require.True(t, there, "Mattermost's %s table", table)
-		if !contains(without, table) {
-			_, err := admin.Exec("CREATE TABLE " + schema + "." + table + " (LIKE public." + table + " INCLUDING ALL)")
-			require.NoError(t, err)
-		}
+		_, err := admin.Exec("CREATE TABLE " + schema + "." + table + " (LIKE public." + table + " INCLUDING ALL)")
+		require.NoError(t, err, "Mattermost's %s table", table)
 	}
 
 	connector, err := pq.NewConnector(os.Getenv("MATTY_HISTORY_E2E_DSN") + "&search_path=" + schema + "&application_name=" + schema)
@@ -56,7 +67,7 @@ func purgeE2E(t *testing.T, without ...string) (*purgeSQL, *sql.DB) {
 	db := sql.OpenDB(connector)
 	t.Cleanup(func() { _ = db.Close() })
 
-	return &purgeSQL{db: &lentDB{db: db}}, db
+	return db
 }
 
 func contains(list []string, one string) bool {

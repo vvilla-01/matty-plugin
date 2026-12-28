@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -8,7 +9,8 @@ import (
 
 // The report of a night: one notice through ntfy (ntfy.go) for what History
 // cleanup deleted and what was removed from the database, sent when both are
-// done. It holds numbers only: a topic may be read by others.
+// done and the pictures that only those messages showed are gone as well. It
+// holds numbers only: a topic may be read by others.
 
 // purgeSize is a number of bytes for people.
 func purgeSize(bytes int64) string {
@@ -71,7 +73,7 @@ func (p *Plugin) historyRunToCome(now time.Time) bool {
 
 // reportCleanups sends the notice of the runs that ended since the last one,
 // unless tonight's other run is still to come. Of a cluster, one server does.
-func (p *Plugin) reportCleanups() {
+func (p *Plugin) reportCleanups(ctx context.Context) {
 	now := p.purges().now()
 	state, err := p.purgeStateNow()
 	if err != nil || state.Reported == 0 {
@@ -115,6 +117,14 @@ func (p *Plugin) reportCleanups() {
 		return
 	}
 
+	var pictures keptPicturesDropped
+	var picturesErr error
+	if len(purges)+len(cleanups) > 0 {
+		if pictures, picturesErr = p.dropUnusedPictures(ctx); ctx.Err() != nil {
+			return // The plugin is stopping; the next start reports it.
+		}
+	}
+
 	claimed := false
 	if _, err := p.changePurgeState(func(kept *purgeState) {
 		if claimed = kept.Reported == state.Reported; claimed {
@@ -123,7 +133,7 @@ func (p *Plugin) reportCleanups() {
 	}); err != nil || !claimed || len(purges)+len(cleanups) == 0 {
 		return
 	}
-	p.purges().send(p, cleanupNotice(purges, cleanups))
+	p.purges().send(p, cleanupNotice(purges, cleanups, pictures, picturesErr))
 }
 
 // cleanupStopped is why a run stopped, and whether the next night goes on with
@@ -139,8 +149,9 @@ func cleanupStopped(what, why string) string {
 	}
 }
 
-// cleanupNotice is the notice of these runs, usually one of either.
-func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice {
+// cleanupNotice is the notice of these runs, usually one of either, and of the
+// kept pictures that went after them.
+func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord, pictures keptPicturesDropped, picturesErr error) ntfyNotice {
 	var gone purgeTally
 	deleted, files, bytes := 0, 0, int64(0)
 	pinned := 0
@@ -179,6 +190,14 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 		trouble = trouble || run.failing()
 	}
 
+	if trouble {
+		notes = append(notes, "The cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.")
+	}
+	if picturesErr != nil {
+		notes = append(notes, "Could not look whether messages still show the kept pictures from other sites, so none was removed. The server log says why.")
+		trouble = true
+	}
+
 	var lines []string
 	if len(cleanups) > 0 {
 		lines = append(lines, "- **Old messages deleted:** "+fmt.Sprint(deleted))
@@ -198,18 +217,20 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 	if files += gone.Files; files > 0 {
 		lines = append(lines, "- **Files removed from disk:** "+fmt.Sprint(files)+", "+purgeSize(bytes+gone.Bytes)+" freed")
 	}
+	if pictures.Pictures > 0 {
+		lines = append(lines, "- **Kept pictures from other sites removed:** "+fmt.Sprint(pictures.Pictures)+", "+purgeSize(pictures.Bytes)+" freed")
+	}
 	if pinned > 0 {
 		lines = append(lines, "- **Pinned messages left alone:** "+fmt.Sprint(pinned))
 	}
 
-	total := deleted + gone.Messages + gone.Versions + gone.Records + gone.Leftovers + files
+	total := deleted + gone.Messages + gone.Versions + gone.Records + gone.Leftovers + files + pictures.Pictures
 	notice := ntfyNotice{Kind: ntfyKindCleanup}
 	if len(purges) > 0 {
 		notice.Section = "purge"
 	}
 	switch {
 	case trouble:
-		notes = append(notes, "The cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.")
 		notice.Title, notice.Priority, notice.Tags = "The message cleanup had problems", 4, []string{"warning"}
 	case total == 0:
 		notice.Title, notice.Priority, notice.Tags = "Message cleanup: all clean", 1, []string{"white_check_mark"}

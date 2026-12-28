@@ -41,8 +41,9 @@ kept in a config file, not in the database.
   Direct and group messages, unless **Direct and group messages too** is on.
 - **Not touched**: anything newer than the cutoff, the channels themselves, people's accounts,
   reactions (they stay in the database with their message), and anything the plugin keeps of its own:
-  clips, airtime, awards, and the copies of [pictures from other sites](pictures.md) that a deleted
-  message linked to, which go in their own time.
+  clips, airtime and awards.
+- **Copies of [pictures from other sites](pictures.md)**, where the plugin keeps them, go the same night,
+  unless a message that is left shows the picture too.
 
 Matty and the web app both follow a deletion at once: the message leaves the screen like any other
 deleted message.

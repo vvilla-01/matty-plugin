@@ -923,6 +923,14 @@ the IP address it was at, so that a copy can be told when either comes on the li
 picture's address, which can hold a token. The plugin's log never has an address. Mattermost's has:
 its own image proxy writes down each picture it could not fetch.
 
+**Which messages show a picture** is not written down anywhere. To remove the copies that none shows any
+more, the plugin goes through the text of all messages in Mattermost's database once a day, those of
+direct messages among them, with the previews of links, channel headers and bookmarks, drafts and
+scheduled messages. It takes the addresses in them, compares their hashes with those in the files, and
+forgets both. It only reads there, one page of 2,000 messages at a time, and rests as long as each took. A
+member can write a message that keeps a copy, by putting the picture's address in it, and none that
+removes a copy which another message shows.
+
 What remains, and is so by design:
 
 - Somebody signed in can make this server ask any public web site for something, within the limits
@@ -940,6 +948,9 @@ What remains, and is so by design:
   server makes none for that site: when the disk is nearly full, or when the site has been asked for its
   300 pictures that minute, which two people together can see to. In the same way some of the names this
   server keeps away from can be guessed: they are refused at once.
+- As a copy stays only while something shows the picture, asking again some days later tells in the same
+  way whether a message here still shows it, also in a channel that whoever asks is not in. It takes
+  knowing the picture's address, and tells neither where the message is nor whose.
 - Two people together can have so much fetched, and look at each other's, that everybody's copies make
   room for theirs. The pictures then load as they did before, or are fetched again.
 - A public address of yours that none of the names above lead to **as seen from this server** is
