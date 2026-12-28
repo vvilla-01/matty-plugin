@@ -44,6 +44,7 @@ import {channelOf, mattermostStore} from '../../src/mattermost';
 import type {HistoryStatus} from '../../src/historyAdmin';
 import type {InactiveStatus} from '../../src/inactiveAdmin';
 import type {PurgeStatus} from '../../src/purgeAdmin';
+import type {NtfyEntry, NtfyStatus, NtfyTested} from '../../src/ntfyAdmin';
 import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
@@ -3758,6 +3759,54 @@ const labInactive: InactiveStatus = {
 };
 
 export const fetchInactive = (): Promise<InactiveStatus> => answer(() => labInactive);
+
+// ntfy's card: a server on the same network, over http, with one notice of
+// each sort behind it. What is written here is added to them.
+const labNtfy: NtfyStatus = {
+    on: true,
+    host: 'ntfy.lan:8080',
+    plain: true,
+    signIn: 'file',
+    topic: 'Server',
+    announceTopic: 'Members',
+    sentAt: Date.UTC(2026, 11, 21, 9, 0),
+    waiting: [],
+    log: [
+        {id: 'lab-1', server: 'ntfy.lan:8080', kind: 'announcement', topic: 'Members', title: 'Game night at eight', priority: 3, at: Date.UTC(2026, 11, 21, 9, 0)},
+        {id: 'lab-2', server: 'ntfy.lan:8080', kind: 'admin', topic: 'Server', title: 'Restart tonight', priority: 4, at: Date.UTC(2026, 11, 20, 18, 0), due: Date.UTC(2026, 11, 22, 3, 0), by: 'uid-ana', byName: 'ana'},
+        {id: 'lab-3', server: 'ntfy.lan:8080', kind: 'trouble', topic: 'Server', title: 'The stream server does not answer', priority: 4, at: Date.UTC(2026, 11, 20, 4, 0), back: Date.UTC(2026, 11, 20, 4, 30)},
+        {id: 'lab-4', kind: 'updates', title: 'Matty 4.12.0 is out', priority: 3, at: Date.UTC(2026, 11, 19, 4, 0), error: 'ntfy does not know this access token.'},
+    ],
+    now: Date.UTC(2026, 11, 21, 12, 5),
+};
+let labNtfyCount = 0;
+
+const labNtfyLog = (entry: Partial<NtfyEntry>): string => {
+    const id = `lab-new-${++labNtfyCount}`;
+    labNtfy.now = Date.now();
+    labNtfy.sentAt = labNtfy.now;
+    labNtfy.log = [{id, server: labNtfy.host, kind: 'admin', topic: labNtfy.topic, title: 'Notice', at: labNtfy.now, ...entry}, ...labNtfy.log];
+
+    return id;
+};
+
+export const fetchNtfy = (): Promise<NtfyStatus> => answer(() => ({...labNtfy}));
+
+export const testNtfy = (): Promise<{results: NtfyTested[]}> => answer(() => {
+    labNtfyLog({kind: 'test', title: 'A test from Mattermost'});
+
+    return {results: [{topic: labNtfy.topic}, {topic: labNtfy.announceTopic, error: 'ntfy does not let this access token send to the topic Members.'}]};
+});
+
+export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}> => answer(() => ({
+    id: labNtfyLog({title: String(notice.title || notice.message), topic: String(notice.topic || labNtfy.topic), due: Number(notice.at) || undefined, by: 'uid-me', byName: 'you'}),
+}));
+
+export const retractNtfy = (id: string, topic = ''): Promise<{ok: boolean}> => answer(() => {
+    labNtfy.log = labNtfy.log.map((entry) => (entry.id === id && (topic === '' || entry.topic === topic) ? {...entry, back: Date.now()} : entry));
+
+    return {ok: true};
+});
 
 // Profile looks: the reader's own, kept in memory. The lab's snapshot says
 // nothing of looks, so the panel reads none until a story gives it a word.

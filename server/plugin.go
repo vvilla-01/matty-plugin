@@ -911,6 +911,11 @@ type Plugin struct {
 	// See inactive_run.go.
 	inactiveOnce         sync.Once
 	inactiveRuntimeState *inactiveRuntime
+
+	// Notices to ntfy: the loop that sends them, made on first use. See
+	// ntfy.go.
+	ntfyOnce         sync.Once
+	ntfyRuntimeState *ntfyRuntime
 }
 
 // featureLimiters are 3.2.0's meters, per person unless said otherwise. Made
@@ -1130,6 +1135,10 @@ func (p *Plugin) usualStarters() []starter {
 		// Inactive accounts' job (inactive_run.go), which deactivates nobody
 		// until a day after an admin has switched it on.
 		{"inactive accounts", p.startInactive},
+
+		// Notices to ntfy (ntfy.go), which asks nothing of any server until
+		// an admin has switched it on.
+		{"ntfy", p.startNtfy},
 	}
 }
 
@@ -1268,6 +1277,10 @@ func (p *Plugin) stopUsual() {
 	// where it is and waited for; a run carries on from there next night.
 	p.stopHistory()
 
+	// Notices to ntfy, after everything that may still send one: what has
+	// not gone out is kept for the next start.
+	p.stopNtfy()
+
 	// Leave nobody wearing a live badge we can no longer clear.
 	p.clearAllBadges()
 }
@@ -1349,6 +1362,9 @@ func (p *Plugin) OnConfigurationChange() error {
 			p.API.LogWarn(plainBroadcastBoxWarning, "host", host)
 		}
 	}
+
+	// The same for the ntfy server's address, while ntfy is on.
+	p.ntfyWarnPlain(previous, &cfg)
 
 	// The push client sends under the rules as saved from now on, and
 	// whether Mattermost can push is worked out afresh. A bad line of the
@@ -1502,6 +1518,10 @@ func (p *Plugin) OnConfigurationChange() error {
 		if cfg.EnableInactiveAccounts || (previous != nil && previous.EnableInactiveAccounts) {
 			p.goSafely("noting since when inactive accounts go", p.inactiveConfigured)
 		}
+
+		// Notices to ntfy: switched off, what waits is thrown away; sent
+		// another way, it is tried at once.
+		p.ntfyChanged(previous, &cfg)
 
 		// Renaming the bot is a write to Mattermost, so it only happens when
 		// the name has actually changed. On its own goroutine: this hook holds

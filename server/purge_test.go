@@ -824,7 +824,7 @@ func TestTheReportOfANight(t *testing.T) {
 	s := newPurgeScene(t)
 	s.look(night(2))
 	require.Len(t, s.sent, 1)
-	require.Equal(t, ntfyNotice{Kind: ntfyKindCleanup, Title: "Message cleanup: all clean", Message: "**Deleted messages removed from the database:** 0", Priority: 1, Tags: []string{"white_check_mark"}}, s.sent[0])
+	require.Equal(t, ntfyNotice{Kind: ntfyKindCleanup, Section: "purge", Title: "Message cleanup: all clean", Message: "- **Deleted messages removed from the database:** 0", Priority: 1, Tags: []string{"white_check_mark"}}, s.sent[0])
 	s.look(night(2).Add(20 * time.Minute))
 	require.Len(t, s.sent, 1, "one a night")
 
@@ -835,7 +835,7 @@ func TestTheReportOfANight(t *testing.T) {
 	s.purge.file("f", "m001", "20260101/a.png", s.ago(30))
 	s.store("20260101/a.png", strings.Repeat("a", 2500))
 	s.look(night(3))
-	require.Equal(t, ntfyNotice{Kind: ntfyKindCleanup, Title: "Message cleanup: 62 items removed", Priority: 3, Tags: []string{"wastebasket"}, Message: "**Deleted messages removed from the database:** 60\n**File records removed:** 1\n**Files removed from disk:** 1, 2.5 kB freed\n**Pinned messages left alone:** 1"}, s.sent[1])
+	require.Equal(t, ntfyNotice{Kind: ntfyKindCleanup, Section: "purge", Title: "Message cleanup: 62 items removed", Priority: 3, Tags: []string{"wastebasket"}, Message: "- **Deleted messages removed from the database:** 60\n- **File records removed:** 1\n- **Files removed from disk:** 1, 2.5 kB freed\n- **Pinned messages left alone:** 1"}, s.sent[1])
 
 	s.purge.post(fakePurgePost{ID: "secret-name", DeleteAt: s.ago(30)})
 	s.purge.stuck["secret-name"] = true
@@ -856,11 +856,11 @@ func TestWhatTheReportSaysOfARunThatStopped(t *testing.T) {
 
 		return notice.Title + "\n" + notice.Message
 	}
-	require.Equal(t, "Message cleanup: all clean\n**Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
+	require.Equal(t, "Message cleanup: all clean\n- **Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
 		says(purgeRecord{purgeEnd: purgeEnd{Stopped: historyStopSettings}}, nil))
-	require.Equal(t, "Message cleanup: 3 items removed\n**Deleted messages removed from the database:** 0\n**Older versions of edited messages removed:** 3\n\nThe removal from the database stopped because the two hours were up. The next night carries on.",
+	require.Equal(t, "Message cleanup: 3 items removed\n- **Deleted messages removed from the database:** 0\n- **Older versions of edited messages removed:** 3\n\nThe removal from the database stopped because the two hours were up. The next night carries on.",
 		says(purgeRecord{purgeTally: purgeTally{Versions: 3}, purgeEnd: purgeEnd{Stopped: historyStopWindow}}, nil))
-	require.Equal(t, "The message cleanup had problems\n**Old messages deleted:** 0\n**Deleted messages removed from the database:** 0\n\nThe nightly delete of old messages stopped because the database could not be read. The next night carries on.\nThe nightly delete of old messages ran into problems.\nThe cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.",
+	require.Equal(t, "The message cleanup had problems\n- **Old messages deleted:** 0\n- **Deleted messages removed from the database:** 0\n\nThe nightly delete of old messages stopped because the database could not be read. The next night carries on.\n\nThe nightly delete of old messages ran into problems.\n\nThe cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.",
 		says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, &historyRunRecord{Stopped: historyStopDatabase, Errors: []string{"no connection"}}))
 }
 
@@ -882,7 +882,7 @@ func TestTheReportWaitsForHistoryCleanup(t *testing.T) {
 	s.look(night(2).Add(10 * time.Minute))
 	require.Len(t, s.sent, 1)
 	require.Equal(t, "Message cleanup: 2 items removed", s.sent[0].Title)
-	require.Equal(t, "**Old messages deleted:** 1\n**Deleted messages removed from the database:** 1", s.sent[0].Message)
+	require.Equal(t, "- **Old messages deleted:** 1\n- **Deleted messages removed from the database:** 1", s.sent[0].Message)
 
 	// One that never starts holds the report up until the two hours are over.
 	s.look(night(3))
@@ -896,7 +896,7 @@ func TestTheReportWaitsForHistoryCleanup(t *testing.T) {
 	s.runNight(night(4))
 	s.look(night(4).Add(10 * time.Minute))
 	require.Len(t, s.sent, 3)
-	require.Equal(t, "**Old messages deleted:** 0", s.sent[2].Message)
+	require.Equal(t, "- **Old messages deleted:** 0", s.sent[2].Message)
 }
 
 func TestTheReportOfOldRunsIsNotSentWhenThisIsNew(t *testing.T) {

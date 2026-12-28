@@ -100,9 +100,10 @@ works and is not worth it for a nightly trickle.
 ## Who is told
 
 - **The card** shows the last ten runs, with the reasons for whatever failed. The last 100 are kept.
-- **ntfy**: one notice a night for this and History cleanup together, once both are done, when ntfy is set
-  up and its switch for cleanup reports is on. It says how many messages, file records and files went, how
-  much space that freed on the disk, and whether anything failed. It names no message, channel or person.
+- **[ntfy](ntfy.md)**: one notice a night for this and History cleanup together, once both are done, when
+  ntfy is set up and **Tell of the nightly cleanups** is on. It says how many messages, file records and
+  files went, how much space that freed on the disk, and whether anything failed. It names no message,
+  channel or person.
 - **The system admins** get a direct message from the plugin's bot after a night on which something failed,
   and not again until a night has gone well.
 - **The logs**: one line for each run in the server log, "Deleted messages were removed from the database",

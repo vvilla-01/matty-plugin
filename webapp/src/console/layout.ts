@@ -21,7 +21,7 @@ export const TABS: Tab[] = [
     {key: 'chat', title: 'Chat', sections: ['announcements', 'birthdays', 'history', 'purge', 'pictures', 'formats', 'bot']},
     {key: 'people', title: 'People', sections: ['airtime', 'levels', 'looks', 'steam', 'hytale']},
     {key: 'access', title: 'Access', sections: ['access', 'appcheck', 'inactive']},
-    {key: 'notifications', title: 'Notifications', sections: ['push']},
+    {key: 'notifications', title: 'Notifications', sections: ['push', 'ntfy']},
     {key: 'appearance', title: 'Appearance', sections: ['branding', 'theme']},
     {key: 'server', title: 'Server', sections: ['updates', 'backup', 'support']},
 ];
@@ -65,6 +65,7 @@ export const MASTERS: Record<string, string> = {
     levels: 'EnableLevels',
     looks: 'EnableProfileLooks',
     media: 'MediaLookup',
+    ntfy: 'EnableNtfy',
     pictures: 'KeepPictures',
     purge: 'EnableDatabaseCleanup',
     push: 'EnablePush',
@@ -101,6 +102,7 @@ export const FEATURES: Feature[] = [
     {section: 'hytale', setting: 'EnableHytale', needs: ['HytaleClientID', 'HytaleClientSecret']},
     {section: 'inactive', setting: 'EnableInactiveAccounts'},
     {section: 'push', setting: 'EnablePush'},
+    {section: 'ntfy', setting: 'EnableNtfy', needs: ['NtfyServer', 'NtfyTopic']},
     {section: 'theme', setting: 'EnableTheme', needs: ['Theme']},
     {section: 'updates', setting: 'EnableUpdates'},
 ];
@@ -111,6 +113,7 @@ export const ADVANCED: Record<string, string[]> = {
     origin: ['PollIntervalSeconds', 'OfflineGraceChecks', 'BasicAuthUsername', 'BasicAuthPassword'],
     appcheck: ['AppCheckCertificates', 'AppCheckBootKeys'],
     push: ['PushAllowedHosts', 'PushOnlyListed', 'PushContact'],
+    ntfy: ['NtfyUsername', 'NtfyTokenFile'],
     voice: ['MumbleUsername', 'VoiceHiddenNames'],
     voicetalk: ['VoiceTalkNoBudget'],
     levels: ['LevelXPMin', 'LevelXPMax', 'LevelCooldownSeconds'],

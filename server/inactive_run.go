@@ -562,8 +562,12 @@ func (p *Plugin) inactiveLog() ([]inactiveEntry, error) {
 	return log, err
 }
 
-// tellInactive tells the system admins what a look did.
+// tellInactive tells the system admins what a look did, and ntfy how many it
+// was.
 func (p *Plugin) tellInactive(entries []inactiveEntry) {
+	if notice, any := ntfyInactiveNotice(entries); any {
+		p.ntfySend(notice)
+	}
 	if message := inactiveMessage(entries); message != "" {
 		p.tellAdmins(message)
 	}

@@ -898,6 +898,16 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/admin/inactive":
 		p.handleInactive(w, r, userID)
 
+	// Notices to ntfy in the System Console: see ntfy_api.go.
+	case "/api/v1/admin/ntfy":
+		p.handleNtfy(w, r, userID)
+	case "/api/v1/admin/ntfy/test":
+		p.handleNtfyTest(w, r, userID)
+	case "/api/v1/admin/ntfy/send":
+		p.handleNtfySend(w, r, userID)
+	case "/api/v1/admin/ntfy/retract":
+		p.handleNtfyRetract(w, r, userID)
+
 	case "/api/v1/admin/airtime":
 		p.handleAirtime(w, r, userID)
 

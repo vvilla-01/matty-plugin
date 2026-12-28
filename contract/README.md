@@ -139,7 +139,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while pictures are off. |
 | `DELETE /admin/look?user=` | a system admin, whatever the lock and the settings, from 4.8.0 | Somebody's colours and picture taken away. `{ok: true}`, also when there were none. |
 | `GET` and `PUT /admin/settings/form` | a system admin, whatever the lock, from 4.10.0 | The plugin's settings, to show and to change. See [the settings page](#the-settings-page). |
-| The other `/admin/` routes | a system admin, whatever the lock | Who may watch, chat levels, clips, announcements, history cleanup, database cleanup, inactive accounts, preview pictures, sounds and connected accounts. See [for system admins](#for-system-admins). |
+| The other `/admin/` routes | a system admin, whatever the lock | Who may watch, chat levels, clips, announcements, history cleanup, database cleanup, inactive accounts, notices to ntfy, preview pictures, sounds and connected accounts. See [for system admins](#for-system-admins). |
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting, or **Deactivate inactive accounts**, was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when either was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
 | `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
 | `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
@@ -1516,13 +1516,16 @@ the admin's own time zone, to begin a new one with. An announcement is
                 "weekdays"?: [2, 4],                   // weekly: 0 is Sunday
                 "end"?: "2027-06-30" },
   "removePrevious": false, "pinNewest": false,
+  "ntfy"?: true,                                       // it also goes to ntfy
   // the server's own: what a client sends in these is not used, nor what it sends in "paused"
   "dueFrom": 1790942400000, "madeBy"?, "madeAt"?, "changedBy"?, "changedAt"?,
   "next"?, "finished"?, "last"?, "channelNames": { "<channel id>": "Team / Channel" }
 }
 ```
 
-`next` is when it posts next, `finished` that it never will again, and `last` its newest copy.
+`next` is when it posts next, `finished` that it never will again, and `last` its newest copy. A `PUT`
+without `ntfy` leaves that as it is, and with `false` takes it away; the list says `"ntfy": true` beside `on`
+while **Send notices to ntfy** is on.
 
 | Read | Does |
 | --- | --- |
@@ -1603,6 +1606,36 @@ decide, and the server does it. It is answered with the settings as saved, also 
 | `programs`, `programNames` | How many would go, but are left alone because they have an access token that works or a connected app, and the first ten usernames. |
 | `due`, `atOnce`, `next` | How many are due by the first look that deactivates anybody (while off, the one a day from now), the most that one look deactivates, and the accounts that go first: `{userId, username, last, at}`, with when it was last used and when it goes if it is not used before then. |
 | `log` | The last ten that went, and every one that could not be deactivated and still is to be: `{at, userId, username, last, days, password, error?}`. `password` says that it had one here, which was erased, and `error` why it could not be deactivated. |
+
+### Notices to ntfy
+
+What the server tells its admins through the ntfy server they entered. `docs/ntfy.md` says what is told and
+what is kept. The settings decide where to; these routes show how it stands and send by hand. `GET
+/admin/ntfy` answers with the settings as saved:
+
+| Field | What it is |
+| --- | --- |
+| `on`, `now` | The setting is on. The server's clock. |
+| `problem?`, `adminsProblem?`, `announceProblem?` | What in the settings or the token file keeps every notice from going out, or only those for the admins' topic, or for the announcements'. A sentence. |
+| `host?`, `plain?` | The ntfy server's host and port, and that the token travels to it unencrypted. |
+| `signIn` | `file`, `token`, `password` or `none`: what the plugin signs in to ntfy with. Never the secret itself. |
+| `topic`, `announceTopic` | Where the admins' notices go, and where announcements do. |
+| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
+| `waiting` | `{id, kind, title, at}` of each that is still to go out. |
+| `log` | The last 30 that are done with, newest first: `{id, kind, server?, topic?, title, priority?, at, due?, error?, by?, byName?, back?}`. `server` is the ntfy server that took it, as `host` has it, and only that one can take it back; `due` is when ntfy sends it, for one with a time; `error` why it was given up; `by` and `byName` who wrote it; `back` when it was taken back. |
+
+`kind` is `updates`, `trouble`, `cleanup`, `inactive`, `starts`, `announcement`, `test` or `admin`. Show one
+you do not know as it is.
+
+| Read | Does |
+| --- | --- |
+| `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic?, error?}]}`, without `topic` for one that is not set up. |
+| `POST /admin/ntfy/send` `{"id"?, "title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead, not together with `email`, `call` or `notKept`; `id` is 26 letters and digits of your own making, the same when you send the same notice again; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
+| `POST /admin/ntfy/retract` `{"id","topic"?}` | Takes one in `log` back. `topic` says which, where one ID went to two topics. `{ok: true}`. |
+
+`400` says what about the notice cannot be sent, `404` is one that is not in the list any more, `409` that
+ntfy is off, not set up or did not take it, with ntfy's reason, or that another ntfy server took the notice, and
+`429` too many in a minute.
 
 ### Preview pictures
 

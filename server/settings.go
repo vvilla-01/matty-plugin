@@ -91,8 +91,9 @@ const (
 // Twitch calls Client IDs public. The Steam Web API key is one: Steam's terms
 // say to keep it confidential and share it with nobody. So is Hytale's client
 // secret, the password to the admin's Hytale application. Hytale's Client ID
-// is not a secret.
-var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret"}
+// is not a secret. The ntfy access token, or password, lets whoever has it
+// write to the admins' phones.
+var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret", "NtfyToken"}
 
 // settingsNotIncluded is written into the file itself. An admin reading a
 // backup six months from now should not have to guess at its edges. Clips are
@@ -118,6 +119,7 @@ var settingsNotIncluded = []string{
 	"Which inactive accounts were deactivated: the list lives in the plugin's store",
 	"Everybody's XP from levels: use Export in the Levels section",
 	"Name colours and pictures behind names, which each person chooses: they live in the plugin's store and on the server's disk",
+	"The notices to ntfy: what was sent and what still waits live in the plugin's store",
 }
 
 type settingsExport struct {

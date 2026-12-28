@@ -65,7 +65,7 @@ arrived under it, or if anything in its thread has been pinned, it is kept.
 
 ## The settings
 
-In **System Console > Plugins > Matty**, section **History cleanup**:
+In **System Console > Plugins > Matty**, on the **Chat** tab, section **History cleanup**:
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -154,7 +154,7 @@ Every run is recorded:
 - In the server log: one line per run, "History cleanup ran", with the totals.
 - In Mattermost's audit log, where that is set up: the event `mattyHistoryCleanup` for each run and
   `mattyHistoryCleanupConfirm` for each confirmation, with the admin who confirmed.
-- Through ntfy, where that is set up and its switch for cleanup reports is on: one notice a night, for this
+- Through [ntfy](ntfy.md), where that is set up and **Tell of the nightly cleanups** is on: one notice a night, for this
   and [Database cleanup](database-cleanup.md#who-is-told) together, with totals and no names.
 - A direct message from the plugin's bot to the admin who confirmed, after each run, with the totals
   and why it stopped. Of nights in a row refused because nobody has posted, only the first under each

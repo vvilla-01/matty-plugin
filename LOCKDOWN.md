@@ -456,6 +456,22 @@ capability, which anybody holding it can send to, and with the phone's secret ca
 shows, so neither is ever logged, part of a key's name or shown, not even on the card, which counts
 phones by push server only.
 
+**ntfy, only if an admin switches on "Send notices to ntfy"** (off by default, under **ntfy**). When there is
+something to tell, the Mattermost server sends one `POST` with the notice as JSON to the ntfy server the
+admin entered, and to no other; taking a notice back is one `DELETE`. It carries the access token, or the
+user name and password, in `Authorization`, and `User-Agent: MattyPlugin`. The notice waits in the store
+until ntfy has taken it, for a day at most, tried again after one minute at first and every fifteen later.
+The client uses no proxy from the environment and follows no redirect; it gives up after 5 seconds to
+connect, 5 for TLS and 15 for the whole request, and reads at most 64 KiB of an answer. The address may be on
+your LAN or this machine, over `http://` too, but at every connection, after the name has been looked up,
+link-local addresses, a cloud's metadata service and the others a listed push server may not be at (above)
+are refused. The token can be read from a file on the server (**File with the access token**): an ordinary
+file of at most 64 KiB with `ntfy` in its own name, read again for every notice. A firewall must let the Mattermost server reach the ntfy
+server at the port in its address. What the plugin keeps is in its key-value store: the notices that wait, at
+most 50, with their text, and why (`ntfy_outbox`); the last 30, by title or how one without a title begins,
+with who wrote one (`ntfy_state`); and which versions and which trouble were told (`ntfy_watch`). See
+[Notices to ntfy](docs/ntfy.md).
+
 **GitHub, only if an admin switches on "Look for updates" or sets "Minimum Matty version" to the
 latest release** (both off by default, under **Updates** and under **App check**).
 For **Look for updates**, once a day, on one node, once when the setting is switched on, and when
@@ -509,8 +525,8 @@ checked against the same two certificates built in, and nothing more is fetched 
 [The app check](docs/security.md#the-app-check).
 
 **Browsers contact somebody other than this server in exactly four cases, all off by default: two
-for Twitch, one for Steam and one for Hytale; the UnifiedPush push servers above are reached by the
-Mattermost server and by phones, and GitHub, for the plugin's updates and for **Minimum Matty
+for Twitch, one for Steam and one for Hytale; the UnifiedPush push servers and the ntfy server above are
+reached by the Mattermost server and by phones, and GitHub, for the plugin's updates and for **Minimum Matty
 version** at the latest release, by the Mattermost server, never by a browser.**
 
 1. **Connect Twitch** (under "Show people live on Twitch"). The person who presses Connect Twitch
@@ -556,7 +572,7 @@ Twitch's loads on a phone until somebody taps a Twitch stream or presses Connect
 
 Apart from these four cases (Twitch's two, Connect Steam and Connect Hytale), browsers talk only to
 this server; push notifications go from this server to the UnifiedPush push servers and on to the
-phones, and the plugin's updates and the newest Matty's version come from GitHub to this server,
+phones, the admins' notices to their ntfy server and on to theirs, and the plugin's updates and the newest Matty's version come from GitHub to this server,
 and no browser takes part in any of them. The page of a new release, which the panel's alert and Matty show system admins, is a link
 that opens GitHub only when pressed. The Steam profile button in a profile popover is an ordinary link: it opens
 steamcommunity.com only when pressed, like Watch on Twitch.

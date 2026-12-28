@@ -170,29 +170,32 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 
 	var lines []string
 	if len(cleanups) > 0 {
-		lines = append(lines, "**Old messages deleted:** "+fmt.Sprint(deleted))
+		lines = append(lines, "- **Old messages deleted:** "+fmt.Sprint(deleted))
 	}
 	if len(purges) > 0 {
-		lines = append(lines, "**Deleted messages removed from the database:** "+fmt.Sprint(gone.Messages))
+		lines = append(lines, "- **Deleted messages removed from the database:** "+fmt.Sprint(gone.Messages))
 		if gone.Versions > 0 {
-			lines = append(lines, "**Older versions of edited messages removed:** "+fmt.Sprint(gone.Versions))
+			lines = append(lines, "- **Older versions of edited messages removed:** "+fmt.Sprint(gone.Versions))
 		}
 		if gone.Records > 0 {
-			lines = append(lines, "**File records removed:** "+fmt.Sprint(gone.Records))
+			lines = append(lines, "- **File records removed:** "+fmt.Sprint(gone.Records))
 		}
 		if gone.Leftovers > 0 {
-			lines = append(lines, "**Leftovers of removed messages:** "+fmt.Sprint(gone.Leftovers))
+			lines = append(lines, "- **Leftovers of removed messages:** "+fmt.Sprint(gone.Leftovers))
 		}
 	}
 	if files += gone.Files; files > 0 {
-		lines = append(lines, "**Files removed from disk:** "+fmt.Sprint(files)+", "+purgeSize(bytes+gone.Bytes)+" freed")
+		lines = append(lines, "- **Files removed from disk:** "+fmt.Sprint(files)+", "+purgeSize(bytes+gone.Bytes)+" freed")
 	}
 	if pinned > 0 {
-		lines = append(lines, "**Pinned messages left alone:** "+fmt.Sprint(pinned))
+		lines = append(lines, "- **Pinned messages left alone:** "+fmt.Sprint(pinned))
 	}
 
 	total := deleted + gone.Messages + gone.Versions + gone.Records + gone.Leftovers + files
 	notice := ntfyNotice{Kind: ntfyKindCleanup}
+	if len(purges) > 0 {
+		notice.Section = "purge"
+	}
 	switch {
 	case trouble:
 		notes = append(notes, "The cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.")
@@ -208,7 +211,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 
 	notice.Message = strings.Join(lines, "\n")
 	if len(notes) > 0 {
-		notice.Message += "\n\n" + strings.Join(notes, "\n")
+		notice.Message += "\n\n" + strings.Join(notes, "\n\n")
 	}
 
 	return notice
