@@ -2745,7 +2745,7 @@ export const publishDraft = (id: string, body: {title: string; inMs: number; out
             throw refuse(410, 'clip_gone');
         }
 
-        return clipViewOf(world, entry);
+        return {...clipViewOf(world, entry), ...(draft.sharedTo ? {sharedTo: draft.sharedTo} : {})};
     }
     if (draft.state === 'publishing') {
         throw refuse(409, 'publishing');
