@@ -16,10 +16,11 @@ import (
 // Deactivating (docs/inactive.md).
 //
 // A cluster job looks every half hour. Nothing goes until a day after the
-// feature is switched on, or the days are lowered. Then each account that has
-// gone unused for the days is read again on the master and, if that still
-// holds, has its password erased and is deactivated, both through the plugin
-// API, and the system admins are told in one message.
+// feature is switched on, the days are lowered or somebody is taken off the
+// list. Then each account that has gone unused for the days is read again on
+// the master and, if that still holds, has its password erased and is
+// deactivated, both through the plugin API. Each is recorded there and then,
+// and the system admins are told of all in one message at the end.
 //
 // The password first. Mattermost gives a plugin no way to set one: what
 // UpdateUserAuth does for an account with a password is take it away, with
@@ -47,13 +48,18 @@ const (
 	inactiveMostTold   = 20
 
 	// A state another node changed meanwhile is read and changed again this
-	// many times.
-	inactiveStateTries = 5
+	// many times, after a pause that doubles from inactiveStatePause: a read
+	// replica may be a moment behind what was just written.
+	inactiveStateTries = 6
+	inactiveStatePause = 50 * time.Millisecond
 
 	kvInactiveState = "inactive_state"
 	kvInactiveLog   = "inactive_log"
 
 	inactiveDateLayout = "2 January 2006"
+
+	inactiveNotValid = "Mattermost would refuse to deactivate it, because of something in its profile (%s). Nothing was changed."
+	inactiveNotKnown = "Whether its password was erased is not known. "
 )
 
 // inactiveEntry is an account in the log: deactivated, or why it was not.
@@ -67,6 +73,10 @@ type inactiveEntry struct {
 	// Password is whether it had a password here, which was erased.
 	Password bool   `json:"password"`
 	Error    string `json:"error,omitempty"`
+
+	// again is whether it had failed before, so that the admins are told of
+	// a failure once.
+	again bool
 }
 
 // inactiveRuntime is this node's part.
@@ -79,6 +89,7 @@ type inactiveRuntime struct {
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
 	now      func() time.Time
 	wait     func(ctx context.Context, d time.Duration) bool
+	pause    func(d time.Duration)
 	store    func(p *Plugin) (inactiveStore, error)
 }
 
@@ -86,7 +97,7 @@ func (p *Plugin) inactives() *inactiveRuntime {
 	p.inactiveOnce.Do(func() {
 		p.inactiveRuntimeState = &inactiveRuntime{
 			schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
-				job, err := cluster.Schedule(api, inactiveJob, cluster.MakeWaitForInterval(inactiveJobEvery), run)
+				job, err := cluster.Schedule(api, inactiveJob, inactiveNextLook, run)
 				if err != nil {
 					return nil, err
 				}
@@ -104,11 +115,23 @@ func (p *Plugin) inactives() *inactiveRuntime {
 					return true
 				}
 			},
+			pause: time.Sleep,
 			store: func(p *Plugin) (inactiveStore, error) { return p.mattermostSQL() },
 		}
 	})
 
 	return p.inactiveRuntimeState
+}
+
+// inactiveNextLook is how long the job waits. A last look further ahead than
+// the next one should be was noted by a clock that has been set right since,
+// and would hold up every look until then.
+func inactiveNextLook(now time.Time, metadata cluster.JobMetadata) time.Duration {
+	if metadata.LastFinished.Sub(now) > inactiveJobEvery {
+		return 0
+	}
+
+	return cluster.MakeWaitForInterval(inactiveJobEvery)(now, metadata)
 }
 
 // startInactive schedules the job, from OnActivate, whatever the setting
@@ -167,6 +190,9 @@ var errInactiveState = errors.New("other servers kept changing it")
 // read or kept is an error, and nothing is deactivated without one.
 func (p *Plugin) changeInactiveState(change func(*inactiveState)) (inactiveState, error) {
 	for try := 0; try < inactiveStateTries; try++ {
+		if try > 0 {
+			p.inactives().pause(inactiveStatePause << (try - 1))
+		}
 		state, raw, err := p.inactiveStateNow()
 		if err != nil {
 			return state, err
@@ -192,47 +218,89 @@ func (p *Plugin) changeInactiveState(change func(*inactiveState)) (inactiveState
 	return inactiveState{}, errInactiveState
 }
 
-// inactiveLooked brings the state up to now, under the settings in force.
-func (p *Plugin) inactiveLooked() (inactiveState, error) {
-	cfg := p.getConfiguration()
-	now := p.inactives().now().UnixMilli()
+// inactiveAccountsNow reads the accounts, everybody's or one. A personal
+// access token counts only where the server takes them.
+func (p *Plugin) inactiveAccountsNow(ctx context.Context, store inactiveStore, id string) ([]inactiveAccount, error) {
+	accounts, err := store.accounts(ctx, id, p.inactives().now().UnixMilli())
+	if cfg := p.API.GetConfig(); cfg != nil && cfg.ServiceSettings.EnableUserAccessTokens != nil && !*cfg.ServiceSettings.EnableUserAccessTokens {
+		for i := range accounts {
+			accounts[i].Token = false
+		}
+	}
 
-	return p.changeInactiveState(func(state *inactiveState) {
+	return accounts, err
+}
+
+// inactiveLooked reads everybody's account and brings the state up to now
+// with them, under these settings.
+func (p *Plugin) inactiveLooked(ctx context.Context, cfg *configuration) (inactiveState, []inactiveAccount, error) {
+	r := p.inactives()
+
+	var accounts []inactiveAccount
+	var readErr error
+	read := cfg.EnableInactiveAccounts && p.inactiveDatabaseProblem() == ""
+	if read {
+		var store inactiveStore
+		if store, readErr = r.store(p); readErr == nil {
+			accounts, readErr = p.inactiveAccountsNow(ctx, store, "")
+		}
+	}
+
+	now := r.now().UnixMilli()
+	state, err := p.changeInactiveState(func(state *inactiveState) {
 		state.look(cfg.EnableInactiveAccounts, cfg.inactiveDays(), now)
+		if read && readErr == nil {
+			state.keep(accounts, inactiveKept(cfg.InactiveKeep), now)
+		}
 	})
+	if err == nil {
+		err = readErr
+	}
+
+	return state, accounts, err
 }
 
 // inactiveConfigured is a save of the settings, so that switching the feature
-// off and on, or lowering the days, starts the day's wait there and then.
+// off and on, lowering the days or taking somebody off the list starts the
+// day's wait there and then.
 func (p *Plugin) inactiveConfigured() {
-	if _, err := p.inactiveLooked(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, _, err := p.inactiveLooked(ctx, p.getConfiguration()); err != nil {
 		p.API.LogWarn("Could not keep since when inactive accounts are deactivated; the next look tries again", "error", err.Error())
 	}
 }
 
-// inactiveSettled is a row with what the database's times alone do not say:
-// what its owner has posted, and when this plugin last saw them.
+// sameInactive is whether two saves of the settings say the same here.
+func sameInactive(a, b *configuration) bool {
+	return a.EnableInactiveAccounts == b.EnableInactiveAccounts && a.inactiveDays() == b.inactiveDays() && a.InactiveKeep == b.InactiveKeep
+}
+
+// inactiveSettled is a row with what one read of the accounts does not say:
+// what its owner has written and read, and when this plugin last saw them.
 func (p *Plugin) inactiveSettled(ctx context.Context, store inactiveStore, rows []inactiveRow, limit int64, state *inactiveState, now int64) ([]inactiveRow, error) {
-	if len(rows) == 0 {
-		return rows, nil
-	}
-
-	ids := make([]string, len(rows))
-	for i, row := range rows {
-		ids[i] = row.ID
-	}
-	posted, err := store.posted(ctx, now-limit-state.away(), ids)
-	if err != nil {
-		return nil, err
-	}
-
-	settled := make([]inactiveRow, len(rows))
-	for i, row := range rows {
-		seen, appErr := p.newestSeen(row.ID)
-		if appErr != nil {
-			return nil, appErr
+	settled := make([]inactiveRow, 0, len(rows))
+	for first := 0; first < len(rows); first += inactiveSettledAtOnce {
+		some := rows[first:min(first+inactiveSettledAtOnce, len(rows))]
+		ids := make([]string, len(some))
+		for i, row := range some {
+			ids[i] = row.ID
 		}
-		settled[i] = inactiveRowOf(row.inactiveAccount, max(row.Last, posted[row.ID], seen), limit, state, now)
+		posted, err := store.posted(ctx, now-limit-state.away(), ids)
+		if err != nil {
+			return nil, err
+		}
+		viewed, err := store.viewed(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range some {
+			seen, appErr := p.newestSeen(row.ID)
+			if appErr != nil {
+				return nil, appErr
+			}
+			settled = append(settled, inactiveRowOf(row.inactiveAccount, max(row.Last, posted[row.ID], viewed[row.ID], seen), limit, state, now))
+		}
 	}
 	sortInactive(settled)
 
@@ -240,13 +308,14 @@ func (p *Plugin) inactiveSettled(ctx context.Context, store inactiveStore, rows 
 }
 
 // inactiveStill reads an account again, and is whether it goes now.
-func (p *Plugin) inactiveStill(ctx context.Context, store inactiveStore, id string, cfg *configuration, state *inactiveState, now int64) (inactiveRow, bool, error) {
-	accounts, err := store.accounts(ctx, id)
+func (p *Plugin) inactiveStill(ctx context.Context, store inactiveStore, id string, limit int64, state *inactiveState) (inactiveRow, bool, error) {
+	now := p.inactives().now().UnixMilli()
+	accounts, err := p.inactiveAccountsNow(ctx, store, id)
 	if err != nil {
 		return inactiveRow{}, false, err
 	}
 
-	rows, err := p.inactiveSettled(ctx, store, inactiveCensusOf(accounts, cfg, state, now).Rows, cfg.inactiveLimit(), state, now)
+	rows, err := p.inactiveSettled(ctx, store, inactiveCensusOf(accounts, limit, state, now).Rows, limit, state, now)
 	if err != nil || len(rows) != 1 || rows[0].ID != id || rows[0].Due > now {
 		return inactiveRow{}, false, err
 	}
@@ -254,31 +323,26 @@ func (p *Plugin) inactiveStill(ctx context.Context, store inactiveStore, id stri
 	return rows[0], true, nil
 }
 
-// inactiveTick is the job's look.
+// inactiveTick is the job's look. It goes by one reading of the settings, and
+// stops when they are saved with others.
 func (p *Plugin) inactiveTick(ctx context.Context) {
 	r := p.inactives()
 
-	state, err := p.inactiveLooked()
-	if err != nil {
-		p.API.LogWarn("Could not look for inactive accounts; it is tried again later", "error", err.Error())
-		return
-	}
-
-	started := p.getConfiguration()
-	now := r.now().UnixMilli()
-	if !started.EnableInactiveAccounts || now < state.starts() || p.inactiveDatabaseProblem() != "" {
-		return
-	}
-
-	store, err := r.store(p)
-	var accounts []inactiveAccount
+	cfg := p.getConfiguration()
+	state, accounts, err := p.inactiveLooked(ctx, cfg)
+	var store inactiveStore
 	if err == nil {
-		accounts, err = store.accounts(ctx, "")
+		store, err = r.store(p)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			p.API.LogWarn("Could not read who has used their account; it is tried again later", "error", err.Error())
+			p.API.LogWarn("Could not look for inactive accounts; it is tried again later", "error", err.Error())
 		}
+		return
+	}
+
+	now := r.now().UnixMilli()
+	if !cfg.EnableInactiveAccounts || p.inactiveDatabaseProblem() != "" || now < state.starts() {
 		return
 	}
 
@@ -289,19 +353,16 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 		active[account.ID] = true
 	}
 
+	// The admins are told of what was done however the look ends.
 	var entries []inactiveEntry
-	done := 0
-	for _, row := range inactiveCensusOf(accounts, started, &state, now).Rows {
-		if row.Due > now || done >= inactiveMost || ctx.Err() != nil {
+	defer func() { p.tellInactive(entries) }()
+
+	journal := &inactiveJournal{}
+	for _, row := range inactiveCensusOf(accounts, cfg.inactiveLimit(), &state, now).Rows {
+		if row.Due > now || len(entries) >= inactiveMost || ctx.Err() != nil || !sameInactive(cfg, p.getConfiguration()) {
 			break
 		}
-		// Each goes by the settings as they are now, and by what the
-		// database says now.
-		cfg := p.getConfiguration()
-		if !cfg.EnableInactiveAccounts || cfg.inactiveDays() != started.inactiveDays() {
-			break
-		}
-		still, goes, err := p.inactiveStill(ctx, store, row.ID, cfg, &state, r.now().UnixMilli())
+		still, goes, err := p.inactiveStill(ctx, store, row.ID, cfg.inactiveLimit(), &state)
 		if err != nil {
 			if ctx.Err() == nil {
 				p.API.LogWarn("Could not read whether somebody has used their account; it is tried again later", "user_id", row.ID, "error", err.Error())
@@ -312,114 +373,168 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 			continue
 		}
 
-		entry, kept := p.deactivateInactive(still, cfg.inactiveDays())
-		if !kept {
+		entry, begun := p.deactivateInactive(store, still, cfg.inactiveDays(), &state)
+		if !begun {
 			break
 		}
 		if entry.Error == "" {
 			delete(active, row.ID)
 		}
 		entries = append(entries, entry)
-		done++
+		p.noteInactive(journal, entry)
 		if !r.wait(ctx, inactivePace) {
 			break
 		}
 	}
 
-	if len(state.Tried) > 0 || len(entries) > 0 {
-		if _, err := p.changeInactiveState(func(state *inactiveState) {
-			for id := range state.Tried {
-				if !active[id] {
-					delete(state.Tried, id)
-				}
-			}
-		}); err != nil {
-			p.API.LogWarn("Could not tidy what is remembered of inactive accounts", "error", err.Error())
-		}
+	if len(state.Tried) == 0 && len(entries) == 0 {
+		return
 	}
-	p.recordInactive(entries)
+	if _, err := p.changeInactiveState(func(state *inactiveState) {
+		for id := range state.Tried {
+			if !active[id] {
+				delete(state.Tried, id)
+			}
+		}
+	}); err != nil {
+		p.API.LogWarn("Could not tidy what is remembered of inactive accounts", "error", err.Error())
+	}
 }
 
 // deactivateInactive erases an account's password and deactivates it. The
-// attempt is noted first, and is whether it could be: a deactivation that
-// fails after the password is gone is then tried again in a day, and the
-// password's going is not taken for its owner coming back.
-func (p *Plugin) deactivateInactive(row inactiveRow, days int) (inactiveEntry, bool) {
-	r := p.inactives()
-	at := r.now()
-	if _, err := p.changeInactiveState(func(state *inactiveState) {
+// attempt is noted first, and it does not begin when it cannot be, or when
+// the wait has started again since the look did. So a deactivation that fails
+// after the password is gone is tried again in a day, and the password's
+// going is not taken for its owner coming back.
+func (p *Plugin) deactivateInactive(store inactiveStore, row inactiveRow, days int, look *inactiveState) (inactiveEntry, bool) {
+	at := p.inactives().now()
+	state, err := p.changeInactiveState(func(state *inactiveState) {
+		if state.Since != look.Since {
+			return
+		}
 		if state.Tried == nil {
 			state.Tried = map[string]int64{}
 		}
 		state.Tried[row.ID] = at.Add(inactiveMargin).UnixMilli()
-	}); err != nil {
+	})
+	if err != nil {
 		p.API.LogWarn("Could not note that an inactive account is being deactivated, so it was not", "user_id", row.ID, "error", err.Error())
 		return inactiveEntry{}, false
 	}
+	if state.Since != look.Since {
+		return inactiveEntry{}, false
+	}
 
-	entry := inactiveEntry{At: at.UnixMilli(), UserID: row.ID, Username: row.Username, Last: row.Last, Days: days}
-
-	var appErr *model.AppError
-	if row.ownPassword() {
-		_, appErr = p.API.UpdateUserAuth(row.ID, &model.UserAuth{})
-		entry.Password = appErr == nil
+	entry := inactiveEntry{
+		At: at.UnixMilli(), UserID: row.ID, Username: row.Username, Last: row.Last, Days: days,
+		again: look.Tried[row.ID] != 0,
 	}
-	if appErr == nil {
-		appErr = p.API.UpdateUserActive(row.ID, false)
-	}
-	if appErr != nil {
-		entry.Error = appErr.Error()
-	}
+	entry.Password, entry.Error = p.takeInactive(store, row)
 
 	return entry, true
 }
 
-// recordInactive keeps what a look did in the log, the server's log and
-// Mattermost's audit log, and tells the system admins who was deactivated.
-func (p *Plugin) recordInactive(entries []inactiveEntry) {
-	if len(entries) == 0 {
-		return
+// takeInactive is the two steps: whether the password was erased, and why the
+// account could not be deactivated, or "". Either can fail when the change itself is made already and only signing the account
+// out was not, so after a failure the account is read again.
+func (p *Plugin) takeInactive(store inactiveStore, row inactiveRow) (bool, string) {
+	// Mattermost checks the whole account before it deactivates one, and one
+	// from before a rule of today's may not pass. Its password stays then.
+	user, appErr := p.API.GetUser(row.ID)
+	if appErr != nil {
+		return false, appErr.Error()
+	}
+	user.PreUpdate()
+	if appErr = user.IsValid(); appErr != nil {
+		return false, fmt.Sprintf(inactiveNotValid, appErr.Id)
 	}
 
-	for _, entry := range entries {
-		audit := &model.AuditRecord{
-			EventName: "mattyDeactivateInactive",
-			Status:    model.AuditStatusSuccess,
-			EventData: model.AuditEventData{
-				ObjectType: "user",
-				Parameters: map[string]any{"user_id": entry.UserID, "days": entry.Days},
-				ResultState: map[string]any{
-					"last_used": entry.Last, "password_erased": entry.Password, "deactivated": entry.Error == "",
-				},
+	erased := false
+	if row.ownPassword() {
+		if _, appErr = p.API.UpdateUserAuth(row.ID, &model.UserAuth{}); appErr != nil {
+			account, err := p.inactiveAgain(store, row.ID)
+			if err != nil {
+				return false, inactiveNotKnown + appErr.Error()
+			}
+			if account == nil || account.UpdateAt == row.UpdateAt {
+				return false, appErr.Error()
+			}
+			p.API.LogWarn("Mattermost erased the password of an inactive account and failed after it; the account is deactivated all the same", "user_id", row.ID, "error", appErr.Error())
+		}
+		erased = true
+	}
+
+	if appErr = p.API.UpdateUserActive(row.ID, false); appErr != nil {
+		if account, err := p.inactiveAgain(store, row.ID); err != nil || account != nil {
+			return erased, appErr.Error()
+		}
+		p.API.LogWarn("Mattermost deactivated an inactive account and failed after it", "user_id", row.ID, "error", appErr.Error())
+	}
+
+	return erased, ""
+}
+
+// inactiveAgain is an account as it is now, nil when it is not active any
+// more. It is asked also while the plugin stops.
+func (p *Plugin) inactiveAgain(store inactiveStore, id string) (*inactiveAccount, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	accounts, err := p.inactiveAccountsNow(ctx, store, id)
+	if err != nil || len(accounts) == 0 {
+		return nil, err
+	}
+
+	return &accounts[0], nil
+}
+
+// inactiveJournal is the log while a look adds to it: read once, since a read
+// replica may not have the last write yet.
+type inactiveJournal struct {
+	read bool
+	log  []inactiveEntry
+}
+
+// noteInactive records an account as soon as it is dealt with, so that none
+// goes unrecorded when the plugin ends half way: in the server's log, in
+// Mattermost's audit log and in the log the card shows.
+func (p *Plugin) noteInactive(journal *inactiveJournal, entry inactiveEntry) {
+	audit := &model.AuditRecord{
+		EventName: "mattyDeactivateInactive",
+		Status:    model.AuditStatusSuccess,
+		EventData: model.AuditEventData{
+			ObjectType: "user",
+			Parameters: map[string]any{"user_id": entry.UserID, "days": entry.Days},
+			ResultState: map[string]any{
+				"last_used": entry.Last, "password_erased": entry.Password, "deactivated": entry.Error == "",
 			},
-			Meta: map[string]any{"plugin": manifestID},
-		}
-		if entry.Error == "" {
-			p.API.LogInfo("Deactivated an inactive account", "user_id", entry.UserID, "days", entry.Days, "last_used", entry.Last, "password_erased", entry.Password)
-		} else {
-			audit.Status = model.AuditStatusFail
-			p.API.LogWarn("Could not deactivate an inactive account; it is tried again in a day", "user_id", entry.UserID, "password_erased", entry.Password, "error", entry.Error)
-		}
-		p.API.LogAuditRec(audit)
+		},
+		Meta: map[string]any{"plugin": manifestID},
 	}
+	if entry.Error == "" {
+		p.API.LogInfo("Deactivated an inactive account", "user_id", entry.UserID, "days", entry.Days, "last_used", entry.Last, "password_erased", entry.Password)
+	} else {
+		audit.Status = model.AuditStatusFail
+		p.API.LogWarn("Could not deactivate an inactive account; it is tried again in a day", "user_id", entry.UserID, "password_erased", entry.Password, "error", entry.Error)
+	}
+	p.API.LogAuditRec(audit)
 
-	log, err := p.inactiveLog()
-	if err == nil {
-		for _, entry := range entries {
-			log = append([]inactiveEntry{entry}, log...)
+	var err error
+	if !journal.read {
+		if journal.log, err = p.inactiveLog(); err == nil {
+			journal.read = true
 		}
-		err = p.writeHistoryJSON(kvInactiveLog, log[:min(len(log), inactiveMostLogged)])
+	}
+	if err == nil {
+		journal.log = append([]inactiveEntry{entry}, journal.log...)
+		journal.log = journal.log[:min(len(journal.log), inactiveMostLogged)]
+		err = p.writeHistoryJSON(kvInactiveLog, journal.log)
 	}
 	if err != nil {
-		p.API.LogWarn("Could not keep which inactive accounts were deactivated", "error", err.Error())
-	}
-
-	if message := inactiveMessage(entries); message != "" {
-		p.tellAdmins(message)
+		p.API.LogWarn("Could not keep that an inactive account was dealt with", "user_id", entry.UserID, "error", err.Error())
 	}
 }
 
-// inactiveLog is the accounts deactivated, the newest first.
+// inactiveLog is the accounts dealt with, the newest first.
 func (p *Plugin) inactiveLog() ([]inactiveEntry, error) {
 	log := []inactiveEntry{}
 	_, err := p.readHistoryJSON(kvInactiveLog, &log)
@@ -427,33 +542,59 @@ func (p *Plugin) inactiveLog() ([]inactiveEntry, error) {
 	return log, err
 }
 
+// tellInactive tells the system admins what a look did.
+func (p *Plugin) tellInactive(entries []inactiveEntry) {
+	if message := inactiveMessage(entries); message != "" {
+		p.tellAdmins(message)
+	}
+}
+
 // inactiveMessage is what the system admins are told, or "" when nobody was
-// deactivated.
+// deactivated and nothing has failed that they do not know of.
 func inactiveMessage(entries []inactiveEntry) string {
-	var gone []inactiveEntry
+	var gone, failed []inactiveEntry
 	passwords := false
 	for _, entry := range entries {
-		if entry.Error == "" {
+		switch {
+		case entry.Error == "":
 			gone = append(gone, entry)
 			passwords = passwords || entry.Password
+		case !entry.again:
+			failed = append(failed, entry)
 		}
 	}
-	if len(gone) == 0 {
-		return ""
+
+	var lines []string
+	name := func(entries []inactiveEntry, line func(inactiveEntry) string) {
+		for _, entry := range entries[:min(len(entries), inactiveMostTold)] {
+			lines = append(lines, "- @"+entry.Username+line(entry))
+		}
+		if more := len(entries) - inactiveMostTold; more > 0 {
+			lines = append(lines, fmt.Sprintf("- and %d more", more))
+		}
+		lines = append(lines, "")
 	}
 
-	lines := []string{fmt.Sprintf("%s deactivated after %d days without activity:", historyPlural(len(gone), "account was", "accounts were"), gone[0].Days)}
-	for _, entry := range gone[:min(len(gone), inactiveMostTold)] {
-		lines = append(lines, fmt.Sprintf("- @%s, last used on %s", entry.Username, time.UnixMilli(entry.Last).Format(inactiveDateLayout)))
+	if len(gone) > 0 {
+		lines = append(lines, fmt.Sprintf("%s deactivated after %d days without activity:", historyPlural(len(gone), "account was", "accounts were"), gone[0].Days))
+		name(gone, func(entry inactiveEntry) string {
+			return ", last used on " + time.UnixMilli(entry.Last).Format(inactiveDateLayout)
+		})
+		back := "To let somebody back in, activate the account in **System Console > Users**."
+		if passwords {
+			back += " Their old password no longer works: they choose a new one with **Forgot your password?**, or you set one there."
+		}
+		lines = append(lines, back, "")
 	}
-	if more := len(gone) - inactiveMostTold; more > 0 {
-		lines = append(lines, fmt.Sprintf("- and %d more", more))
+	if len(failed) > 0 {
+		lines = append(lines, historyPlural(len(failed), "inactive account", "inactive accounts")+" could not be deactivated. This is tried again every day:")
+		name(failed, func(entry inactiveEntry) string {
+			if entry.Password {
+				return ": its password was erased. " + entry.Error
+			}
+			return ": " + entry.Error
+		})
 	}
 
-	back := "To let somebody back in, activate the account in **System Console > Users**."
-	if passwords {
-		back += " Their old password no longer works: they choose a new one with **Forgot your password?**, or you set one there."
-	}
-
-	return strings.Join(append(lines, "", back), "\n")
+	return strings.TrimSuffix(strings.Join(lines, "\n"), "\n")
 }

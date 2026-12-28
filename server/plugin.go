@@ -1161,6 +1161,10 @@ func (p *Plugin) stopUsual() {
 	p.activated = false
 	p.activatedLock.Unlock()
 
+	// Inactive accounts' job ended, and a look under way stopped before its
+	// next account: first, so that none goes while the rest is waited for.
+	p.stopInactive()
+
 	p.stopPoller()
 
 	// What last seen noted and has not written yet, after the poller,
@@ -1209,10 +1213,6 @@ func (p *Plugin) stopUsual() {
 	// History cleanup's job ended, and a run or a count under way stopped
 	// where it is and waited for; a run carries on from there next night.
 	p.stopHistory()
-
-	// Inactive accounts' job ended, and a look under way stopped before its
-	// next account.
-	p.stopInactive()
 
 	// Leave nobody wearing a live badge we can no longer clear.
 	p.clearAllBadges()
@@ -1433,8 +1433,9 @@ func (p *Plugin) OnConfigurationChange() error {
 		p.historySwitchedOn(previous, &cfg)
 		p.goSafely("checking history cleanup's confirmation", func() { p.historyConfigured(&cfg) })
 
-		// Inactive accounts: switched on, or with fewer days, nobody goes for
-		// a day from now.
+		// Inactive accounts: switched on, with fewer days or with somebody
+		// taken off the list, nobody goes for a day from now. On its own
+		// goroutine, since it reads the accounts from the database.
 		if cfg.EnableInactiveAccounts || (previous != nil && previous.EnableInactiveAccounts) {
 			p.goSafely("noting since when inactive accounts go", p.inactiveConfigured)
 		}

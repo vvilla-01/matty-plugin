@@ -257,9 +257,9 @@ What that produced, beyond the fixes themselves:
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
 - **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
-  and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions
-  and Posts, in the same way: read-only, on the main database server, every value a parameter, and
-  never a password or a session's token. It erases an account's password, which signs it out
+  and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
+  UserAccessTokens, ChannelMembers and Posts, in the same way: read-only, on the main database server,
+  every value a parameter, and never a password or a token. It erases an account's password, which signs it out
   everywhere, and deactivates it, both only through the plugin API. System admins are never
   deactivated, and they are told who was. See [Inactive accounts](inactive.md).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's

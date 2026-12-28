@@ -38,8 +38,9 @@ func inactiveDaysAgo(days int) int64 {
 type fakeInactivePerson struct {
 	inactiveAccount
 	PostedAt  int64
+	ViewedAt  int64
+	Email     string
 	Password  string
-	Bot       bool
 	Remote    bool
 	DeletedAt int64
 }
@@ -56,11 +57,14 @@ type inactiveScene struct {
 	database string
 	people   map[string]*fakeInactivePerson
 	readErr  error
-	calls    []string // what was asked of Mattermost, in order
-	refuse   map[string]bool
+	calls    []string        // what was asked of Mattermost, in order
+	refuse   map[string]bool // refused, and nothing done
+	fail     map[string]bool // done, and an error all the same
+	tokens   bool            // whether the server takes access tokens
 	told     []string
 	audits   []*model.AuditRecord
 	onWait   func()
+	onRead   func(id string) // as an account, or with "" everybody's, is read
 }
 
 func newInactiveScene(t *testing.T) *inactiveScene {
@@ -71,19 +75,30 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
 
-	s := &inactiveScene{t: t, p: p, api: api, kv: kv, faults: faults, clock: inactiveStart, database: "postgres", people: map[string]*fakeInactivePerson{}, refuse: map[string]bool{}}
+	s := &inactiveScene{t: t, p: p, api: api, kv: kv, faults: faults, clock: inactiveStart, database: "postgres", people: map[string]*fakeInactivePerson{}, refuse: map[string]bool{}, fail: map[string]bool{}, tokens: true}
 
 	api.On("GetConfig").Return(func() *model.Config {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		database := s.database
+		database, tokens := s.database, s.tokens
 		cfg := &model.Config{}
 		cfg.SqlSettings.DriverName = &database
+		cfg.ServiceSettings.EnableUserAccessTokens = &tokens
 
 		return cfg
 	}).Maybe()
 	api.On("HasPermissionTo", mock.Anything, model.PermissionManageSystem).Return(func(userID string, _ *model.Permission) bool {
 		return userID == inactiveAdmin
+	}).Maybe()
+	api.On("GetUser", mock.Anything).Return(func(userID string) (*model.User, *model.AppError) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.refuse["read "+userID] {
+			return nil, model.NewAppError("fake", "read was refused", nil, "", http.StatusInternalServerError)
+		}
+		person := s.people[userID]
+
+		return &model.User{Id: model.NewId(), Username: person.Username, Email: person.Email, CreateAt: person.CreateAt, UpdateAt: person.UpdateAt, Locale: "en"}, nil
 	}).Maybe()
 	api.On("UpdateUserAuth", mock.Anything, mock.Anything).Return(func(userID string, auth *model.UserAuth) (*model.UserAuth, *model.AppError) {
 		require.Equal(t, &model.UserAuth{}, auth, "it stays an account with a password of its own")
@@ -112,9 +127,9 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 		s.audits = append(s.audits, args.Get(0).(*model.AuditRecord))
 	}).Return().Maybe()
 	for _, level := range []string{"LogInfo", "LogWarn"} {
-		for pairs := 0; pairs <= 6; pairs++ {
+		for pairs := range 7 {
 			args := []any{mock.Anything}
-			for i := 0; i < pairs*2; i++ {
+			for range pairs * 2 {
 				args = append(args, mock.Anything)
 			}
 			api.On(level, args...).Return().Maybe()
@@ -137,6 +152,7 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 
 		return ctx.Err() == nil
 	}
+	r.pause = func(time.Duration) {}
 	r.store = func(*Plugin) (inactiveStore, error) { return s, nil }
 	r.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
 	p.lastSeen().now = s.now
@@ -157,6 +173,7 @@ func (s *inactiveScene) person(id, name string, days int) *fakeInactivePerson {
 	person := &fakeInactivePerson{
 		inactiveAccount: inactiveAccount{ID: id, Username: name, Roles: "system_user", CreateAt: at, UpdateAt: at},
 		Password:        "secret",
+		Email:           name + "@example.com",
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,20 +207,29 @@ func (s *inactiveScene) asked(what, id string, change func(*fakeInactivePerson))
 	person := s.people[id]
 	change(person)
 	person.UpdateAt = s.clock.UnixMilli()
+	if s.fail[what+" "+id] {
+		return model.NewAppError("fake", what+" failed at the end", nil, "", http.StatusInternalServerError)
+	}
 
 	return nil
 }
 
-func (s *inactiveScene) accounts(_ context.Context, id string) ([]inactiveAccount, error) {
+func (s *inactiveScene) accounts(_ context.Context, id string, now int64) ([]inactiveAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	require.Equal(s.t, s.clock.UnixMilli(), now)
+	if then := s.onRead; then != nil {
+		s.mu.Unlock()
+		then(id)
+		s.mu.Lock()
+	}
 	if s.readErr != nil {
 		return nil, s.readErr
 	}
 	var accounts []inactiveAccount
 	for _, person := range s.people {
-		if person.DeletedAt == 0 && !person.Bot && !person.Remote && (id == "" || person.ID == id) {
+		if person.DeletedAt == 0 && !person.Remote && (id == "" || person.ID == id) {
 			accounts = append(accounts, person.inactiveAccount)
 		}
 	}
@@ -220,6 +246,18 @@ func (s *inactiveScene) posted(_ context.Context, since int64, ids []string) (ma
 		if at := s.people[id].PostedAt; at >= since && at != 0 {
 			newest[id] = at
 		}
+	}
+
+	return newest, s.readErr
+}
+
+func (s *inactiveScene) viewed(_ context.Context, ids []string) (map[string]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	newest := map[string]int64{}
+	for _, id := range ids {
+		newest[id] = s.people[id].ViewedAt
 	}
 
 	return newest, s.readErr
@@ -377,6 +415,7 @@ func TestAnythingSomebodyDidKeepsTheirAccount(t *testing.T) {
 		"signing in":               func(_ *inactiveScene, p *fakeInactivePerson) { p.LoginAt = recent },
 		"their status":             func(_ *inactiveScene, p *fakeInactivePerson) { p.StatusAt = recent },
 		"a session's last request": func(_ *inactiveScene, p *fakeInactivePerson) { p.SessionAt = recent },
+		"a channel read":           func(_ *inactiveScene, p *fakeInactivePerson) { p.ViewedAt = recent },
 		"a post":                   func(_ *inactiveScene, p *fakeInactivePerson) { p.PostedAt = recent },
 		"a new password, or being activated again": func(_ *inactiveScene, p *fakeInactivePerson) { p.UpdateAt = recent },
 		"when the plugin last saw them": func(s *inactiveScene, p *fakeInactivePerson) {
@@ -403,15 +442,27 @@ func TestSomebodyWhoComesBackAtTheLastMomentStays(t *testing.T) {
 	s.person("uid-dave", "dave", 70)
 	s.goOn(23*time.Hour + 30*time.Minute)
 
-	// While bob's is under way, carol signs in and dave is put on the list.
+	// While bob's is under way, carol signs in.
 	s.onWait = func() {
 		s.edit("uid-carol", func(p *fakeInactivePerson) { p.LoginAt = s.clock.UnixMilli() })
-		cfg := *s.p.getConfiguration()
-		cfg.InactiveKeep = "dave"
-		s.p.setConfiguration(&cfg)
 	}
 	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-dave", "deactivate uid-dave"}, s.asks())
+}
+
+// A save while a look is under way ends the look, and the next goes by it.
+func TestSomebodyPutOnTheListAtTheLastMomentStays(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-carol", "carol", 80)
+	s.person("uid-dave", "dave", 70)
+	s.goOn(23*time.Hour + 30*time.Minute)
+
+	s.onWait = func() { s.configure(func(c *configuration) { c.InactiveKeep = "carol" }) }
+	s.goOn(30 * time.Minute)
 	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"erase uid-dave", "deactivate uid-dave"}, s.asks())
 }
 
 func TestTheListOfAccountsNeverDeactivated(t *testing.T) {
@@ -421,12 +472,111 @@ func TestTheListOfAccountsNeverDeactivated(t *testing.T) {
 	s := newInactiveScene(t)
 	s.person("uid-bob", "bob", 90)
 	s.person("uid-carol", "carol", 90)
-	s.configure(func(c *configuration) { c.InactiveKeep = "@Bob\nnobody" })
+	s.person("uid-relay", "relay", 90).Bot = true
+	s.configure(func(c *configuration) { c.InactiveKeep = "@Bob\nnobody\nrelay\nvictor" })
 	status := s.status()
-	require.Equal(t, 1, status.Kept)
+	require.Equal(t, 1, status.Kept, "a system admin and a bot are left alone anyway")
 	require.Equal(t, []string{"nobody"}, status.Unknown)
+	require.Empty(t, status.Renamed)
 	s.goOn(25 * time.Hour)
 	require.Equal(t, []string{"erase uid-carol", "deactivate uid-carol"}, s.asks())
+}
+
+// Somebody on the list stays on it when the username changes, also when
+// somebody else takes the old one, and the card says so.
+func TestAnAccountOnTheListThatIsRenamedStaysOnIt(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.configure(func(c *configuration) { c.InactiveKeep = "bob" })
+	s.goOn(25 * time.Hour)
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.Username = "Robert" })
+	s.goOn(40 * 24 * time.Hour)
+	require.Empty(t, s.asks())
+	status := s.status()
+	require.Equal(t, 1, status.Kept)
+	require.Equal(t, []inactiveRename{{From: "bob", To: "Robert"}}, status.Renamed)
+	require.Empty(t, status.Unknown)
+
+	s.person("uid-bob2", "bob", 90)
+	s.goOn(time.Hour)
+	status = s.status()
+	require.Equal(t, 2, status.Kept)
+	require.Equal(t, []inactiveRename{{From: "bob", To: "Robert"}}, status.Renamed)
+
+	// With the new name on the list instead, robert was never off it.
+	s.edit("uid-bob2", func(p *fakeInactivePerson) { p.DeletedAt = 1 })
+	s.configure(func(c *configuration) { c.InactiveKeep = "robert" })
+	status = s.status()
+	require.Equal(t, 1, status.Kept)
+	require.Empty(t, status.Renamed)
+	require.Zero(t, status.StartsAt)
+	s.goOn(time.Hour)
+	require.Empty(t, s.asks())
+}
+
+// Somebody who leaves the list, by a slip or with an older backup put back,
+// goes a day later and not at the next look.
+func TestTheDaysWaitStartsAgainWhenSomebodyLeavesTheList(t *testing.T) {
+	for name, save := range map[string]func(*inactiveScene, *configuration){
+		"at the save": func(s *inactiveScene, cfg *configuration) {
+			s.p.setConfiguration(cfg)
+			s.p.inactiveConfigured()
+		},
+		"at the next look, when the save could not see to it": func(s *inactiveScene, cfg *configuration) {
+			s.p.setConfiguration(cfg)
+			s.p.inactiveTick(context.Background())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newInactiveScene(t)
+			s.person("uid-bob", "bob", 90)
+			s.configure(func(c *configuration) { c.InactiveKeep = "bob\ncarol\nvictor" })
+			s.goOn(14 * 24 * time.Hour)
+			require.Zero(t, s.status().StartsAt)
+
+			// Names that kept nobody, or somebody who never goes, change
+			// nothing.
+			cfg := *s.p.getConfiguration()
+			cfg.InactiveKeep = "bob"
+			save(s, &cfg)
+			require.Zero(t, s.status().StartsAt)
+
+			none := cfg
+			none.InactiveKeep = ""
+			save(s, &none)
+			require.Equal(t, s.now().Add(24*time.Hour).UnixMilli(), s.status().StartsAt)
+			s.goOn(23*time.Hour + 30*time.Minute)
+			require.Empty(t, s.asks())
+			s.goOn(30 * time.Minute)
+			require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+		})
+	}
+}
+
+// Mattermost keeps no time for most of what a program does with an access
+// token or as a connected app, so an account with either is left alone, and
+// the card names it. And the directory decides over LDAP's.
+func TestAccountsAProgramMayBeUsingAreLeftAlone(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-script", "script", 90).Token = true
+	s.person("uid-app", "app", 80).App = true
+	s.person("uid-fresh", "fresh", 3).Token = true
+	s.person("uid-carol", "carol", 90).AuthService = "ldap"
+	s.goOn(25 * time.Hour)
+	require.Empty(t, s.asks())
+	status := s.status()
+	require.Equal(t, 2, status.Programs)
+	require.Equal(t, []string{"script", "app"}, status.ProgramNames)
+	require.Equal(t, 1, status.LDAP)
+	require.Zero(t, status.Accounts)
+	require.Zero(t, status.Due)
+
+	// A token this server does not take opens nothing.
+	s.mu.Lock()
+	s.tokens = false
+	s.mu.Unlock()
+	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"erase uid-script", "deactivate uid-script"}, s.asks())
 }
 
 func TestTheDaysHaveAFloor(t *testing.T) {
@@ -544,7 +694,11 @@ func TestADeactivationThatFailsIsTriedAgainInADay(t *testing.T) {
 	s.refuse["erase uid-carol"] = true
 	s.goOn(24 * time.Hour)
 	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-carol"}, s.asks(), "without erasing the password nobody is deactivated")
-	require.Empty(t, s.told, "nobody was deactivated, so there is nobody to name")
+	require.Equal(t, []string{strings.Join([]string{
+		"2 inactive accounts could not be deactivated. This is tried again every day:",
+		"- @bob: its password was erased. fake: deactivate was refused",
+		"- @carol: fake: erase was refused",
+	}, "\n")}, s.told)
 	status := s.status()
 	require.Equal(t, "carol", status.Log[0].Username)
 	require.Contains(t, status.Log[0].Error, "erase was refused")
@@ -555,11 +709,208 @@ func TestADeactivationThatFailsIsTriedAgainInADay(t *testing.T) {
 
 	s.goOn(24 * time.Hour)
 	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Len(t, s.asks(), 3)
+	require.Len(t, s.told, 1, "a failure is told of once")
+
+	s.goOn(24 * time.Hour)
 	s.refuse = map[string]bool{}
 	s.goOn(30 * time.Minute)
 	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-carol", "deactivate uid-carol"}, s.asks())
 	require.Empty(t, s.p.mustInactiveState(t).Tried)
-	require.Len(t, s.told, 1)
+	require.Len(t, s.told, 2)
+	require.Contains(t, s.told[1], "2 accounts were deactivated")
+}
+
+// Mattermost makes the change first and signs the account out after, so it
+// can fail with the change made. What is recorded is what is so.
+func TestAnErrorAfterTheChangeWasMade(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-carol", "carol", 80)
+	s.fail["erase uid-bob"], s.fail["deactivate uid-carol"] = true, true
+	s.goOn(24 * time.Hour)
+	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-carol", "deactivate uid-carol"}, s.asks())
+	require.Contains(t, s.told[0], "2 accounts were deactivated")
+	for _, entry := range s.status().Log {
+		require.True(t, entry.Password)
+		require.Empty(t, entry.Error)
+	}
+	require.Empty(t, s.p.mustInactiveState(t).Tried)
+
+	// And when it cannot be asked what is so, it says that.
+	s = newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.refuse["erase uid-bob"] = true
+	reads := 0
+	s.onRead = func(id string) {
+		if id != "" {
+			if reads++; reads == 2 {
+				s.edit(id, func(*fakeInactivePerson) { s.readErr = errors.New("no connection") })
+			}
+		}
+	}
+	s.goOn(24 * time.Hour)
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Contains(t, s.told[0], "- @bob: Whether its password was erased is not known. fake: erase was refused")
+}
+
+// Mattermost checks an account's whole profile before it deactivates it, so
+// one it would refuse keeps its password.
+func TestAnAccountMattermostWouldRefuseKeepsItsPassword(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90).Email = "<bob@example.com>"
+	s.person("uid-carol", "carol", 80)
+	s.refuse["read uid-carol"] = true
+	s.goOn(24 * time.Hour)
+	require.Empty(t, s.asks())
+	require.Equal(t, "secret", s.of("uid-bob").Password)
+	log := s.status().Log
+	require.Len(t, log, 2)
+	require.Equal(t, "Mattermost would refuse to deactivate it, because of something in its profile (model.user.is_valid.email.app_error). Nothing was changed.", log[1].Error)
+	require.Contains(t, log[0].Error, "read was refused")
+}
+
+// The settings are read once a look: a save that lands in the middle of one
+// never makes accounts go without the day's wait.
+func TestASaveInTheMiddleOfALookLetsNobodyGoEarly(t *testing.T) {
+	s := newInactiveScene(t)
+	s.configure(func(c *configuration) { c.InactiveDays = 365 })
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-carol", "carol", 400)
+	s.person("uid-dave", "dave", 390)
+	s.goOn(23*time.Hour + 30*time.Minute)
+
+	// Fewer days, saved while everybody is being read.
+	s.onRead = func(id string) {
+		s.onRead = nil
+		cfg := *s.p.getConfiguration()
+		cfg.InactiveDays = 30
+		s.p.setConfiguration(&cfg)
+	}
+	s.goOn(30 * time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Empty(t, s.asks(), "the wait has started again")
+
+	// Off and on again while carol is being read once more.
+	s = newInactiveScene(t)
+	s.person("uid-carol", "carol", 400)
+	s.goOn(23*time.Hour + 30*time.Minute)
+	s.onRead = func(id string) {
+		if id == "" {
+			return
+		}
+		s.onRead = nil
+		s.configure(func(c *configuration) { c.EnableInactiveAccounts = false })
+		s.jump(time.Millisecond)
+		s.configure(func(c *configuration) { c.EnableInactiveAccounts = true })
+		s.jump(-time.Millisecond)
+	}
+	s.goOn(30 * time.Minute)
+	require.Empty(t, s.asks())
+	require.Empty(t, s.p.mustInactiveState(t).Tried)
+}
+
+// Each account is recorded there and then, so that none goes unrecorded when
+// the plugin ends half way.
+func TestALookThatEndsHalfWayHasRecordedWhoWent(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-carol", "carol", 80)
+	s.goOn(23*time.Hour + 30*time.Minute)
+
+	s.onWait = func() {
+		require.Len(t, s.status().Log, 1)
+		require.Len(t, s.audits, 1)
+		panic("the end")
+	}
+	s.jump(30 * time.Minute)
+	s.p.safely("looking", func() { s.p.inactiveTick(context.Background()) })
+	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+	require.Len(t, s.told, 1, "and the admins are told")
+
+	s.onWait = nil
+	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"erase uid-carol", "deactivate uid-carol"}, s.asks())
+	require.Len(t, s.status().Log, 2)
+}
+
+// The job waits half an hour from its last look, unless that was noted by a
+// clock that was far ahead.
+func TestWhenTheNextLookIs(t *testing.T) {
+	now := inactiveStart
+	for ago, want := range map[time.Duration]time.Duration{
+		time.Hour:             0,
+		inactiveJobEvery:      0,
+		10 * time.Minute:      20 * time.Minute,
+		0:                     30 * time.Minute,
+		-5 * time.Second:      30*time.Minute + 5*time.Second,
+		-365 * 24 * time.Hour: 0,
+	} {
+		require.Equal(t, want, inactiveNextLook(now, cluster.JobMetadata{LastFinished: now.Add(-ago)}), "%s ago", ago)
+	}
+	require.Zero(t, inactiveNextLook(now, cluster.JobMetadata{}))
+}
+
+// What was just written may take a moment to reach a read replica, or another
+// server may have been first: it is tried again, each time after longer.
+func TestAStateChangedMeanwhileIsReadAgain(t *testing.T) {
+	s := newInactiveScene(t)
+	var pauses []time.Duration
+	s.p.inactives().pause = func(d time.Duration) { pauses = append(pauses, d) }
+	tries := 0
+	state, err := s.p.changeInactiveState(func(state *inactiveState) {
+		if tries++; tries < 4 {
+			require.Nil(t, s.p.API.KVSet(kvInactiveState, []byte(fmt.Sprintf(`{"since":%d}`, tries))))
+		}
+		state.Days = 9
+	})
+	require.NoError(t, err)
+	require.Equal(t, inactiveState{Since: 3, Days: 9}, state)
+	require.Equal(t, []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond}, pauses)
+}
+
+// The number the card gives is of the look a day from now, which is the one
+// that counts, and not of now.
+func TestTheCardCountsWhoGoesAtTheFirstLook(t *testing.T) {
+	s := newInactiveScene(t)
+	for i := range 3 {
+		s.person(fmt.Sprintf("uid-%d", i), fmt.Sprintf("person%d", i), 29)
+	}
+	require.Equal(t, 3, s.status().Due)
+	s.configure(func(c *configuration) { c.EnableInactiveAccounts = false })
+	status := s.status()
+	require.Equal(t, 3, status.Due)
+	require.Equal(t, s.now().Add(24*time.Hour).UnixMilli(), status.Next[0].At)
+	require.Zero(t, status.StartsAt)
+
+	s.configure(func(c *configuration) { c.EnableInactiveAccounts = true })
+	s.goOn(24 * time.Hour)
+	require.Len(t, s.asks(), 6)
+}
+
+// The day's wait is a day in which people could come, and the admin look.
+func TestTheDaysWaitLeavesOutTheTimeTheServerWasOff(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.goOn(time.Hour)
+	s.jump(63 * time.Hour)
+	require.Equal(t, inactiveStart.Add(time.Hour).UnixMilli(), s.status().LookedAt, "the look is overdue")
+	s.p.inactiveTick(context.Background())
+	require.Empty(t, s.asks())
+	require.Equal(t, s.now().Add(23*time.Hour).UnixMilli(), s.status().StartsAt)
+	require.Zero(t, s.status().LookedAt)
+	s.goOn(22*time.Hour + 30*time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Len(t, s.asks(), 2)
+
+	// Once it is over, no later gap starts it again.
+	s.person("uid-carol", "carol", 90)
+	s.jump(30 * 24 * time.Hour)
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-carol", "deactivate uid-carol"}, s.asks())
 }
 
 // Somebody who sets a new password after such a failure is back.
@@ -649,14 +1000,29 @@ func TestALookDeactivatesSoManyAndTheNextGoesOn(t *testing.T) {
 	for i := range inactiveMost + 3 {
 		s.person(fmt.Sprintf("uid-%03d", i), fmt.Sprintf("person%03d", i), 90)
 	}
+	// The last three have written something, which only the card's second
+	// read finds.
+	for i := range 3 {
+		s.person(fmt.Sprintf("uid-w%d", i), fmt.Sprintf("writer%d", i), 90).PostedAt = inactiveDaysAgo(2)
+	}
+	s.refuse["deactivate uid-002"] = true
+	status := s.status()
+	require.Equal(t, inactiveMost+3, status.Due)
+	require.Equal(t, inactiveMost, status.AtOnce)
+	require.Equal(t, inactiveMost+6, status.Accounts)
+	require.Len(t, status.Next, inactiveDueShown)
+
 	s.goOn(24 * time.Hour)
 	require.Len(t, s.asks(), 2*inactiveMost)
-	require.Contains(t, s.told[0], fmt.Sprintf("%d accounts were deactivated", inactiveMost))
-	require.Contains(t, s.told[0], fmt.Sprintf("- and %d more\n", inactiveMost-inactiveMostTold))
-	require.Equal(t, inactiveMostTold+1, strings.Count(s.told[0], "\n- "))
+	log := s.status().Log
+	require.Len(t, log, inactiveLogShown+1)
+	require.Equal(t, "person002", log[inactiveLogShown].Username, "a failure stays in sight while it is to be tried again")
+	require.Contains(t, s.told[0], "1 inactive account could not be deactivated. This is tried again every day:\n- @person002: its password was erased. ")
+	require.Contains(t, s.told[0], fmt.Sprintf("%d accounts were deactivated", inactiveMost-1))
+	require.Contains(t, s.told[0], fmt.Sprintf("- and %d more\n", inactiveMost-1-inactiveMostTold))
+	require.Equal(t, inactiveMostTold+2, strings.Count(s.told[0], "\n- "))
 	s.goOn(30 * time.Minute)
 	require.Len(t, s.asks(), 6)
-	require.Len(t, s.status().Log, inactiveLogShown)
 }
 
 // The plugin notes who is here while the feature is on, and shows it to
@@ -701,14 +1067,17 @@ func TestTheInactiveCardIsForSystemAdmins(t *testing.T) {
 	var status inactiveStatus
 	require.NoError(t, json.Unmarshal(answered.Body.Bytes(), &status))
 	require.Equal(t, []string{"bob"}, inactiveNames(status))
-	require.Contains(t, answered.Body.String(), `"unknown":[]`)
-	require.Contains(t, answered.Body.String(), `"log":[]`)
+	for _, empty := range []string{"unknown", "renamed", "programNames", "log"} {
+		require.Contains(t, answered.Body.String(), `"`+empty+`":[]`)
+	}
 	require.Equal(t, before, string(s.kv[kvInactiveState]), "reading the card changes nothing")
 
 	s.mu.Lock()
 	s.readErr = errors.New("no connection")
 	s.mu.Unlock()
-	require.Equal(t, inactiveRefuseDatabase, s.status().Problem)
+	require.Equal(t, inactiveRefuseDatabase, s.status().Unread)
+	require.Empty(t, s.status().Problem)
+	require.True(t, s.status().On)
 	s.mu.Lock()
 	s.readErr, s.database = nil, "mysql"
 	s.mu.Unlock()

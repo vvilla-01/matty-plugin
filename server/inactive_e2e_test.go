@@ -2,7 +2,7 @@
 
 package main
 
-// The two queries of inactive accounts (inactive_store.go) against a real
+// The queries of inactive accounts (inactive_store.go) against a real
 // Mattermost database, run as history_e2e_test.go says, whose helpers these
 // use:
 //
@@ -16,6 +16,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +29,7 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 
-	for _, table := range []string{"users", "bots", "status", "sessions", "posts"} {
+	for _, table := range []string{"users", "bots", "status", "sessions", "useraccesstokens", "channelmembers", "posts"} {
 		tempLike(t, tx, table)
 	}
 	user := func(id string, more map[string]any) {
@@ -51,21 +52,48 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 		insertRow(t, tx, "sessions", map[string]any{"Id": string(rune('a' + i)), "Token": string(rune('a' + i)), "UserId": "bob", "LastActivityAt": at})
 	}
 
+	// Whom a program may be using: a token or a connected app that is good at
+	// 1000, and what is not.
+	for id, more := range map[string]map[string]any{
+		"token":   {"IsActive": true, "ExpiresAt": 0},
+		"timed":   {"IsActive": true, "ExpiresAt": 1001},
+		"expired": {"IsActive": true, "ExpiresAt": 1000},
+		"stopped": {"IsActive": false, "ExpiresAt": 0},
+	} {
+		user(id, nil)
+		row := map[string]any{"Id": "t-" + id, "UserId": id}
+		for name, value := range more {
+			row[name] = value
+		}
+		insertRow(t, tx, "useraccesstokens", row)
+	}
+	for id, until := range map[string]int{"app": 1001, "oldapp": 1000} {
+		user(id, nil)
+		insertRow(t, tx, "sessions", map[string]any{"Id": "s-" + id, "Token": "s-" + id, "UserId": id, "IsOAuth": true, "ExpiresAt": until, "LastActivityAt": 50})
+	}
+
 	store := sqlOver(tx)
-	accounts, err := store.accounts(ctx, "")
+	accounts, err := store.accounts(ctx, "", 1000)
 	require.NoError(t, err)
+	plain := func(id string) inactiveAccount {
+		return inactiveAccount{ID: id, Username: id, Roles: "system_user", CreateAt: 100, UpdateAt: 200}
+	}
+	robot, token, timed, app, oldApp := plain("robot"), plain("token"), plain("timed"), plain("app"), plain("oldapp")
+	robot.Bot, token.Token, timed.Token, app.App = true, true, true, true
+	app.SessionAt, oldApp.SessionAt = 50, 50
 	require.ElementsMatch(t, []inactiveAccount{
 		{ID: "alice", Username: "alice", Roles: "system_user system_admin", CreateAt: 100, UpdateAt: 200, LoginAt: 300},
 		{ID: "bob", Username: "bob", Roles: "system_user", CreateAt: 100, UpdateAt: 200, StatusAt: 400, SessionAt: 700},
 		{ID: "sso", Username: "sso", Roles: "system_user", AuthService: "gitlab", CreateAt: 100, UpdateAt: 200},
 		{ID: "empty", Username: "empty"},
-	}, accounts, "no bot, nobody deactivated, nobody from another server")
+		robot, token, timed, plain("expired"), plain("stopped"), app, oldApp,
+	}, accounts, "nobody deactivated, nobody from another server")
 
-	accounts, err = store.accounts(ctx, "bob")
+	accounts, err = store.accounts(ctx, "bob", 1000)
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
 	require.Equal(t, "bob", accounts[0].ID)
-	accounts, err = store.accounts(ctx, "robot")
+	accounts, err = store.accounts(ctx, "left", 1000)
 	require.NoError(t, err)
 	require.Empty(t, accounts)
 
@@ -92,6 +120,14 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 	posted, err = store.posted(ctx, 1001, []string{"sso"})
 	require.NoError(t, err)
 	require.Empty(t, posted)
+
+	for channel, at := range map[string]any{"c1": 800, "c2": 900, "c3": nil} {
+		insertRow(t, tx, "channelmembers", map[string]any{"ChannelId": channel, "UserId": "bob", "LastViewedAt": at})
+	}
+	insertRow(t, tx, "channelmembers", map[string]any{"ChannelId": "c3", "UserId": "sso", "LastViewedAt": nil})
+	viewed, err := store.viewed(ctx, []string{"bob", "sso", "empty"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]int64{"bob": 900, "sso": 0}, viewed)
 }
 
 func TestInactiveE2ETheRealTablesCanBeRead(t *testing.T) {
@@ -103,7 +139,7 @@ func TestInactiveE2ETheRealTablesCanBeRead(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 
 	store := sqlOver(tx)
-	accounts, err := store.accounts(ctx, "")
+	accounts, err := store.accounts(ctx, "", time.Now().UnixMilli())
 	require.NoError(t, err)
 	ids := make([]string, len(accounts))
 	for i, account := range accounts {
@@ -111,5 +147,7 @@ func TestInactiveE2ETheRealTablesCanBeRead(t *testing.T) {
 	}
 	posted, err := store.posted(ctx, 0, ids)
 	require.NoError(t, err)
-	t.Logf("%d accounts, %d of whom have posted", len(accounts), len(posted))
+	viewed, err := store.viewed(ctx, ids)
+	require.NoError(t, err)
+	t.Logf("%d accounts, %d of whom have posted and %d are in a channel", len(accounts), len(posted), len(viewed))
 }

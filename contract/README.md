@@ -1481,12 +1481,14 @@ decide, and the server does it. It is answered with the settings as saved, also 
 | Field | What it is |
 | --- | --- |
 | `on`, `days`, `now` | The setting is on. After how many days. The server's clock. |
-| `problem?` | Why it cannot work here, or why this could not be read just now, as a sentence. `next` and `unknown` are then empty. |
-| `startsAt?` | When the first account may go, while that is still to come: a day after it was switched on, or the days were lowered. |
-| `accounts`, `admins`, `kept` | How many accounts may be deactivated, and how many are left alone as system admins and as named on the list. |
-| `unknown` | Names on the list that no active account has. |
-| `due`, `next` | How many have gone unused for the days by now, and the accounts that go first: `{userId, username, last, at}`, with when it was last used and when it goes if it is not used before then. |
-| `log` | The last ten: `{at, userId, username, last, days, password, error?}`. `password` says that it had one here, which was erased, and `error` why it could not be deactivated. |
+| `problem?`, `unread?` | Why it cannot work here, and why this could not be read just now, which says nothing of what the server does. Sentences. With either, only `log` is filled in below. |
+| `startsAt?` | When the first account may go, while that is still to come: a day after it was switched on, the days were lowered or somebody was taken off the list. |
+| `lookedAt?` | When the server last looked, while it is on and that is more than two hours ago. It should look every half hour. |
+| `accounts`, `admins`, `kept`, `ldap` | How many accounts may be deactivated, and how many are left alone as system admins, as named on the list and because LDAP decides over them. |
+| `renamed`, `unknown` | `{from, to}` of each account on the list whose username is another by now, and names on the list that no active account has. |
+| `programs`, `programNames` | How many would go, but are left alone because they have an access token or a connected app, and the first ten usernames. |
+| `due`, `atOnce`, `next` | How many go at the first look that deactivates anybody (while off, the one a day from now), the most that one look deactivates, and the accounts that go first: `{userId, username, last, at}`, with when it was last used and when it goes if it is not used before then. |
+| `log` | The last ten, and every failure still to be tried again: `{at, userId, username, last, days, password, error?}`. `password` says that it had one here, which was erased, and `error` why it could not be deactivated. |
 
 ### Preview pictures
 

@@ -22,9 +22,9 @@ const (
 	inactiveMinDays     = 7
 	inactiveMaxDays     = 36500
 
-	// inactiveWait is how long after it is switched on, or the days are
-	// lowered, the first account may go: time to read the card, and to put
-	// somebody on the list.
+	// inactiveWait is how long after it is switched on, the days are lowered
+	// or somebody is taken off the list the first account may go: time to
+	// read the card, and to put somebody on the list.
 	inactiveWait = 24 * time.Hour
 
 	// inactiveAway is how long the job may go without a look before the
@@ -93,20 +93,30 @@ func inactiveKept(setting string) []string {
 	return names
 }
 
-// inactiveAccount is an active account that is a person's and signs in here,
-// with every time Mattermost keeps that says it was used. All are in
-// milliseconds, 0 for never.
+// inactiveAccount is an active account of this server, with every time that
+// Mattermost keeps on it and that says it was used. All are in milliseconds, 0
+// for never.
 type inactiveAccount struct {
 	ID          string
 	Username    string
 	Roles       string
 	AuthService string
 
-	CreateAt  int64
-	UpdateAt  int64 // its profile, password, or being active or not, was last changed
-	LoginAt   int64
-	StatusAt  int64 // the last activity its status knows of
-	SessionAt int64 // the last request made with any session it still has
+	Bot bool
+
+	// Token and App are whether a program may be using it: it has a personal
+	// access token that is good, or an app is connected to it (OAuth).
+	Token bool
+	App   bool
+
+	CreateAt int64
+	UpdateAt int64 // its profile, password, or being active or not, was last changed
+	LoginAt  int64
+	StatusAt int64 // the last activity its status knows of
+
+	// SessionAt is the last time any session it still has connected, opened a
+	// channel, wrote, or read who is who. Mattermost notes no other request.
+	SessionAt int64
 }
 
 // systemAdmin is an account that is always left alone, so that nobody is
@@ -119,6 +129,18 @@ func (a inactiveAccount) systemAdmin() bool {
 // keeps, rather than through GitLab, LDAP, SAML or the like.
 func (a inactiveAccount) ownPassword() bool {
 	return a.AuthService == ""
+}
+
+// fromLDAP is an account the company's directory decides over. Mattermost lets
+// no admin activate one, so this deactivates none.
+func (a inactiveAccount) fromLDAP() bool {
+	return a.AuthService == model.UserAuthServiceLdap
+}
+
+// usedByProgram is an account that may be in daily use without a sign of it:
+// Mattermost keeps no time for most of what a token or a connected app does.
+func (a inactiveAccount) usedByProgram() bool {
+	return a.Token || a.App
 }
 
 // lastUsed is the newest sign that the account was used. A change of the
@@ -169,12 +191,17 @@ type inactiveState struct {
 	// Tried is when each account whose deactivation has not gone through was
 	// last tried.
 	Tried map[string]int64 `json:"tried,omitempty"`
+
+	// Kept is the accounts the list protects, by id, with the name each has
+	// on it. So one that changes its username stays protected, and one taken
+	// off the list is noticed.
+	Kept map[string]string `json:"kept,omitempty"`
 }
 
 // look brings the state up to now.
 func (s *inactiveState) look(on bool, days int, now int64) {
 	if !on {
-		s.Since, s.Days, s.Looked = 0, 0, 0
+		s.Since, s.Days, s.Looked, s.Kept = 0, 0, 0, nil
 		return
 	}
 
@@ -203,9 +230,65 @@ func (s *inactiveState) look(on bool, days int, now int64) {
 	s.Looked = now
 }
 
-// starts is when the first account may go.
+// inactiveRename is somebody on the list whose username is another by now.
+type inactiveRename struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// keep brings Kept up to now: the accounts the list names. One whose username
+// has changed since stays under the name it has on the list, and is returned.
+// The names no active account has are returned too. When somebody is taken off
+// the list, the wait starts again.
+func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int64) (renamed []inactiveRename, unknown []string) {
+	byID, byName := make(map[string]inactiveAccount, len(accounts)), make(map[string]inactiveAccount, len(accounts))
+	for _, account := range accounts {
+		byID[account.ID] = account
+		byName[strings.ToLower(account.Username)] = account
+	}
+
+	kept, listed := map[string]string{}, map[string]bool{}
+	for _, name := range names {
+		listed[name] = true
+		if account, ok := byName[name]; ok && !account.Bot {
+			kept[account.ID] = name
+		}
+	}
+
+	moved := map[string]bool{}
+	for id, name := range s.Kept {
+		account, active := byID[id]
+		switch {
+		case !active || kept[id] != "":
+		case listed[name]:
+			kept[id], moved[name] = name, true
+			renamed = append(renamed, inactiveRename{From: name, To: account.Username})
+		case !account.systemAdmin() && !account.fromLDAP():
+			s.Since = now
+		}
+	}
+	sort.Slice(renamed, func(i, j int) bool { return renamed[i].From < renamed[j].From })
+
+	for _, name := range names {
+		if _, ok := byName[name]; !ok && !moved[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	s.Kept = kept
+
+	return renamed, unknown
+}
+
+// starts is when the first account may go: a day of running after Since.
 func (s *inactiveState) starts() int64 {
-	return s.Since + inactiveWait.Milliseconds()
+	starts := s.Since + inactiveWait.Milliseconds()
+	for _, gap := range s.Gaps {
+		if gap.From < starts && gap.To > s.Since {
+			starts += gap.To - max(gap.From, s.Since)
+		}
+	}
+
+	return starts
 }
 
 // away is the time without a look, all together.
@@ -237,45 +320,39 @@ func inactiveRowOf(account inactiveAccount, last int64, limit int64, state *inac
 
 // inactiveCensus is every account looked at, and what became of it.
 type inactiveCensus struct {
-	// Rows may be deactivated, the ones that go first first.
-	Rows []inactiveRow
+	// Rows may be deactivated, the ones that go first first. Programs would
+	// be among them, and are left alone because a program may be using them.
+	Rows     []inactiveRow
+	Programs []inactiveRow
 
-	// Admins and Kept are how many are left alone as system admins and as
-	// named on the list, and Unknown the names on the list that no active
-	// account has.
-	Admins  int
-	Kept    int
-	Unknown []string
+	// Admins, Kept and LDAP are how many are left alone as system admins, as
+	// named on the list and because the directory decides over them.
+	Admins int
+	Kept   int
+	LDAP   int
 }
 
-func inactiveCensusOf(accounts []inactiveAccount, cfg *configuration, state *inactiveState, now int64) inactiveCensus {
-	names := inactiveKept(cfg.InactiveKeep)
-	kept := make(map[string]bool, len(names))
-	for _, name := range names {
-		kept[name] = true
-	}
-
+// inactiveCensusOf goes by a state brought up to now, Kept included.
+func inactiveCensusOf(accounts []inactiveAccount, limit int64, state *inactiveState, now int64) inactiveCensus {
 	var census inactiveCensus
-	known := map[string]bool{}
-	limit := cfg.inactiveLimit()
 	for _, account := range accounts {
-		name := strings.ToLower(account.Username)
-		known[name] = true
+		row := inactiveRowOf(account, account.lastUsed(state.Tried[account.ID]), limit, state, now)
 		switch {
+		case account.Bot:
 		case account.systemAdmin():
 			census.Admins++
-		case kept[name]:
+		case state.Kept[account.ID] != "":
 			census.Kept++
+		case account.fromLDAP():
+			census.LDAP++
+		case account.usedByProgram():
+			census.Programs = append(census.Programs, row)
 		default:
-			census.Rows = append(census.Rows, inactiveRowOf(account, account.lastUsed(state.Tried[account.ID]), limit, state, now))
-		}
-	}
-	for _, name := range names {
-		if !known[name] {
-			census.Unknown = append(census.Unknown, name)
+			census.Rows = append(census.Rows, row)
 		}
 	}
 	sortInactive(census.Rows)
+	sortInactive(census.Programs)
 
 	return census
 }

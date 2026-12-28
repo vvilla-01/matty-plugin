@@ -1240,7 +1240,7 @@
                         "key": "EnableInactiveAccounts",
                         "display_name": "Deactivate inactive accounts",
                         "type": "bool",
-                        "help_text": "An account that goes unused has its password erased, is signed out everywhere and is deactivated. System admins and bots are never deactivated. To let somebody back in, activate the account in System Console > Users: they choose a new password with \"Forgot your password?\", or you set one there. The first account goes a day after this is switched on, at the earliest. PostgreSQL only.",
+                        "help_text": "An account that goes unused has its password erased, is signed out everywhere and is deactivated. System admins and bots are left alone, and so are accounts with a personal access token or a connected app, which a program may be using, and accounts from LDAP. To let somebody back in, activate the account in System Console > Users: they choose a new password with \"Forgot your password?\", or you set one there. The first account goes a day after this is switched on, the days are lowered or somebody is taken off the list, at the earliest. PostgreSQL only.",
                         "default": false
                     },
                     {

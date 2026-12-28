@@ -496,7 +496,7 @@ not mark `secret`.
 | Time zone | *(blank)* | Blank for the server's own. |
 | Count and confirm | | **Count**, **Confirm**, **Pause** and the run log. See [Count and confirm](history.md#count-and-confirm). |
 | **Inactive accounts** | | |
-| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
+| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
 | After this many days without activity | 30 | At least 7. |
 | Never deactivate | *(empty)* | Usernames, one a line. |
 | Who goes next | | The accounts that go first, when each was last used, and the ones that went. See [Who goes next](inactive.md#who-goes-next). |

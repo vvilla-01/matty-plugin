@@ -179,7 +179,8 @@ the plugin deletes old messages every night, removes their files under the stora
 reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. With
 **Deactivate inactive accounts** on (off by default), it erases the password of each account nobody
 has used for a number of days and deactivates it, never a system admin's or a bot's, tells the system
-admins who went, and reads Users, Bots, Status, Sessions and Posts through the same connection. See
+admins who went, and reads Users, Bots, Status, Sessions, UserAccessTokens, ChannelMembers and Posts
+through the same connection. See
 [Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md),
 [Inactive accounts](docs/inactive.md) and [Announcements](docs/announcements.md).
 
