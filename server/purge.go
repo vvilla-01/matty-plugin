@@ -92,7 +92,8 @@ type purgeState struct {
 	// Since is when it was switched on, or last changed to remove more, 0
 	// while it is off; Days and Files are what it was then on with. Files is
 	// "keep" too while Mattermost keeps its files elsewhere, and
-	// purgeFilesRefused while the plugin cannot write to where they are.
+	// purgeFilesRefused while the plugin cannot write to where they are, or
+	// Mattermost does not use that yet.
 	Since int64  `json:"since,omitempty"`
 	Days  int    `json:"days,omitempty"`
 	Files string `json:"files,omitempty"`

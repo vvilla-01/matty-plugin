@@ -29,8 +29,8 @@ Never removed:
   you delete it. (A pinned message that still stands does not keep a deleted reply beside it: somebody
   deleted that one, and it goes like any other.)
 - **The first message of a thread** while any reply under it is still in the database.
-- **A message under review** (content flagging, in some editions of Mattermost), and its thread. Mattermost
-  marks a reported message deleted while it is looked at, and may bring it back.
+- **A message that was ever reported** (content flagging, in some editions of Mattermost), and its thread.
+  Mattermost marks such a message deleted while it is under review, and may bring it back.
 
 With a message go its older versions, files and their records, reactions, the thread's record and who
 follows it, acknowledgements, priority, reminders, "saved" marks, translations and properties. Mattermost's
@@ -51,13 +51,16 @@ With **Leave on disk**, or with other storage (Amazon S3 and the like), the file
 so do their records in the database, because nothing else says which file is whose. The messages go all the
 same.
 
-If a file cannot be removed, its message stays in the database too, and both are tried again the next night.
+The files go after the messages, and a file's record goes from the database once the file is gone. If a file
+cannot be removed, or the run ends first, its record stays, and the next night tries again.
 
-A file that is not where Mattermost's record says counts as gone. So that a disk that is not mounted, or a
-storage directory you have only just changed to, is not taken for one whose files are all gone, the plugin
-leaves a small file there, `ceo.villa.matty/database-cleanup-storage`. Where that is missing or another one,
-the first 24 hours start again. A run under way stops. If the plugin cannot write to the storage directory,
-files stay, and the card says so.
+A file that is not where Mattermost's record says counts as gone. So that a disk that is not mounted, an old
+copy of it, or a storage directory you have only just changed to, is not taken for one whose files are all
+gone, the plugin leaves a small file there, `ceo.villa.matty/database-cleanup-storage`, and writes a new one
+after every run. Where that is missing or another one, the first 24 hours start again, and a run under way
+stops. If the plugin cannot write to the storage directory, or Mattermost does not find that file through its
+own file storage, files stay, and the card says so. The second is so after you change the directory: Mattermost
+goes on using the old one until it is restarted.
 
 ## The settings
 
@@ -84,13 +87,13 @@ It needs Mattermost on **PostgreSQL**. On any other database nothing is removed,
 - It starts at the hour, on one server of a cluster, and lasts at most two hours. Where it stops, the next
   night finds what is left. It starts no sooner than 15 minutes after the plugin does, by when a server that
   has just started has set its clock right.
-- It works in batches of 200, each one transaction. In each it locks the messages, holds them to every rule
-  above again, and removes all that hangs on them from the database, or nothing at all. The files go last,
-  when the database has agreed to the rest.
+- It works in batches of 200. Each locks its messages, holds them to every rule above again, and removes them
+  with all that hangs on them, or nothing at all. That holds when the plugin or the server stops in the middle
+  of one, too. The files and the older versions come after all the messages, in batches of their own.
 - A message that cannot be removed, or that somebody is changing at that moment, is left for the next night,
   and the others go on without it. After 20 failures of the database in a row the run stops.
 - If the job has not looked for more than a day, the first 24 hours start again. The server was off, or its
-  clock has jumped ahead, and then a message deleted yesterday looks long gone.
+  clock has jumped ahead, and then a message deleted yesterday looks long gone. A run stops when the clock is set back.
 - A run that was cut off, by a crash or a restart, is in the log all the same, with how far it had come.
 
 The space in the database is used again for new messages. The database's files do not get smaller by
@@ -127,9 +130,16 @@ with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 
 The plugin API has no call that removes a message for good, so this is the one part of the plugin that
 changes Mattermost's tables with SQL, through Mattermost's own connection to the database. It writes only
-while it is switched on. Every value is a parameter. Every statement is given up after a minute, and after
-five seconds of waiting for somebody else's lock, so that it holds nobody up; a message that somebody else
-has locked it does not wait for at all. It reads ids, times and file paths, never the text of a message.
+while it is switched on. A removal is given up after a minute, and after 0.4 seconds of waiting for somebody
+else's lock, so that it holds nobody up; a message that somebody else has locked it does not wait for at all.
+It reads ids, times and file paths, never the text of a message.
+
+That connection is one that Mattermost lends the plugin and uses again itself. So the plugin never opens a
+transaction on it, which would stay open if the plugin ended there: each step is a single message to the
+database, which PostgreSQL carries out whole or not at all. The only values in such a message are numbers, and
+ids that the database gave, quoted. When the plugin is stopped, it has the database break off the step under
+way and waits for its end. If the plugin crashes or is killed while it reads, the next few things Mattermost
+does on that connection may fail.
 
 The tables: Posts, FileInfo, Threads, ThreadMemberships, Reactions, PostAcknowledgements, PostsPriority,
 PersistentNotifications, PostReminders, Preferences (only the "saved" marks), Translations, PropertyValues,

@@ -48,8 +48,8 @@ func historyE2EDatabase(t *testing.T) *sql.DB {
 
 // sqlOver is the SQL store reading through one transaction.
 func sqlOver(tx *sql.Tx) historySQL {
-	return historySQL{open: func(context.Context) (historyQuerier, func(), error) {
-		return tx, func() {}, nil
+	return historySQL{query: func(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error {
+		return scanRows(ctx, tx, scan, query, args...)
 	}}
 }
 

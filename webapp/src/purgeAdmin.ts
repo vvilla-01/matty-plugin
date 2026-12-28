@@ -139,7 +139,7 @@ export function purgeLines(status: PurgeStatus): PurgeLine[] {
     } else if (!status.filesLocal) {
         lines.push({text: 'Files stay where they are, and their records in the database, because Mattermost does not keep them on the local file system.', tone: 'plain'});
     } else if (status.filesRefused) {
-        lines.push({text: 'Files stay on the disk, and their records in the database, because the plugin cannot write to the file storage directory.', tone: 'warning'});
+        lines.push({text: 'Files stay on the disk, and their records in the database, because the plugin cannot write to the file storage directory. If that was changed, restart Mattermost.', tone: 'warning'});
     }
     if (status.pinned > 0) {
         lines.push({text: `${plural(status.pinned, 'pinned message is', 'pinned messages are')} marked deleted. ${status.pinned === 1 ? 'It stays' : 'They stay'} in the database, with what is marked deleted in ${status.pinned === 1 ? 'its thread' : 'their threads'}.`, tone: 'plain'});

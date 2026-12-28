@@ -3,20 +3,17 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/mattermost/mattermost/server/public/model"
-	"github.com/mattermost/mattermost/server/public/shared/driver"
 )
 
 // The cleanup's reads of Mattermost's own tables. The plugin API has no read
 // of posts by age and no list of every private channel, so these go through
 // Mattermost's own connection to the database, the plugin driver: on the
-// master, inside a read-only transaction, every value a parameter. Nothing
-// here writes; every delete goes through the plugin API's DeletePost, so
+// master, each read a single SELECT, every value a parameter (lent_db.go).
+// Nothing here writes; every delete goes through the plugin API's DeletePost, so
 // Mattermost does its own tidying, caches and events.
 //
 // Ids are compared and ordered byte by byte (COLLATE "C"), as Go compares
@@ -134,26 +131,11 @@ type historyCursor struct {
 	PostID   string `json:"postId"`
 }
 
-// historyQuerier is what the reads need of a connection: a read-only
-// transaction in the plugin, a test's own transaction in the e2e test.
-type historyQuerier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
-// historySQL reads through open, which hands out a querier and what to call
-// when done with it.
+// historySQL reads Mattermost's database through query: lentDB's, or a test's own
+// transaction in the e2e tests.
 type historySQL struct {
-	open func(ctx context.Context) (historyQuerier, func(), error)
+	query func(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error
 }
-
-// historyDB is the plugin's one handle on Mattermost's database, made when
-// first needed: the master, through the plugin driver.
-type historyDB struct {
-	once sync.Once
-	db   *sql.DB
-}
-
-var errHistoryNoDriver = errors.New("the plugin has no database driver")
 
 // historySQLStore is the store that reads Mattermost's database for the
 // cleanup.
@@ -161,59 +143,14 @@ func (p *Plugin) historySQLStore() (historyStore, error) {
 	return p.mattermostSQL()
 }
 
-// mattermostDB is Mattermost's database, on the master.
-func (p *Plugin) mattermostDB() (*sql.DB, error) {
-	if p.Driver == nil {
-		return nil, errHistoryNoDriver
-	}
-
-	h := p.historyState()
-	h.database.once.Do(func() {
-		h.database.db = sql.OpenDB(driver.NewConnector(p.Driver, true))
-	})
-
-	return h.database.db, nil
-}
-
-// mattermostSQL reads Mattermost's database: each read in a read-only
-// transaction.
+// mattermostSQL reads Mattermost's database.
 func (p *Plugin) mattermostSQL() (historySQL, error) {
 	db, err := p.mattermostDB()
 	if err != nil {
 		return historySQL{}, err
 	}
 
-	return historySQL{open: func(ctx context.Context) (historyQuerier, func(), error) {
-		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			return nil, nil, err
-		}
-
-		return tx, func() { _ = tx.Rollback() }, nil
-	}}, nil
-}
-
-// query runs one read and hands each row to scan.
-func (s historySQL) query(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error {
-	q, done, err := s.open(ctx)
-	if err != nil {
-		return err
-	}
-	defer done()
-
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-
-	return rows.Err()
+	return historySQL{query: db.query}, nil
 }
 
 // placeholders are $from, $from+1 … for n values: only the numbers are made

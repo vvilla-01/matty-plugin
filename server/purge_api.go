@@ -32,7 +32,8 @@ type purgeStatus struct {
 	// Files is what History cleanup's Files of deleted messages says, "remove"
 	// or "keep", and FilesLocal whether Mattermost's storage is the Local file
 	// system, the only one files are removed from. FilesRefused is that it is,
-	// but the plugin could not write to it when it last looked.
+	// but the plugin could not write to it when it last looked, or Mattermost
+	// was still using another.
 	Files        string `json:"files"`
 	FilesLocal   bool   `json:"filesLocal"`
 	FilesRefused bool   `json:"filesRefused,omitempty"`
@@ -117,7 +118,7 @@ func (p *Plugin) purgeStatusNow(ctx context.Context) purgeStatus {
 	sight.On = true
 	state.look(sight, now.UnixMilli())
 	loc, _ := cfg.historyZone()
-	next := purgeNext(&state, now.Add(max(0, purgeSettle-r.up())), loc, cfg.historyHour()).Start
+	next := purgeNext(&state, now.Add(r.holds()), loc, cfg.historyHour()).Start
 	status.NextRun, status.FirstWait = next.UnixMilli(), state.starts() > now.UnixMilli()
 
 	store, err := r.store(p)

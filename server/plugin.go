@@ -905,6 +905,7 @@ type Plugin struct {
 	// Database cleanup: the job that removes deleted messages for good, made
 	// on first use. See purge_run.go.
 	purgeOnce         sync.Once
+	lent              lentDB
 	purgeRuntimeState *purgeRuntime
 
 	// Inactive accounts: the job that deactivates them, made on first use.
@@ -1144,6 +1145,7 @@ func (p *Plugin) usualStarters() []starter {
 
 // startUsual is the usual start, from OnActivate.
 func (p *Plugin) startUsual() {
+	p.lent.begin()
 	for _, s := range p.usualStarters() {
 		s.run()
 	}
@@ -1213,8 +1215,12 @@ func (p *Plugin) stopUsual() {
 	p.activated = false
 	p.activatedLock.Unlock()
 
-	// Database cleanup's job ended, and a run under way stopped after its
-	// batch and waited for, a few seconds at most.
+	// Reads of Mattermost's database for the cards in the System Console broken
+	// off; the jobs end their own.
+	p.lent.end()
+
+	// Database cleanup's job ended, and a run under way stopped at the step it
+	// is at and waited for, a few seconds at most.
 	p.stopPurge()
 
 	// Inactive accounts' job ended, and a look under way stopped before its
@@ -1276,6 +1282,11 @@ func (p *Plugin) stopUsual() {
 	// History cleanup's job ended, and a run or a count under way stopped
 	// where it is and waited for; a run carries on from there next night.
 	p.stopHistory()
+
+	// Nothing of this plugin's is under way in Mattermost's database any more.
+	if !p.lent.rest(lentEndWait) {
+		p.API.LogWarn("Not waiting any longer for the plugin's last step in the database to end")
+	}
 
 	// Notices to ntfy, after everything that may still send one: what has
 	// not gone out is kept for the next start.

@@ -27,6 +27,9 @@ func purgeSize(bytes int64) string {
 	return fmt.Sprintf("%.1f %s", size, unit)
 }
 
+// purgeReportFor is how long after its end a run may still be reported.
+const purgeReportFor = 48 * time.Hour
+
 // purgeCard is where to look for more.
 const purgeCard = "System Console > Plugins > Matty > Database cleanup"
 
@@ -84,10 +87,19 @@ func (p *Plugin) reportCleanups() {
 	if err != nil {
 		return
 	}
+	// Runs of nights long past are ones that were reported, before the clock
+	// was wrong for a while.
+	due := func(end int64) bool {
+		if end <= state.Reported || end > now.UnixMilli() {
+			return false
+		}
+		until = max(until, end)
+
+		return end > now.Add(-purgeReportFor).UnixMilli()
+	}
 	for _, run := range purged {
-		if run.End > state.Reported && run.End <= now.UnixMilli() {
+		if due(run.End) {
 			purges = append(purges, run)
-			until = max(until, run.End)
 		}
 	}
 	var cleaned []historyRunRecord
@@ -95,12 +107,11 @@ func (p *Plugin) reportCleanups() {
 		return
 	}
 	for _, run := range cleaned {
-		if run.End > state.Reported && run.End <= now.UnixMilli() {
+		if due(run.End) {
 			cleanups = append(cleanups, run)
-			until = max(until, run.End)
 		}
 	}
-	if len(purges)+len(cleanups) == 0 || p.historyRunToCome(now) {
+	if until == state.Reported || p.historyRunToCome(now) {
 		return
 	}
 
@@ -109,7 +120,7 @@ func (p *Plugin) reportCleanups() {
 		if claimed = kept.Reported == state.Reported; claimed {
 			kept.Reported = until
 		}
-	}); err != nil || !claimed {
+	}); err != nil || !claimed || len(purges)+len(cleanups) == 0 {
 		return
 	}
 	p.purges().send(p, cleanupNotice(purges, cleanups))

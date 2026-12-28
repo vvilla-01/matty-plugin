@@ -140,7 +140,7 @@ func (p *Plugin) startInactive() {
 	p.stopInactive()
 
 	r := p.inactives()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(duringJob(context.Background()))
 	job, err := r.schedule(p.API, func() { p.safely("looking for inactive accounts", func() { p.inactiveTick(ctx) }) })
 	if err != nil {
 		cancel()

@@ -179,7 +179,7 @@ be opened as it is.
 
 The plugin API has no way to list old messages or every private channel, so the cleanup reads
 Mattermost's own tables through Mattermost's own connection to the database (the plugin driver): on
-the main database server, in read-only transactions, with every value passed as a parameter. It
+the main database server, with single SELECT statements and every value passed as a parameter. It
 reads long-standing columns of Posts, Channels, Teams and FileInfo, and writes nothing with SQL:
 every delete goes through the plugin API, so Mattermost does its own tidying, caches and events.
 

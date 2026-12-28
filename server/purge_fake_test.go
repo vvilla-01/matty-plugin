@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -49,7 +48,9 @@ type fakePurgeTable struct {
 	// message in it; and what happens as a batch begins.
 	pageErr   error
 	removeErr error
+	forgetErr error
 	stuck     map[string]bool
+	stuckErr  error
 	onRemove  func(ids []string)
 	batches   int
 }
@@ -199,7 +200,7 @@ func (f *fakePurgeTable) page(_ context.Context, kind purgeKind, cutoff int64, a
 	return rows[:min(limit, len(rows))], nil
 }
 
-func (f *fakePurgeTable) remove(_ context.Context, kind purgeKind, cutoff int64, ids []string, drop purgeDrop) (purgeBatch, error) {
+func (f *fakePurgeTable) remove(_ context.Context, kind purgeKind, cutoff int64, ids []string) (purgeBatch, error) {
 	if f.onRemove != nil {
 		f.onRemove(ids)
 	}
@@ -218,78 +219,18 @@ func (f *fakePurgeTable) remove(_ context.Context, kind purgeKind, cutoff int64,
 			goes[post.ID] = true
 		}
 	}
-	if kind == purgeFiles {
-		for _, file := range f.files {
-			if slices.Contains(ids, file.ID) && file.DeleteAt > 0 && file.DeleteAt < cutoff && f.of(file.PostID) == nil && !file.Bookmarked {
-				goes[file.ID] = true
-			}
-		}
-	}
 	for id := range goes {
 		if f.stuck[id] {
+			if f.stuckErr != nil {
+				return purgeBatch{}, f.stuckErr
+			}
 			return purgeBatch{}, errors.New("no removing " + id)
 		}
 	}
 
-	owner := func(file fakePurgeFile) string {
-		if kind == purgeFiles {
-			return file.ID
-		}
-
-		return file.PostID
-	}
-	if drop != nil {
-		used := map[string]bool{}
-		for _, file := range f.files {
-			if !goes[owner(file)] {
-				for _, path := range file.paths() {
-					used[path] = true
-				}
-			}
-		}
-		tried, stuck := map[string]error{}, map[string]bool{}
-		for _, file := range f.files {
-			if !goes[owner(file)] {
-				continue
-			}
-			for i, path := range file.paths() {
-				if used[path] {
-					continue
-				}
-				err, before := tried[path]
-				if !before {
-					var freed int64
-					var there bool
-					freed, there, err = drop(path)
-					tried[path] = err
-					batch.Bytes += freed
-					if there && i == 0 {
-						batch.Files++
-					}
-				}
-				if err != nil {
-					if !stuck[owner(file)] {
-						batch.Stuck = append(batch.Stuck, fmt.Sprintf("The file %s could not be removed: %s", file.ID, purgeReason(err)))
-					}
-					stuck[owner(file)] = true
-					break
-				}
-			}
-		}
-		for id := range stuck {
-			delete(goes, id)
-		}
-	}
-
-	versions := map[string]bool{}
-	for _, post := range f.posts {
-		if post.OriginalID != "" && post.DeleteAt > 0 && (goes[post.OriginalID] || goes[post.RootID]) {
-			versions[post.ID] = true
-		}
-	}
 	f.posts = slices.DeleteFunc(f.posts, func(post fakePurgePost) bool {
 		switch {
-		case versions[post.ID], goes[post.ID] && kind == purgeVersions:
+		case goes[post.ID] && kind == purgeVersions:
 			batch.Versions++
 		case goes[post.ID]:
 			batch.Messages++
@@ -303,23 +244,63 @@ func (f *fakePurgeTable) remove(_ context.Context, kind purgeKind, cutoff int64,
 		return true
 	})
 	f.refs = slices.DeleteFunc(f.refs, func(ref fakePurgeRef) bool { return goes[ref.Post] })
-	if drop != nil {
-		f.files = slices.DeleteFunc(f.files, func(file fakePurgeFile) bool {
-			if goes[owner(file)] {
-				batch.Records++
-			}
-
-			return goes[owner(file)]
-		})
-	} else {
-		for i := range f.files {
-			if goes[f.files[i].PostID] && f.files[i].DeleteAt == 0 {
-				f.files[i].DeleteAt = cutoff
-			}
+	for i := range f.files {
+		if file := &f.files[i]; goes[file.PostID] {
+			file.DeleteAt = purgeMessageGone
 		}
 	}
 
 	return batch, nil
+}
+
+func (f *fakePurgeTable) fileMayGo(file fakePurgeFile, cutoff int64, ids []string) bool {
+	return slices.Contains(ids, file.ID) && file.DeleteAt > 0 && file.DeleteAt < cutoff && f.of(file.PostID) == nil && !file.Bookmarked
+}
+
+func (f *fakePurgeTable) filesOf(_ context.Context, cutoff int64, ids []string) ([]historyFile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	used := map[string]bool{}
+	for _, file := range f.files {
+		if !f.fileMayGo(file, cutoff, ids) {
+			for _, path := range file.paths() {
+				used[path] = true
+			}
+		}
+	}
+	var files []historyFile
+	for _, file := range f.files {
+		if !f.fileMayGo(file, cutoff, ids) {
+			continue
+		}
+		one := historyFile{ID: file.ID, Path: file.Path, Thumbnail: file.Thumbnail, Preview: file.Preview}
+		for _, path := range []*string{&one.Path, &one.Thumbnail, &one.Preview} {
+			if used[*path] {
+				*path = ""
+			}
+		}
+		files = append(files, one)
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].ID < files[j].ID })
+
+	return files, nil
+}
+
+func (f *fakePurgeTable) forget(ctx context.Context, cutoff int64, ids []string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if f.forgetErr != nil {
+		return 0, f.forgetErr
+	}
+	before := len(f.files)
+	f.files = slices.DeleteFunc(f.files, func(file fakePurgeFile) bool { return f.fileMayGo(file, cutoff, ids) })
+
+	return before - len(f.files), nil
 }
 
 func (f *fakePurgeTable) leftovers(_ context.Context, table int) (int, error) {

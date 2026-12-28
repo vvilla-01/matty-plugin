@@ -51,14 +51,12 @@ func purgeE2E(t *testing.T, without ...string) (*purgeSQL, *sql.DB) {
 		}
 	}
 
-	connector, err := pq.NewConnector(os.Getenv("MATTY_HISTORY_E2E_DSN") + "&search_path=" + schema)
+	connector, err := pq.NewConnector(os.Getenv("MATTY_HISTORY_E2E_DSN") + "&search_path=" + schema + "&application_name=" + schema)
 	require.NoError(t, err)
 	db := sql.OpenDB(connector)
 	t.Cleanup(func() { _ = db.Close() })
 
-	return &purgeSQL{begin: func(ctx context.Context, readOnly bool) (*sql.Tx, error) {
-		return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
-	}}, db
+	return &purgeSQL{db: &lentDB{db: db}}, db
 }
 
 func contains(list []string, one string) bool {
@@ -198,7 +196,7 @@ func randomPurgeTable(r *rand.Rand) *fakePurgeTable {
 	}
 	path := func() string {
 		if r.Intn(3) == 0 {
-			return fmt.Sprintf("20260101/shared, %d%%.png", r.Intn(4))
+			return fmt.Sprintf("20260101/shared, 'it's\\' %d%%.png", r.Intn(4))
 		}
 		return "20260101/" + next("p") + ".png"
 	}
@@ -307,9 +305,9 @@ func TestPurgeE2ETheSQLLeavesWhatTheRulesLeave(t *testing.T) {
 	}
 }
 
-// With the files left where they are, their records stay to say so, marked
-// deleted from then on, and what was marked before keeps its own time.
-func TestPurgeE2EFilesThatStayHaveTheirRecordsMarked(t *testing.T) {
+// The records of a message's files stay when it goes, marked deleted, so that the
+// same night takes the files, or any later one, whatever days are set by then.
+func TestPurgeE2EAMessageLeavesItsFileRecordsMarked(t *testing.T) {
 	store, db := purgeE2E(t)
 	for id, at := range map[string]int{"m1": 10, "m2": 0} {
 		putPurgeRow(t, db, "posts", map[string]any{"id": id, "deleteat": at})
@@ -319,11 +317,13 @@ func TestPurgeE2EFilesThatStayHaveTheirRecordsMarked(t *testing.T) {
 	}
 	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "f3", "postid": "m1", "deleteat": 9, "path": "f3"})
 
-	batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m1", "m2"}, nil)
+	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "f4", "postid": "m1", "deleteat": 200, "path": "f4"})
+
+	batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m1", "m2"})
 	require.NoError(t, err)
 	require.Equal(t, purgeBatch{Messages: 1}, batch)
 
-	for id, want := range map[string]int64{"f1": 100, "f2": 0, "f3": 9} {
+	for id, want := range map[string]int64{"f1": 1, "f2": 0, "f3": 1, "f4": 1} {
 		var at int64
 		require.NoError(t, db.QueryRow(`SELECT DeleteAt FROM FileInfo WHERE Id = $1`, id).Scan(&at))
 		require.Equal(t, want, at, id)
@@ -393,60 +393,147 @@ func TestPurgeE2EAMessageGoesWholeOrNotAtAll(t *testing.T) {
 	require.Equal(t, want, purgeLeft(t, db))
 }
 
-// The end of the plugin stops a batch before its files, or after all of it.
-func TestPurgeE2EABatchThatIsStoppedIsNotTorn(t *testing.T) {
+// purgeSlow makes the removal of a thread's record take a while, with everything
+// that the step has locked by then held for as long.
+func purgeSlow(t *testing.T, db *sql.DB, seconds string) {
+	t.Helper()
+
+	_, err := db.Exec(`CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(` + seconds + `); RETURN OLD; END $$`)
+	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TRIGGER slow BEFORE DELETE ON Threads FOR EACH ROW EXECUTE FUNCTION slow()`)
+	require.NoError(t, err)
+}
+
+// purgeAtWork waits until a step of this test's store is there.
+func purgeAtWork(t *testing.T, db *sql.DB) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		var there bool
+		require.NoError(t, db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+WHERE wait_event = 'PgSleep' AND query LIKE '/* matty %' AND starts_with(application_name, current_schema()))`).Scan(&there))
+		return there
+	}, 20*time.Second, 20*time.Millisecond)
+}
+
+// The plugin's end breaks off the step the database is at, however long that
+// would still have taken, and what comes of it is nothing at all. The
+// connections it used are Mattermost's: nothing is left open or unread on them.
+func TestPurgeE2EAStepThatIsBrokenOffLeavesNothingBehind(t *testing.T) {
 	store, db := purgeE2E(t)
-	for i := range 5 {
-		putPurgeRow(t, db, "posts", map[string]any{"id": fmt.Sprint("m", i), "deleteat": 10})
-		putPurgeRow(t, db, "fileinfo", map[string]any{"id": fmt.Sprint("f", i), "postid": fmt.Sprint("m", i), "deleteat": 10, "path": fmt.Sprint("path", i)})
-	}
-	ids := []string{"m0", "m1", "m2", "m3", "m4"}
+	(&fakePurgeTable{}).post(fakePurgePost{ID: "m0", DeleteAt: 10}).post(fakePurgePost{ID: "m1", DeleteAt: 10}).file("f0", "m0", "path0", 10).fill(t, db)
+	left := purgeLeft(t, db)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	drops := 0
-	batch, err := store.remove(ctx, purgeRoots, 100, ids, func(string) (int64, bool, error) { drops++; return 1, true, nil })
-	require.Error(t, err)
-	require.Equal(t, purgeBatch{}, batch)
-	require.Zero(t, drops)
-	require.Len(t, purgeLeft(t, db), 10)
+	_, err := store.remove(ctx, purgeRoots, 100, []string{"m0", "m1"})
+	require.ErrorIs(t, err, context.Canceled)
 
+	connector, err := pq.NewConnector(os.Getenv("MATTY_HISTORY_E2E_DSN") + "&application_name=" + purgeSchema(t, db) + "_lent&search_path=" + purgeSchema(t, db))
+	require.NoError(t, err)
+	lent := sql.OpenDB(connector)
+	defer lent.Close()
+	store = &purgeSQL{db: &lentDB{db: lent}}
+	require.NoError(t, store.tables(context.Background()))
+
+	purgeSlow(t, db, "30")
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
-	batch, err = store.remove(ctx, purgeRoots, 100, ids, func(string) (int64, bool, error) {
-		if drops++; drops == 3 {
-			cancel()
-		}
-		return 1, true, nil
-	})
-	require.NoError(t, err)
-	require.Equal(t, purgeBatch{Messages: 5, Records: 5, Files: 5, Bytes: 5}, batch)
-	require.Empty(t, purgeLeft(t, db))
+	var stopped time.Time
+	go func() {
+		purgeAtWork(t, db)
+		stopped = time.Now()
+		cancel()
+	}()
+	batch, err := store.remove(ctx, purgeRoots, 100, []string{"m0", "m1"})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, purgeBatch{}, batch)
+	require.Less(t, time.Since(stopped), time.Second)
+	require.Equal(t, left, purgeLeft(t, db))
+
+	// Every connection there is does its next owner's work.
+	var states string
+	require.NoError(t, db.QueryRow(`SELECT string_agg(DISTINCT state, ', ') FROM pg_stat_activity WHERE application_name = current_schema() || '_lent'`).Scan(&states))
+	require.Equal(t, "idle", states)
+	var conns []*sql.Conn
+	for range lent.Stats().Idle {
+		conn, err := lent.Conn(context.Background())
+		require.NoError(t, err)
+		conns = append(conns, conn)
+	}
+	require.NotEmpty(t, conns)
+	for _, conn := range conns {
+		var limits string
+		require.NoError(t, conn.QueryRowContext(context.Background(), `SELECT $1 || current_setting('statement_timeout') || current_setting('lock_timeout') || current_setting('transaction_read_only')`, "x").Scan(&limits))
+		require.Equal(t, "x00off", limits)
+		require.NoError(t, conn.Close())
+	}
 }
 
-// A file that two messages of a batch share goes once, however many files the
-// batch has; one that a record still names, be it as a thumbnail, stays.
+func purgeSchema(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var schema string
+	require.NoError(t, db.QueryRow(`SELECT current_schema()`).Scan(&schema))
+
+	return schema
+}
+
+// What only reads can change nothing, and one step never waits for long.
+func TestPurgeE2EEveryStepHasItsLimits(t *testing.T) {
+	ctx := context.Background()
+	store, db := purgeE2E(t)
+	putPurgeRow(t, db, "posts", map[string]any{"id": "m0", "deleteat": 10})
+	err := store.read(ctx, `DELETE FROM Posts RETURNING 1`, func(*sql.Rows) error { return nil })
+	require.ErrorContains(t, err, "read-only")
+	const limits = `current_setting('statement_timeout') || ' ' || current_setting('lock_timeout')`
+	var got string
+	require.NoError(t, store.read(ctx, `SELECT `+limits, func(rows *sql.Rows) error { return rows.Scan(&got) }))
+	require.Equal(t, "5min 5s", got)
+	changed, err := store.change(ctx, `SELECT 1 FROM generate_series(1, 7) WHERE `+limits+` = '1min 400ms'`)
+	require.NoError(t, err)
+	require.Equal(t, 7, changed)
+	require.Equal(t, []string{"post m0"}, purgeLeft(t, db))
+}
+
+// Ids are the database's own, and still never more than ids in a statement.
+func TestPurgeE2EAnIDIsOnlyAnID(t *testing.T) {
+	ctx := context.Background()
+	store, db := purgeE2E(t)
+	odd := []string{`') OR ('' = '`, `\') OR true --`, `a'b\c`}
+	for _, id := range append([]string{"m0"}, odd...) {
+		putPurgeRow(t, db, "posts", map[string]any{"id": id, "deleteat": 10})
+	}
+	page, err := store.page(ctx, purgeRoots, 100, purgeRow{DeleteAt: 10, ID: odd[0]}, 200)
+	require.NoError(t, err)
+	require.Len(t, page, 3)
+	batch, err := store.remove(ctx, purgeRoots, 100, odd[:2])
+	require.NoError(t, err)
+	require.Equal(t, 2, batch.Messages)
+	require.Equal(t, []string{"post " + odd[2], "post m0"}, purgeLeft(t, db))
+	batch, err = store.remove(ctx, purgeRoots, 100, odd[2:])
+	require.NoError(t, err)
+	require.Equal(t, 1, batch.Messages)
+}
+
+// A file that two records name goes once, however many files there are; one that
+// a record still names, be it as a thumbnail, stays.
 func TestPurgeE2EASharedFileGoesWithTheLast(t *testing.T) {
 	store, db := purgeE2E(t)
-	var ids []string
-	for i := range 120 {
-		ids = append(ids, fmt.Sprintf("m%03d", i))
-		putPurgeRow(t, db, "posts", map[string]any{"id": ids[i], "deleteat": 10})
-	}
 	_, err := db.Exec(`INSERT INTO fileinfo (id, creatorid, postid, createat, updateat, deleteat, path, thumbnailpath, previewpath, name, extension, size, mimetype)
-SELECT 'f' || lpad(n::text, 4, '0'), '', 'm' || lpad((n / 10)::text, 3, '0'), 1, 1, 10, CASE WHEN n IN (0, 1199) THEN 'shared' ELSE 'path' || n END, '', '', '', '', 1, '' FROM generate_series(0, 1199) n`)
+SELECT 'f' || lpad(n::text, 4, '0'), '', 'gone', 1, 1, 10, CASE WHEN n IN (0, 199, 1199) THEN 'shared' ELSE 'path' || n END, '', '', '', '', 1, '' FROM generate_series(0, 1199) n`)
 	require.NoError(t, err)
 	putPurgeRow(t, db, "posts", map[string]any{"id": "live", "deleteat": 0})
 	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "flive", "postid": "live", "deleteat": 0, "path": "own", "thumbnailpath": "path5", "previewpath": "path6"})
 
 	dropped := map[string]int{}
-	batch, err := store.remove(context.Background(), purgeRoots, 100, ids, func(path string) (int64, bool, error) {
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}, drop: func(path string) (int64, bool, error) {
 		dropped[path]++
 		return 1, true, nil
-	})
-	require.NoError(t, err)
-	require.Equal(t, purgeBatch{Messages: 120, Records: 1200, Files: 1197, Bytes: 1197}, batch)
-	require.Len(t, dropped, 1197)
+	}}
+	pass.run(context.Background())
+	require.Equal(t, purgeEnd{Finished: true}, pass.end)
+	require.Equal(t, purgeTally{Records: 1200, Files: 1196, Bytes: 1196}, pass.tally)
+	require.Len(t, dropped, 1196)
 	require.Equal(t, 1, dropped["shared"])
 	require.Zero(t, dropped["path5"]+dropped["path6"]+dropped["own"])
 	require.Equal(t, []string{"file flive", "post live"}, purgeLeft(t, db))
@@ -472,7 +559,7 @@ func TestPurgeE2EEachBatchLooksAgain(t *testing.T) {
 	_, err = db.Exec(`UPDATE Posts SET DeleteAt = 100 WHERE Id = 'm5'`)
 	require.NoError(t, err)
 
-	batch, err := store.remove(ctx, purgeRoots, 100, []string{"m0", "m1", "m2", "m3", "m4", "m5"}, nil)
+	batch, err := store.remove(ctx, purgeRoots, 100, []string{"m0", "m1", "m2", "m3", "m4", "m5"})
 	require.NoError(t, err)
 	require.Equal(t, 2, batch.Messages)
 	require.Equal(t, []string{"post m1", "post m2", "post m3", "post m5", "post r3"}, purgeLeft(t, db))
@@ -483,6 +570,7 @@ func TestPurgeE2EEachBatchLooksAgain(t *testing.T) {
 func TestPurgeE2ETheLastWordsHoldTheRulesToo(t *testing.T) {
 	ctx := context.Background()
 	store, db := purgeE2E(t)
+	require.NoError(t, store.tables(ctx))
 	putPurgeRow(t, db, "posts", map[string]any{"id": "live", "deleteat": 0})
 	putPurgeRow(t, db, "posts", map[string]any{"id": "pinned", "deleteat": 10, "ispinned": true})
 	putPurgeRow(t, db, "posts", map[string]any{"id": "young", "deleteat": 100})
@@ -492,11 +580,9 @@ func TestPurgeE2ETheLastWordsHoldTheRulesToo(t *testing.T) {
 	for _, c := range []struct {
 		kind purgeKind
 		id   string
-	}{{purgeRoots, "live"}, {purgeRoots, "pinned"}, {purgeReplies, "pinned"}, {purgeRoots, "young"}, {purgeRoots, "version"}, {purgeVersions, "live"}, {purgeVersions, "due"}, {purgeRoots, "not there"}} {
-		var batch purgeBatch
-		require.ErrorIs(t, store.do(ctx, false, func(tx *sql.Tx) (bool, error) {
-			return true, store.removePosts(ctx, tx, c.kind, 100, []string{"due", c.id}, true, &batch)
-		}), errPurgeChanged, c.id)
+	}{{purgeRoots, "live"}, {purgeRoots, "pinned"}, {purgeReplies, "pinned"}, {purgeRoots, "young"}, {purgeRoots, "version"}, {purgeVersions, "live"}, {purgeVersions, "due"}} {
+		_, err := store.removeAs(ctx, c.kind, 100, []string{"due", c.id}, "true")
+		require.ErrorIs(t, err, errPurgeChanged, c.id)
 		require.Equal(t, left, purgeLeft(t, db), c.id)
 	}
 }
@@ -507,37 +593,28 @@ func TestPurgeE2EABatchHoldsItsMessages(t *testing.T) {
 	fake := (&fakePurgeTable{}).post(fakePurgePost{ID: "m0", DeleteAt: 10})
 	fake.fill(t, db)
 
-	// The batch comes to wait for this, long after it has looked at its
-	// messages and before it deletes them.
-	holds, err := db.Begin()
-	require.NoError(t, err)
-	defer func() { _ = holds.Rollback() }()
-	_, err = holds.Exec(`SELECT 1 FROM Threads WHERE PostId = 'm0' FOR UPDATE`)
-	require.NoError(t, err)
-
+	// The batch is at this long after it has looked at its messages, and has
+	// not deleted them yet.
+	purgeSlow(t, db, "3")
 	done := make(chan error, 1)
 	go func() {
-		batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m0"}, nil)
+		batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m0"})
 		if err == nil && batch.Messages != 1 {
 			err = fmt.Errorf("removed %+v", batch)
 		}
 		done <- err
 	}()
-	require.Eventually(t, func() bool {
-		var waits bool
-		require.NoError(t, db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'DELETE FROM Threads%' AND pid <> pg_backend_pid())`).Scan(&waits))
-		return waits
-	}, 4*time.Second, 20*time.Millisecond)
+	purgeAtWork(t, db)
 
 	other, err := db.Begin()
 	require.NoError(t, err)
+	defer func() { _ = other.Rollback() }()
 	_, err = other.Exec(`SET LOCAL lock_timeout = '300ms'`)
 	require.NoError(t, err)
 	_, err = other.Exec(`UPDATE Posts SET IsPinned = true, DeleteAt = 0 WHERE Id = 'm0'`)
 	require.ErrorContains(t, err, "lock timeout")
 	require.NoError(t, other.Rollback())
 
-	require.NoError(t, holds.Rollback())
 	require.NoError(t, <-done)
 	require.Empty(t, purgeLeft(t, db))
 }
@@ -560,6 +637,76 @@ func TestPurgeE2EALockedMessageIsLeftForAnotherNight(t *testing.T) {
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
 	require.Equal(t, 2, pass.tally.Messages)
 	require.Equal(t, []string{"post m1"}, purgeLeft(t, db))
+}
+
+// A message with a row that somebody else is changing is left for another night
+// as well, as no failure, and the others go. The step gives up before PostgreSQL
+// looks for two that wait for each other: it may fail the other one.
+func TestPurgeE2EARowThatSomebodyIsAtWorkOnHoldsUpNothing(t *testing.T) {
+	store, db := purgeE2E(t)
+	fake := (&fakePurgeTable{}).post(fakePurgePost{ID: "m0", DeleteAt: 10}).post(fakePurgePost{ID: "m1", DeleteAt: 10}).post(fakePurgePost{ID: "m2", DeleteAt: 10})
+	fake.fill(t, db)
+	other, err := db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = other.Rollback() }()
+	_, err = other.Exec(`UPDATE ThreadMemberships SET UnreadMentions = 0 WHERE PostId = 'm1'`)
+	require.NoError(t, err)
+
+	_, err = store.remove(context.Background(), purgeRoots, 100, []string{"m1"})
+	require.Error(t, err)
+	require.True(t, purgeBusy(err), err)
+
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}}
+	pass.run(context.Background())
+	require.Equal(t, purgeEnd{Finished: true}, pass.end)
+	require.Equal(t, 2, pass.tally.Messages)
+	require.Contains(t, purgeLeft(t, db), "post m1")
+
+	require.NoError(t, other.Commit())
+	pass.run(context.Background())
+	require.Empty(t, purgeLeft(t, db))
+
+	var deadlock string
+	require.NoError(t, db.QueryRow(`SELECT boot_val FROM pg_settings WHERE name = 'deadlock_timeout'`).Scan(&deadlock))
+	require.Equal(t, "1000", deadlock)
+	require.Contains(t, purgeLimits, "lock_timeout = '400ms'")
+}
+
+// What says which files are still to go is held to the rules as well.
+func TestPurgeE2EOnlyRecordsThatMayGoAreForgotten(t *testing.T) {
+	store, db := purgeE2E(t)
+	putPurgeRow(t, db, "posts", map[string]any{"id": "live", "deleteat": 0})
+	for id, row := range map[string]map[string]any{
+		"live": {"postid": "live", "deleteat": 10}, "standing": {"postid": "gone", "deleteat": 0}, "young": {"postid": "", "deleteat": 100}, "due": {"postid": "gone", "deleteat": 10},
+	} {
+		row["id"], row["path"] = id, id
+		putPurgeRow(t, db, "fileinfo", row)
+	}
+	ids := []string{"live", "standing", "young", "due"}
+	files, err := store.filesOf(context.Background(), 100, ids)
+	require.NoError(t, err)
+	require.Equal(t, []historyFile{{ID: "due", Path: "due"}}, files)
+	gone, err := store.forget(context.Background(), 100, ids)
+	require.NoError(t, err)
+	require.Equal(t, 1, gone)
+	require.Equal(t, []string{"file live", "file standing", "file young", "post live"}, purgeLeft(t, db))
+}
+
+// A page of versions has only those that may go, however many edits there are of
+// messages that stand.
+func TestPurgeE2EVersionsOfStandingMessagesArePassedBy(t *testing.T) {
+	store, db := purgeE2E(t)
+	putPurgeRow(t, db, "posts", map[string]any{"id": "live", "deleteat": 0})
+	for i := range 5 {
+		putPurgeRow(t, db, "posts", map[string]any{"id": fmt.Sprint("a", i), "originalid": "live", "deleteat": 10})
+		putPurgeRow(t, db, "posts", map[string]any{"id": fmt.Sprint("b", i), "originalid": "gone", "deleteat": 10})
+	}
+	page, err := store.page(context.Background(), purgeVersions, 100, purgeRow{}, 3)
+	require.NoError(t, err)
+	require.Equal(t, []purgeRow{{10, "b0"}, {10, "b1"}, {10, "b2"}}, page)
+	page, err = store.page(context.Background(), purgeVersions, 100, page[2], 3)
+	require.NoError(t, err)
+	require.Equal(t, []purgeRow{{10, "b3"}, {10, "b4"}}, page)
 }
 
 // The search for leftovers takes rows about messages that are gone, and none of
