@@ -49,15 +49,18 @@ missing when the picture came from Mattermost's proxy.
 
 ## GIPHY
 
-The list **Sites to leave alone** starts with `giphy.com`. GIPHY's rules for apps that use its API
+GIPHY's GIFs are kept like any other. Know what you do there: GIPHY's rules for apps that use its API
 ([Prohibited Integration Practices](https://developers.giphy.com/docs/)) say not to store its GIFs, not
 to pass requests for them through a server, and to load them from the app itself. Matty's GIF search
-uses that API with your key, so GIPHY's GIFs load as they did before, unless you take the line out.
-GIPHY limits searches and other calls to its API; its documentation does not say that loading a GIF
-counts as one.
+uses that API with your key, and GIPHY can switch a key off. **To keep to those rules, put `giphy.com`
+in Sites to leave alone**: its GIFs then load as they did before.
 
-Note that Mattermost's own image proxy, while it is on, passes GIPHY's GIFs through your server too: it
-has no list of its own.
+Copies save GIPHY's servers the loading, not searches: those still go to its API and count towards your
+key's limit. GIPHY's documentation does not say that loading a GIF counts. Only GIFs in messages are
+copied, never the ones shown while somebody searches.
+
+Mattermost's own image proxy, while it is on, passes GIPHY's GIFs through your server whatever the list
+says: it has none of its own.
 
 ## What is kept, and for how long
 

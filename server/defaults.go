@@ -209,7 +209,7 @@ var sectionDefaults = map[string]any{
 	// Pictures from other sites
 	"KeepPictures":       false,
 	"KeepPicturesGB":     2,
-	"KeepPicturesExcept": "giphy.com",
+	"KeepPicturesExcept": "",
 }
 
 // applySectionDefaults gives every setting that has never been saved the

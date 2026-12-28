@@ -476,6 +476,7 @@ func TestNobodyIsToldWhatOthersHaveLookedAt(t *testing.T) {
 		"as many as may wait": func(s *keeperScene) {
 			s.web.hold = make(chan struct{})
 			t.Cleanup(func() { close(s.web.hold) })
+			asked := s.web.count()
 			for i := range keptPicturesPendingPerson {
 				go s.ask(numbered(i+1), nil)
 			}
@@ -484,7 +485,7 @@ func TestNobodyIsToldWhatOthersHaveLookedAt(t *testing.T) {
 				g.lock.Lock()
 				defer g.lock.Unlock()
 
-				return g.people[sceneLocked] == keptPicturesAtOncePerson && g.waiting == keptPicturesPendingPerson-keptPicturesAtOncePerson
+				return s.web.count() == asked+keptPicturesAtOncePerson && g.waiting == keptPicturesPendingPerson-keptPicturesAtOncePerson
 			}, 5*time.Second, time.Millisecond)
 		},
 	} {
