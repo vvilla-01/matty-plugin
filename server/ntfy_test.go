@@ -1531,6 +1531,9 @@ func TestATapOnANoticeOpensASectionThereIs(t *testing.T) {
 			require.Regexp(t, `"key": "`+its.section+`",\s+"title": `, string(raw), kind)
 		}
 	}
+	report := cleanupNotice([]purgeRecord{{}}, nil)
+	require.Regexp(t, `"key": "`+report.Section+`",\s+"title": `, string(raw))
+	require.Empty(t, cleanupNotice(nil, []historyRunRecord{{}}).Section, "the kind's own")
 }
 
 // ---------------------------------------------------------------- announcements

@@ -115,6 +115,7 @@ var settingsNotIncluded = []string{
 	"Which phones get push notifications, and the push key — each phone registers again by itself",
 	"Announcements, their pictures and what they have posted: they live in the plugin's store",
 	"History cleanup's count, its confirmation and its run log: a server set up from the backup counts and confirms again",
+	"Database cleanup's run log: it lives in the plugin's store",
 	"Which inactive accounts were deactivated: the list lives in the plugin's store",
 	"Everybody's XP from levels: use Export in the Levels section",
 	"Name colours and pictures behind names, which each person chooses: they live in the plugin's store and on the server's disk",

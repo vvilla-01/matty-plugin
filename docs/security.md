@@ -255,14 +255,23 @@ What that produced, beyond the fixes themselves:
 - **History cleanup reads Mattermost's database and deletes messages, only once an admin has
   confirmed it.** It is off by default and works only on PostgreSQL. It reads Posts, Channels, Teams
   and FileInfo through Mattermost's own connection to the database (the plugin driver), on the main
-  database server, in read-only transactions, with every value passed as a parameter, and writes
+  database server, with single SELECT statements and every value passed as a parameter, and writes
   nothing with SQL. Each night it deletes old messages only through the plugin API's `DeletePost`. A
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
+- **Deleted messages are removed from Mattermost's database only while an admin has that switched on.** Off
+  by default and only on PostgreSQL, Database cleanup is the one part of the plugin that writes to
+  Mattermost's tables with SQL: the plugin API cannot remove a message for good. It removes only messages
+  already marked deleted, for some days at least, and never a pinned one. Each batch is a single statement
+  that locks its messages, holds them to those rules again and deletes them, whole or not at all, and leaves
+  nothing open on Mattermost's connection when the plugin ends in the middle of one. The only values in it
+  are numbers and quoted ids that the database gave, nothing that people wrote. Nothing goes on the first
+  day. Files go under the same limits as History cleanup's. Its card and its notices name no message. See
+  [Database cleanup](database-cleanup.md).
 - **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
   and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
-  UserAccessTokens, ChannelMembers and Posts, in the same way: read-only, on the main database server,
+  UserAccessTokens, ChannelMembers and Posts, in the same way: SELECT only, on the main database server,
   every value a parameter, and never a password or a token. It erases an account's password, which signs it out
   everywhere, and deactivates it, both only through the plugin API. System admins are never
   deactivated, and they are told who was. See [Inactive accounts](inactive.md).

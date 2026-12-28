@@ -18,7 +18,8 @@ import (
 // (media_disk.go), and people's profile banners are kept there (banners.go).
 // Each keeps to a subdirectory of its own and never reaches into another's:
 // Clips wipe ring/ and drafts/ by name, the pictures live in media/, and the
-// banners in banners/.
+// banners in banners/. Database cleanup keeps one file in it, by which it knows
+// the storage again (purge_run.go).
 //
 // Worked out here, once, for all three, so that none depends on another being
 // switched on. Only the local file driver will do: the plugin API can write a

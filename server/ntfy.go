@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,8 +51,8 @@ type ntfyNotice struct {
 	Tags []string
 
 	// Click is what opens when it is tapped; "" is the plugin's settings, at
-	// the section this kind is about.
-	Click string
+	// Section, a key of plugin.json, or at the one this kind is about.
+	Click, Section string
 
 	// Attach is the address of a picture to show with it.
 	Attach string
@@ -675,8 +676,8 @@ func (p *Plugin) ntfyItemOf(notice ntfyNotice) ntfyItem {
 	}
 	if item.Click == "" && site != "" {
 		item.Click = site + ntfyConsolePage
-		if kind.section != "" {
-			item.Click += "#" + kind.section
+		if section := cmp.Or(notice.Section, kind.section); section != "" {
+			item.Click += "#" + section
 		}
 	}
 

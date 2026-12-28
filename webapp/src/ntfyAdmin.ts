@@ -71,7 +71,7 @@ export function ntfyMoment(ms: number): string {
 const KINDS: Record<string, string> = {
     updates: 'New version',
     trouble: 'Trouble',
-    cleanup: 'History cleanup',
+    cleanup: 'Nightly cleanup',
     inactive: 'Inactive accounts',
     starts: 'Start',
     announcement: 'Announcement',

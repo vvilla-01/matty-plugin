@@ -140,7 +140,7 @@ func (p *Plugin) startInactive() {
 	p.stopInactive()
 
 	r := p.inactives()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(duringJob(context.Background()))
 	job, err := r.schedule(p.API, func() { p.safely("looking for inactive accounts", func() { p.inactiveTick(ctx) }) })
 	if err != nil {
 		cancel()
@@ -189,33 +189,47 @@ var errInactiveState = errors.New("other servers kept changing it")
 // changeInactiveState changes the state and keeps it. A state that cannot be
 // read or kept is an error, and nothing is deactivated without one.
 func (p *Plugin) changeInactiveState(change func(*inactiveState)) (inactiveState, error) {
+	return changeStored(p, kvInactiveState, p.inactives().pause, change)
+}
+
+// changeStored changes a value kept in the store as JSON and keeps it, whatever
+// the other servers of a cluster do to it meanwhile. change may run more than
+// once, each time on what is kept by then.
+func changeStored[T any](p *Plugin, key string, pause func(time.Duration), change func(*T)) (T, error) {
+	var none T
 	for try := 0; try < inactiveStateTries; try++ {
 		if try > 0 {
-			p.inactives().pause(inactiveStatePause << (try - 1))
+			pause(inactiveStatePause << (try - 1))
 		}
-		state, raw, err := p.inactiveStateNow()
-		if err != nil {
-			return state, err
+		var value T
+		raw, appErr := p.API.KVGet(key)
+		if appErr != nil {
+			return none, appErr
 		}
-		change(&state)
+		if len(raw) == 0 {
+			raw = nil
+		} else if err := json.Unmarshal(raw, &value); err != nil {
+			return value, err
+		}
+		change(&value)
 
-		next, err := json.Marshal(state)
+		next, err := json.Marshal(value)
 		if err != nil {
-			return state, err
+			return value, err
 		}
 		if string(next) == string(raw) || (len(raw) == 0 && string(next) == "{}") {
-			return state, nil
+			return value, nil
 		}
-		kept, appErr := p.API.KVCompareAndSet(kvInactiveState, raw, next)
+		kept, appErr := p.API.KVCompareAndSet(key, raw, next)
 		if appErr != nil {
-			return state, appErr
+			return value, appErr
 		}
 		if kept {
-			return state, nil
+			return value, nil
 		}
 	}
 
-	return inactiveState{}, errInactiveState
+	return none, errInactiveState
 }
 
 // inactiveAccountsNow reads the accounts, everybody's or one. A personal
@@ -471,7 +485,7 @@ func (p *Plugin) takeInactive(store inactiveStore, row inactiveRow) (bool, strin
 // inactiveAgain is an account as it is now, nil when it is not active any
 // more. It is asked also while the plugin stops.
 func (p *Plugin) inactiveAgain(store inactiveStore, id string) (*inactiveAccount, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(duringJob(context.Background()), 5*time.Second)
 	defer cancel()
 	accounts, err := p.inactiveAccountsNow(ctx, store, id)
 	if err != nil || len(accounts) == 0 {
