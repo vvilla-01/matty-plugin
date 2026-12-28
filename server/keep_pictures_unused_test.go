@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +23,13 @@ import (
 type shownFake struct {
 	links    [][2]string
 	standing []string
-	deleted  []string
 	other    []string
 	late     []string
 
-	// failing is the read that fails, and during what happens while the
+	// failing is the read that fails, with why, and during what happens while the
 	// messages are read.
 	failing string
+	why     error
 	during  func()
 	reads   int
 }
@@ -38,26 +40,23 @@ func (f *shownFake) read(ctx context.Context, what string) error {
 		f.during()
 	}
 	if f.failing == what {
-		return errors.New("no connection")
+		return cmp.Or(f.why, errors.New("no connection"))
 	}
 
 	return ctx.Err()
 }
 
-func (f *shownFake) previews(ctx context.Context, each func(page, preview string)) error {
+func (f *shownFake) previews(ctx context.Context, each func(page, pictures string)) error {
 	for _, link := range f.links {
-		each(link[0], `{"images": [{"url": "`+link[1]+`"}]}`)
+		each(link[0], `[{"url": "`+link[1]+`"}]`)
 	}
 
 	return f.read(ctx, "previews")
 }
 
-func (f *shownFake) messages(ctx context.Context, each func(text string, stands bool)) error {
+func (f *shownFake) messages(ctx context.Context, each func(text string)) error {
 	for _, text := range f.standing {
-		each(text, true)
-	}
-	for _, text := range f.deleted {
-		each(text, false)
+		each(text)
 	}
 
 	return f.read(ctx, "messages")
@@ -130,12 +129,13 @@ func (s *shownScene) drop() keptPicturesDropped {
 
 func TestACopyGoesWithTheLastMessageThatShowsIt(t *testing.T) {
 	s := newShownScene(t)
-	const both, one, page, card, never = "https://a.example.com/both.gif", "https://a.example.com/one.gif", "https://a.example.com/page.gif", "https://a.example.com/card.gif", "https://a.example.com/never.gif"
-	s.keep(both, one, page, card, never)
+	const both, one, page, card, two = "https://a.example.com/both.gif", "https://a.example.com/one.gif", "https://a.example.com/page.gif", "https://a.example.com/card.gif", "https://a.example.com/two.gif"
+	all := []string{both, one, page, card, two}
+	s.keep(all...)
+	s.clock.advance(7 * time.Hour)
 
-	s.shown.links = [][2]string{{"https://blog.example.com/cats", page}, {"https://blog.example.com/dogs", page}}
-	s.shown.standing = []string{"![](" + both + ")", "see https://blog.example.com/cats", `{"attachments": [{"image_url": "` + card + `"}]}`}
-	s.shown.deleted = []string{"![](" + both + ")", "![](" + one + ") again"}
+	s.shown.links = [][2]string{{"https://blog.example.com/cats", page}, {"https://blog.example.com/dogs", page}, {"https://blog.example.com/dogs", two}}
+	s.shown.standing = []string{"![](" + both + ")", "see https://blog.example.com/cats", `{"attachments": [{"image_url": "` + card + `"}]}`, two}
 	require.Equal(t, keptPicturesDropped{Pictures: 1, Bytes: int64(keptPictureHead + len(keptGIF))}, s.drop())
 	require.Equal(t, 4, s.p.pictureKeeper().entries)
 	require.Equal(t, 4*int64(keptPictureHead+len(keptGIF)), s.p.pictureKeeper().bytes)
@@ -143,43 +143,41 @@ func TestACopyGoesWithTheLastMessageThatShowsIt(t *testing.T) {
 
 	// The last messages go, and with one of them a link that isn't the last.
 	s.shown.standing = []string{"https://blog.example.com/dogs", "https://blog.example.com/cats/2"}
-	s.shown.deleted = []string{"https://blog.example.com/cats", "![](" + both + ")"}
-	require.Equal(t, 1, s.drop().Pictures)
-	require.Equal(t, []string{page, card, never}, s.kept(both, one, page, card, never))
+	require.Equal(t, 2, s.drop().Pictures)
+	require.Equal(t, []string{page, two}, s.kept(all...))
 
 	s.shown.standing = nil
-	s.shown.deleted = append(s.shown.deleted, "https://blog.example.com/dogs")
-	s.drop()
-	require.Equal(t, []string{card, never}, s.kept(both, one, page, card, never))
+	s.clock.advance(7 * time.Hour)
+	require.Equal(t, 2, s.drop().Pictures)
+	require.Empty(t, filesIn(t, s.dir))
+	require.Zero(t, s.p.pictureKeeper().entries)
+	require.Zero(t, s.p.pictureKeeper().bytes)
 }
 
 // A copy that nothing is known to show may be in a message that is being
 // written.
-func TestACopyThatNothingShowsStaysForADay(t *testing.T) {
+func TestACopyThatNothingShowsStaysForAWhile(t *testing.T) {
 	s := newShownScene(t)
-	const picture = "https://a.example.com/a.gif"
-	s.keep(picture)
-	s.clock.advance(23 * time.Hour)
+	s.keep(somePic)
+	s.clock.advance(5 * time.Hour)
 	require.Zero(t, s.drop())
-	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, picture, nil).Code, "somebody else looks at it")
-	s.clock.advance(23 * time.Hour)
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, somePic, nil).Code, "somebody else looks at it")
+	s.clock.advance(5 * time.Hour)
 	require.Zero(t, s.drop())
 	s.clock.advance(time.Hour)
 	require.Equal(t, 1, s.drop().Pictures)
 	require.Empty(t, filesIn(t, s.dir))
-	require.Zero(t, s.p.pictureKeeper().entries)
-	require.Zero(t, s.p.pictureKeeper().bytes)
-	s.keep(picture)
+	s.keep(somePic)
 }
 
 func TestWhatIsNoMessageShowsPicturesToo(t *testing.T) {
 	s := newShownScene(t)
-	const header, late, still = "https://a.example.com/header.gif", "https://a.example.com/late.gif", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
-	s.keep(header, late, still)
+	const header, late, still, banner = "https://a.example.com/header.gif", "https://a.example.com/late.gif", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", "https://a.example.com/banner.gif"
+	s.keep(header, late, still, banner)
 	s.clock.advance(48 * time.Hour)
 	s.shown.other = []string{"Welcome ![](" + header + ")", "https://youtu.be/dQw4w9WgXcQ"}
-	s.shown.deleted = []string{late}
 	s.shown.late = []string{late}
+	s.p.API.GetConfig().AnnouncementSettings.BannerText = model.NewPointer("New ![](" + banner + ")")
 	require.Zero(t, s.drop())
 }
 
@@ -187,29 +185,38 @@ func TestWhatIsNoMessageShowsPicturesToo(t *testing.T) {
 func TestNothingGoesWhenNotEverythingCouldBeRead(t *testing.T) {
 	for _, what := range []string{"previews", "messages", "others", "written"} {
 		s := newShownScene(t)
-		s.api.On("LogWarn", "Could not look whether messages still show the kept pictures from other sites; none is removed until that works", "error", "no connection").Return().Once()
+		warned := s.api.On("LogWarn", "Could not look whether messages still show the kept pictures from other sites; none is removed until that works", "error", "no connection").Return()
 		s.keep(somePic)
-		s.shown.deleted = []string{somePic}
+		s.clock.advance(7 * time.Hour)
 		s.shown.failing = what
 		dropped, err := s.p.dropUnusedPictures(context.Background())
 		require.ErrorContains(t, err, "no connection", what)
 		require.Zero(t, dropped, what)
 		require.Len(t, filesIn(t, s.dir), 1, what)
+		warned.Unset()
 
-		// Nor when the plugin stops meanwhile, which is no trouble.
+		// Nor when the plugin stops meanwhile, which is no trouble, whichever
+		// notices first.
+		for _, why := range []error{errLentOver, context.Canceled} {
+			s.shown.why = why
+			_, err = s.p.dropUnusedPictures(context.Background())
+			require.ErrorIs(t, err, why, what)
+		}
 		s.shown.failing = ""
 		ctx, cancel := context.WithCancel(context.Background())
 		s.shown.during = cancel
 		_, err = s.p.dropUnusedPictures(ctx)
 		require.ErrorIs(t, err, context.Canceled, what)
 		require.Len(t, filesIn(t, s.dir), 1, what)
+
+		s.shown.during = nil
+		require.Equal(t, 1, s.drop().Pictures, "and the next one makes up for it")
 	}
 }
 
 func TestACopyThatChangedMeanwhileStays(t *testing.T) {
 	for name, during := range map[string]func(s *shownScene){
 		"looked at": func(s *shownScene) {
-			s.clock.advance(time.Minute)
 			require.Equal(s.t, http.StatusOK, s.askAs(sceneLinked, somePic, nil).Code)
 		},
 		"another one": func(s *shownScene) {
@@ -223,11 +230,12 @@ func TestACopyThatChangedMeanwhileStays(t *testing.T) {
 		s := newShownScene(t)
 		s.api.On("LogWarn", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 		s.keep(somePic)
-		s.shown.deleted = []string{somePic}
+		s.clock.advance(7 * time.Hour)
 		s.shown.during = func() { during(s) }
 		require.Zero(t, s.drop(), name)
 		require.Len(t, filesIn(t, s.dir), 1, name)
 		s.shown.during = nil
+		s.clock.advance(7 * time.Hour)
 		require.Equal(t, 1, s.drop().Pictures, name)
 	}
 }
@@ -255,7 +263,75 @@ func TestTheMessagesAreGoneThroughOnceADay(t *testing.T) {
 		require.Equal(t, 0, passes(24))
 		s.drop()
 	}
-	require.Equal(t, 1, passes(25))
+
+	// And a restart, on this server or another, begins no other.
+	s.p.stopKeptPictures()
+	s.start(s.p)
+	require.Equal(t, 0, passes(24))
+	require.Equal(t, 1, passes(1))
+
+	// A pass noted by a clock that was ahead holds nothing up.
+	require.NoError(t, s.p.writeHistoryJSON(kvPicturesPass, picturesPass{Began: s.clock.now().AddDate(1, 0, 0).UnixMilli()}))
+	require.Equal(t, 1, passes(1))
+}
+
+// A pass that brought the plugin down is not begun again at once.
+func TestAPassThatNeverEndedWaitsForTheNextDay(t *testing.T) {
+	s := newShownScene(t)
+	s.api.On("LogWarn", "Could not look whether messages still show the kept pictures from other sites; none is removed until that works", "error", errPicturesPassCut.Error()).Return()
+	s.keep(somePic)
+	s.clock.advance(7 * time.Hour)
+	s.shown.during = func() { panic("killed") }
+	require.Panics(t, func() { s.drop() })
+	s.shown.during = nil
+
+	reads := s.shown.reads
+	for range 20 {
+		_, err := s.p.dropUnusedPictures(context.Background())
+		require.ErrorIs(t, err, errPicturesPassCut)
+		s.tidy()
+		s.clock.advance(time.Hour)
+	}
+	require.Equal(t, reads, s.shown.reads)
+	require.Equal(t, 1, s.drop().Pictures, "the next night")
+}
+
+// A database that never answers must not hold up the plugin's end.
+func TestTheEndDoesNotWaitForTheMessages(t *testing.T) {
+	s := newShownScene(t)
+	s.keep(somePic)
+	k := s.p.pictureKeeper()
+	answer, reading := make(chan struct{}), make(chan struct{})
+	s.shown.during = func() {
+		close(reading)
+		<-answer
+	}
+	ended := make(chan struct{})
+	k.job = waitingJob(ended)
+	go func() {
+		defer close(ended)
+		s.tidy()
+	}()
+	<-reading
+
+	began := time.Now()
+	s.p.stopKeptPictures()
+	require.Less(t, time.Since(began), keptPicturesStopWait+5*time.Second)
+	close(answer)
+	<-ended
+	require.Len(t, filesIn(t, s.dir), 1)
+	last, err := s.p.lastPicturesPass()
+	require.NoError(t, err)
+	require.Equal(t, picturesPass{Ended: true}, last, "the next start makes up for it")
+}
+
+// waitingJob is a job whose Close waits for what runs, as the real one does.
+type waitingJob chan struct{}
+
+func (w waitingJob) Close() error {
+	<-w
+
+	return nil
 }
 
 func TestNothingIsReadForNoCopies(t *testing.T) {
@@ -263,13 +339,14 @@ func TestNothingIsReadForNoCopies(t *testing.T) {
 	require.Zero(t, s.drop(), "none are kept yet")
 
 	s.keep(somePic)
-	s.shown.deleted = []string{somePic}
+	s.clock.advance(7 * time.Hour)
 	s.p.API.GetConfig().SqlSettings.DriverName = model.NewPointer("mysql")
 	require.Zero(t, s.drop())
 	s.p.API.GetConfig().SqlSettings.DriverName = model.NewPointer(model.DatabaseDriverPostgres)
 
 	s.change(func(cfg *configuration) { cfg.KeepPictures = false })
 	require.Zero(t, s.drop())
+	s.tidy()
 	require.Zero(t, s.shown.reads)
 
 	s.p.stopKeptPictures()
@@ -280,6 +357,7 @@ func TestNothingIsReadForNoCopies(t *testing.T) {
 func TestOnePassWaitsForAnother(t *testing.T) {
 	s := newShownScene(t)
 	s.keep(somePic)
+	s.clock.advance(7 * time.Hour)
 	k := s.p.pictureKeeper()
 	k.looking <- struct{}{}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -288,8 +366,78 @@ func TestOnePassWaitsForAnother(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Zero(t, s.shown.reads)
 	<-k.looking
-	s.shown.deleted = []string{somePic}
 	require.Equal(t, 1, s.drop().Pictures)
+}
+
+// However many copies share a name, and however often a text or a preview has
+// it, each is looked at once.
+func TestManyCopiesOfOneNameCostNoMore(t *testing.T) {
+	copies := newShownCopies()
+	for i := range maxKeptPictures {
+		address, err := picfetch.ParseAddress("https://a.example.com/" + strings.Repeat("-", 1+i%4000) + strings.Repeat("_", 1+i/4000))
+		require.NoError(t, err)
+		copies.add(&shownCopy{name: strconv.Itoa(i)}, address.Uses())
+	}
+	require.Len(t, copies.pictures, 1)
+
+	start := time.Now()
+	long := strings.Repeat("//a.example.com/,", shownPreview/len("//a.example.com/,"))
+	for i := range 40 {
+		copies.preview("https://b.example.com/"+strconv.Itoa(i), long)
+	}
+	for range 40 {
+		copies.text(long)
+	}
+	require.Less(t, time.Since(start), time.Minute)
+	require.Len(t, copies.pages, 40)
+	copies.text("https://b.example.com/7")
+	copies.settle()
+	for _, one := range copies.all {
+		require.True(t, one.shown())
+	}
+}
+
+// What there is no room to note stays.
+func TestThePagesThatAreNotedAreBounded(t *testing.T) {
+	copies := newShownCopies()
+	uses := func(raw string) []picfetch.Use {
+		address, err := picfetch.ParseAddress(raw)
+		require.NoError(t, err)
+
+		return address.Uses()
+	}
+	var urls []string
+	for i := range shownByPage + 2 {
+		urls = append(urls, "https://a.example.com/"+strconv.Itoa(i)+".gif")
+		copies.add(&shownCopy{name: strconv.Itoa(i)}, uses(urls[i]))
+	}
+	copies.preview("https://b.example.com/", strings.Join(urls, " "))
+	copies.settle()
+	for i, one := range copies.all {
+		require.Equal(t, i >= shownByPage, one.shown(), i)
+	}
+
+	for i := range shownPages {
+		copies.preview("https://c.example.com/"+strconv.Itoa(i), urls[0])
+	}
+	require.Len(t, copies.pages, shownPages)
+	require.True(t, copies.all[0].shown())
+	require.False(t, copies.all[1].shown())
+
+	// Longer than any preview is.
+	copies.preview("https://b.example.com/", urls[1]+strings.Repeat(" ", shownPreview))
+	copies.text("https://c.example.com/")
+	copies.settle()
+	require.False(t, copies.all[1].shown())
+
+	// And what was found is not looked for any more.
+	for _, url := range urls {
+		copies.text(url + " https://b.example.com/")
+	}
+	for i := range shownPages {
+		copies.text("https://c.example.com/" + strconv.Itoa(i))
+	}
+	require.Empty(t, copies.wanted)
 }
 
 // The night's cleanups are followed by this, and the report comes after it.
@@ -304,9 +452,13 @@ func TestTheNightEndsWithThePictures(t *testing.T) {
 	})
 	require.NoError(t, err)
 	file := filepath.Join(dir, keptPictureName(address.Key()))
-	require.NoError(t, os.WriteFile(file, append(header, keptGIF...), 0o600))
+	keep := func() {
+		require.NoError(t, os.WriteFile(file, append(header, keptGIF...), 0o600))
+		require.NoError(t, os.Chtimes(file, purgeStart, purgeStart))
+	}
+	keep()
 
-	shown := &shownFake{deleted: []string{somePic}, failing: "messages"}
+	shown := &shownFake{failing: "messages"}
 	k := s.p.pictureKeeper()
 	k.started, k.client, k.path, k.now = true, &outsideClient{}, dir, s.now
 	k.shown = func(*Plugin) (shownTexts, error) { return shown, nil }
@@ -325,7 +477,7 @@ func TestTheNightEndsWithThePictures(t *testing.T) {
 	require.NoFileExists(t, file)
 
 	// One that is broken off is reported by the plugin's next start.
-	require.NoError(t, os.WriteFile(file, append(header, keptGIF...), 0o600))
+	keep()
 	ctx, cancel := context.WithCancel(context.Background())
 	shown.during = cancel
 	s.at(night(4))

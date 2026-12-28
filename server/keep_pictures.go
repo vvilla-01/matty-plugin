@@ -180,10 +180,9 @@ type pictureKeeper struct {
 	entries int
 	bytes   int64
 
-	// When the messages were last gone through for what still shows a copy, and
-	// whose turn it is (keep_pictures_unused.go).
-	lookedAt time.Time
-	looking  chan struct{}
+	// Whose turn it is to go through the messages for what still shows a copy
+	// (keep_pictures_unused.go).
+	looking chan struct{}
 
 	// One rename, tidy or clearing at a time.
 	writes  sync.Mutex
@@ -269,8 +268,8 @@ func (p *Plugin) startKeptPictures() {
 	k.lock.Unlock()
 }
 
-// stopKeptPictures ends the fetches under way, and waits a moment for them to
-// put away what they were writing.
+// stopKeptPictures ends the job and the fetches under way, and waits a moment for
+// them to put away what they were writing.
 func (p *Plugin) stopKeptPictures() {
 	k := p.pictureKeeper()
 
@@ -282,14 +281,15 @@ func (p *Plugin) stopKeptPictures() {
 	if cancel != nil {
 		cancel()
 	}
-	if job != nil {
-		_ = job.Close()
-	}
 
+	// The job can be waiting for the database, which may never answer.
 	done := make(chan struct{})
 	go func() {
+		defer close(done)
+		if job != nil {
+			_ = job.Close()
+		}
 		k.pending.Wait()
-		close(done)
 	}()
 	select {
 	case <-done:

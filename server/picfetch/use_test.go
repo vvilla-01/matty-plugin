@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func everything(uint64) bool { return true }
+
 // namesIn is whether text names the picture at address.
 func namesIn(t *testing.T, text, address string) bool {
 	t.Helper()
@@ -18,7 +20,7 @@ func namesIn(t *testing.T, text, address string) bool {
 	parsed, err := ParseAddress(address)
 	require.NoError(t, err, address)
 	found := false
-	UsesIn(text, func(use Use) {
+	UsesIn(text, everything, func(use Use) {
 		for _, own := range parsed.Uses() {
 			found = found || own == use
 		}
@@ -77,6 +79,12 @@ func TestATextNamesItsPictures(t *testing.T) {
 		"https://media.example.org/a/Cat_1.gif",
 		"https://media.example.com/a/Cat _1.gif",
 		"https://media.example.com/a/ Cat_1.gif",
+		"https://mediaexample.com/a/Cat_1.gif",
+		"https://media.examplec.om/a/Cat_1.gif",
+		"https://media.example.com.a/Cat_1.gif",
+		"https://media.example.coma/Cat_1.gif",
+		"https://media.example/com/a/Cat_1.gif",
+		"https://media.example.com:8443/a/Cat_1.gif",
 	} {
 		require.False(t, namesIn(t, text, picture), text)
 	}
@@ -93,6 +101,19 @@ func TestATextNamesPicturesWithOddAddresses(t *testing.T) {
 		{"https://example.com/i?a=1&b=2", "https://chat.example.org/?url=https%3A%2F%2Fexample.com%2Fi%3Fa%3D1%26b%3D2"},
 		{"https://example.com/a%20b.png", "![](<https://example.com/a b.png>)"},
 		{"https://example.com/a%20b.png", "![](https://example.com/a b.png)"},
+		{"https://example.com/a%20b.png", `{"image_url": "https://example.com/a b.png", "text": "x"}`},
+		{"https://example.com/i?a=1&b=2", "![](https://example.com/i?a=1&#038;b=2)"},
+		{"https://example.com/i?a=1&b=2", "![](https://example.com/i?a=1&#38;b=2)"},
+		{"https://example.com/i?a=1&b=2", `{"image_url":"https://example.com/i?a=1\u0026#x26;b=2"}`},
+		{"https://example.com/a/b.png", "https:&#x2F;&#x2F;example.com&#47;a/b.png"},
+		{"https://www2.example.com/cat.png", "look at www2.example.com/cat.png"},
+		{"https://www.example.com/cat.png", "_www.example.com/cat.png_"},
+		{"https://www.example.com/cat.png", "~~www.example.com/cat.png~~"},
+		{"https://example.com/", "_https://example.com_"},
+		{"https://example.com/", "I like https://example.com."},
+		{"https://example.com/", "![](https://EXAMPLE.com:443)"},
+		{"https://example.com/f?u=//1//2//3//4//5//6", "https://example.com/f?u=//1//2//3//4//5//6"},
+		{"https://example.com/a.png", "/api/v4/image?url=https%3A%2F%2Fexample.com%2Fa.png"},
 		{"https://example.com/a%20b.png", "https://example.com/a%20b.png"},
 		{"https://example.com/caf%C3%A9.png", "https://example.com/café.png"},
 		{"https://example.com/café.png", "https://example.com/caf%c3%a9.png"},
@@ -129,6 +150,19 @@ func TestATextNamesWhatAPictureIsShownFor(t *testing.T) {
 		require.True(t, namesIn(t, text, "https://i4.ytimg.com/vi_webp/dQw4w9WgXcQ/sddefault.webp"), text)
 		require.False(t, namesIn(t, text, other), "the names of videos have capitals: "+text)
 	}
+	for _, list := range []string{
+		"https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+		"https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+		`<iframe src="https://www.youtube.com/embed/videoseries?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf">`,
+	} {
+		require.True(t, namesIn(t, list, still), "one of its videos: "+list)
+		require.True(t, namesIn(t, list, "https://i.ytimg.com/pl_c/PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf/studio_square_thumbnail.jpg"), "or its own: "+list)
+		require.False(t, namesIn(t, list, "https://i.example.com/vi/dQw4w9WgXcQ/hqdefault.jpg"), list)
+	}
+	require.True(t, namesIn(t, `<iframe src="https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?x">`, "https://i.scdn.co/image/ab67616d0000b273"))
+	require.True(t, namesIn(t, "https://open.spotify.com/embed/album/4uLU6hMCjMI75M1A2tKUQC", "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273"))
+	require.False(t, namesIn(t, "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "https://i.scdn.co/image/ab67616d0000b273"))
+
 	require.False(t, namesIn(t, "https://www.youtube.com/watch?v=short https://youtube.com https://youtu.be/", still))
 	require.False(t, namesIn(t, "https://notyoutube.com/watch?v=dQw4w9WgXcQ", still))
 	require.False(t, namesIn(t, "https://www.youtube.com/ x?v=dQw4w9WgXcQ", still))
@@ -149,7 +183,7 @@ func TestATextNamesWhatAPictureIsShownFor(t *testing.T) {
 func TestAPageIsNotTheSiteItIsOn(t *testing.T) {
 	names := func(text, page string) bool {
 		found := false
-		UsesIn(text, func(use Use) { found = found || use == UseOf(page) })
+		UsesIn(text, everything, func(use Use) { found = found || use == UseOf(page) })
 
 		return found
 	}
@@ -219,6 +253,10 @@ func TestUsesAreReadInTimeWhateverTheText(t *testing.T) {
 		"encoded":       "%25",
 		"encoded again": "%2F%2Fa%2525",
 		"foreign":       "//ä",
+		"in quotes":     `"//a b,`,
+		"www again":     "_www.",
+		"www and more":  ":www.é:",
+		"references":    "&#x26;&amp",
 		"videos":        "//youtube.com/",
 		"video names":   "//youtube.com/watch?v=",
 		"gifs":          "//giphy.com/gifs/a-",
@@ -228,7 +266,7 @@ func TestUsesAreReadInTimeWhateverTheText(t *testing.T) {
 	} {
 		text := "https://example.com/" + strings.Repeat(piece, size/len(piece))
 		start := time.Now()
-		UsesIn(text, func(Use) {})
+		UsesIn(text, func(uint64) bool { return false }, func(Use) {})
 		t.Log(name, time.Since(start))
 		require.Less(t, time.Since(start), 20*time.Second, name)
 	}
@@ -240,8 +278,24 @@ func TestAUseIsWrittenDownAndRead(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, use, read)
 
-	for _, bad := range []string{"", "00", use.String() + "00", strings.Repeat("z", 32)} {
+	// Only what is wanted is found, and by the hash that a use begins with.
+	const text = "https://example.com/a.png https://example.com/b.png https://youtu.be/dQw4w9WgXcQ"
+	for _, one := range append(youTubeUses(t), use) {
+		found := []Use{}
+		UsesIn(text, func(quick uint64) bool { return quick == one.Quick() }, func(use Use) { found = append(found, use) })
+		require.Equal(t, []Use{one}, found)
+	}
+
+	for _, bad := range []string{"", "00", use.String() + "00", strings.Repeat("z", 48)} {
 		_, ok := ParseUse(bad)
 		require.False(t, ok, bad)
 	}
+}
+
+// youTubeUses are the uses of a video in a text with a link to it.
+func youTubeUses(t *testing.T) []Use {
+	address, err := ParseAddress("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
+	require.NoError(t, err)
+
+	return address.Uses()[1:2]
 }

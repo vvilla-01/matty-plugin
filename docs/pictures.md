@@ -86,19 +86,22 @@ says: it has none of its own.
   for an IP address those that came from there, whatever its name was.
 - **As long as a message shows the picture.** Once a day the plugin looks which copies are still in use,
   and removes the others. It does so right after the night's [History cleanup](history.md) and
-  [Database cleanup](database-cleanup.md), or by itself on a day without them, about an hour after the
-  plugin starts and every 25 hours from then on. It makes no difference whether a person deleted the
-  message or a cleanup did.
+  [Database cleanup](database-cleanup.md), or by itself when that was 25 hours ago. It makes no
+  difference whether a person deleted the message or a cleanup did.
   - **In use** is a picture that a message still shows: by its address, in an integration's card, in the
-    preview of a link, or as the cover of a YouTube link. So is one in a channel's header, banner or
-    bookmarks, in a draft or a scheduled message, and in an older version of an edited message, which
-    its author can still look at. The note that a channel's header was changed is a message as well.
-  - **A copy that only deleted messages show** goes then. One that is found nowhere goes a day after
-    somebody last looked at it, in case the message is still being written.
-  - If anything still shows a picture whose copy went, the next look fetches it again.
+    preview of a link, or as the cover of a YouTube link. So is one in a channel's header, purpose,
+    banner or bookmarks, in a draft or a scheduled message, in the announcement banner, in what people
+    and bots say of themselves, and in an older version of an edited message, which its author can still
+    look at. The note that a channel's header was changed is a message as well.
+  - **A copy that is found nowhere** goes, unless it was fetched in the last six hours, or somebody other
+    than the person it was fetched for looked at it in that time: the message may still be being written.
+  - A link to a YouTube playlist keeps every copy of a YouTube cover, and an embedded Spotify player
+    every copy of a Spotify cover: nothing says which one it shows.
+  - A few pictures that are still shown are not recognised, such as one in the preview of a page with a
+    very long address. The next look fetches those again.
   - This needs Mattermost on **PostgreSQL**. On any other database a copy goes by the other rules here.
     So it does while the messages cannot all be read: then no copy is removed, and the server log says
-    why.
+    why. A look that the server's end cut off is made up for a day later.
 - **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
   plugin older than 4.12.0, or have Mattermost keep its files somewhere else, switch this off first, or
   delete the folder yourself.

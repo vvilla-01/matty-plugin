@@ -1328,7 +1328,7 @@ func TestABrokenCopyIsFetchedAgain(t *testing.T) {
 
 func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
 	good := keptPictureHeader{
-		Key: strings.Repeat("ab", 32), Uses: []string{strings.Repeat("ab", 16)}, Site: "example.com", Type: "image/gif", At: 1000, Until: 2000, Bytes: 10,
+		Key: strings.Repeat("ab", 32), Uses: []string{strings.Repeat("ab", 24)}, Site: "example.com", Type: "image/gif", At: 1000, Until: 2000, Bytes: 10,
 		Sum: strings.Repeat("cd", 32), ETag: `"one"`,
 	}
 	name := keptPictureName(good.Key)

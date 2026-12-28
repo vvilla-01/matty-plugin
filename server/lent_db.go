@@ -12,8 +12,9 @@ import (
 	shared "github.com/mattermost/mattermost/server/public/shared/driver"
 )
 
-// Mattermost's own database, as this plugin may use it: History cleanup and
-// Inactive accounts read it, Database cleanup removes from it.
+// Mattermost's own database, as this plugin may use it: History cleanup, Inactive
+// accounts and the copies of pictures (keep_pictures_unused.go) read it, Database
+// cleanup removes from it.
 //
 // A plugin's connection to the database is one of Mattermost's own, lent.
 // Mattermost takes it back as it is when the plugin ends, and goes on using it:
