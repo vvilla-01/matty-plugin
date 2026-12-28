@@ -224,7 +224,7 @@ func TestNoLockWithSomethingLeftOpen(t *testing.T) {
 	defer file.Close()
 
 	exit, _ := start(t, "nothing", file)
-	require.Equal(t, triedNoLock+1, exit.ExitCode())
+	require.Equal(t, triedNoLock+2, exit.ExitCode())
 }
 
 func TestWhatWouldNeverEndIsEnded(t *testing.T) {

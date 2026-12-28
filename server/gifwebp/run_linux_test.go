@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -114,4 +115,44 @@ func TestTheSizeIsTakenFromTheGIF(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 640, width)
 	require.Equal(t, 480, height)
+}
+
+// Whatever the process does, the plugin is done with it in time, and has nothing of it left.
+func TestAProcessThatDoesAsItLikes(t *testing.T) {
+	gif := movingGIF(64, 48, 3).bytes()
+	open := func() int {
+		entries, err := os.ReadDir("/proc/self/fd")
+		require.NoError(t, err)
+
+		return len(entries)
+	}
+	before := open()
+
+	for what, one := range map[string]struct {
+		script string
+		want   error
+	}{
+		"writes without end":         {"exec cat /dev/zero", ErrFailed},
+		"writes something else":      {"echo '<html>'", ErrFailed},
+		"writes nothing":             {"exit 0", ErrFailed},
+		"ends as nobody expects":     {"exit 99", ErrNoLock},
+		"never ends":                 {"exec sleep 100", context.DeadlineExceeded},
+		"never ends and says so":     {"exec sleep 100 >&- <&-", context.DeadlineExceeded},
+		"leaves somebody at its end": {"sleep 20 & exit 0", nil},
+	} {
+		script := filepath.Join(t.TempDir(), "program")
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\n"+one.script+"\n"), 0o700)) //nolint:gosec // a program
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		began := time.Now()
+		made, err := makeWith(ctx, script, bytes.NewReader(gif))
+		cancel()
+		require.Error(t, err, what)
+		if one.want != nil {
+			require.ErrorIs(t, err, one.want, what)
+		}
+		require.Empty(t, made.WebP, what)
+		require.Less(t, time.Since(began), waitForPipes+3*time.Second, what)
+	}
+	require.Equal(t, before, open())
 }

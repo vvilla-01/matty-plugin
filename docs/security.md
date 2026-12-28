@@ -958,7 +958,7 @@ it, with three walls that don't lean on each other:
   process gives up, for good, every system call but those of a program that only computes: it can open no
   file and no connection, start no program, look at no other process and make no memory into code, and
   the kernel ends it if it tries. It has a minute of one processor at the lowest priority, 768 MB, and no
-  way to raise either. Where any of this can't be done, no GIF is read at all, and the server log says so.
+  way to raise either, and it is the first to go when the server is short of memory. Where any of this can't be done, no GIF is read at all, and the server log says so.
 - **What comes back is a stranger's too.** It has to be a whole WebP that moves, as large as the GIF
   said, with nothing in it but frames, and at most three quarters as many bytes. It is served as the GIF
   was, with the same headers.

@@ -35,13 +35,19 @@ func lock(seconds uint64) (failed int) {
 	time.Sleep(time.Microsecond)
 
 	limits := func() error { return limitResources(seconds) }
-	for step, do := range []func() error{onlyPipesOpen, lowestPriority, limits, noNewRights, onlyCompute} {
+	for step, do := range []func() error{firstToGo, onlyPipesOpen, lowestPriority, limits, noNewRights, onlyCompute} {
 		if do() != nil {
 			return step + 1
 		}
 	}
 
 	return 0
+}
+
+// firstToGo has the kernel end this process before any other when the machine, or the container that the
+// plugin shares with Mattermost, is out of memory.
+func firstToGo() error {
+	return os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
 }
 
 type lockError string
