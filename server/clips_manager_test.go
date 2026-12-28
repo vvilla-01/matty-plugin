@@ -1520,13 +1520,8 @@ func TestTurningClipsOffStopsRecordersWithoutAPoll(t *testing.T) {
 	rw.p.httpClient = first.Client()
 
 	saved := map[string]any{"enableclips": true, "cliplengthseconds": "120", "broadcastboxurl": first.URL}
-	rw.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: saved},
-	}})
 	rw.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(saved)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	// The Site URL, which the app check's rules are read with on every load.
 	rw.api.On("GetConfig").Return(&model.Config{}).Maybe()

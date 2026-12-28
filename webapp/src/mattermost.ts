@@ -453,8 +453,8 @@ function waitFor<T>(find: () => T | null, found: (thing: T) => void, gaveUp: () 
 // which is the search box's words set and then a search run from them
 // (actions/post_actions.ts), and neither half is given to plugins. So the
 // words go in through the same action the search box itself sends — its type
-// is its own name in every version from 9.0 — and then the search box is
-// asked to search, the way a person would ask it. On 11.11 it is a button
+// is its own name — and then the search box is
+// asked to search, the way a person would ask it. It is a button
 // that opens a box whose input reads the words once, when it opens
 // (components/new_search/new_search.tsx and search_box.tsx): it is pressed,
 // and Enter pressed in the input, which it listens for.

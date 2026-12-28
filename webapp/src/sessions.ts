@@ -710,32 +710,17 @@ export function getSessionInfo(handle: string): SessionInfo | null {
     return sessions.get(handle)?.info || null;
 }
 
-// A component's view of one session, re-rendered only when it changes: a
-// subscription made by hand, which on the legacy root Mattermost 11.11 mounts
-// by default does what React 18's useSyncExternalStore would.
+function subscribeInfo(listener: () => void): () => void {
+    infoListeners.add(listener);
+
+    return () => {
+        infoListeners.delete(listener);
+    };
+}
+
+// A component's view of one session, re-rendered only when it changes.
 export function useSessionInfo(handle: string): SessionInfo | null {
-    const [, forceRender] = React.useState(0);
-    const current = getSessionInfo(handle);
-    const rendered = React.useRef(current);
-    rendered.current = current;
-
-    React.useEffect(() => {
-        const listener = () => {
-            if (getSessionInfo(handle) !== rendered.current) {
-                forceRender((value) => value + 1);
-            }
-        };
-        infoListeners.add(listener);
-
-        // Anything that changed between the render and now.
-        listener();
-
-        return () => {
-            infoListeners.delete(listener);
-        };
-    }, [handle]);
-
-    return current;
+    return React.useSyncExternalStore(subscribeInfo, () => getSessionInfo(handle));
 }
 
 export function stopSession(handle: string, reason: string): void {

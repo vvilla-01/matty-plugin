@@ -316,8 +316,8 @@ func inactiveNames(status inactiveStatus) []string {
 }
 
 func TestInactiveAccountsAreLeftAloneUntilAnAdminSwitchesItOn(t *testing.T) {
-	require.Equal(t, false, sectionDefaults["EnableInactiveAccounts"])
-	require.Equal(t, 30, sectionDefaults["InactiveDays"])
+	require.Equal(t, false, manifestDefaults(t)["EnableInactiveAccounts"])
+	require.EqualValues(t, 30, manifestDefaults(t)["InactiveDays"])
 
 	s := newInactiveScene(t)
 	s.person("uid-bob", "bob", 90)

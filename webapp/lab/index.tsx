@@ -1,5 +1,4 @@
 import React from 'react';
-import {render} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 
 import {PanelGate} from '../src/components/PanelGate';
@@ -152,31 +151,6 @@ import {
 // that are a nuisance to arrange on a live server (four people live, a stream
 // starting in ninety seconds, a save that fails) can be looked at in a second.
 
-// How the page is mounted, which decides how React batches updates. Mattermost
-// 11.11 runs React 18.2 but mounts its page with ReactDOM.render, a legacy root
-// that batches as React 17 did; only a server with the EnableConcurrentReact
-// feature flag on (off by default) uses createRoot and React 18's automatic
-// batching (webapp/channels/src/entry.tsx, renderReactRootComponent). The lab
-// mounts the default way, and the other way when opened with ?root=concurrent,
-// so the panel can be looked at under both.
-const CONCURRENT_ROOT = new URLSearchParams(window.location.search).get('root') === 'concurrent';
-
-function remountAs(concurrent: boolean): void {
-    if (concurrent === CONCURRENT_ROOT) {
-        return;
-    }
-
-    // A root cannot change kind, so the page loads again with the lab's own
-    // state left behind, as a reload of Mattermost would leave it.
-    const url = new URL(window.location.href);
-    if (concurrent) {
-        url.searchParams.set('root', 'concurrent');
-    } else {
-        url.searchParams.delete('root');
-    }
-    window.location.assign(url.toString());
-}
-
 const PEOPLE: Array<{name: string; userId: string}> = [
     {name: 'Victor', userId: ME_ID},
     {name: 'Dave', userId: 'u-dave'},
@@ -226,7 +200,7 @@ const LINK_ANSWERS: Array<[LabLinkAnswer, string, string]> = [
     ['no_answer', 'no answer', 'the plugin restarting (404): “Matty is not answering. Try again in a moment.”'],
 ];
 
-// Mattermost's search bar as 11.11 draws it (components/new_search/
+// Mattermost's search bar as 12.2 draws it (components/new_search/
 // new_search.tsx and search_box.tsx): a button, #searchFormContainer, showing
 // the store's words, that opens a box, #searchBox, outside it (Mattermost's is
 // in a portal). The box's search input copies the store's words once, as it
@@ -2305,23 +2279,6 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 >{'System Console'}</button>
             </Row>
 
-            <Row label='React root'>
-                <button
-                    type='button'
-                    className='lab-chip'
-                    aria-pressed={!CONCURRENT_ROOT}
-                    title='As Mattermost 11.11 mounts its page by default: React 18 through ReactDOM.render, which batches updates as React 17 did. Reloads the lab.'
-                    onClick={() => remountAs(false)}
-                >{'legacy (Mattermost’s default)'}</button>
-                <button
-                    type='button'
-                    className='lab-chip'
-                    aria-pressed={CONCURRENT_ROOT}
-                    title='As a server with the EnableConcurrentReact feature flag mounts it: createRoot, with React 18’s automatic batching. Reloads the lab.'
-                    onClick={() => remountAs(true)}
-                >{'concurrent (feature flag)'}</button>
-            </Row>
-
             <Row label='Everything'>
                 <button
                     type='button'
@@ -3055,7 +3012,7 @@ const AccessStates: React.FC = () => {
 
 // A made-up proxy password too, so the page shows how Mattermost draws a
 // secret: masked.
-const CONSOLE_SEED = {birthdays: LAB_BIRTHDAYS, basicauthusername: 'proxy', basicauthpassword: 'lab-proxy-password'};
+const CONSOLE_SEED = {birthdays: LAB_BIRTHDAYS, basicauthusername: 'proxy', basicauthpassword: '*'.repeat(32)};
 
 const Lab: React.FC = () => {
     const [width, setWidth] = React.useState(400);
@@ -3283,9 +3240,8 @@ installLabPostUtils();
 // controller on the lab's stand-in for Mattermost's store, with a small player
 // to show (LabMiniHost, mounted at the root as Mattermost mounts a global
 // component). The lab's side panel hears about every change of that store
-// before the controller does, as Mattermost's own components do on the legacy
-// root this lab renders with by default. The profile popover's Watch opens the
-// panel, as the registration's showRHSPlugin does. And the access follower
+// before the controller does (mattermost.ts, viewListeners). The profile
+// popover's Watch opens the panel, as the registration's showRHSPlugin does. And the access follower
 // (access.ts), before anything renders, as initialize() installs it: the lab's
 // buttons call the same handlers its registry would (the "me" event, the
 // reconnect, a message being posted), so its registry registers nothing.
@@ -3767,9 +3723,5 @@ followSignIn(labStore, () => {
 
 const mount = document.getElementById('lab');
 if (mount) {
-    if (CONCURRENT_ROOT) {
-        createRoot(mount).render(<Crashed><Lab/></Crashed>);
-    } else {
-        render(<Crashed><Lab/></Crashed>, mount);
-    }
+    createRoot(mount).render(<Crashed><Lab/></Crashed>);
 }

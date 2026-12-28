@@ -4,6 +4,7 @@ import {PLUGIN_BASE} from './manifest';
 import {bundleProblem} from './updateAdmin';
 import type {HistoryStatus} from './historyAdmin';
 import type {InactiveStatus} from './inactiveAdmin';
+import type {NtfyStatus, NtfyTested} from './ntfyAdmin';
 import type {
     AccountService,
     AppWord,
@@ -918,6 +919,16 @@ export const exportSettings = (withSecrets: boolean): Promise<void> =>
         `/api/v1/admin/settings${withSecrets ? '?secrets=1' : ''}`,
         withSecrets ? 'matty-settings-with-passwords.json' : 'matty-settings.json',
     );
+
+// Admin only. Which passwords and keys are saved, by their settings' keys in
+// lower case. Mattermost sends a row of asterisks for each one it has a place
+// for, an empty one too; the plugin says whether there is anything in it.
+export const fetchSecretsSaved = async (): Promise<Record<string, boolean>> => {
+    const form = await requestJSON<{sections: Array<{settings: Array<{key: string; secret?: boolean; set?: boolean}>}>}>('/api/v1/admin/settings/form');
+    const secrets = form.sections.flatMap((section) => section.settings).filter((setting) => setting.secret);
+
+    return Object.fromEntries(secrets.map((setting) => [setting.key.toLowerCase(), Boolean(setting.set)]));
+};
 
 export type SettingsImportResult = {
     ok: boolean;
@@ -1884,3 +1895,20 @@ export const downloadHistoryRuns = (): Promise<void> =>
 // server/inactive_api.go. System admins only, and it changes nothing.
 export const fetchInactive = (): Promise<InactiveStatus> =>
     requestJSON<InactiveStatus>('/api/v1/admin/inactive');
+
+// ---- Notices to ntfy (System Console) ----
+
+// How sending stands and the last notices, a test, a notice of an admin's own
+// (ntfyAdmin.ts ntfyRequest), and taking one back: server/ntfy_api.go. System
+// admins only.
+export const fetchNtfy = (): Promise<NtfyStatus> =>
+    requestJSON<NtfyStatus>('/api/v1/admin/ntfy');
+
+export const testNtfy = (): Promise<{results: NtfyTested[]}> =>
+    requestJSON<{results: NtfyTested[]}>('/api/v1/admin/ntfy/test', {method: 'POST'});
+
+export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}> =>
+    requestJSON<{id: string}>('/api/v1/admin/ntfy/send', {method: 'POST', body: JSON.stringify(notice)});
+
+export const retractNtfy = (id: string, topic = ''): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/admin/ntfy/retract', {method: 'POST', body: JSON.stringify({id, topic})});

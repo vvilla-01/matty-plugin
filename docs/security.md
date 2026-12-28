@@ -21,8 +21,10 @@ What that produced, beyond the fixes themselves:
   compare-and-set and fails closed.
   The panel's lock screen is a courtesy on top. See
   [What the server holds to, and where it stops](unlocking.md#what-the-server-holds-to-and-where-it-stops).
-- **One address a user supplies reaches an outbound request: a phone's push address, and only
-  under rules of its own.** Every other outbound URL is the admin's or fixed in the code. The ones
+- **Two kinds of address a user supplies reach an outbound request: a phone's push address and, with
+  Keep copies of pictures from other sites on, the address of a picture somebody posts. Each only
+  under rules of its own** (for the second, [Pictures from other sites](#pictures-from-other-sites)).
+  Every other outbound URL is the admin's or fixed in the code. The ones
   to Broadcast Box are built from the admin's `BroadcastBoxURL`; a stream key only ever becomes a
   bearer token, and the HTTP client refuses redirects so that token cannot follow one somewhere
   else. Twitch's addresses are fixed in the code. Twitch ids and logins come from Twitch's own
@@ -94,11 +96,12 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
-  the UnifiedPush push servers for push notifications; and GitHub for **Look for updates** and for
+  the UnifiedPush push servers for push notifications; the ntfy server for
+  [the admins' notices](ntfy.md#what-is-sent-where); and GitHub for **Look for updates** and for
   **Minimum Matty version** set to the latest release (`api.github.com` for each look, and, for
   **Look for updates**, `github.com` and GitHub's file hosts under `githubusercontent.com` only when
   a system admin presses Install). `LOCKDOWN.md` lists them host by host, and gives the push
@@ -263,6 +266,12 @@ What that produced, beyond the fixes themselves:
   every value a parameter, and never a password or a token. It erases an account's password, which signs it out
   everywhere, and deactivates it, both only through the plugin API. System admins are never
   deactivated, and they are told who was. See [Inactive accounts](inactive.md).
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
+  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+  it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
+  can read them. The access token goes to that server alone, with no redirect followed, and is never logged
+  or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name, is read on
+  the server only, and what is wrong with it is said without a word of what is in it. See [Notices to ntfy](ntfy.md#what-is-sent-where).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
   bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
   at `/static/announce/<id>` with no session, to anybody who has the address, so that every
@@ -485,7 +494,7 @@ What that produced, beyond the fixes themselves:
   tried once unless it could not be read or the picture not stored.
 
 `make check` runs `go vet`, `gofmt`, `go test -race`, a check that `plugin.json` and the compiled
-`manifestVersion` agree, a check that the webapp is on the React Mattermost 11.11 ships, `tsc`, the
+`manifestVersion` agree, a check that the webapp is on the React Mattermost 12.2 ships, `tsc`, the
 stylesheet checks, `build/check-away.mjs`, `build/check-twitch.mjs`, from 3.4.0
 `build/check-accounts.mjs` (the Connected accounts rows, the Steam and Hytale popover rows, the
 Playing line, the Disconnect line and the connect steps' timings), and from 3.2.0
@@ -497,7 +506,7 @@ voice row and the Talking from Matty card), `build/check-update.mjs` (the Update
 `build/check-appcheck.mjs` (the Minimum Matty version editor and what **Results** says of the
 minimum); `make e2e` runs the real-time recorder tests. A Go test reads every help text in `plugin.json`, the README, every chapter of this manual
 and `LOCKDOWN.md`, and fails on any sentence that promises nobody outside is
-contacted without naming Twitch, Steam, Hytale, UnifiedPush and GitHub, or counts the cases and leaves one out, another on any that ties GitHub to **Look for updates** or to the plugin's updates alone without naming **Minimum Matty version**, and another on any that says the plugin never receives audio, which
+contacted without naming Twitch, Steam, Hytale, UnifiedPush, ntfy and GitHub, or counts the cases and leaves one out, another on any that ties GitHub to **Look for updates** or to the plugin's updates alone without naming **Minimum Matty version**, and another on any that says the plugin never receives audio, which
 was never quite true and is not a promise the soundboard could keep. The soundboard's player is tested
 against a Mumble server made inside the test, on the wire. See
 [Build from source](building.md#build-from-source).
@@ -530,7 +539,7 @@ one that travels with a release), and finds one of three things:
   then "It goes on running. Install the release again from its published bundle.", and where to
   look: System Console > Plugins > Matty > App check.
 
-The App check section of the System Console starts with a line on this: **This plugin** says "This
+**Results**, in the App check section of the System Console, starts with a line on this: **This plugin** says "This
 plugin is a signed release of Matty Plugin 4.11.1.", "This plugin is not a signed release: a
 development build, or somebody’s own build of Matty Plugin 4.11.1." or, as an error, "This plugin’s
 files are altered. They are not as the signed release of Matty Plugin 4.11.1 has them:" and why.

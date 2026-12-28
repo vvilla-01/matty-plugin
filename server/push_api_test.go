@@ -430,8 +430,6 @@ func TestTheListOfPushServersIsNormalised(t *testing.T) {
 func TestABadLineOfPushServersIsLogged(t *testing.T) {
 	restoreNameRule(t)
 	s := newPushScene(t)
-	stored := map[string]any{"pushallowedhosts": "ok.example\nhttps://not/a/host"}
-	s.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{manifestID: stored}}}).Maybe()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
 		cfg, ok := args.Get(0).(*configuration)
 		require.True(t, ok)

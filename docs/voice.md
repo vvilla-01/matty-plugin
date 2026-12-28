@@ -34,8 +34,9 @@ This connection, and the one more for each person [talking from Matty](#talking-
 same Mumble server, are the plugin's only outbound connections besides Broadcast Box itself — and,
 only if an admin switches them on, the title lookups (TMDB, Steam and IGDB), Twitch live (Twitch),
 Steam status (Steam), Hytale names (Hytale), the plugin's updates and **Minimum Matty version** at
-the latest release (GitHub), and UnifiedPush [push notifications](push.md), to the push servers
-people's phones name.
+the latest release (GitHub), notices to ntfy (the server an admin enters), UnifiedPush
+[push notifications](push.md), to the push servers people's phones name, and
+[copies of pictures from other sites](pictures.md), from the sites they are on.
 
 **Not built on Matterbridge**, which was the obvious idea and does not work. Its Mumble side turns
 arrivals and departures into prose chat messages — *"Alice joined"* — for the one channel it sits
@@ -115,8 +116,8 @@ Channels to show covers the voice roster, joining and moving from Matty, and the
 filtered: it relays the chat that reaches the plugin's own Mumble connection, the chat of the
 channel that connection sits in, by the sender's Mumble name, whether that channel is shown or not.
 
-A change to the setting is shown as soon as it is saved. The **Talking from Matty** card at the end
-of the section quotes the lines that match no channel on the Mumble server, so a typing mistake is
+A change to the setting is shown as soon as it is saved. The **Talking from Matty** card, in the
+section of that name, quotes the lines that match no channel on the Mumble server, so a typing mistake is
 seen there, and each line that matches more than one channel, with the paths of the channels it
 matched (five at the most, then how many more). Each path is written as a line would name that
 channel alone: `/Lobby` for a channel right under the root, `Gaming/Duo` deeper, and the root as
@@ -174,7 +175,7 @@ connection without it.
 ## Talking from Matty
 
 Off unless an admin switches on **Let people talk from Matty** (System Console > Plugins > Matty >
-Mumble). Then the Matty app (0.1.31 and later) lists the Mumble channels in a team's channel list,
+Talking from Matty). Then the Matty app (0.1.31 and later) lists the Mumble channels in a team's channel list,
 as Discord lists its voice channels, and anybody who may watch can join one, talk, mute, deafen,
 move to another channel and leave. The web panel stays read only.
 
@@ -383,7 +384,7 @@ connects every time. Leave it off while the Mumble server bans as it comes.
 
 ### The card and the alert
 
-**Talking from Matty**, at the end of the Mumble section, shows whether the voice port is open and
+**Talking from Matty**, at the end of the section of that name, shows whether the voice port is open and
 the addresses phones are given, or why not; with **Also take voice over TCP** on, whether its TCP
 port is open and takes connections, or why not; whether the Mumble server is connected, and whether its
 certificate passed; how many people

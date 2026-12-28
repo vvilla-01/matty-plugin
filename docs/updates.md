@@ -98,15 +98,17 @@ each node: asked again within the minute, the server says "A bundle was asked fo
 minute ago. Try again in a minute." with the time left of that minute in the answer, and while one
 is being prepared on that node, "A bundle is being prepared just now. Try again in a minute." A
 bundle that failed still counts as the minute's.
-Anything that fails leaves the running plugin as it was: a download that does not finish, or a
-bundle that is not as signed, is said on the card in red, in one of a fixed set of sentences that
-hold no word of the download, and the buttons come back. If the plugin stops in the middle, the
+Anything that fails while the bundle is fetched and checked leaves the running plugin as it was: a
+download that does not finish, a bundle that is not as signed, or one that needs a newer Mattermost
+than this server runs, is said on the card in red, in one of a fixed set of sentences that
+hold no word of the download but the Mattermost version a signed one needs, and the buttons come back. If the plugin stops in the middle, the
 answer is "The plugin stopped while it got the bundle. Try again once it is back." The card uploads
 nothing but a whole bundle of the version it asked about: an answer that is not one is "The bundle
 did not arrive whole. Try again in a moment.", and when another look found a newer version
 meanwhile, it says "A newer version, 4.7.0, was found meanwhile. Press Install again in a minute."
 and **Install** names that version. The bundle it refused counts as the minute's, so the next press
-works a minute later.
+works a minute later. Once the bundle is uploaded, Mattermost takes the running plugin away before it
+starts the new one: see [When a new version does not start](#when-a-new-version-does-not-start).
 
 A browser that leaves in the middle does not stop the server's work: it ends by itself, the
 download giving up after two minutes at most, and leaves no folder behind; meanwhile another
@@ -137,6 +139,8 @@ admins, people who are active, and never a bot. Each admin gets one message for 
 many nodes the server has: "Matty Plugin 4.6.0 is out. To install it, a system admin opens System
 Console > Plugins > Matty > Updates. What is new:" and the page. When not one admin could be
 reached, the next look tries again.
+
+With [notices to ntfy](ntfy.md#what-is-told) on, a version is told there once as well.
 
 With no bot (it could not be made), nobody is messaged, and the alert in the panel and the card
 still say it.

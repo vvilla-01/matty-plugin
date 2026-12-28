@@ -157,7 +157,7 @@ func seenPost(userID string) *model.Post {
 // that would count, nothing is written, /access says nothing, and the route
 // refuses with its sentence.
 func TestLastSeenIsOffUntilAnAdminTurnsItOn(t *testing.T) {
-	require.False(t, sectionDefaults["LastSeen"].(bool))
+	require.False(t, manifestDefaults(t)["LastSeen"].(bool))
 
 	s := newSeenScene(t, false)
 	s.session("sess-alice", seenAlice, nil)
@@ -576,9 +576,6 @@ func (s *seenScene) saveLastSeen(t *testing.T, on bool) {
 	t.Helper()
 	restoreNameRule(t)
 
-	s.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{
-		manifestID: {"lastseen": true},
-	}}}).Maybe()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Unset()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
 		cfg, ok := args.Get(0).(*configuration)

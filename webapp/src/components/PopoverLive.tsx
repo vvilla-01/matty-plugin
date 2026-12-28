@@ -61,7 +61,7 @@ function watchFromPopover(stream: Stream, name: string): void {
 // centre channel's background, which the popover is drawn on. The Steam and
 // Hytale pills need it for their words (the stylesheet's 3.4.0 popover
 // section); every other colour in the popover follows the theme by itself.
-function useDarkTheme(ref: React.RefObject<HTMLElement>): boolean {
+function useDarkTheme(ref: React.RefObject<HTMLElement | null>): boolean {
     const [dark, setDark] = React.useState(false);
 
     React.useLayoutEffect(() => {

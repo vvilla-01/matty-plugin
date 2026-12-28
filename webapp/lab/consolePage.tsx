@@ -1,31 +1,27 @@
 import React from 'react';
 
 import manifestJson from '../../plugin.json';
-import {ADMIN_SETTINGS} from '../src/adminSettings';
+import {registerConsole} from '../src/console';
 
 import {change as changeWorld} from './world';
 
-// System Console > Plugins > Matty, the whole page, the way Mattermost draws
-// it from plugin.json: the header, one white card per section with its title
-// and subtitle, Bootstrap's label column and control column, the help text
-// under each control, and the plugin's own components in their places. Lab
-// only; the plugin never imports this.
+// System Console > Plugins > Matty, the whole page, the way Mattermost 12.2
+// draws it: its header, the plugin's own card with the Enable switch, and then
+// what the plugin registered for each section of plugin.json, which is one
+// page of the plugin's own (src/console). Lab only; the plugin never imports
+// this.
 //
-// Built from Mattermost's own source rather than from memory (v10.11.0,
-// whose admin console styles master keeps, v11.11.1 and master; see the
-// notes beside each rule), because the point is
-// to look at the real page before it ships: how long it is, what reads as a
-// wall of text, and whether the plugin's cards sit in it like Mattermost's own
-// controls. What it cannot copy is the typeface: Open Sans and Metropolis are
-// not inlined, so the nearest installed sans stands in.
+// Built from Mattermost's own source rather than from memory (the web app of
+// 12.2.1: admin_console/schema_admin_settings.tsx and
+// custom_plugin_settings/index.tsx), because the point is to look at the real
+// page before it ships. What it cannot copy is the typeface: Open Sans and
+// Metropolis are not inlined, so the nearest installed sans stands in.
 //
-// The plugin supports Mattermost 11.11 only, and the bar along the top switches
-// between it and unreleased master, which lays the page out differently:
-//   * 11.11: the plugin's header and footer sit around the Enable row, at the
-//     top of the page, above the first section, under a line naming the
-//     plugin; a custom setting's help text is markdown;
-//   * master: no header at all, the footer last, a card with the description
-//     and an Enable toggle in place of the Enable row.
+// The bar along the top also switches the plugin off. Then there is nobody to
+// draw the page, and because every section says "fallback" in plugin.json,
+// Mattermost draws the sections itself, as one long form: that is where an
+// admin puts right a setting that keeps the plugin from starting. Every
+// control there is Mattermost's, and the plugin's cards are missing.
 
 type Option = {display_name: string; value: string};
 
@@ -64,13 +60,6 @@ type Manifest = {
 };
 
 const manifest = manifestJson as unknown as Manifest;
-
-export type MattermostVersion = '11.11' | 'master';
-
-const VERSIONS: Array<{version: MattermostVersion; note: string}> = [
-    {version: '11.11', note: '11.11: header and footer around the Enable row, markdown in custom help, the plugin line over the form'},
-    {version: 'master', note: 'Unreleased master: no header, the footer last, the plugin card with its Enable toggle'},
-];
 
 // Mattermost's key for a plugin setting: PluginSettings.Plugins.<id with + for
 // .>.<lowercased key> (custom_plugin_settings/index.ts).
@@ -161,27 +150,17 @@ function defaultsOf(): Values {
     return values;
 }
 
-const registered = new Map(ADMIN_SETTINGS.map((setting) => [setting.key, setting]));
-
-// The custom settings the plugin registers that plugin.json does not list,
-// which Mattermost would never draw: shown at the end of the lab's page, in
-// a section of their own, so a card can be looked at before its row lands in
-// plugin.json — as Twitch connections could while the server half of 3.1.0
-// was written beside it — and so a row that went missing is seen.
-const listedKeys = new Set([
-    ...(manifest.settings_schema.settings || []),
-    ...(manifest.settings_schema.sections || []).flatMap((section) => section.settings),
-].map((setting) => setting.key.toLowerCase()));
-
-const UNLISTED_NAMES: Record<string, string> = {
-    twitchsetup: 'Twitch connections',
-    steamsetup: 'Steam connections',
-    hytalesetup: 'Hytale connections',
-};
-
-const unlisted: SchemaSetting[] = ADMIN_SETTINGS.
-    filter((setting) => !listedKeys.has(setting.key)).
-    map((setting) => ({key: setting.key, display_name: UNLISTED_NAMES[setting.key] || setting.key, type: 'custom'}));
+// What the plugin registers for this page, kept the way Mattermost keeps it.
+const drawnSections = new Map<string, React.ComponentType<any>>();
+const drawnSettings = new Map<string, React.ComponentType<any>>();
+registerConsole({
+    registerAdminConsoleCustomSection: (key, component) => {
+        drawnSections.set(key.toLowerCase(), component);
+    },
+    registerAdminConsoleCustomSetting: (key, component) => {
+        drawnSettings.set(key.toLowerCase(), component);
+    },
+});
 
 type PageProps = {
     // Seeds for the page, as a real server's saved configuration would hold
@@ -191,7 +170,7 @@ type PageProps = {
 };
 
 export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
-    const [version, setVersion] = React.useState<MattermostVersion>('11.11');
+    const [running, setRunning] = React.useState(true);
     const [readOnly, setReadOnly] = React.useState(false);
     const [full, setFull] = React.useState(false);
 
@@ -239,6 +218,33 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
         </div>
     );
 
+    // What the plugin's section is given for each setting: an element with
+    // the value and what changes it (buildCustomSetting).
+    const handed = (setting: SchemaSetting): React.ReactNode => {
+        const Component = drawnSettings.get(setting.key.toLowerCase());
+
+        return Component ? (
+            <Component
+                key={`custom_${setting.key}`}
+                id={configKey(setting.key)}
+                label={setting.display_name || setting.key}
+                helpText={setting.help_text}
+                value={values[setting.key.toLowerCase()]}
+                disabled={readOnly}
+                config={config}
+                license={{}}
+                setByEnv={false}
+                onChange={(_: string, next: unknown) => change(setting.key, next)}
+                setSaveNeeded={() => setDirty(true)}
+                registerSaveAction={registerSaveAction}
+                unRegisterSaveAction={unRegisterSaveAction}
+                cancelSubmit={() => undefined}
+                showConfirm={false}
+            />
+        ) : null;
+    };
+
+    // Mattermost's own control for a setting, while the plugin is off.
     const renderSetting = (setting: SchemaSetting) => {
         const id = configKey(setting.key);
         const lowered = setting.key.toLowerCase();
@@ -246,53 +252,11 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
         const label = setting.display_name || setting.key;
 
         if (setting.type === 'custom') {
-            const custom = registered.get(lowered);
-            if (!custom) {
-                return (
-                    <div
-                        key={setting.key}
-                        className='banner warning'
-                    >{'In order to view this setting, enable the plugin and click Save.'}</div>
-                );
-            }
-
-            const Component = custom.component;
-            const instance = (
-                <Component
-                    key={`custom_${setting.key}`}
-                    id={id}
-                    label={label}
-                    value={value}
-                    disabled={readOnly}
-                    config={config}
-                    onChange={(_: string, next: unknown) => change(setting.key, next)}
-                    setSaveNeeded={() => setDirty(true)}
-                    registerSaveAction={registerSaveAction}
-                    unRegisterSaveAction={unRegisterSaveAction}
-                    cancelSubmit={() => undefined}
-                    showConfirm={false}
-                />
-            );
-
-            if (!custom.showTitle) {
-                return instance;
-            }
-
             return (
                 <div
                     key={setting.key}
-                    data-testid={id}
-                    className='form-group'
-                >
-                    <label
-                        className='control-label col-sm-4'
-                        htmlFor={id}
-                    >{label}</label>
-                    <div className='col-sm-8'>
-                        {instance}
-                        {helpText(setting.help_text)}
-                    </div>
-                </div>
+                    className='banner warning'
+                >{'In order to view this setting, enable the plugin and click Save.'}</div>
             );
         }
 
@@ -397,41 +361,12 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
         <div className='banner'><Markdown text={text}/></div>
     ) : null);
 
-    const enableRow = (
-        <fieldset
-            className='form-group'
-            id={`PluginSettings.PluginStates.${escapedId}.Enable`}
-        >
-            <legend className='control-label form-legend col-sm-4'>{'Enable Plugin: '}</legend>
-            <div className='col-sm-8'>
-                <label className='lab-mm-radio'>
-                    <input
-                        type='radio'
-                        name='lab-mm-enable'
-                        defaultChecked={true}
-                        disabled={readOnly}
-                    />
-                    {'True'}
-                </label>
-                <label className='lab-mm-radio'>
-                    <input
-                        type='radio'
-                        name='lab-mm-enable'
-                        disabled={readOnly}
-                    />
-                    {'False'}
-                </label>
-                <div className='help-text'>{'When true, this plugin is enabled.'}</div>
-            </div>
-        </fieldset>
-    );
-
     return (
         <div
             className='lab-mm'
             data-full={full ? 'true' : undefined}
             data-dark={dark ? 'true' : undefined}
-            data-version={version}
+            data-running={running ? 'true' : undefined}
         >
             <style>{MM_CSS}</style>
             <div className='lab-mm-global'>
@@ -440,17 +375,14 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
                     className='lab-mm-chip'
                     onClick={onExit}
                 >{'Back to the lab'}</button>
-                <span className='lab-mm-bar-label'>{'Mattermost'}</span>
-                {VERSIONS.map((option) => (
-                    <button
-                        key={option.version}
-                        type='button'
-                        className='lab-mm-chip'
-                        aria-pressed={version === option.version}
-                        title={option.note}
-                        onClick={() => setVersion(option.version)}
-                    >{option.version}</button>
-                ))}
+                <span className='lab-mm-bar-label'>{'Mattermost 12.2'}</span>
+                <button
+                    type='button'
+                    className='lab-mm-chip'
+                    aria-pressed={!running}
+                    title='The plugin switched off, or unable to start: Mattermost draws the sections itself, without the plugin’s cards'
+                    onClick={() => setRunning(!running)}
+                >{'plugin off'}</button>
                 <button
                     type='button'
                     className='lab-mm-chip'
@@ -492,100 +424,68 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
                 <div className='wrapper--fixed'>
                     <div className='admin-console__header'>
                         {manifest.name}
-                        {version === 'master' ? (
-                            <span className='lab-mm-badge'>{'✓ Running'}</span>
-                        ) : null}
+                        <span className='lab-mm-badge'>{running ? '✓ Running' : 'Not running'}</span>
                     </div>
                     <div className='admin-console__wrapper lab-mm-scroll'>
                         <div className='admin-console__content'>
-                            {version === '11.11' ? (
-                                <div className='lab-mm-metaline'>
-                                    {/* 11.11's plugin_metadata_panel.tsx: the name links to
-                                        homepage_url. Master passes hideName, so its card has
-                                        no name and so no link. */}
-                                    {manifest.homepage_url ? (
-                                        <a
-                                            href={manifest.homepage_url}
-                                            target='_blank'
-                                            rel='noopener noreferrer'
-                                        ><b>{manifest.name}</b></a>
-                                    ) : <b>{manifest.name}</b>}
-                                    {` (${manifest.id} - v${manifest.version})`}
-                                </div>
-                            ) : null}
-                            {version === 'master' ? (
-                                <div className='lab-mm-metacard'>
-                                    <div className='lab-mm-metacard-row'>
-                                        <div className='lab-mm-metacard-id'>
-                                            <span className='lab-mm-metacard-name'>{manifest.id}</span>
-                                            <span className='lab-mm-metacard-meta'>{`Version ${manifest.version}`}</span>
-                                        </div>
-                                        <label className='lab-mm-toggle'>
-                                            {'Enable plugin'}
-                                            <span
-                                                className='lab-mm-toggle-track'
-                                                aria-hidden={true}
-                                            />
-                                        </label>
-                                    </div>
+                            <div className='lab-mm-metacard'>
+                                <div className='lab-mm-metacard-id'>
+                                    <span>
+                                        <span className='lab-mm-metacard-name'>{manifest.id}</span>
+                                        <span className='lab-mm-metacard-meta'>{` · v${manifest.version}`}</span>
+                                    </span>
                                     <p className='lab-mm-metacard-desc'>{manifest.description}</p>
                                 </div>
-                            ) : null}
+                                <span className='lab-mm-toggle'>
+                                    {running ? 'Enabled' : 'Disabled'}
+                                    <span
+                                        className='lab-mm-toggle-track'
+                                        data-on={running ? 'true' : undefined}
+                                        aria-hidden={true}
+                                    />
+                                </span>
+                            </div>
                             <form
                                 className='form-horizontal'
                                 role='form'
                                 onSubmit={(event) => event.preventDefault()}
                             >
-                                <div>
-                                    {version === 'master' ? null : (
-                                        <div><div>
-                                            {banner(schema.header)}
-                                            {enableRow}
-                                            {banner(schema.footer)}
-                                        </div></div>
-                                    )}
-                                    {(schema.sections || []).map((section) => (
-                                        <div
-                                            key={section.key}
-                                            className='config-section'
-                                            data-section={section.key}
-                                        >
-                                            <div className='admin-console__wrapper'>
-                                                <div className='admin-console__content'>
-                                                    <div className='section-header'>
-                                                        <div className='section-title'>{section.title}</div>
-                                                        <div className='section-subtitle'>{section.subtitle}</div>
-                                                    </div>
-                                                    <div className='section-body'>
-                                                        {banner(section.header)}
-                                                        {section.settings.map(renderSetting)}
-                                                        {banner(section.footer)}
-                                                    </div>
+                                <div className='admin-console__schema-sections'>
+                                    {(schema.sections || []).map((section) => {
+                                        const Section = running ? drawnSections.get(section.key.toLowerCase()) : undefined;
+                                        if (Section) {
+                                            return (
+                                                <div
+                                                    key={section.key}
+                                                    data-testid={section.key}
+                                                >
+                                                    <Section
+                                                        settingsList={section.settings.map(handed)}
+                                                        sectionTitle={section.title}
+                                                    />
+                                                </div>
+                                            );
+                                        }
+
+                                        return (
+                                            <div
+                                                key={section.key}
+                                                className='config-section'
+                                                data-section={section.key}
+                                            >
+                                                <div className='section-header'>
+                                                    <div className='section-title'>{section.title}</div>
+                                                    <div className='section-subtitle'>{section.subtitle}</div>
+                                                </div>
+                                                <div className='section-body'>
+                                                    {banner(section.header)}
+                                                    {section.settings.map(renderSetting)}
+                                                    {banner(section.footer)}
                                                 </div>
                                             </div>
-                                        </div>
-                                    ))}
-                                    {unlisted.length > 0 ? (
-                                        <div
-                                            className='config-section'
-                                            data-section='lab-unlisted'
-                                        >
-                                            <div className='admin-console__wrapper'>
-                                                <div className='admin-console__content'>
-                                                    <div className='section-header'>
-                                                        <div className='section-title'>{'Not in plugin.json (lab only)'}</div>
-                                                        <div className='section-subtitle'>
-                                                            {'Custom settings adminSettings.ts registers that plugin.json does not list. Mattermost would draw none of them; the lab draws them here so they can be looked at.'}
-                                                        </div>
-                                                    </div>
-                                                    <div className='section-body'>
-                                                        {unlisted.map(renderSetting)}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ) : null}
-                                    {version === 'master' ? banner(schema.footer) : null}
+                                        );
+                                    })}
+                                    {banner(schema.footer)}
                                 </div>
                             </form>
                         </div>
@@ -619,7 +519,7 @@ export const ConsolePage: React.FC<PageProps> = ({seed, onExit}) => {
 // specificity, so each rule meets the plugin's at exactly the strength it has in
 // Mattermost: .admin-console h4 still beats a single class, as it does there. Bootstrap 3.4.1 where Mattermost relies on it (the grid, the
 // labels, the inputs, p, h4, label, code), then sass/routes/_admin-console.scss
-// and schema_admin_settings.scss at v10.11.0, which master keeps. Pixel values
+// and schema_admin_settings.scss. Pixel values
 // throughout: Mattermost's html is 10px, the lab's is not.
 const MM_CSS = `
 .lab-mm {
@@ -750,27 +650,28 @@ const MM_CSS = `
 :where(.lab-mm) .lab-mm-radio input::before { width: 8px; height: 8px; border-radius: 50%; background: var(--button-bg); content: ""; transform: scale(0); }
 :where(.lab-mm) .lab-mm-radio input:checked::before { transform: scale(1); }
 
-:where(.lab-mm) .config-section { border-radius: 4px; margin-top: 20px; background: #ffffff; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08); }
-:where(.lab-mm) .config-section .admin-console__wrapper { padding: 0; height: auto; }
+:where(.lab-mm) .config-section { border-radius: 4px; background: #ffffff; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08); }
 :where(.lab-mm) .config-section .section-header { padding: 24px 32px; border-bottom: 1px solid rgba(61, 60, 64, 0.08); }
 :where(.lab-mm) .config-section .section-header .section-title { font-size: 16px; font-weight: bold; }
 :where(.lab-mm) .config-section .section-header .section-subtitle { font-size: 14px; }
 :where(.lab-mm) .config-section .section-body { padding: 28px 32px; }
 :where(.lab-mm) .config-section .section-body::after { display: table; clear: both; content: " "; }
 
-:where(.lab-mm) .lab-mm-metaline { margin-bottom: 20px; }
+/* 12.2 puts 20px between the sections, the empty ones of the plugin's too. */
+:where(.lab-mm) .admin-console__schema-sections { display: flex; flex-direction: column; gap: 20px; }
 :where(.lab-mm) .lab-mm-badge { padding: 3px 10px; border-radius: 40px; background: rgba(61, 184, 135, 0.12); color: rgb(61, 184, 135);
     font-family: 'Open Sans', 'Noto Sans', sans-serif; font-size: 12px; font-weight: 600; letter-spacing: normal; line-height: 16px; }
-:where(.lab-mm) .lab-mm-metacard { display: flex; flex-direction: column; gap: 16px; padding: 24px; margin-bottom: 20px;
+:where(.lab-mm) .lab-mm-metacard { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 36px 24px; margin-bottom: 20px;
     border: 1px solid rgba(var(--center-channel-color-rgb), 0.16); border-radius: 4px; background: #ffffff; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08); }
-:where(.lab-mm) .lab-mm-metacard-row { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
 :where(.lab-mm) .lab-mm-metacard-id { display: flex; flex-direction: column; gap: 6px; }
 :where(.lab-mm) .lab-mm-metacard-name { font-size: 14px; font-weight: 600; line-height: 20px; }
 :where(.lab-mm) .lab-mm-metacard-meta { color: rgba(var(--center-channel-color-rgb), 0.75); font-size: 12px; line-height: 16px; }
 :where(.lab-mm) .lab-mm-metacard-desc { margin: 0; font-size: 14px; line-height: 20px; }
 :where(.lab-mm) .lab-mm-toggle { display: flex; align-items: center; gap: 12px; margin: 0; font-weight: 400; }
-:where(.lab-mm) .lab-mm-toggle-track { position: relative; width: 40px; height: 24px; border-radius: 12px; background: var(--button-bg); }
-:where(.lab-mm) .lab-mm-toggle-track::after { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #ffffff; content: ""; }
+:where(.lab-mm) .lab-mm-toggle-track { position: relative; width: 40px; height: 24px; border-radius: 12px; background: rgba(var(--center-channel-color-rgb), 0.32); }
+:where(.lab-mm) .lab-mm-toggle-track[data-on="true"] { background: var(--button-bg); }
+:where(.lab-mm) .lab-mm-toggle-track::after { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #ffffff; content: ""; }
+:where(.lab-mm) .lab-mm-toggle-track[data-on="true"]::after { left: 19px; }
 
 /* The dark chip: Onyx's variables (mattermost-redux preferences.ts) and the
    page's own white and grey grounds taken down with them. */
@@ -788,6 +689,7 @@ const MM_CSS = `
     --online-indicator: #3db887;
     --away-indicator: #f5ab00;
     --away-indicator-rgb: 245, 171, 0;
+    --vntv-console-ground: #111215;
     background: #111215;
     color: #e3e4e8;
     color-scheme: dark;

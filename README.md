@@ -50,7 +50,7 @@
 
 <h3 align="center">Get Matty Plugin</h3>
 
-<p align="center">Download the bundle from <a href="https://github.com/vvilla-01/matty-plugin/releases">Releases</a>: Mattermost 11.11.0 or later, Linux amd64.<br>Upload it in the System Console, under Plugins, and enable it.<br>Then set the Broadcast Box URL on its settings page, under Matty.</p>
+<p align="center">Download the bundle from <a href="https://github.com/vvilla-01/matty-plugin/releases">Releases</a>: Mattermost 12.2.0 or later, Linux amd64.<br>Upload it in the System Console, under Plugins, and enable it.<br>Then set the Broadcast Box URL on its settings page, under Matty.</p>
 
 <br>
 

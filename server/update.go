@@ -1034,6 +1034,7 @@ func (p *Plugin) afterUpdateLook(seen updateSeen) {
 		return
 	}
 
+	p.ntfyTellUpdate(seen.Latest, r.page(seen.Latest))
 	p.tellUpdateOnce(seen.Latest, updateOutMessage(seen.Latest, r.page(seen.Latest)))
 }
 
@@ -1180,7 +1181,7 @@ func (p *Plugin) preparedUpdate(ctx context.Context, version string) ([]byte, st
 	if err != nil {
 		return nil, "The checked manifest does not read."
 	}
-	programs, why := checkedPluginJSON(dir, manifest, version)
+	programs, why := checkedPluginJSON(dir, manifest, version, p.API.GetServerVersion())
 	if why != "" {
 		return stopped(nil, why)
 	}
@@ -1276,10 +1277,11 @@ func (r *updateRuntime) download(ctx context.Context, address, file string) stri
 
 // checkedPluginJSON holds the checked folder's plugin.json, read again and
 // held to its entry in the manifest, to this plugin and the version looked
-// for, and is the programs it names (server.executables' values and
+// for, and to the Mattermost it runs on, which would take the running plugin
+// away before it refused the new one; and is the programs it names (server.executables' values and
 // server.executable, as paths in the folder): the only files packed as
 // programs.
-func checkedPluginJSON(dir string, manifest *release.Manifest, version string) (map[string]bool, string) {
+func checkedPluginJSON(dir string, manifest *release.Manifest, version, mattermost string) (map[string]bool, string) {
 	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
 	if err != nil {
 		return nil, "The bundle's plugin.json could not be read."
@@ -1293,6 +1295,7 @@ func checkedPluginJSON(dir string, manifest *release.Manifest, version string) (
 	var plugin struct {
 		ID      string `json:"id"`
 		Version string `json:"version"`
+		Minimum string `json:"min_server_version"`
 		Server  *struct {
 			Executables map[string]string `json:"executables"`
 			Executable  string            `json:"executable"`
@@ -1303,6 +1306,9 @@ func checkedPluginJSON(dir string, manifest *release.Manifest, version string) (
 	}
 	if plugin.ID != manifestID || plugin.Version != version {
 		return nil, fmt.Sprintf("The bundle's plugin.json is not %s %s.", manifestID, version)
+	}
+	if newerVersion(plugin.Minimum, mattermost) {
+		return nil, fmt.Sprintf("Matty Plugin %s needs Mattermost %s or newer. Update Mattermost first.", version, plainVersion(plugin.Minimum))
 	}
 
 	programs := map[string]bool{}

@@ -159,6 +159,9 @@ use the default; on a server with a name of its own, that name stands where they
 - **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
   (30 by default) has its password erased and is deactivated; never a system admin's or a bot's. Off
   by default; see [Inactive accounts](inactive.md).
+- **Notices to ntfy.** If an admin switches it on, the server tells its admins of new versions, trouble and
+  nightly cleanups through the ntfy server they enter, and announcements can go there too. Off by default;
+  see [Notices to ntfy](ntfy.md).
 - **Levels.** If an admin switches them on, messages people type in channels earn XP, and "Lv N"
   shows beside their names, with a rank card on each profile and a Chat board. Off by default; see
   [Levels](awards.md#levels).
@@ -195,10 +198,10 @@ token. There is no banner, no emblem, no No Signal ghost and no theme until an a
 and game lookups, Twitch, Steam, Hytale, push notifications, plugin updates) stays off until it is
 switched on. The plugin makes its bot, `@matty-bot` (display name Matty), when it starts.
 
-It needs **Mattermost 11.11.0 or later**: Matty Plugin supports only the latest Mattermost. Its
-panel runs on the React that Mattermost 11.11 puts on the page (see
+It needs **Mattermost 12.2.0 or later**: Matty Plugin supports only the latest Mattermost. Its
+panel runs on the React that Mattermost 12.2 puts on the page (see
 [Build from source](building.md#build-from-source)). An older server refuses to start it: Mattermost
-reads `min_server_version` from `plugin.json` and stops with "plugin requires Mattermost 11.11.0".
+reads `min_server_version` from `plugin.json` and stops with "plugin requires Mattermost 12.2.0".
 
 A bundle from the Releases page is a signed release: it carries two signatures over a list of its
 files, made with the same two keys Matty, the app, is signed with (RSA and the post-quantum
@@ -296,31 +299,45 @@ without anything else to set. See [A theme for everybody](panel.md#a-theme-for-e
 
 ## Settings
 
-The System Console page is grouped into **sections**, in the order an admin sets things up:
-Broadcast Box, Access, App check, Updates, Push notifications, Panel, Streams, Name and artwork, Live badge,
-Airtime and awards, Clips, Picture format, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
-Soundboard, Mumble chat bridge, Bot account, Backup, Troubleshooting, Announcements, History cleanup,
-Inactive accounts, Levels, Profile looks, Pictures from other sites. Sections are
-what Mattermost's plugin schema offers; there is no tab mechanism in it, and faking one would mean
-taking over the rendering of every control on the page and slicing an array of pre-built elements by
-position. Each setting's help text is short and says what it promises; the longer story is here, and
-the help text says where.
+The page opens on **Overview**: a switch for every feature, with what it is in one line, and what a
+feature that is on still needs, such as a key or an address, with a link to it. The other tabs hold
+the settings themselves, in sections:
+
+- **Streams**: Broadcast Box, Panel, Streams, Live badge, Twitch, Movies and games.
+- **Clips**: Clips.
+- **Voice**: Mumble, Talking from Matty, Soundboard, Mumble chat bridge.
+- **Chat**: Announcements, Birthdays, History cleanup, Pictures from other sites, Picture format, Bot account.
+- **People**: Airtime and awards, Levels, Profile looks, Steam, Hytale.
+- **Access**: Access, App check, Inactive accounts.
+- **Notifications**: Push notifications, ntfy.
+- **Appearance**: Name and artwork, Theme.
+- **Server**: Updates, Backup, Troubleshooting.
+
+**Find a setting** above the tabs looks through every tab at once, by a setting's name and the line
+under it. Each setting says what it does in one line, and **More** has the rest.
+
+- Most sections whose switch is off show that switch alone, with **Show the other … settings** under it.
+- What is rarely needed is under **Advanced** at the end of its section.
+- A setting that only counts while another has a certain value shows only then.
+- What was changed and not saved says **Not saved yet**, and its tab has a dot. **Save** at the bottom
+  is Mattermost's, and saves every tab at once.
+- Each tab has an address of its own, in the page's address bar, to send to another admin. For a section
+  or a setting, end it in `#` and its key, such as `#enablesteam`.
+
+**While the plugin is off, or can't start**, Mattermost draws the page itself: every setting in one long
+form, without the plugin's cards. It is there so that a setting that keeps the plugin from starting can
+be put right.
 
 Each setting is also stored in Mattermost's configuration, under `PluginSettings.Plugins` →
 `ceo.villa.matty`, each key in lower case: `broadcastboxurl`, `pollintervalseconds` and so on.
-The plugin's own controls, next, are the exception: apart from the birthday list, which is saved
-with the page, they have no value there.
+The cards, next, are the exception: apart from the birthday list and the minimum Matty version, which
+are saved with the page, they have no value there.
 
-Twenty of the controls are the plugin's own rather than Mattermost's: the let-in list, the app
-check's results, the updates' status, the push notifications' status, the 24/7 pictures, the
-preview pictures in use, the artwork, the recorded airtime, the clips on the server, the birthday
-list, the Apply to everyone button, the remembered titles, the Twitch connections, the Steam
-connections, the Hytale connections, talking from Matty's status, the sounds on the server, the
-bot's picture, the settings file and the announcements. They share one look: a line saying what each holds, **No Save
-needed** on the sixteen that act at once rather than with the page's Save button (the birthday list
-is saved with the page, and the app check's results, the push notifications' status and talking
-from Matty's status only show), rows with a picture, pills,
-and a line under them for what was just done or what went wrong. Anything that cannot be
+Some rows are **cards**: a list, a status or buttons rather than a value, such as the let-in list, the
+app check's results, the artwork, the recorded airtime, the clips on the server, the birthday list, the
+Twitch connections, the sounds on the server and the settings file. They share one look: a line saying
+what each holds, **No Save needed** on those that act at once rather than with the page's Save button,
+rows with a picture, pills, and a line under them for what was just done or what went wrong. Anything that cannot be
 undone takes a second click: blocking somebody from clips or preview pictures, clearing a block list,
 deleting, wiping, clearing reports, removing a picture,
 resetting a score, forgetting, unlinking somebody's stream, disconnecting somebody's Twitch, Steam or
@@ -331,14 +348,11 @@ question mark to its words, and the line under the card says what the second cli
 can be undone, so it acts at once and offers **Undo** for ten seconds; blocking somebody from the
 soundboard acts at once too, and **Unblock** beside their name undoes it. These cards are
 the only part of the page that can be got wrong, so the lab (`make lab`, which writes
-`dist/matty-lab.html`) draws the whole page from
-`plugin.json` the way Mattermost does, under **Show › System Console**, with every one of them in its
-place.
+`dist/matty-lab.html`) draws the whole page under **Show › System Console**, with every one of them
+in its place.
 
-**A setting nobody has ever saved runs at the default the page shows.** Mattermost 11.8 and later,
-so every server Matty Plugin supports, do that themselves, and the plugin applies the same defaults
-itself as well, reading which settings have been saved from the stored configuration. Anything that
-has been saved, even saved off or blank, is left exactly as it is.
+**A setting nobody has ever saved runs at the default the page shows.** Mattermost does that itself.
+Anything that has been saved, even saved off or blank, is left exactly as it is.
 
 A test reads `plugin.json` and the configuration struct and fails if they disagree: a setting on
 the page with nowhere to store it, a stored field nobody can edit, or a password the manifest does
@@ -346,66 +360,43 @@ not mark `secret`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Broadcast Box** | | |
+| **Streams › Broadcast Box** | | |
 | Broadcast Box URL | *(blank)* | Where the server fetches `/api/status` and relays WHEP, such as `http://192.168.1.20:8080`. Use the direct LAN address; see [Broadcast Box URL](#broadcast-box-url). Blank, nothing is asked of Broadcast Box and the panel says it is not set up. |
-| Basic Auth username | *(blank)* | Only when the URL sits behind a proxy with HTTP Basic Auth. |
-| Basic Auth password | *(blank)* | That proxy's password. A secret; see under the table. |
+| WHIP address for streaming software | *(blank)* | The public address people paste into OBS to stream here (**Settings**, **Stream**, **Service** WHIP, **Server**), such as `https://tv.example.com/api/whip`. Shown as one quiet line, **Stream to**, with a copy button, to people who have linked a stream or are let in, in the panel and in Matty; never on the lock screen. Only an https address with no user name, password, query or fragment is shown; anything else is not, and the log says so once. Blank shows nothing. See [Where to stream to](panel.md#where-to-stream-to). |
+| Public watch URL | *(blank)* | Only for the **Pop out** link, which goes through the plugin and is offered only to people who have linked a stream. A key it hands out keeps working after an unlink, so leave this blank unless you need it; see [Why the pop-out link defaults to off](unlocking.md#why-the-pop-out-link-defaults-to-off). |
 | Refresh interval (seconds) | `15` | How often to ask who is live. |
 | Missed checks before a badge comes off | `2` | Checks in a row a stream must be missing before its badge comes off, its [What's on?](unlocking.md#whats-on) is taken down and its Clips recording stops. A check is one **Refresh interval**: the extra polls a save or a link makes do not count, and a poll that sees the stream again starts the count over. Stops flicker when OBS reconnects. |
-| Public watch URL | *(blank)* | Only for the **Pop out** link, which goes through the plugin and is offered only to people who have linked a stream. A key it hands out keeps working after an unlink, so leave this blank unless you need it; see [Why the pop-out link defaults to off](unlocking.md#why-the-pop-out-link-defaults-to-off). |
-| WHIP address for streaming software | *(blank)* | The public address people paste into OBS to stream here (**Settings**, **Stream**, **Service** WHIP, **Server**), such as `https://tv.example.com/api/whip`. Shown as one quiet line, **Stream to**, with a copy button, to people who have linked a stream or are let in, in the panel and in Matty; never on the lock screen. Only an https address with no user name, password, query or fragment is shown; anything else is not, and the log says so once. Blank shows nothing. See [Where to stream to](panel.md#where-to-stream-to). |
-| **Access** | | |
-| Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
-| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
-| Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it, or **Deactivate inactive accounts**, is turned on, or the plugin starts. With both off nothing is noted, and with this off nobody is shown it. See [Last online](security.md#last-online). |
-| **App check** | | |
-| Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Check, and show the result**, **Off**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** is on. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
-| More signing certificates | *(blank)* | SHA-256 digests of more signing certificates to accept besides Matty's own, one per line, colons and case ignored, for people here who run a build of their own: the certificate Android attests, the first in the app's signing history. |
-| More verified-boot keys | *(blank)* | Verified-boot key digests to accept for phones whose system is signed by a key their owner put in (a locked bootloader with a yellow boot screen), one per line. GrapheneOS's keys are built in. |
-| Matty on computers | No computer passes the check | Which computers running Matty Plasma pass the check: none, one with a signed release that is listed below, or any with a signed release. It proves less than a phone's check. See [Matty on computers](security.md#matty-on-computers). |
-| Approved computers | *(blank)* | The fingerprints of the computers that pass while approval is needed, one per line. |
-| Refuse browsers and other programs | off | With refusing on, answers only a Matty that passed: the web panel stops working for everybody. The System Console goes on working. See [Browsers and other programs](security.md#browsers-and-other-programs). |
-| Minimum Matty version | No minimum | The oldest Matty this server answers: **No minimum**, **The latest release of Matty**, or **This version or newer** with a box for a version such as `0.1.33`. The latest release is the newest release of Matty, which this server then asks GitHub (`api.github.com`) for once a day, once when it is saved, once at a start while no version is known, and on **Check now** under **Results**, whatever **Look for updates** says; until it has an answer no minimum is in force, and every new release becomes the minimum as soon as this server sees it. An older Matty, or one whose version cannot be read, is refused by the plugin's API everywhere but the few places it needs to show why, and taken out of voice: Matty 0.1.32 and newer then close this server until they are updated. Matty 0.1.31 and older are refused what they ask this plugin for. They still get the list of who is live, which goes to every open client, but cannot play from it. Push notifications go on. Matty says its own version, so a changed copy can say any; with **Check, and refuse a Matty that fails** the minimum goes by the version the phone proved instead. A stored value that is neither a version nor the latest release counts as none, and **Results** says so. A version above the newest Matty turns every Matty away. See [A minimum Matty version](security.md#a-minimum-matty-version). |
-| Results | — | Whether this plugin is a signed release, with its manifest's SHA-256, then the minimum Matty version in force, if any, and what it goes by, with, for the latest release, when this server last looked, the last trouble and **Check now** (at most once a minute for the whole server), and every Matty with a verdict that has not expired, newest first, with the version it proved beside its version code, and **Refresh**. See [The app check](security.md#the-app-check). |
-| **Updates** | | |
-| Look for updates | off | Whether this server looks on GitHub for a newer release of Matty Plugin: once a day, once when switched on, and on **Check now**. When one is out, system admins are shown it in the panel and in Matty, and the bot sends each of them one message per version. A system admin installs it with **Install** on the card below or in Matty: the server downloads and checks the bundle, and the admin's own session hands it to Mattermost. That needs this plugin to be a signed release, the release to have this platform's bundle, and Mattermost to take plugin uploads (**Enable Plugins** and **Enable Plugin Uploads** on, **Require Plugin Signature** off). The server then contacts GitHub. **Minimum Matty version** at the latest release asks GitHub for Matty's releases whatever this says. See [Plugin updates](updates.md). |
-| Status | — | The version this server runs and its platform, the newest release the last look found and when, **Install** or why a newer one cannot be installed from here, and the last trouble, with **Check now** (at most once a minute for the whole server) and **Refresh**. See [The card](updates.md#the-card). |
-| **Push notifications** | | |
-| Send push notifications to Matty | **off** | Lets anybody signed in register their Matty for push notifications, and sends each an end-to-end encrypted push, through the push server their UnifiedPush app names, whenever Mattermost decides to push to them. Needs Mattermost's own push notifications on (**System Console > Environment > Push Notification Server**). The server then contacts those push servers. See [Push notifications](push.md). |
-| Push servers on your own network | *(blank)* | Push servers on your LAN or this machine, one `host` or `host:port` a line, such as `ntfy.home.lan`; only these may be at a private address or use plain `http://`. See [Your own push server, and the list](push.md#your-own-push-server-and-the-list). |
-| Only the push servers listed above | off | Refuses a push address at any other push server, public ones included. |
-| Contact for push servers | *(blank)* | A `mailto:` or `https:` address every push server is given, so that whoever runs one can reach you. Anything else is left blank. |
-| Status | — | Whether pushes can go out, and how many phones of how many people get them, by push server: working, waiting, failing and refused; never who uses which. With **Refresh**. See [The card](push.md#the-card). |
-| **Panel** | | |
+| Basic Auth username | *(blank)* | Only when the URL sits behind a proxy with HTTP Basic Auth. |
+| Basic Auth password | *(blank)* | That proxy's password. A secret; see under the table. |
+| **Streams › Panel** | | |
 | Open the panel automatically | Never | Never, when somebody is live, or every time, decided once per page load. For somebody who has not unlocked Matty it opens onto the lock screen. See [Opening the panel by itself](panel.md#opening-the-panel-by-itself). |
+| Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
+| Show live preview pictures | on | Live now cards show a recent still of each stream, shared between viewers. Twitch streams' pictures come from Twitch, relayed by the server, and follow this too. See [Live now](panel.md#live-now). |
+| Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
 | Banner text | *(blank)* | Text in the panel's banner, such as `Members only`. Blank hides the banner. See [Banners](panel.md#banners). |
 | Banner colour | *(blank)* | A hex colour such as `#1c58d9`. Blank uses each person's Mattermost theme's button colour. The text colour is derived from it. |
 | Banner placement | Top and bottom | **Top and bottom** or **Top only**, the same two choices as Mattermost's Classification Markings. |
-| Show live preview pictures | on | Live now cards show a recent still of each stream, shared between viewers. Twitch streams' pictures come from Twitch, relayed by the server, and follow this too. See [Live now](panel.md#live-now). |
-| Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
-| Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
-| **Streams** | | |
+| **Streams › Streams** | | |
 | 24/7 stream keys | *(blank)* | Comma separated, such as `radio`; a key can be up to 256 characters long. Listed and tagged `24/7`; never badges anyone, earns airtime or is recorded for Clips. See [24/7 channels](panel.md#247-channels). |
 | 24/7 pictures | *(none)* | A square picture for each 24/7 stream, in place of a profile picture, and a wide card picture for its Live now card. See [24/7 stream pictures](panel.md#247-stream-pictures). |
 | Stream names | *(blank)* | `streamKey = Display Name`, one per line, for streams no Mattermost account owns, such as `radio = Lo-fi radio`; a key can be up to 256 characters long. A stream with neither an account nor a name here reads "Stream" and the start of its handle. |
 | Stream notes | *(blank)* | `streamKey = note`, one per line, such as `radio = Music around the clock.` Only fills a stream that has no note of its own. See [Stream notes](unlocking.md#stream-notes). |
 | Match stream keys to usernames | off | A key equal to a username is credited automatically. Usernames are self-service, so linking a key is the stronger option; see [How a person gets a red dot](unlocking.md#how-a-person-gets-a-red-dot). A match never unlocks the panel. |
-| **Name and artwork** | | |
-| Name | `Matty` | What people on this server see it called, up to 32 characters; blank is Matty. See [Name and artwork](#name-and-artwork). |
-| Emblem, icon and ghost | Matty's icon; no emblem, no ghost | Upload any of the three, or take it away again; applied at once. See [Name and artwork](#name-and-artwork). |
-| No Signal ghost | Occasionally | How often the No Signal screen catches the ghost picture, once there is one: occasionally, never, rarely or often. See [No signal, and changing channel](panel.md#no-signal-and-changing-channel). |
-| **Live badge** | | |
+| **Streams › Live badge** | | |
 | Show a live badge | on | The custom-status badge for linked streamers while they are live, and, while **Show people live on Twitch** is on, for connected Twitch streamers while they are live there. See [How a person gets a red dot](unlocking.md#how-a-person-gets-a-red-dot). |
 | Badge emoji | `red_circle` | Any emoji name, with or without colons. Custom server emoji work too. |
 | Badge text | `Live now` | Custom status text while live. |
-| **Airtime and awards** | | |
-| Track streamed hours and award medals | on | Streamed hours, the monthly and all-time boards, and the medals, by person. While **Show people live on Twitch** is on, time live on Twitch counts too, and a minute live on both counts once. See [Airtime and medals](awards.md#airtime-and-medals). |
-| Rank the Top Snoopers | on | Ranks people with a linked stream, and members while **Let everybody in** is on, by the hours they spend watching other people's streams, on the Trophies card's Snoopers tab. Watching a Twitch stream never counts. Off records nothing and hides the tab. See [Top Snoopers](awards.md#top-snoopers). |
-| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
-| 24/7 channel achievements | *(blank)* | `key = name = hours, hours, …`, one per line, such as `radio = Lo-fi radio = 1, 10, 50, 100, 250`, up to 8 lines and 8 steps; the key must be one of the **24/7 stream keys**. Counted for the people Top Snoopers counts, watching in the panel, while **Rank the Top Snoopers** is on. The keys stay on the server. |
-| Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
-| Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
-| **Clips** | | |
+| **Streams › Twitch** | | |
+| Show people live on Twitch | **off** | People who have unlocked Matty can connect their Twitch account; while they are live there they get the badge, a Live now card and airtime. The server then contacts Twitch, and the person connecting is sent to Twitch in a window of their own. See [Twitch (optional)](up-next.md#twitch-optional). |
+| Play Twitch streams inside Matty | **off** | Twitch streams play in the panel, and in Matty 0.1.36 and newer on a phone, in Twitch's own player, which a viewer's browser or phone loads from Twitch. A phone opens a page of this server that holds the player, and opens the stream on Twitch instead in the cases [Watching inside the panel](up-next.md#watching-inside-the-panel) lists. Off, a Twitch card opens twitch.tv. See [Watching inside the panel](up-next.md#watching-inside-the-panel). |
+| Client ID | *(blank)* | With the secret, lets game lookups also search IGDB for games that are not on Steam, and lets people connect Twitch. See [The Twitch application](up-next.md#the-twitch-application). |
+| Client Secret | *(blank)* | The same application's secret. A secret here too. |
+| Twitch connections | — | The OAuth Redirect URL to register, whether Twitch's player can run at this server's address, who has connected, Disconnect, block, 24/7 and **Delete all Twitch data**. Works with the switch off too. See [What an admin controls](up-next.md#what-an-admin-controls). |
+| **Streams › Movies and games** | | |
+| Look up movies, shows and games | **off** | Lets the planning form search TMDB, Steam and (with a Twitch application) IGDB, through the server. See [Movies and games](up-next.md#movies-and-games-optional). |
+| TMDB read access token | *(blank)* | Needed for movies and shows; games work without it. A secret. |
+| Remembered titles | — | How much is remembered, pictures included, and **Forget remembered titles**. See [Remembered titles](up-next.md#remembered-titles). |
+| **Clips › Clips** | | |
 | Let people clip streams | **on** | The ✂, the Clips list, Best Clipper and sharing, for people who have linked their stream; people let in can watch clips. While it is on, this server records the last few minutes of every live stream that is not a 24/7 channel. Off stops every recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them. See [Clips](panel.md#clips). |
 | Share new clips in the main chat | **on** | Each clip is posted as a card the moment it is published, whichever app it was made in, as the person who made it. Drafts never are. See [New clips in the main chat](panel.md#new-clips-in-the-main-chat). |
 | Channel for new clips | *(blank)* | `team/channel`, using the names in the URL. Blank: the main channel every team starts with, Town Square unless you renamed it. |
@@ -415,82 +406,46 @@ not mark `secret`.
 | Space for clips (GB) | `20` | Published clips and drafts together; one person's clips at most a fifth of it, and never less than 1 GB. Publishing is refused past either; nothing is deleted to make room. |
 | Let people download clips | **off** | A **Download** in the clip viewer, for people who have linked their stream; people let in can watch but not download, and a streamer can turn downloads of their own stream's clips off. Every download is logged. See [Downloading a clip](panel.md#downloading-a-clip). |
 | Clips on the server | — | Every clip, the recordings, the people and the blocks, for any system admin. See [Moderation](panel.md#moderation). |
-| **Picture format** | | |
-| Try AVIF for pictures (test) | **off** | For finding out whether AVIF is worth moving to. While it is on, this server makes an AVIF copy of each live still and clip picture, in memory only, and sends it to whatever can show one; everybody else gets the picture as before. Matty also shows a switch, off at first, for sending photos in chat as AVIF, which Mattermost itself shows as files to download. Off drops every copy. See [Trying AVIF](panel.md#trying-avif). |
-| How the AVIF test goes | — | How many copies this server made, how much smaller they are and how long they took. |
-| **Birthdays** | | |
-| Post birthday greetings | off | A greeting on the morning of each birthday on the list, exactly once. See [Birthdays](voice.md#birthdays). |
-| Birthday list | *(empty)* | The list: a name, a date, and a username or the parents. Saved with the page. A row with no name, no date as `MM-DD`, or neither a username nor a parent is skipped and every other row is greeted; the card says which rows are skipped and why. See [Birthdays](voice.md#birthdays). |
-| Channel | *(blank)* | `team/channel`, using the names in the URL, such as `myteam/town-square`. |
-| Time zone | *(blank)* | An IANA name such as `Europe/London`; blank is the server's own time zone. |
-| Hour to post (0 to 23) | `9` | 0 to 23, in that time zone. |
-| Put a cake by their name | on | A 🎂 custom status for the whole of somebody's birthday. Beats the live dot. See [A cake next to their name](voice.md#a-cake-next-to-their-name). |
-| Greeting | `# 🎂 Happy birthday, {full_name}! 🎉` and, on the next line, `@{username} turns **{age}** today.` | With `{full_name}`, `{first_name}`, `{username}` and `{age}`. |
-| Greeting for somebody with no account | `# 🎂 Happy birthday, {full_name}! 🎉` and, on the next line, `{parents}'s kid turns **{age}** today.` | With `{full_name}`, `{first_name}`, `{parents}` (the parents' @mentions) and `{age}`. |
-| **Theme** | | |
-| Give people your theme | off | New accounts get the theme in **Theme colours**. See [A theme for everybody](panel.md#a-theme-for-everybody). |
-| Keep people on it | Leave people alone | Or put everybody back on it each time they log in. |
-| Theme colours | *(blank)* | The theme's JSON, as Mattermost's **Copy to clipboard** gives it. Nothing is applied while it is blank. |
-| Apply to everyone | — | The saved theme's colours, and **Apply to everyone now**. |
-| Black code blocks | off | Puts code blocks on black, with a thin border. See [Code blocks](panel.md#code-blocks). |
-| **Movies and games** | | |
-| Look up movies, shows and games | **off** | Lets the planning form search TMDB, Steam and (with a Twitch application) IGDB, through the server. See [Movies and games](up-next.md#movies-and-games-optional). |
-| TMDB read access token | *(blank)* | Needed for movies and shows; games work without it. A secret. |
-| Remembered titles | — | How much is remembered, pictures included, and **Forget remembered titles**. See [Remembered titles](up-next.md#remembered-titles). |
-| **Twitch** | | |
-| Client ID | *(blank)* | With the secret, lets game lookups also search IGDB for games that are not on Steam, and lets people connect Twitch. See [The Twitch application](up-next.md#the-twitch-application). |
-| Client Secret | *(blank)* | The same application's secret. A secret here too. |
-| Show people live on Twitch | **off** | People who have unlocked Matty can connect their Twitch account; while they are live there they get the badge, a Live now card and airtime. The server then contacts Twitch, and the person connecting is sent to Twitch in a window of their own. See [Twitch (optional)](up-next.md#twitch-optional). |
-| Play Twitch streams inside Matty | **off** | Twitch streams play in the panel, and in Matty 0.1.36 and newer on a phone, in Twitch's own player, which a viewer's browser or phone loads from Twitch. A phone opens a page of this server that holds the player, and opens the stream on Twitch instead in the cases [Watching inside the panel](up-next.md#watching-inside-the-panel) lists. Off, a Twitch card opens twitch.tv. See [Watching inside the panel](up-next.md#watching-inside-the-panel). |
-| Twitch connections | — | The OAuth Redirect URL to register, whether Twitch's player can run at this server's address, who has connected, Disconnect, block, 24/7 and **Delete all Twitch data**. Works with the switch off too. See [What an admin controls](up-next.md#what-an-admin-controls). |
-| **Steam** | | |
-| Show people's Steam status | **off** | People who have unlocked Matty can connect their Steam account, and everybody who can open the panel sees their Steam name, whether they are online, busy or away, and what they are playing. The server then contacts Steam, and the person connecting is sent to Steam in a window of their own. See [Steam (optional)](up-next.md#steam-optional). |
-| Steam Web API key | *(blank)* | Made at steamcommunity.com/dev/apikey for this server's domain. Needed for the switch above. A secret. |
-| Steam connections | — | The address Steam sends people back to, whether the key works, the last check, who has connected, Disconnect, block and **Delete all Steam data**. Works with the switch off too. |
-| **Hytale** | | |
-| Show people's Hytale names | **off** | People who have unlocked Matty can connect their Hytale account, and everybody who can open the panel sees the Hytale username they picked, with Copy. The server then contacts Hytale, and the person connecting is sent to Hytale in a window of their own. See [Hytale (optional)](up-next.md#hytale-optional). |
-| Client ID | *(blank)* | From a Hytale third-party application. Needed for the switch above. |
-| Client Secret | *(blank)* | The same application's secret. A secret. |
-| Hytale connections | — | The Redirect URI to register with Hytale, with Copy, whether the application is set up, who has connected, Disconnect, block and **Delete all Hytale data**. Works with the switch off too. |
-| **Mumble** | | |
+| **Voice › Mumble** | | |
 | Show who is in voice | off | Connects to Mumble and lists who is in there. See [Who is in voice](voice.md#who-is-in-voice). |
 | Mumble server | *(blank)* | `host` or `host:port`, such as `192.168.1.20:64738`; the port defaults to 64738. |
-| Connect as | `Matty` | The plugin's name in Mumble. Hidden from its own roster under this name. |
 | Server password | *(blank)* | Only if your server has one. A secret. |
 | Check the Mumble server's certificate | Check, and show the result | Whether its certificate is in date, from a trusted authority and for the right name, shown on the **Talking from Matty** card. **Check, and refuse a server that fails** connects to no server that fails. See [The Mumble server's certificate](voice.md#the-mumble-servers-certificate). |
 | Name on the certificate | *(blank)* | The host name it must be for, such as `mumble.example.com`. Blank: the host under **Mumble server**. |
-| Names to leave out | `Mattermost` | Bots rather than people. Comma separated. |
+| Channels to show | *(blank)* | The Mumble channels Matty and the panel show, one a line, each with the channels under it: a name shows every channel so named, a path such as `Gaming/Duo` or `/Lobby` that channel alone. People elsewhere are not shown in voice. Blank: every channel. Only the first 200 lines are used, and a line longer than 256 characters is not. See [Showing only some channels](voice.md#showing-only-some-channels). |
 | Match names to usernames | on | Marks your own row and puts headphones on the matching account; the soundboard uses the same match. Only plain-letter Mumble names match. See [Headphones for whoever is on Mumble](awards.md#headphones-for-whoever-is-on-mumble). |
 | Names that differ | *(blank)* | `mumbleName = mattermostUsername`, one per line, such as `alice_ = alice`. |
-| Channels to show | *(blank)* | The Mumble channels Matty and the panel show, one a line, each with the channels under it: a name shows every channel so named, a path such as `Gaming/Duo` or `/Lobby` that channel alone. People elsewhere are not shown in voice. Blank: every channel. Only the first 200 lines are used, and a line longer than 256 characters is not. See [Showing only some channels](voice.md#showing-only-some-channels). |
+| Connect as | `Matty` | The plugin's name in Mumble. Hidden from its own roster under this name. |
+| Names to leave out | `Mattermost` | Bots rather than people. Comma separated. |
+| **Voice › Talking from Matty** | | |
 | Let people talk from Matty | **off** | People who may watch join the Mumble channels from the Matty app and talk there, through this server, each on a Mumble connection of their own named `<username> (Matty)`. Needs **Show who is in voice**, the port below open and the address phones reach. One Mattermost server only. See [Talking from Matty](voice.md#talking-from-matty). |
+| Address for phones | *(blank)* | Where phones reach this server: IPv4 addresses or host names, one a line. Blank: the Site URL's host. See [The address](voice.md#the-address). |
 | Voice port (UDP) | `8445` | 1024 to 65535. The one UDP port every phone's voice reaches this server on: open it in the firewall, UDP. See [The port and the firewall](voice.md#the-port-and-the-firewall). |
 | Also take voice over TCP | off | Also takes phones' voice on the TCP port with the voice port's number, for phones on networks that let no UDP through. Open that port in the firewall for TCP too. See [Voice over TCP](voice.md#voice-over-tcp). |
-| Address for phones | *(blank)* | Where phones reach this server: IPv4 addresses or host names, one a line. Blank: the Site URL's host. See [The address](voice.md#the-address). |
 | The voice server's autoban is off | off | Lifts the plugin's own limits on connections to the Mumble server: 8 in any two minutes, and 2 a person. Only once the Mumble server's autoban no longer counts them. See [The autoban, and the two ways round it](voice.md#the-autoban-and-the-two-ways-round-it). |
 | Talking from Matty | — | Whether the voice port is open, and its TCP port with voice over TCP on, the addresses phones are given, whether Mumble is connected, how many people talk from Matty now, Mumble's last refusal, and the lines of **Channels to show** that match no channel, match more than one, or are not used. See [The card and the alert](voice.md#the-card-and-the-alert). |
-| **Soundboard** | | |
+| **Voice › Soundboard** | | |
 | Let people play sounds into Mumble | **off** | A speaker in the bar at the bottom of the panel, for people who have linked their stream and are in Mumble: a board of short sounds they play into their own Mumble channel. The plugin's Mumble account then sends audio; check [Setting the soundboard up](voice.md#setting-the-soundboard-up) first. Needs **Show who is in voice**. |
 | Wait between sounds (seconds) | `10` | 3 to 120, after somebody's own sound ends. One sound at a time and 8 a minute in all, whatever this says. |
 | Only registered Mumble users | off | Offers the soundboard only to Mumble names that are registered. See [What a Mumble name proves](voice.md#what-a-mumble-name-proves). |
 | Sounds on the server | — | Every sound with **Listen** and **Delete**, who is blocked, and whether the plugin's Mumble account can play. See [Setting the soundboard up](voice.md#setting-the-soundboard-up). |
-| **Mumble chat bridge** | | |
+| **Voice › Mumble chat bridge** | | |
 | Bridge Mumble chat | off | Mumble text chat in a channel, both ways. See [Mumble chat, in the same channel](voice.md#mumble-chat-in-the-same-channel). |
 | Channel | *(blank)* | `team/channel`, using the names in the URL. |
 | Accounts to ignore | *(blank)* | Any other bridge's account. See [Running it alongside your old bridge](voice.md#running-it-alongside-your-old-bridge). |
-| **Bot account** | | |
-| Username | `matty-bot` | The @name the bot goes by. Renames the existing account. |
-| Display name | `Matty` | What shows above its posts. |
-| Description | `Relays chat between Mumble and Mattermost, and posts birthdays.` | Shown on its profile. May be blank. |
-| Picture | — | The bot's picture, cropped and applied at once. See [The bot](#the-bot). |
-| **Backup** | | |
-| Settings file | — | **Back up** and **Restore…**. See [Backing the settings up](#backing-the-settings-up). |
-| **Troubleshooting** | | |
-| Log WHEP negotiation | off | Logs each playback negotiation to the server log. SDP holds session ICE credentials, so it is off unless somebody is looking into a problem. |
-| **Announcements** | | |
+| **Chat › Announcements** | | |
 | Post announcements | off | Posts each announcement once when it is due, also on a cluster. While off, nothing is posted and the list is kept. See [Announcements](announcements.md). |
 | Announcements | — | The list and its editor, for system admins: a message with a card, in the channels chosen, once or on a schedule in a time zone of its own. Acts at once. Not in a settings backup. See [Announcements](announcements.md). |
-| **History cleanup** | | |
+| **Chat › Birthdays** | | |
+| Post birthday greetings | off | A greeting on the morning of each birthday on the list, exactly once. See [Birthdays](voice.md#birthdays). |
+| Birthday list | *(empty)* | The list: a name, a date, and a username or the parents. Saved with the page. A row with no name, no date as `MM-DD`, or neither a username nor a parent is skipped and every other row is greeted; the card says which rows are skipped and why. See [Birthdays](voice.md#birthdays). |
+| Channel | *(blank)* | `team/channel`, using the names in the URL, such as `myteam/town-square`. |
+| Hour to post (0 to 23) | `9` | 0 to 23, in that time zone. |
+| Time zone | *(blank)* | An IANA name such as `Europe/London`; blank is the server's own time zone. |
+| Put a cake by their name | on | A 🎂 custom status for the whole of somebody's birthday. Beats the live dot. See [A cake next to their name](voice.md#a-cake-next-to-their-name). |
+| Greeting | `# 🎂 Happy birthday, {full_name}! 🎉` and, on the next line, `@{username} turns **{age}** today.` | With `{full_name}`, `{first_name}`, `{username}` and `{age}`. |
+| Greeting for somebody with no account | `# 🎂 Happy birthday, {full_name}! 🎉` and, on the next line, `{parents}'s kid turns **{age}** today.` | With `{full_name}`, `{first_name}`, `{parents}` (the parents' @mentions) and `{age}`. |
+| **Chat › History cleanup** | | |
 | Delete old messages | off | Deletes messages older than a number of days every night, pinned messages kept, once an admin has counted and confirmed. There is no undo. See [History cleanup](history.md). |
 | Keep the last (days) | 30 | At least 7. |
 | Channels | Every channel | Every channel, only the listed ones, or all but the listed ones. |
@@ -501,33 +456,104 @@ not mark `secret`.
 | Hour to run (0 to 23) | 3 | Each night's run lasts at most two hours from it. |
 | Time zone | *(blank)* | Blank for the server's own. |
 | Count and confirm | | **Count**, **Confirm**, **Pause** and the run log. See [Count and confirm](history.md#count-and-confirm). |
-| **Inactive accounts** | | |
-| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
-| After this many days without activity | 30 | At least 7. |
-| Never deactivate | *(empty)* | Usernames, one a line. |
-| Who goes next | | The accounts that go first, when each was last used, and the ones that went. See [Who goes next](inactive.md#who-goes-next). |
-| **Levels** | | |
-| Let people earn levels by chatting | off | Messages earn XP, and XP makes a level everybody sees. See [Levels](awards.md#levels). |
-| Least XP a message earns | `15` | 1 to 1000. |
-| Most XP a message earns | `25` | 1 to 1000, and at least the least. |
-| Wait between messages that earn (seconds) | `60` | 0 to 3600. |
-| How fast people level up | Normal | Quarter speed to triple. Multiplies the XP each message earns from now on. |
-| Channels that earn nothing | *(blank)* | One `team/channel` a line, using the names in the URL. |
-| Group messages earn | off | Direct messages never do. |
-| When somebody reaches a level | Tell only them | Or say nothing, post in the channel they wrote in, or post in the channel below. |
-| Channel for levels reached | *(blank)* | `team/channel`, using the names in the URL. The bot joins it. |
-| XP on the server | *(none)* | Set or reset somebody's XP, reset everybody's, **Export** and **Import**. See [Levels](awards.md#levels). |
-| **Profile looks** | | |
-| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
-| Let people put a picture behind their name | off | Needs the setting above. A WebP or a JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
-| **Pictures from other sites** | | |
+| **Chat › Pictures from other sites** | | |
 | Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
 | Sites to leave alone | *(blank)* | One a line, each with everything under it, or an IP address or network. Never fetched or kept here. GIPHY's rules are a reason to list it: see [GIPHY](pictures.md#giphy). |
 | Make large GIFs smaller (a test) | off | Copies of moving GIFs of 512 KB and more become an animated WebP, most often less than half as large, in a locked-up process on this server. Linux only. See [Making large GIFs smaller](pictures.md#making-large-gifs-smaller-a-test). |
+| **Chat › Picture format** | | |
+| Try AVIF for pictures (test) | **off** | For finding out whether AVIF is worth moving to. While it is on, this server makes an AVIF copy of each live still and clip picture, in memory only, and sends it to whatever can show one; everybody else gets the picture as before. Matty also shows a switch, off at first, for sending photos in chat as AVIF, which Mattermost itself shows as files to download. Off drops every copy. See [Trying AVIF](panel.md#trying-avif). |
+| How the AVIF test goes | — | How many copies this server made, how much smaller they are and how long they took. |
+| **Chat › Bot account** | | |
+| Username | `matty-bot` | The @name the bot goes by. Renames the existing account. |
+| Display name | `Matty` | What shows above its posts. |
+| Description | `Relays chat between Mumble and Mattermost, and posts birthdays.` | Shown on its profile. May be blank. |
+| Picture | — | The bot's picture, cropped and applied at once. See [The bot](#the-bot). |
+| **People › Airtime and awards** | | |
+| Track streamed hours and award medals | on | Streamed hours, the monthly and all-time boards, and the medals, by person. While **Show people live on Twitch** is on, time live on Twitch counts too, and a minute live on both counts once. See [Airtime and medals](awards.md#airtime-and-medals). |
+| Rank the Top Snoopers | on | Ranks people with a linked stream, and members while **Let everybody in** is on, by the hours they spend watching other people's streams, on the Trophies card's Snoopers tab. Watching a Twitch stream never counts. Off records nothing and hides the tab. See [Top Snoopers](awards.md#top-snoopers). |
+| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
+| 24/7 channel achievements | *(blank)* | `key = name = hours, hours, …`, one per line, such as `radio = Lo-fi radio = 1, 10, 50, 100, 250`, up to 8 lines and 8 steps; the key must be one of the **24/7 stream keys**. Counted for the people Top Snoopers counts, watching in the panel, while **Rank the Top Snoopers** is on. The keys stay on the server. |
+| Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
+| Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
+| **People › Levels** | | |
+| Let people earn levels by chatting | off | Messages earn XP, and XP makes a level everybody sees. See [Levels](awards.md#levels). |
+| How fast people level up | Normal | Quarter speed to triple. Multiplies the XP each message earns from now on. |
+| When somebody reaches a level | Tell only them | Or say nothing, post in the channel they wrote in, or post in the channel below. |
+| Channel for levels reached | *(blank)* | `team/channel`, using the names in the URL. The bot joins it. |
+| Channels that earn nothing | *(blank)* | One `team/channel` a line, using the names in the URL. |
+| Group messages earn | off | Direct messages never do. |
+| XP on the server | *(none)* | Set or reset somebody's XP, reset everybody's, **Export** and **Import**. See [Levels](awards.md#levels). |
+| Least XP a message earns | `15` | 1 to 1000. |
+| Most XP a message earns | `25` | 1 to 1000, and at least the least. |
+| Wait between messages that earn (seconds) | `60` | 0 to 3600. |
+| **People › Profile looks** | | |
+| Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
+| Let people put a picture behind their name | off | Needs the setting above. A WebP or a JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
+| **People › Steam** | | |
+| Show people's Steam status | **off** | People who have unlocked Matty can connect their Steam account, and everybody who can open the panel sees their Steam name, whether they are online, busy or away, and what they are playing. The server then contacts Steam, and the person connecting is sent to Steam in a window of their own. See [Steam (optional)](up-next.md#steam-optional). |
+| Steam Web API key | *(blank)* | Made at steamcommunity.com/dev/apikey for this server's domain. Needed for the switch above. A secret. |
+| Steam connections | — | The address Steam sends people back to, whether the key works, the last check, who has connected, Disconnect, block and **Delete all Steam data**. Works with the switch off too. |
+| **People › Hytale** | | |
+| Show people's Hytale names | **off** | People who have unlocked Matty can connect their Hytale account, and everybody who can open the panel sees the Hytale username they picked, with Copy. The server then contacts Hytale, and the person connecting is sent to Hytale in a window of their own. See [Hytale (optional)](up-next.md#hytale-optional). |
+| Client ID | *(blank)* | From a Hytale third-party application. Needed for the switch above. |
+| Client Secret | *(blank)* | The same application's secret. A secret. |
+| Hytale connections | — | The Redirect URI to register with Hytale, with Copy, whether the application is set up, who has connected, Disconnect, block and **Delete all Hytale data**. Works with the switch off too. |
+| **Access › Access** | | |
+| Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
+| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
+| Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it, or **Deactivate inactive accounts**, is turned on, or the plugin starts. With both off nothing is noted, and with this off nobody is shown it. See [Last online](security.md#last-online). |
+| **Access › App check** | | |
+| Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Check, and show the result**, **Off**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** is on. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
+| Minimum Matty version | No minimum | The oldest Matty this server answers: **No minimum**, **The latest release of Matty**, or **This version or newer** with a box for a version such as `0.1.33`. The latest release is the newest release of Matty, which this server then asks GitHub (`api.github.com`) for once a day, once when it is saved, once at a start while no version is known, and on **Check now** under **Results**, whatever **Look for updates** says; until it has an answer no minimum is in force, and every new release becomes the minimum as soon as this server sees it. An older Matty, or one whose version cannot be read, is refused by the plugin's API everywhere but the few places it needs to show why, and taken out of voice: Matty 0.1.32 and newer then close this server until they are updated. Matty 0.1.31 and older are refused what they ask this plugin for. They still get the list of who is live, which goes to every open client, but cannot play from it. Push notifications go on. Matty says its own version, so a changed copy can say any; with **Check, and refuse a Matty that fails** the minimum goes by the version the phone proved instead. A stored value that is neither a version nor the latest release counts as none, and **Results** says so. A version above the newest Matty turns every Matty away. See [A minimum Matty version](security.md#a-minimum-matty-version). |
+| Matty on computers | No computer passes the check | Which computers running Matty Plasma pass the check: none, one with a signed release that is listed below, or any with a signed release. It proves less than a phone's check. See [Matty on computers](security.md#matty-on-computers). |
+| Approved computers | *(blank)* | The fingerprints of the computers that pass while approval is needed, one per line. |
+| Refuse browsers and other programs | off | With refusing on, answers only a Matty that passed: the web panel stops working for everybody. The System Console goes on working. See [Browsers and other programs](security.md#browsers-and-other-programs). |
+| Results | — | Whether this plugin is a signed release, with its manifest's SHA-256, then the minimum Matty version in force, if any, and what it goes by, with, for the latest release, when this server last looked, the last trouble and **Check now** (at most once a minute for the whole server), and every Matty with a verdict that has not expired, newest first, with the version it proved beside its version code, and **Refresh**. See [The app check](security.md#the-app-check). |
+| More signing certificates | *(blank)* | SHA-256 digests of more signing certificates to accept besides Matty's own, one per line, colons and case ignored, for people here who run a build of their own: the certificate Android attests, the first in the app's signing history. |
+| More verified-boot keys | *(blank)* | Verified-boot key digests to accept for phones whose system is signed by a key their owner put in (a locked bootloader with a yellow boot screen), one per line. GrapheneOS's keys are built in. |
+| **Access › Inactive accounts** | | |
+| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
+| After this many days without activity | 30 | At least 7. |
+| Never deactivate | *(empty)* | Usernames, one a line. |
+| Who goes next | | The accounts that go first, when each was last used, and the ones that went. See [Who goes next](inactive.md#who-goes-next). |
+| **Notifications › Push notifications** | | |
+| Send push notifications to Matty | **off** | Lets anybody signed in register their Matty for push notifications, and sends each an end-to-end encrypted push, through the push server their UnifiedPush app names, whenever Mattermost decides to push to them. Needs Mattermost's own push notifications on (**System Console > Environment > Push Notification Server**). The server then contacts those push servers. See [Push notifications](push.md). |
+| Push servers on your own network | *(blank)* | Push servers on your LAN or this machine, one `host` or `host:port` a line, such as `ntfy.home.lan`; only these may be at a private address or use plain `http://`. See [Your own push server, and the list](push.md#your-own-push-server-and-the-list). |
+| Only the push servers listed above | off | Refuses a push address at any other push server, public ones included. |
+| Contact for push servers | *(blank)* | A `mailto:` or `https:` address every push server is given, so that whoever runs one can reach you. Anything else is left blank. |
+| Status | — | Whether pushes can go out, and how many phones of how many people get them, by push server: working, waiting, failing and refused; never who uses which. With **Refresh**. See [The card](push.md#the-card). |
+| **Notifications › ntfy** | | |
+| Send notices to ntfy | off | What the server has to tell its admins goes to a topic of the ntfy server below, and system admins can write notices of their own. See [Notices to ntfy](ntfy.md). |
+| ntfy server | *(blank)* | Its address and nothing after it, such as `https://ntfy.example.com`. It may be on your own network, over `http://` too, but then the token travels unencrypted. |
+| Topic | *(blank)* | For the admins' notices. Pick one only admins may read. |
+| Topic for announcements | *(blank)* | For the announcements marked to go to ntfy too. Blank is the topic above. |
+| Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
+| User name | *(blank)* | Only for signing in with a password, which then goes above. |
+| File with the access token | *(blank)* | A file on the server the token is read from for every notice, for scripts that replace it. Its own name has to have `ntfy` in it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
+| Tell of new versions, of trouble, of the nightly cleanups, of deactivated accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
+| Tell of every start | off | Each time the plugin starts. |
+| Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
+| **Appearance › Name and artwork** | | |
+| Name | `Matty` | What people on this server see it called, up to 32 characters; blank is Matty. See [Name and artwork](#name-and-artwork). |
+| Emblem, icon and ghost | Matty's icon; no emblem, no ghost | Upload any of the three, or take it away again; applied at once. See [Name and artwork](#name-and-artwork). |
+| No Signal ghost | Occasionally | How often the No Signal screen catches the ghost picture, once there is one: occasionally, never, rarely or often. See [No signal, and changing channel](panel.md#no-signal-and-changing-channel). |
+| **Appearance › Theme** | | |
+| Give people your theme | off | New accounts get the theme in **Theme colours**. See [A theme for everybody](panel.md#a-theme-for-everybody). |
+| Keep people on it | Leave people alone | Or put everybody back on it each time they log in. |
+| Theme colours | *(blank)* | The theme's JSON, as Mattermost's **Copy to clipboard** gives it. Nothing is applied while it is blank. |
+| Apply to everyone | — | The saved theme's colours, and **Apply to everyone now**. |
+| Black code blocks | off | Puts code blocks on black, with a thin border. See [Code blocks](panel.md#code-blocks). |
+| **Server › Updates** | | |
+| Look for updates | off | Whether this server looks on GitHub for a newer release of Matty Plugin: once a day, once when switched on, and on **Check now**. When one is out, system admins are shown it in the panel and in Matty, and the bot sends each of them one message per version. A system admin installs it with **Install** on the card below or in Matty: the server downloads and checks the bundle, and the admin's own session hands it to Mattermost. That needs this plugin to be a signed release, the release to have this platform's bundle, and Mattermost to take plugin uploads (**Enable Plugins** and **Enable Plugin Uploads** on, **Require Plugin Signature** off). The server then contacts GitHub. **Minimum Matty version** at the latest release asks GitHub for Matty's releases whatever this says. See [Plugin updates](updates.md). |
+| Status | — | The version this server runs and its platform, the newest release the last look found and when, **Install** or why a newer one cannot be installed from here, and the last trouble, with **Check now** (at most once a minute for the whole server) and **Refresh**. See [The card](updates.md#the-card). |
+| **Server › Backup** | | |
+| Settings file | — | **Back up** and **Restore…**. See [Backing the settings up](#backing-the-settings-up). |
+| **Server › Troubleshooting** | | |
+| Log WHEP negotiation | off | Logs each playback negotiation to the server log. SDP holds session ICE credentials, so it is off unless somebody is looking into a problem. |
 
-**The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
-Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in
+**The seven secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
+Web API key, Hytale's Client Secret, the Mumble server password and the ntfy access token — are kept as plain text in
 Mattermost's configuration, like every plugin
 setting, so protect configuration backups accordingly. Mattermost masks them on this page. The
 plugin never sends them to a browser, and a [settings backup](#backing-the-settings-up) leaves them out
@@ -596,9 +622,9 @@ Mattermost API will reassign to a plugin. It has no effect on anything the plugi
 
 **Backup** saves every setting on the page as one JSON file, and puts them back.
 
-**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the six secrets above: Basic
-Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret and
-Mumble) are left out unless you tick **Include the passwords and keys**, which names the file
+**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the seven secrets above: Basic
+Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble
+and ntfy) are left out unless you tick **Include the passwords and keys**, which names the file
 `matty-settings-with-passwords.json`, and a file without them
 says so in its own `omitted` list — which is not the same as a file that carries an empty password.
 **Anything a backup does not mention is left exactly as it is on import**, so restoring a
@@ -656,6 +682,8 @@ pressing **Save** on that stale form would put every one of them straight back.
   delete no more. See [History cleanup](history.md#count-and-confirm).
 - **Which inactive accounts were deactivated.** The list lives in the plugin's store. A server set up from
   the backup deactivates nobody for a day.
+- **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
+  the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.
 - **Name colours and pictures behind names**, which each person chooses. They live in the plugin's
   store and on the server's disk.

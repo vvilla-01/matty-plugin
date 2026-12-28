@@ -37,6 +37,7 @@ const plain = (view: AnnounceView): Announcement => ({
     schedule: {...view.schedule, weekdays: [...(view.schedule.weekdays || [])]},
     removePrevious: view.removePrevious,
     pinNewest: view.pinNewest,
+    ntfy: Boolean(view.ntfy),
 });
 
 export const AdminAnnouncements: React.FC<Props> = ({id, label, disabled, config}) => {
@@ -277,6 +278,7 @@ export const AdminAnnouncements: React.FC<Props> = ({id, label, disabled, config
                     names={editing.names}
                     hasCopies={editing.hasCopies}
                     botName={botName}
+                    ntfy={Boolean(settings ? settings.enablentfy : list.ntfy)}
                     onClose={closeEditor}
                 />
             ) : null}

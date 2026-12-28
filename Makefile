@@ -29,10 +29,11 @@
 #                      (build/check-people.mjs), the announcements
 #                      (build/check-announce.mjs), the History cleanup card
 #                      (build/check-history.mjs), the Inactive accounts card
-#                      (build/check-inactive.mjs), levels
-#                      (build/check-levels.mjs), profile looks
-#                      (build/check-looks.mjs) and what the pictures are made
-#                      as (build/check-pictures.mjs)
+#                      (build/check-inactive.mjs), ntfy's card
+#                      (build/check-ntfy.mjs), levels (build/check-levels.mjs),
+#                      profile looks (build/check-looks.mjs), what the pictures
+#                      are made as (build/check-pictures.mjs) and the settings
+#                      page (build/check-console.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
 #                      make e2e E2EFLAGS=-race runs them under the race detector
 #   make fakebb        build build/fakebb/fakebb, a stand-in for Broadcast Box
@@ -190,9 +191,11 @@ check-webapp:
 	node build/check-announce.mjs
 	node build/check-history.mjs
 	node build/check-inactive.mjs
+	node build/check-ntfy.mjs
 	node build/check-levels.mjs
 	node build/check-looks.mjs
 	node build/check-pictures.mjs
+	node build/check-console.mjs
 
 # Real WebRTC in real time, which under the race detector is flaky rather than
 # wrong, so it is not part of check. Each such test skips itself unless

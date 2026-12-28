@@ -114,14 +114,10 @@ func (c *clipShares) redeem(post *model.Post, now time.Time) bool {
 
 // claimsCard is whether a post's props ask for it to be drawn as a card: a
 // props.type that names one of VillaNET's card types, or one that is not a
-// string at all. Mattermost's webapp up to 9.11 used props.type as a key
-// without checking what it is, so ["custom_villanet_clip"] found the card as
-// readily as the string did [v9.11.0 W/components/post_view/
-// post_message_view/post_message_view.tsx:118]. 11.11's ignores one that is
-// not a string [v11.11.1 W/.../post_message_view.tsx:140], but a post
-// outlives the client that reads it, and Mattermost and integrations only
-// ever put a string there, so taking off anything else still costs nobody
-// anything.
+// string at all. Mattermost's webapp ignores one that is not a string
+// (post_message_view.tsx), but a post outlives the client that reads it, and
+// Mattermost and integrations only ever put a string there, so taking off
+// anything else costs nobody anything.
 func claimsCard(props model.StringInterface) bool {
 	claim, present := props["type"]
 	if !present || claim == nil {
@@ -234,10 +230,8 @@ func (p *Plugin) MessageWillBePosted(_ *plugin.Context, post *model.Post) (*mode
 // marker hold while they call Mattermost.
 //
 // Unlike MessageWillBePosted's, this hook's answer is decoded into a post of
-// its own [v11.11.1 server/public/plugin/client_rpc.go:935-947, as from
-// v9.3.0], so a nil refuses and a prop left out is gone. Mattermost before
-// 9.3 decoded it into the edited post, a nil was lost and the edit went
-// through; plugin.json's min_server_version of 11.11.0 is well past that.
+// its own (server/public/plugin/client_rpc.go), so a nil refuses and a prop
+// left out is gone.
 func (p *Plugin) MessageWillBeUpdated(_ *plugin.Context, newPost, oldPost *model.Post) (*model.Post, string) {
 	if newPost == nil || oldPost == nil {
 		return newPost, ""

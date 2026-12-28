@@ -93,7 +93,7 @@ const COPIED_MS = 2000;
 // Both words are always in the pill, one of them hidden, in one grid cell:
 // the pill is as wide as Copied from the start, so it never moves and the
 // name beside it never narrows while Copied shows.
-const CopyPill: React.FC<{text: string; target: React.RefObject<HTMLElement>}> = ({text, target}) => {
+const CopyPill: React.FC<{text: string; target: React.RefObject<HTMLElement | null>}> = ({text, target}) => {
     const [copied, setCopied] = React.useState(false);
     const timer = React.useRef(0);
 
