@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -46,12 +47,17 @@ const (
 	// purgeLimits are how long a step may take, and how long it may wait for
 	// somebody else's lock. That is well under the second after which PostgreSQL
 	// looks whether two of them wait for each other, and then fails one, which
-	// may be Mattermost's. Both limits end with the step.
+	// may be Mattermost's: with steps that take a fraction of that second, it
+	// finds none. Both limits end with the step.
 	purgeLimits = "SET LOCAL statement_timeout = '60s'; SET LOCAL lock_timeout = '400ms'; "
 
 	// purgeReadLimits are those of a step that only reads. It holds nobody up,
 	// but may have millions of rows to pass by.
 	purgeReadLimits = "SET LOCAL transaction_read_only = on; SET LOCAL statement_timeout = '300s'; SET LOCAL lock_timeout = '5s'; "
+
+	// purgeAnyTime is the cutoff for what is left of messages that are gone: they
+	// were kept for their days.
+	purgeAnyTime = math.MaxInt64
 
 	// purgeOutlookTime is how long the count of what waits may take: somebody
 	// is looking at the card.

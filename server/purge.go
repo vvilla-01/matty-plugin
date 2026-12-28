@@ -81,9 +81,10 @@ func purgeSettingsOf(c *configuration) purgeSettings {
 	return purgeSettings{On: c.EnableDatabaseCleanup, Days: c.purgeDays(), Files: c.historyFiles()}
 }
 
-// purgeCutoff is the time before which a message must have been deleted.
+// purgeCutoff is the time before which a message must have been deleted. It is
+// always after purgeMessageGone.
 func purgeCutoff(now time.Time, days int) int64 {
-	return now.Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
+	return max(purgeMessageGone+1, now.Add(-time.Duration(days)*24*time.Hour).UnixMilli())
 }
 
 // purgeState is what the servers of a cluster agree on. All times are in

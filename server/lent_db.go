@@ -144,10 +144,19 @@ func (l *lentDB) enter(ctx context.Context) (context.Context, func(), error) {
 	}, nil
 }
 
-// lentConn is what a step has of a connection.
-type lentConn interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+// lentConn is what a step has of a connection. The end of the step's context goes
+// no further than here: were it to reach the connection, the step would be over
+// before the database is.
+type lentConn struct {
+	conn *sql.Conn
+}
+
+func (c lentConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return c.conn.QueryContext(context.WithoutCancel(ctx), query, args...)
+}
+
+func (c lentConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return c.conn.ExecContext(context.WithoutCancel(ctx), query, args...)
 }
 
 // do hands send a connection for one step, and a name that the step's text has
@@ -209,7 +218,7 @@ WHERE pid <> pg_backend_pid() AND state = 'active' AND starts_with(query, '`+nam
 		<-ended
 	}()
 
-	return send(context.WithoutCancel(ctx), conn, name)
+	return send(ctx, lentConn{conn}, name)
 }
 
 // query runs a query, with its parameters if it has any, and hands each row to
@@ -220,7 +229,11 @@ func (l *lentDB) query(ctx context.Context, scan func(*sql.Rows) error, query st
 	})
 }
 
-// scanRows hands each row that a query answers to scan.
+var errLentLost = errors.New("the connection to the database was lost in the middle of an answer")
+
+// scanRows hands each row that a query answers to scan. When ctx ends in between,
+// the rows that are still to come are left to Close, which has Mattermost's side
+// read them at once: over the plugin's driver, every row is a call.
 func scanRows(ctx context.Context, from interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }, scan func(*sql.Rows) error, query string, args ...any) error {
@@ -230,11 +243,21 @@ func scanRows(ctx context.Context, from interface {
 	}
 	defer rows.Close()
 
+	given := false
 	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		given = true
 		if err := scan(rows); err != nil {
 			return err
 		}
 	}
+	// A step is tried again when its connection was dead, but not when scan has
+	// had some of the rows.
+	if err = rows.Err(); given && errors.Is(err, driver.ErrBadConn) {
+		return errLentLost
+	}
 
-	return rows.Err()
+	return err
 }

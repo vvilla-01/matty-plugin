@@ -485,7 +485,7 @@ func (p *Plugin) takeInactive(store inactiveStore, row inactiveRow) (bool, strin
 // inactiveAgain is an account as it is now, nil when it is not active any
 // more. It is asked also while the plugin stops.
 func (p *Plugin) inactiveAgain(store inactiveStore, id string) (*inactiveAccount, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(duringJob(context.Background()), 5*time.Second)
 	defer cancel()
 	accounts, err := p.inactiveAccountsNow(ctx, store, id)
 	if err != nil || len(accounts) == 0 {

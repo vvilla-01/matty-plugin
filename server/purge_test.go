@@ -32,9 +32,10 @@ var purgeStart = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 
 type purgeScene struct {
 	*historyScene
-	purge *fakePurgeTable
-	sent  []ntfyNotice
-	waits int
+	purge  *fakePurgeTable
+	sent   []ntfyNotice
+	waited time.Duration
+	waits  int
 
 	// up is how long the plugin has been running, and elapsed the clock that
 	// nobody sets: look moves it on.
@@ -74,8 +75,9 @@ func newPurgeSceneOn(t *testing.T, table *fakePurgeTable, kv map[string][]byte, 
 
 	r := s.p.purges()
 	r.now = s.now
-	r.wait = func(ctx context.Context, _ time.Duration) bool {
+	r.wait = func(ctx context.Context, d time.Duration) bool {
 		s.waits++
+		s.waited += d
 		return ctx.Err() == nil
 	}
 	r.pause = func(time.Duration) {}
@@ -237,6 +239,19 @@ func TestAClockThatJumpsAheadRemovesNothingForADay(t *testing.T) {
 	require.Len(t, s.log(), 2)
 	require.Equal(t, "recent", s.purge.ids(), "deleted two days ago")
 	s.look(night(9).Add(time.Minute))
+	require.Empty(t, s.purge.ids())
+}
+
+// Nor is a message removed soon after the server was off for more than a day,
+// which looks the same.
+func TestAServerThatWasOffWaitsForADay(t *testing.T) {
+	s := newPurgeScene(t)
+	s.look(night(2))
+	s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(30)})
+	s.at(night(4).Add(time.Hour))
+	s.p.purgeTick(context.Background())
+	require.Equal(t, "old", s.purge.ids())
+	s.look(night(6))
 	require.Empty(t, s.purge.ids())
 }
 
@@ -679,7 +694,7 @@ func TestFilesStopWhereTheRunDoes(t *testing.T) {
 			s.look(night(2).Add(-time.Hour))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			pass := &purgePass{store: s.purge, cutoff: purgeStart.UnixMilli(), pace: func() {}, stop: func() string {
+			pass := &purgePass{store: s.purge, cutoff: purgeStart.UnixMilli(), pace: func(time.Duration) {}, stop: func() string {
 				if ctx.Err() != nil || !s.now().Before(night(2)) {
 					return name
 				}
@@ -716,7 +731,7 @@ func TestADiskThatGoesAwayDuringARun(t *testing.T) {
 	}
 	s.purge.files[5].Thumbnail = "20260101/thumb.png"
 	disk, away := s.root+"-disk", false
-	pass := &purgePass{store: s.purge, cutoff: purgeStart.UnixMilli(), pace: func() {}, stop: func() string {
+	pass := &purgePass{store: s.purge, cutoff: purgeStart.UnixMilli(), pace: func(time.Duration) {}, stop: func() string {
 		if away {
 			return purgeStopStorage
 		}
@@ -737,22 +752,24 @@ func TestADiskThatGoesAwayDuringARun(t *testing.T) {
 	require.Equal(t, "f05", s.purge.files[0].ID)
 }
 
-// The files of messages that a run has removed go in the next one, whatever the
-// days are set to in between.
-func TestTheFilesOfRemovedMessagesGoWhateverTheDays(t *testing.T) {
+// The files and older versions of messages that a run has removed go in the next
+// one, whatever the days are set to in between.
+func TestWhatIsLeftOfRemovedMessagesGoesWhateverTheDays(t *testing.T) {
 	s := newPurgeScene(t)
 	s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(30)}).file("f", "old", "20260101/a.png", s.ago(30))
+	s.purge.post(fakePurgePost{ID: "version", OriginalID: "old", DeleteAt: s.ago(31)})
 	s.store("20260101/a.png", "a")
 	s.look(night(2).Add(-time.Hour))
 	s.purge.onRemove = func([]string) { s.at(night(2).Add(historyWindowLength)) }
 	s.look(night(2))
-	require.Empty(t, s.purge.ids())
+	require.Equal(t, "version", s.purge.ids())
 	require.Equal(t, "f", s.purge.fileIDs())
 
 	s.purge.onRemove = nil
-	s.configure(func(c *configuration) { c.DatabaseCleanupDays = 3650 })
+	s.configure(func(c *configuration) { c.DatabaseCleanupDays = purgeMaxDays })
 	s.look(night(3))
 	require.Empty(t, s.purge.fileIDs())
+	require.Empty(t, s.purge.ids())
 	require.False(t, s.stored("20260101/a.png"))
 }
 
@@ -771,12 +788,40 @@ func TestWhatIsBusyIsNoFailure(t *testing.T) {
 	require.Equal(t, 2, run.Messages)
 	require.Equal(t, "m1", s.purge.ids())
 
+	// A whole table that is locked for a while is waited for.
+	s.purge.stuck = nil
 	for i := range 30 {
 		s.purge.post(fakePurgePost{ID: fmt.Sprint("n", i), DeleteAt: s.ago(30)})
 	}
+	times, waited := 0, s.waited
 	s.purge.removeErr = busy
+	s.purge.onRemove = func([]string) {
+		if times++; times == 15 {
+			s.purge.removeErr = nil
+		}
+	}
 	s.look(night(3))
-	require.Equal(t, purgeEnd{Stopped: purgeStopErrors, Errors: []string{busy.Error()}}, s.log()[0].purgeEnd)
+	require.Equal(t, purgeEnd{Finished: true}, s.log()[0].purgeEnd)
+	require.GreaterOrEqual(t, s.waited-waited, time.Minute)
+	s.look(night(4))
+	require.Empty(t, s.purge.ids())
+
+	// For ever, it is not, and nobody is told of a fault.
+	for i := range 30 {
+		s.purge.post(fakePurgePost{ID: fmt.Sprint("o", i), DeleteAt: s.ago(30)})
+	}
+	s.purge.removeErr, s.purge.onRemove = busy, nil
+	waited = s.waited
+	s.look(night(5))
+	require.Equal(t, purgeEnd{Stopped: purgeStopBusy}, s.log()[0].purgeEnd)
+	require.InDelta(t, 2*time.Minute, s.waited-waited, float64(30*time.Second))
+	require.Empty(t, s.told)
+	s.purge.removeErr = nil
+
+	// So with what only reads.
+	s.purge.pageErr = busy
+	s.look(night(6))
+	require.Equal(t, purgeEnd{Stopped: purgeStopBusy}, s.log()[0].purgeEnd)
 }
 
 // Files whose records would not go are looked for once more, and are gone.
@@ -997,6 +1042,17 @@ func TestARunDoesNotStartOnWhatAnotherServerHasChanged(t *testing.T) {
 	one.p.purges().store = func(*Plugin) (purgeStore, error) { return table, nil }
 	one.look(night(3).Add(time.Hour))
 	require.Empty(t, table.ids())
+
+	// Or it has had the night's run already.
+	one.look(night(4).Add(-time.Hour))
+	one.p.purges().store = func(*Plugin) (purgeStore, error) {
+		two.at(night(4))
+		two.p.purgeTick(context.Background())
+
+		return table, nil
+	}
+	one.look(night(4))
+	require.Len(t, one.log(), 2)
 }
 
 func TestAPurgeRunsOnlyInItsTwoHours(t *testing.T) {

@@ -271,7 +271,7 @@ func TestPurgeE2ETheSQLLeavesWhatTheRulesLeave(t *testing.T) {
 			const cutoff = 100
 			night := func(store purgeStore) (purgeTally, purgeEnd, []string) {
 				var dropped []string
-				pass := &purgePass{store: store, cutoff: cutoff, stop: func() string { return "" }, pace: func() {}}
+				pass := &purgePass{store: store, cutoff: cutoff, stop: func() string { return "" }, pace: func(time.Duration) {}}
 				if seed%5 != 4 {
 					pass.drop = func(path string) (int64, bool, error) {
 						if strings.HasSuffix(path, "7.png") {
@@ -351,7 +351,7 @@ func TestPurgeE2EWorksWithoutTheNewerTables(t *testing.T) {
 	putPurgeRow(t, db, "reactions", map[string]any{"postid": "m1"})
 	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "f1", "deleteat": 10, "path": "x"})
 
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}, drop: func(string) (int64, bool, error) { return 5, true, nil }}
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}, drop: func(string) (int64, bool, error) { return 5, true, nil }}
 	pass.run(context.Background())
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
 	require.Equal(t, purgeTally{Messages: 1, Records: 1, Files: 1, Bytes: 5}, pass.tally)
@@ -385,7 +385,7 @@ func TestPurgeE2EAMessageGoesWholeOrNotAtAll(t *testing.T) {
 	require.NoError(t, err)
 
 	var dropped []string
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}, drop: func(path string) (int64, bool, error) {
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}, drop: func(path string) (int64, bool, error) {
 		dropped = append(dropped, path)
 		return 1, true, nil
 	}}
@@ -503,6 +503,9 @@ func TestPurgeE2EEveryStepHasItsLimits(t *testing.T) {
 	changed, err := store.change(ctx, `SELECT 1 FROM generate_series(1, 7) WHERE `+limits+` = '1min 400ms'`)
 	require.NoError(t, err)
 	require.Equal(t, 7, changed)
+	db.SetMaxOpenConns(1)
+	require.NoError(t, db.QueryRow(`SELECT `+limits).Scan(&got))
+	require.Equal(t, "0 0", got, "they end with the step")
 	require.Equal(t, []string{"post m0"}, purgeLeft(t, db))
 }
 
@@ -537,7 +540,7 @@ SELECT 'f' || lpad(n::text, 4, '0'), '', 'gone', 1, 1, 10, CASE WHEN n IN (0, 19
 	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "flive", "postid": "live", "deleteat": 0, "path": "own", "thumbnailpath": "path5", "previewpath": "path6"})
 
 	dropped := map[string]int{}
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}, drop: func(path string) (int64, bool, error) {
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}, drop: func(path string) (int64, bool, error) {
 		dropped[path]++
 		return 1, true, nil
 	}}
@@ -643,10 +646,9 @@ func TestPurgeE2EALockedMessageIsLeftForAnotherNight(t *testing.T) {
 	_, err = other.Exec(`SELECT 1 FROM Posts WHERE Id = 'm1' FOR UPDATE`)
 	require.NoError(t, err)
 
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}}
-	pass.run(context.Background())
-	require.Equal(t, purgeEnd{Finished: true}, pass.end)
-	require.Equal(t, 2, pass.tally.Messages)
+	batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m0", "m1", "m2"})
+	require.NoError(t, err)
+	require.Equal(t, purgeBatch{Messages: 2}, batch)
 	require.Equal(t, []string{"post m1"}, purgeLeft(t, db))
 }
 
@@ -667,7 +669,7 @@ func TestPurgeE2EARowThatSomebodyIsAtWorkOnHoldsUpNothing(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, purgeBusy(err), err)
 
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}}
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}}
 	pass.run(context.Background())
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
 	require.Equal(t, 2, pass.tally.Messages)
@@ -718,6 +720,10 @@ func TestPurgeE2EVersionsOfStandingMessagesArePassedBy(t *testing.T) {
 	page, err = store.page(context.Background(), purgeVersions, 100, page[2], 3)
 	require.NoError(t, err)
 	require.Equal(t, []purgeRow{{10, "b3"}, {10, "b4"}}, page)
+
+	batch, err := store.remove(context.Background(), purgeVersions, 100, []string{"a0", "a1", "b0"})
+	require.NoError(t, err)
+	require.Equal(t, purgeBatch{Versions: 1}, batch)
 }
 
 // The search for leftovers takes rows about messages that are gone, and none of
@@ -769,7 +775,7 @@ func TestPurgeE2EWhatIsNoLeftoverStays(t *testing.T) {
 		})
 	}
 
-	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func() {}}
+	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}}
 	pass.run(context.Background())
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
 }

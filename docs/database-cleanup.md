@@ -94,7 +94,9 @@ It needs Mattermost on **PostgreSQL**. On any other database nothing is removed,
   with all that hangs on them, or nothing at all. That holds when the plugin or the server stops in the middle
   of one, too. The files and the older versions come after all the messages, in batches of their own.
 - A message that cannot be removed, or that somebody is changing at that moment, is left for the next night,
-  and the others go on without it. After 20 failures of the database in a row the run stops.
+  and the others go on without it. After 20 failures of the database in a row the run stops. When something
+  else, such as maintenance of the database, holds a whole table, the run waits for it, for about two minutes
+  at most.
 - If the job has not looked for more than a day, the first 24 hours start again. The server was off, or its
   clock has jumped ahead, and then a message deleted yesterday looks long gone. A run stops when the clock is set back.
 - A run that was cut off, by a crash or a restart, is in the log all the same, with how far it had come.
