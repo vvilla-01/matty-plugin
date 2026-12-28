@@ -21,8 +21,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// program is what is started to read a GIF: this very test, or, where that has the race detector built
-// into it, which needs more of the kernel than the lock leaves, the same without.
+// program is what is started to read a GIF: this very test, or, where that is built with C (go test
+// does so by itself, the race detector always), whose threads need more of the kernel than the lock leaves,
+// the same without, as the Makefile builds the plugin.
 var program = thisProgram
 
 func TestMain(m *testing.M) {
@@ -34,7 +35,7 @@ func TestMain(m *testing.M) {
 }
 
 func testAll(m *testing.M) int {
-	if raceDetector {
+	if withC {
 		dir, err := os.MkdirTemp("", "gifwebp")
 		if err != nil {
 			panic(err)

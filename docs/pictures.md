@@ -107,7 +107,7 @@ It is off by default, and a test: whether it is worth it depends on what people 
 an hour the server log says how many GIFs were made smaller, from how much to how much, how many were left as
 they were, and what processor time all of them took (`Kept GIFs were made smaller`).
 
-- **What it saves.** Of 42 GIFs from the documentation of published programs, 300 KB to 5 MB, 41
+- **What it saves.** Of 42 GIFs from the documentation of published programs, 300 KB to 10 MB, 41
   became smaller, most to between a fifth and three fifths. Scenes from films as GIF sites make them became
   a tenth to a third. A GIF whose WebP would save less than a quarter stays as it is.
 - **What it costs in time.** One GIF at a time, on one processor: a second or a few for most, half a
