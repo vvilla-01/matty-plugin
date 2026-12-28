@@ -30,6 +30,7 @@ import {isPasteKey} from '../focusTrap';
 import {getIdentity, refreshIdentity} from '../identity';
 import {composing} from '../keys';
 import {nameNow, useName} from '../name';
+import {useSnapshot} from '../store';
 import {openConnectWindow} from '../twitchEmbed';
 import {useTwoClicks} from '../twoClicks';
 import type {AccountsSteam, Me} from '../types';
@@ -837,10 +838,11 @@ export const TwitchFlow: React.FC<TwitchFlowProps> = ({me, sheetId, onBack, onCl
 // whatever the sheet's head reads: the band as it is now (the picture, or
 // the plain band in the accent), Choose a picture, and, with one set, Remove,
 // and Adjust for a GIF. A still picture is cut here in the 3:1 frame and sent
-// as a JPEG; a GIF is sent whole with the part chosen, and Adjust chooses the
-// part of the one already set again. What the server refuses is said in its
-// own words. Only for somebody who may set a banner (bannerLogic.ts
-// mayHaveBanner), which Sidebar.tsx decides.
+// as a WebP, or as a JPEG to a server that takes none; a GIF is sent whole
+// with the part chosen, and Adjust chooses the part of the one already set
+// again. What the server refuses is said in its own words. Only for somebody
+// who may set a banner (bannerLogic.ts mayHaveBanner), which Sidebar.tsx
+// decides.
 
 type PickedBanner = {file: File; kind: 'still' | 'gif'; adjust: boolean};
 
@@ -864,6 +866,7 @@ export const ProfileBannerSection: React.FC<{userId: string}> = ({userId}) => {
     // The banner as GET /banners has it: undefined while it is read, null for
     // none.
     const [mine, setMine] = React.useState<BannerEntry | null | undefined>(undefined);
+    const takes = useSnapshot().pictures?.types;
     const [picked, setPicked] = React.useState<PickedBanner | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [problem, setProblem] = React.useState('');
@@ -1043,6 +1046,7 @@ export const ProfileBannerSection: React.FC<{userId: string}> = ({userId}) => {
                     key={picked.file.name + String(picked.file.size) + String(picked.adjust)}
                     file={picked.file}
                     maxBytes={BANNER_MAX_BYTES}
+                    takes={takes}
                     shape='banner'
                     busy={busy}
                     initial={picked.adjust ? usableCrop(mine?.crop) : null}

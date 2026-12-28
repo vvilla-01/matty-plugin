@@ -387,11 +387,20 @@ What that produced, beyond the fixes themselves:
   answering, give their allowance back.
 - **A picture sent for a clip is checked before it is read, and again before it is decoded.** Before
   the server reads one for a published clip, it makes sure that the clip is there, has no picture,
-  and is the sender's to give one to. The picture must be a JPEG of at most 200 KB, 1280 × 720 pixels
-  and 64 scans (a browser or a phone draws one in a single scan, and a progressive one has about
-  ten), and only two are decoded at a time. These are the only pictures the plugin decodes. Of the
+  and is the sender's to give one to. The picture must be a WebP that does not move, or a JPEG, of at most 200 KB and 1280 × 720 pixels, a
+  JPEG of at most 64 scans (a browser or a phone draws one in a single scan, and a progressive one has
+  about ten), and only two are decoded at a time. The WebP decoder is the Go project's own, written in
+  Go, and a fault in it is a refused picture. These are the only pictures the plugin decodes, but for
+  the live previews while an admin has [the AVIF test](panel.md#trying-avif) on, which are decoded
+  under the same limits, one at a time. Of the
   others people send — preview pictures, banners, looks, pictures for announcements — it reads no
   more than the header, and how many frames a moving one has.
+- **What makes pictures is only ever handed pixels.** WebP is made by Google's libwebp translated to Go,
+  and AVIF, only while the test is on, by libaom run as WebAssembly in a sandbox (wazero) with no files,
+  no network, no clock, at most 512 MB of memory and 30 seconds. Neither reads a picture anybody sent:
+  the server decodes it first. Neither is loaded from the machine; both are copies kept with the source
+  (`third_party/webp`, `third_party/avif`). A machine that lets no program run code it wrote itself
+  (systemd's `MemoryDenyWriteExecute`) makes no AVIF, and nothing else changes.
 - **The pictures anybody may ask for are answered from memory.** The artwork (`/static/brand/...`)
   and announcements' pictures (`/static/announce/<id>`) are served with no session. A picture is
   read whole from the store once and kept, the artwork for a minute and an announcement's picture for a

@@ -232,6 +232,10 @@ type configuration struct {
 	EnableProfileLooks bool
 	LookPictures       bool
 
+	// 4.12.0: the AVIF test (pictures_avif.go). Off unless an admin switches
+	// it on.
+	TryAVIF bool
+
 	// No AccessContact any more. "Who to ask" fed only the lock screen's
 	// line telling people with no token whom to ask to be let in, and in
 	// 3.1.0 the lock stopped saying that anybody can be (Victor: "Don't

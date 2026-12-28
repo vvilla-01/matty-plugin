@@ -12,6 +12,7 @@ import {AdminClips} from './components/AdminClips';
 import {AdminHistory} from './components/AdminHistory';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
+import {AdminPictureFormats} from './components/AdminPictureFormats';
 import {AdminPush} from './components/AdminPush';
 import {AdminVoice} from './components/AdminVoice';
 import {AdminSettingsBackup} from './components/AdminSettingsBackup';
@@ -90,6 +91,10 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // The preview pictures on the Live now cards, and who took them: take one
     // down, or stop somebody sharing them.
     {key: 'previewpictures', component: AdminStills, showTitle: true},
+
+    // How the AVIF test goes: how many pictures the server made a copy of,
+    // how much smaller they are, and how long making them took. Read-only.
+    {key: 'pictureformats', component: AdminPictureFormats, showTitle: true},
 
     // Clips on the server: every clip kept, who made them, what is being
     // recorded, and who is stopped from clipping. For any system admin,

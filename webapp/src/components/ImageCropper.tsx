@@ -2,6 +2,7 @@ import React from 'react';
 
 import {BANNER_GIF_TOO_TALL, bannerOut, cropperStart, gifMaxZoom, gifTooTall, regionOf} from '../bannerLogic';
 import {LOOK_PICTURE_TOO_TALL, rowOut} from '../lookLogic';
+import {makePicture} from '../pictureMake';
 
 import {AdminPill} from './adminParts';
 
@@ -22,15 +23,15 @@ import {AdminPill} from './adminParts';
 // card, so it is chosen in a 16:9 frame and saved at 960 × 540.
 //
 // And framed as a profile banner, three wide by one high, in the web panel:
-// a still picture is saved as a JPEG of at most 1500 × 500 (bannerOut, as
-// Matty sends one), and a GIF, which is never re-encoded, gives back the part
-// chosen instead, as fractions of the picture (onRegion), to be sent with
-// the GIF itself.
+// a still picture is saved at 1500 × 500 at most (bannerOut, as Matty sends
+// one), and a GIF, which is never re-encoded, gives back the part chosen
+// instead, as fractions of the picture (onRegion), to be sent with the GIF
+// itself.
 //
 // And framed as the row behind somebody's name in Matty's member list, six
-// wide by one high: a still is saved as a JPEG of at most 600 × 100
-// (lookLogic.ts rowOut), a GIF gives back its part, and preview draws the row
-// as it will look while the part is chosen.
+// wide by one high: a still is saved at 600 × 100 at most (lookLogic.ts
+// rowOut), a GIF gives back its part, and preview draws the row as it will
+// look while the part is chosen.
 
 type Props = {
     file: File;
@@ -38,6 +39,11 @@ type Props = {
     // The server's limit for the result. The square almost never comes near
     // it, but a PNG of a busy photo can, and then it is sent as a JPEG.
     maxBytes: number;
+
+    // What the server takes here on top of a JPEG (and a PNG, but for a
+    // banner and a row): 'image/webp', which is then what is made where this
+    // browser can (pictureMake.ts). Nothing more without it.
+    takes?: readonly string[];
 
     busy?: boolean;
     onCancel: () => void;
@@ -73,6 +79,10 @@ const FRAMES = {
 
 const MAX_ZOOM = 4;
 
+const WEBP_QUALITY = 0.9;
+const JPEG_QUALITY = 0.9;
+const ENDINGS: Record<string, string> = {'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg'};
+
 // Arrow keys move this far, and ten times this with Shift.
 const NUDGE = 6;
 
@@ -81,7 +91,7 @@ const WHEEL_RATE = Math.log(1.08) / 100;
 
 type Offset = {x: number; y: number};
 
-export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, onCrop, onRegion, initial, shape = 'circle', preview}) => {
+export const ImageCropper: React.FC<Props> = ({file, maxBytes, takes, busy, onCancel, onCrop, onRegion, initial, shape = 'circle', preview}) => {
     const {stageW, stageH, outW, outH} = FRAMES[shape];
 
     const [url, setUrl] = React.useState('');
@@ -273,35 +283,31 @@ export const ImageCropper: React.FC<Props> = ({file, maxBytes, busy, onCancel, o
             return canvas;
         };
 
-        const encode = (canvas: HTMLCanvasElement, type: string): Promise<Blob> => new Promise((resolve, reject) => {
-            canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('This browser could not make the picture.'))), type, 0.9);
-        });
-
         try {
-            // A photo stays a JPEG. Anything that might be see-through is a PNG,
-            // unless that comes out over the limit — then a JPEG on black,
-            // which is the colour it is shown against anyway. A banner is
-            // always a JPEG, a see-through part laid on Matty's dark grey.
-            let type = shape === 'banner' || file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-            if (shape === 'row') {
-                // Drawn under a scrim, and the server keeps no PNG behind a
-                // name.
-                type = 'image/jpeg';
+            // A banner and a row are never see-through: what would be is laid
+            // on Matty's dark grey, whatever the type, as the server keeps no
+            // PNG behind a name. Anywhere else a photo has nothing to see
+            // through either, and anything that might be stays so as a WebP
+            // or a PNG, unless both come out over the limit: then a JPEG on
+            // black, which is the colour it is shown against anyway.
+            const laid = shape === 'banner' || shape === 'row';
+            const blob = await makePicture(draw, {
+                takes,
+                webp: WEBP_QUALITY,
+                jpeg: JPEG_QUALITY,
+                seeThrough: !laid && file.type !== 'image/jpeg',
+                maxBytes,
+                ground: laid ? '#2e2e2e' : '#000000',
+            });
+            if (!blob) {
+                throw new Error('This browser could not make the picture.');
             }
-            const ground = shape === 'banner' || shape === 'row' ? '#2e2e2e' : '#000000';
-            let blob = await encode(draw(type === 'image/jpeg' ? ground : undefined), type);
-
-            if (blob.size > maxBytes && type === 'image/png') {
-                type = 'image/jpeg';
-                blob = await encode(draw(ground), type);
-            }
-
             if (blob.size > maxBytes) {
                 throw new Error('That picture is still too large once cropped.');
             }
 
             const base = file.name.replace(/\.[^.]*$/, '') || 'picture';
-            onCrop?.(new File([blob], `${base}.${type === 'image/jpeg' ? 'jpg' : 'png'}`, {type}));
+            onCrop?.(new File([blob], `${base}.${ENDINGS[blob.type]}`, {type: blob.type}));
         } catch (reason) {
             setProblem(reason instanceof Error ? reason.message : String(reason));
         }

@@ -203,6 +203,9 @@ var sectionDefaults = map[string]any{
 	// Profile looks
 	"EnableProfileLooks": false,
 	"LookPictures":       false,
+
+	// Pictures
+	"TryAVIF": false,
 }
 
 // applySectionDefaults gives every setting that has never been saved the

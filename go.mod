@@ -8,6 +8,8 @@ require (
 	github.com/Eyevinn/hi264 v0.12.3
 	github.com/Eyevinn/mp4ff v0.65.0
 	github.com/bluenviron/mediacommon/v2 v2.11.0
+	github.com/gen2brain/avif v0.6.0
+	github.com/gen2brain/webp v0.6.4
 	github.com/golang/protobuf v1.5.4
 	github.com/lib/pq v1.12.3
 	github.com/mattermost/mattermost/server/public v0.6.1
@@ -21,6 +23,7 @@ require (
 	github.com/pion/stun/v4 v4.0.1
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/stretchr/testify v1.12.1
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
@@ -66,6 +69,7 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/russellhaering/goxmldsig v1.6.1 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
+	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
@@ -84,3 +88,8 @@ require (
 
 // A patched copy: third_party/gumble/README.md says what it changes and why.
 replace layeh.com/gumble => ./third_party/gumble
+
+// A part of it, changed: third_party/webp/README.md says what and why.
+replace github.com/gen2brain/webp => ./third_party/webp
+
+replace github.com/gen2brain/avif => ./third_party/avif

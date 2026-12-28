@@ -18,7 +18,7 @@ import (
 // any more.
 //
 // A still is whatever the browser holding the lease sent (see stills.go). The
-// server checks that it is a JPEG of a card's shape, and cannot tell a frame of
+// server checks that it is a picture of a card's shape, and cannot tell a frame of
 // the stream from anything else of that shape. The lease says who may send one
 // and the log says who did; this is what an admin does about it when the
 // answer is somebody who should not have.

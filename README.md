@@ -62,4 +62,4 @@
 
 <br>
 
-<p align="center"><sub>Matty Plugin is not affiliated with Mattermost, Inc.</sub><br><sub>Public domain, under <a href="LICENSE">The Unlicense</a>, except the Mumble library in <a href="third_party/gumble">third_party/gumble</a>, which is under the <a href="third_party/gumble/LICENSE">Mozilla Public License 2.0</a>.</sub></p>
+<p align="center"><sub>Matty Plugin is not affiliated with Mattermost, Inc.</sub><br><sub>Public domain, under <a href="LICENSE">The Unlicense</a>, except the libraries in <a href="third_party">third_party</a>, each under its own licence: Mumble's under the <a href="third_party/gumble/LICENSE">Mozilla Public License 2.0</a>, and the ones that make <a href="third_party/webp/LICENSE">WebP</a> and <a href="third_party/avif/LICENSE">AVIF</a> pictures under the MIT licence, with the encoders' own beside it.</sub></p>

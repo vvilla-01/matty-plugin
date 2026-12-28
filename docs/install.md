@@ -294,7 +294,7 @@ without anything else to set. See [A theme for everybody](panel.md#a-theme-for-e
 
 The System Console page is grouped into **sections**, in the order an admin sets things up:
 Broadcast Box, Access, App check, Updates, Push notifications, Panel, Streams, Name and artwork, Live badge,
-Airtime and awards, Clips, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
+Airtime and awards, Clips, Picture format, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
 Soundboard, Mumble chat bridge, Bot account, Backup, Troubleshooting, Announcements, History cleanup,
 Levels, Profile looks. Sections are
 what Mattermost's plugin schema offers; there is no tab mechanism in it, and faking one would mean
@@ -409,6 +409,9 @@ not mark `secret`.
 | Space for clips (GB) | `20` | Published clips and drafts together; one person's clips at most a fifth of it, and never less than 1 GB. Publishing is refused past either; nothing is deleted to make room. |
 | Let people download clips | **off** | A **Download** in the clip viewer, for people who have linked their stream; people let in can watch but not download, and a streamer can turn downloads of their own stream's clips off. Every download is logged. See [Downloading a clip](panel.md#downloading-a-clip). |
 | Clips on the server | — | Every clip, the recordings, the people and the blocks, for any system admin. See [Moderation](panel.md#moderation). |
+| **Picture format** | | |
+| Try AVIF for pictures (test) | **off** | For finding out whether AVIF is worth moving to. While it is on, this server makes an AVIF copy of each live still and clip picture, in memory only, and sends it to whatever can show one; everybody else gets the picture as before. Matty also shows a switch, off at first, for sending photos in chat as AVIF, which Mattermost itself shows as files to download. Off drops every copy. See [Trying AVIF](panel.md#trying-avif). |
+| How the AVIF test goes | — | How many copies this server made, how much smaller they are and how long they took. |
 | **Birthdays** | | |
 | Post birthday greetings | off | A greeting on the morning of each birthday on the list, exactly once. See [Birthdays](voice.md#birthdays). |
 | Birthday list | *(empty)* | The list: a name, a date, and a username or the parents. Saved with the page. A row with no name, no date as `MM-DD`, or neither a username nor a parent is skipped and every other row is greeted; the card says which rows are skipped and why. See [Birthdays](voice.md#birthdays). |
@@ -505,7 +508,7 @@ not mark `secret`.
 | XP on the server | *(none)* | Set or reset somebody's XP, reset everybody's, **Export** and **Import**. See [Levels](awards.md#levels). |
 | **Profile looks** | | |
 | Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
-| Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
+| Let people put a picture behind their name | off | Needs the setting above. A WebP or a JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
 
 **The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
 Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in

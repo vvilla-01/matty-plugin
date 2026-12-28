@@ -125,14 +125,14 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /streams` | anybody signed in | The snapshot. Answers with an `ETag`; sent back as `If-None-Match` it answers `304` when nothing a person could see has changed. |
 | `GET /boards` | anybody signed in | The boards and everybody's record (below). `ETag` and `304` as above, and `304` to any tagged read before the server has published anything since it started. Read when somebody looks at a board or a profile, each minute while a board stays open, and when `snapshot.boards.version` moves (see "When to read it"); never on a timer of its own otherwise. |
 | `GET /banners` | anybody signed in | Everybody's profile banner (below). `ETag` and `304` as above. Read when a profile is opened and `snapshot.banners.version` is not the `version` of the copy in hand. |
-| `POST /me/banner` | anybody signed in who is a regular member (not a guest, not a bot), 6 in 10 minutes | The picture as the body, `Content-Type` `image/jpeg`, `image/png` or `image/gif`; from 3.8.0 `?crop=x,y,w,h` may say the part to show. `201 {v, type, crop?}`. |
+| `POST /me/banner` | anybody signed in who is a regular member (not a guest, not a bot), 6 in 10 minutes | The picture as the body, `Content-Type` `image/jpeg`, `image/png` or `image/gif`, and `image/webp` where the server [takes it](#pictures); from 3.8.0 `?crop=x,y,w,h` may say the part to show. `201 {v, type, crop?}`. |
 | `PUT /me/banner/crop` | the same, 30 in 10 minutes, from 3.8.0 | `{"crop": [x, y, w, h]}` or `{"crop": null}`, and `"v"` may name the picture it was chosen for: the part of the banner one has now that shows. `200 {v, type, crop?}`; `409 conflict` when the banner is another picture now. |
 | `DELETE /me/banner` | anybody signed in, never metered | `{ok: true}`, also when there was none. |
 | `DELETE /admin/banner?user=` | a system admin, whatever the lock | `{ok: true}`, also when there was none. |
 | `GET /looks` | anybody signed in, from 4.8.0 | Everybody's profile look (see "Profile looks", `fixtures/looks.json`). `ETag` and `304` as above. `409 conflict` "Profile looks are off on this server." while they are off. |
 | `PUT /me/look` | anybody signed in who is a regular member, 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null`: the reader's own colours set or cleared, the others kept. `200`, the look as one `people` entry (`fixtures/look-saved.json`; `fixtures/look-moved.json` with a background that had to be moved). |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while looks are off. |
-| `POST /me/look/picture` | anybody signed in who is a regular member, 6 in 10 minutes, from 4.8.0 | The picture behind the reader's name as the body, `image/jpeg` or `image/gif`, a GIF with `?crop=`. `201 {v, type, crop?}`, `type` as `image/jpeg` or `image/gif`. |
+| `POST /me/look/picture` | anybody signed in who is a regular member, 6 in 10 minutes, from 4.8.0 | The picture behind the reader's name as the body, `image/jpeg` or `image/gif`, and `image/webp` where the server [takes it](#pictures); a GIF with `?crop=`. `201 {v, type, crop?}`, `type` as it was sent. |
 | `PUT /me/look/picture/crop` | the same, 30 in 10 minutes, from 4.8.0 | As `PUT /me/banner/crop`, for the picture behind the reader's name. |
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | `{ok: true}`, also when there was none, and also while pictures are off. |
 | `DELETE /admin/look?user=` | a system admin, whatever the lock and the settings, from 4.8.0 | Somebody's colours and picture taken away. `{ok: true}`, also when there were none. |
@@ -502,7 +502,7 @@ The codes a client of the routes above meets:
 | `not_live` | `POST /whep` | No such stream on the air now. A player may ask again in a moment. |
 | `bad_offer` | `POST /whep` | The offer is not one Broadcast Box can serve (the `POST /whep` row says exactly what is refused), or is over 64 KiB. Asking again with the same offer never works. |
 | `unreachable`, `not_configured` | `POST /whep` | Broadcast Box did not answer, or the plugin is not set up. |
-| `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
+| `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a WebP that does not move, a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
 | `bad_crop` | `POST /me/banner`, `PUT /me/banner/crop` | The crop is not one: not four plain decimals, outside the picture, too thin, far from three wide by one high on the picture, or (for the `PUT`) a body that is not exactly `{"crop": …}` with at most a `"v"` beside it. The rules are under "Profile banners". Asking again with the same crop never works. |
 | `not_found` | `GET /banner`, `PUT /me/banner/crop` | Nobody's banner at that `user` and `v`: none, or not that one any more. For the `PUT`: the reader has no banner whose crop could change. |
 | `bad_look` | `PUT /me/look`, `POST /me/look/picture`, from 4.8.0 to 4.11.0 | Never from 4.11.1, which moves such a background instead. No text could be read on the row the look would make: a background in the middle between light and dark, or one too near the middle to carry text over a picture. The sentence says to choose a darker or a lighter background. Asking again with the same colours never works. |
@@ -857,12 +857,53 @@ who never chose and holds nothing stays `null`. `DELETE /awards/display` goes ba
 and works for anybody signed in. Refusals: `400 bad_request`, `400 bad_choice`, `429 rate_limited`,
 `409 busy`, `503 full`, `503 store`.
 
+## Pictures
+
+An addition to revision 4, from 4.12.0: what the small pictures a client sends are made of.
+
+**In the snapshot** (`fixtures/snapshot.json`), always:
+
+```jsonc
+"pictures": {
+  "types": ["image/webp"],                    // what the uploads below take beside what they always did
+  "avif": true                                // only while an admin has the AVIF test on; absent otherwise
+}
+```
+
+- **`types`** is for `POST /stills`, `PUT /clips/draft/thumb`, `PUT /clips/picture`, `POST /me/banner`
+  and `POST /me/look/picture`. A client sends such a picture as the first of these it can make, and
+  as it did before (a JPEG) where it can make none, or where `pictures` is absent, which is a server
+  up to 4.11.1. JPEG is taken everywhere as ever. A WebP is a still one; one that moves is refused
+  as no picture at all.
+- **What a picture is, is said by its `Content-Type`** when it is loaded: a still, a clip's picture,
+  a banner and a picture behind a name can each be a WebP or what it was before, whoever sent it,
+  and a clip's picture made by the server is a WebP. What was kept by an earlier version stays as
+  it was. `GET /banners` then says `image/webp`, and `GET /looks` `webp`.
+- **`avif`** is a test, off unless an admin has switched it on (`TryAVIF`): whether AVIF is worth
+  moving to. While it is there, `GET /stills` and `GET /clips/thumb` answer with an `image/avif`
+  copy, once the server has made one and where it is smaller, a request whose `Accept` names
+  `image/avif`, and everybody else as before (`Vary: Accept`; each form has its own `ETag`, and
+  either in `If-None-Match` is a `304`). A client may then also offer the reader to send photos in
+  posts as AVIF. The server takes no AVIF anywhere. `GET /admin/pictures`, for system admins, is how
+  the test goes on this server: `{"on": false}`, or
+
+```jsonc
+{
+  "on": true, "since": "2026-12-28T12:00:00Z", // when it was switched on, or the plugin started
+  "made": 41, "kept": 38,                     // copies made, and those that came out smaller
+  "failed": 0, "waiting": 1,                  // these four, and all below, absent while 0
+  "beforeBytes": 912345, "avifBytes": 640210, // the kept ones, as they were sent and as AVIF
+  "millis": 30750,                            // how long making them all took
+  "served": 212                               // copies sent
+}
+```
+
 ## Profile banners
 
 One picture a person, drawn across the top of their profile. The plugin keeps the pictures; Matty
 sets and shows them. From 4.6.0 the web panel sets the reader's own too, in the relink key's sheet,
-by the same routes and the same rules as Matty (a still cut to three by one and sent as a JPEG of at
-most 1500 by 500, a GIF sent whole with `?crop=`, `PUT /me/banner/crop` to change a GIF's part); it
+by the same routes and the same rules as Matty (a still cut to three by one and sent as a WebP, or a
+JPEG, of at most 1500 by 500, a GIF sent whole with `?crop=`, `PUT /me/banner/crop` to change a GIF's part); it
 shows nobody else's.
 
 **In the snapshot**, only when to read them again:
@@ -884,7 +925,8 @@ shows nobody else's.
 ```
 
 - `v` is a fingerprint of the picture's bytes, 16 lower-case hex. It is public, not a secret: it
-  only tells one picture from another. `type` is `image/jpeg`, `image/png` or `image/gif`.
+  only tells one picture from another. `type` is `image/webp` (from 4.12.0), `image/jpeg`,
+  `image/png` or `image/gif`.
 - `crop`, from 3.8.0, is the part of the picture that shows: `[x, y, w, h]`, four numbers from 0 to
   1, fractions of the picture's own width and height, `(x, y)` the rectangle's top left corner.
   Drawn so that the rectangle fills the banner (a GIF keeps playing). Without it, the middle of
@@ -901,7 +943,7 @@ shows nobody else's.
   max-age=31536000, immutable`. It is loaded as a picture (duty 1). `404 not_found` once that `v`
   is not the person's any more.
 - **`POST /me/banner`**: the picture's bytes as the body, under its `Content-Type`. At most 2 MiB
-  for a JPEG or a PNG and 8 MiB for a GIF, each side from 64 to 2400 pixels (a GIF's logical
+  for a WebP, a JPEG or a PNG and 8 MiB for a GIF, each side from 64 to 2400 pixels (a GIF's logical
   screen). The server sniffs the bytes and decodes their header, and both must be what the
   `Content-Type` says; it decodes nothing more and re-encodes nothing. A GIF's blocks are walked,
   not decoded: at most 300 frames, covering at most 419,430,400 pixels between them, each inside
@@ -1029,7 +1071,7 @@ Dave a GIF behind his name, with the part of it that shows:
   (black without one) at an opacity of 0.7. The scrim over any pixel lies, per channel in sRGB,
   between `0.7 × B + 0.3 × 0` and `0.7 × B + 0.3 × 255`, B the scrim's colour, and the server holds
   `text` and the name drawn on the row to 4.5:1 on both, so the words read whatever the picture is.
-  `type` is `jpeg` or `gif`; a GIF plays only while the row shows and the app is in front.
+  `type` is `webp` (from 4.12.0), `jpeg` or `gif`; a GIF plays only while the row shows and the app is in front.
 - **`GET /look/picture?user=<id>&v=<v>`** is the picture, exactly as it was sent, with the headers
   of `GET /banner`.
 - **`PUT /me/look`** `{"name"?: "#rrggbb" | null, "background"?: "#rrggbb" | null, "accent"?:
@@ -1044,7 +1086,7 @@ Dave a GIF behind his name, with the part of it that shows:
   in 10 minutes a person), `503 store`. **`DELETE /me/look`** takes the reader's colours away.
 - **`POST /me/look/picture`**, **`PUT /me/look/picture/crop`** and **`DELETE /me/look/picture`** are
   `POST /me/banner`, `PUT /me/banner/crop` and `DELETE /me/banner` for the picture behind the
-  reader's name, with these limits: a JPEG cut to the row, from 5 to 7.5 times as wide as it is
+  reader's name, with these limits: a WebP or a JPEG cut to the row, from 5 to 7.5 times as wide as it is
   high, 80 to 600 pixels wide and 16 to 100 high, at most 256 KiB; or a GIF, each side of its
   logical screen from 16 to 640, at most 150 frames covering at most 61,440,000 pixels, at most 1
   MiB, with `?crop=` from 5 to 7.5 times as wide as it is high on the picture (a GIF with no such
@@ -1136,7 +1178,7 @@ system admins:
 | `POST /clips/drafts` `{"handle", "source"}` | Takes a draft: `live` ends at the moment of the request, `tail` where the stream stopped. `201` with the draft. For the stream's own streamer, or for somebody watching it, or watching when it stopped. 5 in 10 minutes, and 3 drafts a person at once. |
 | `GET /clips/drafts` | `{drafts}`, the reader's own, newest first. One that was published stays on the list for ten minutes more, so that a client that missed the answer finds its clip. |
 | `GET /clips/draft/video?id=` | The draft's video, loaded as video (`HEAD` and ranges too). For its owner alone. |
-| `PUT /clips/draft/thumb?id=` | A picture for it, chosen from its video: a JPEG of at most 200 KB that is not all black. `{ok: true}`. |
+| `PUT /clips/draft/thumb?id=` | A picture for it, chosen from its video: a WebP, where the server [takes it](#pictures), or a JPEG, of at most 200 KB that is not all black. `{ok: true}`. |
 | `POST /clips/draft/publish?id=` `{"title", "inMs", "outMs"}` | Publishes the part from `inMs` to `outMs` of the draft, at least 5 seconds. The title may be empty, is cut to 80 characters, and loses the reader's own token and keys if they are in it. `201` with the clip. Asked again for a draft already published, `200` with the same clip, or `410 clip_gone` once that has gone. 10 an hour. |
 | `DELETE /clips/draft?id=` | Throws a draft away. `{ok: true}`, also a second time. |
 | `DELETE /clips/clip?id=` | Takes a clip down: its clipper, a linked system admin, or the streamer of that stream. `{ok: true}`, also when it had gone. |
@@ -1164,7 +1206,7 @@ The codes these answer, beyond `locked`, `watch_only`, `bad_request`, `rate_limi
 | `publishing` | 409 | It is being published already. |
 | `bad_range`, `too_short` | 400 | The part is not inside the draft. It is under 5 seconds. |
 | `duplicate` | 409 | The reader has already published most of that moment. |
-| `bad_thumb` | 400, 413 | The picture is no JPEG, is all black, is too large, or has more than 64 scans, which no ordinary one has. |
+| `bad_thumb` | 400, 413 | The picture is neither a still WebP nor a JPEG, is all black, is too large, or is a JPEG of more than 64 scans, which no ordinary one has. |
 | `clip_gone` | 410 | The clip has expired or been deleted. |
 | `not_allowed`, `forbidden` | 403 | Not this reader's to do. A bot, or somebody reporting their own clip. |
 | `own_clip` | 403 | From `POST /clips/vote`: nobody votes for their own clip. |

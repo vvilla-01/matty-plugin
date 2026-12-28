@@ -3,6 +3,7 @@ import React from 'react';
 import {brandURL, fetchBrand, resetBrand, uploadBrand} from '../client';
 
 import {PRODUCT_NAME} from '../name';
+import {pickedToSend} from '../pictureMake';
 
 import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardConfirm, useCardFocus} from './adminParts';
 import type {AdminCardProps} from './adminParts';
@@ -105,7 +106,8 @@ export const AdminBrand: React.FC<AdminCardProps> = ({id, label, disabled}) => {
         setNote('');
         setError('');
 
-        uploadBrand(which, file).then(() => {
+        // As a WebP where that is clearly smaller (pictureMake.ts).
+        pickedToSend(file).then((picture) => uploadBrand(which, picture)).then(() => {
             setNote(`${nameOf(which)} saved.`);
             refresh();
         }).catch((reason: unknown) => {
@@ -223,7 +225,7 @@ export const AdminBrand: React.FC<AdminCardProps> = ({id, label, disabled}) => {
                                         pickers.current[piece.which] = node;
                                     }}
                                     type='file'
-                                    accept='image/svg+xml,image/png,image/jpeg,image/gif,image/webp'
+                                    accept='image/svg+xml,image/png,image/jpeg,image/gif,image/webp,image/avif'
                                     className='vntv-admin-file'
                                     tabIndex={-1}
                                     onChange={(event) => {

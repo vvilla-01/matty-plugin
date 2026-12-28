@@ -75,11 +75,23 @@ func stillsPlugin(t *testing.T) *Plugin {
 func stillRequest(t *testing.T, p *Plugin, method, target string, body []byte, userID string) *httptest.ResponseRecorder {
 	t.Helper()
 
+	return stillRequestWith(t, p, method, target, body, userID, nil)
+}
+
+// stillRequestWith is stillRequest with headers of its own.
+func stillRequestWith(t *testing.T, p *Plugin, method, target string, body []byte, userID string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	request := httptest.NewRequest(method, target, bytes.NewReader(body))
 	request.Header.Set("Mattermost-User-Id", userID)
 	if strings.HasPrefix(target, adminPathRoot) {
 		// The System Console marks its own requests (consoleHeader).
 		request.Header.Set("X-Requested-With", "XMLHttpRequest")
+	}
+	for name, value := range headers {
+		if value != "" {
+			request.Header.Set(name, value)
+		}
 	}
 	recorder := httptest.NewRecorder()
 
@@ -498,9 +510,12 @@ func TestAnExpiredLeaseCannotUpload(t *testing.T) {
 	require.Nil(t, store.current(dave, true, time.Now()))
 }
 
-func TestOnlyAJPEGOfACardsShapeBecomesAStill(t *testing.T) {
+func TestOnlyAPictureOfACardsShapeBecomesAStill(t *testing.T) {
 	p := stillsPlugin(t)
 	dave := p.streamHandle("videokey-dave")
+
+	// Every upload spends a token, and there are more here than a minute has.
+	p.stills().uploadLimiter = newRateLimiter(1000, time.Minute)
 
 	claim, _ := claimOverHTTP(t, p, dave, stillModeWatching, "uid-a")
 	require.NotEmpty(t, claim.Lease)
@@ -517,9 +532,12 @@ func TestOnlyAJPEGOfACardsShapeBecomesAStill(t *testing.T) {
 		problem string
 	}{
 		// Sent as image/jpeg like everything else here; the bytes decide.
-		"a PNG":                  {pngStill.Bytes(), http.StatusBadRequest, "That is not a JPEG."},
-		"html":                   {[]byte("<html><script>alert(1)</script></html>"), http.StatusBadRequest, "That is not a JPEG."},
-		"a JPEG header and junk": {append([]byte("\xff\xd8\xff\xe0"), bytes.Repeat([]byte("x"), 400)...), http.StatusBadRequest, "That is not a JPEG."},
+		"a PNG":                  {pngStill.Bytes(), http.StatusBadRequest, "That is not a WebP or a JPEG."},
+		"html":                   {[]byte("<html><script>alert(1)</script></html>"), http.StatusBadRequest, "That is not a WebP or a JPEG."},
+		"a JPEG header and junk": {append([]byte("\xff\xd8\xff\xe0"), bytes.Repeat([]byte("x"), 400)...), http.StatusBadRequest, "That is not a WebP or a JPEG."},
+		"a WebP that moves":      {movingWebP(t, 480, 270), http.StatusBadRequest, "That is not a WebP or a JPEG."},
+		"a WebP header and junk": {append([]byte("RIFF\x00\x01\x00\x00WEBPVP8 "), bytes.Repeat([]byte("x"), 400)...), http.StatusBadRequest, "That is not a WebP or a JPEG."},
+		"a square WebP":          {stillWebP(t, 300, 300), http.StatusBadRequest, shapeProblem},
 		"a square":               {stillJPEG(t, 300, 300), http.StatusBadRequest, shapeProblem},
 		"a portrait":             {stillJPEG(t, 270, 480), http.StatusBadRequest, shapeProblem},
 		"a strip, 3:1":           {stillJPEG(t, 1200, 400), http.StatusBadRequest, shapeProblem},
@@ -554,6 +572,20 @@ func TestOnlyAJPEGOfACardsShapeBecomesAStill(t *testing.T) {
 		response := uploadOverHTTP(t, p, dave, again.Lease, stillJPEG(t, size[0], size[1]), "uid-a")
 		require.Equal(t, http.StatusOK, response.Code, "%v: %s", size, response.Body.String())
 	}
+}
+
+func TestAWebPStillIsServedAsOne(t *testing.T) {
+	p := stillsPlugin(t)
+	dave := p.streamHandle("videokey-dave")
+
+	still := stillWebP(t, 480, 270)
+	claim, _ := claimOverHTTP(t, p, dave, stillModeWatching, "uid-a")
+	require.Equal(t, http.StatusOK, uploadOverHTTP(t, p, dave, claim.Lease, still, "uid-a").Code)
+
+	response := stillRequest(t, p, http.MethodGet, "/api/v1/stills?handle="+dave, nil, "uid-b")
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, pictureWebP, response.Header().Get("Content-Type"))
+	require.Equal(t, still, response.Body.Bytes())
 }
 
 func TestAlwaysOnAndOffAirStreamsAreNeverPreviewed(t *testing.T) {

@@ -620,7 +620,7 @@ func (p *Plugin) serveClipThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeImage(w, r, "image/jpeg", data, "private, no-cache")
+	p.writeSmallPicture(w, r, data, "private, no-cache")
 }
 
 type clipVoteRequest struct {

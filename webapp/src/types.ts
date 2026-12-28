@@ -406,6 +406,14 @@ export type Snapshot = {
     // Whether live streams' cards show preview stills at all (a setting).
     livePreviews?: boolean;
 
+    // What the plugin takes pictures as now, on top of what each route took
+    // before: "image/webp", for live stills, clip pictures, banners and the
+    // pictures behind names. Absent from a plugin before it took any, which
+    // is sent a JPEG (pictureMake.ts). avif is true while an admin has the
+    // AVIF test on: the server then keeps AVIF copies of stills and clip
+    // pictures of its own making, and nobody ever sends it one.
+    pictures?: {types: string[]; avif?: boolean};
+
     // Clips. clips is there once the plugin is running, whether or not they
     // are switched on, and carries counts, never a title. clipTails are the
     // ends of streams that went off, still held for clipping, newest first.
