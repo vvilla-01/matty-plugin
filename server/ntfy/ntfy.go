@@ -8,7 +8,8 @@
 // address whatever a name leads to, and reads at most 64 KiB of the answer.
 //
 // An Outcome says what came of it in words an admin can act on. Neither it
-// nor an error of this package holds the token, the password or the address.
+// nor an error of this package holds the token or the password, whatever the
+// other side answers, nor any address but the one it was given.
 package ntfy
 
 import (
@@ -16,16 +17,19 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -239,6 +243,10 @@ type Outcome struct {
 
 	// ID is the notice's own, once ntfy has taken it.
 	ID string
+
+	// Perhaps is, without an answer, that the whole request had been sent: ntfy
+	// may have taken the notice all the same.
+	Perhaps bool
 }
 
 const (
@@ -255,6 +263,7 @@ const (
 	wordsNobody      = "ntfy lets nobody publish to this topic without an access token."
 	wordsBusy        = "ntfy takes no more notices from this server for now."
 	wordsTooLong     = "This notice is too long for ntfy."
+	wordsRefused     = "ntfy refused it."
 	wordsNoRetract   = "This ntfy server cannot take notices back. Version 2.16 and newer can."
 )
 
@@ -323,8 +332,14 @@ func NewClient(options Options) *Client {
 // Close lets idle connections go.
 func (c *Client) Close() { c.transport.CloseIdleConnections() }
 
-// encoded is the notice as ntfy is sent it.
+// encoded is the notice as ntfy is sent it. One with only a title goes as a
+// message without one, which looks the same: ntfy puts the word "triggered"
+// where a message is missing.
 func (m Message) encoded() ([]byte, error) {
+	if m.Message == "" && m.Title != "" {
+		m.Title, m.Message, m.Markdown = "", m.Title, false
+	}
+
 	var body bytes.Buffer
 	encoder := json.NewEncoder(&body)
 	// "<" as six characters would only use up the length ntfy takes.
@@ -376,7 +391,12 @@ func (c *Client) Publish(ctx context.Context, server Server, auth Auth, message 
 		return outcome
 	}
 
-	// A web server that is not ntfy may well answer a POST with a yes.
+	return confirmed(outcome, answer)
+}
+
+// confirmed is a yes that says what ntfy's says. A web server that is not ntfy
+// may well answer anything with a yes.
+func confirmed(outcome Outcome, answer []byte) Outcome {
 	var taken struct {
 		ID    string `json:"id"`
 		Event string `json:"event"`
@@ -400,9 +420,12 @@ func (c *Client) Retract(ctx context.Context, server Server, auth Auth, topic, s
 		return Outcome{Result: Never, Words: ErrServerScheme.Error()}
 	}
 
-	outcome, _ := c.do(request, auth)
-	if outcome.Status == http.StatusNotFound || outcome.Status == http.StatusMethodNotAllowed {
+	outcome, answer := c.do(request, auth)
+	switch {
+	case outcome.Status == http.StatusNotFound || outcome.Status == http.StatusMethodNotAllowed:
 		outcome.Words = wordsNoRetract
+	case outcome.Result == Done:
+		return confirmed(outcome, answer)
 	}
 
 	return outcome
@@ -415,16 +438,30 @@ func (c *Client) do(request *http.Request, auth Auth) (Outcome, []byte) {
 		return Outcome{Result: Refused, Words: err.Error()}, nil
 	}
 
+	var sent atomic.Bool
+	request = request.WithContext(httptrace.WithClientTrace(request.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(wrote httptrace.WroteRequestInfo) { sent.Store(wrote.Err == nil) },
+	}))
 	response, err := c.http.Do(request)
 	if err != nil {
-		return failed(request.Context(), err), nil
+		outcome := failed(request.Context(), err)
+		outcome.Perhaps = sent.Load()
+
+		return outcome, nil
 	}
 	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode < http.StatusOK {
+		// "Switching Protocols": what follows is no answer but the connection
+		// itself, which no timeout ends. ntfy never says so to these requests.
+		return Outcome{Result: Refused, Status: response.StatusCode, Words: wordsNotNtfy}, nil
+	}
 	answer, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
-	if err != nil && response.StatusCode < 300 {
-		// It may have been taken. Sent again under the same SequenceID, it
-		// takes its own place.
-		return failed(request.Context(), err), nil
+	if err != nil && response.StatusCode < http.StatusMultipleChoices {
+		// Sent again under the same SequenceID, it takes its own place.
+		outcome := failed(request.Context(), err)
+		outcome.Perhaps = true
+
+		return outcome, nil
 	}
 
 	return answered(response, answer, auth), answer
@@ -461,14 +498,14 @@ func failed(ctx context.Context, err error) Outcome {
 func answered(response *http.Response, answer []byte, auth Auth) Outcome {
 	status := response.StatusCode
 	outcome := Outcome{Status: status}
-	said := serverWords(answer)
+	fromNtfy, said := serverWords(answer, auth)
 
 	switch {
 	case status >= 200 && status <= 299:
 		outcome.Result = Done
 	case status >= 300 && status <= 399:
 		outcome.Result, outcome.Words = Refused, redirectWords(response)
-	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && said == "":
+	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && !fromNtfy:
 		outcome.Result, outcome.Words = Refused, wordsInFront
 	case status == http.StatusUnauthorized:
 		outcome.Result, outcome.Words = Refused, wordsUnknown
@@ -484,8 +521,10 @@ func answered(response *http.Response, answer []byte, auth Auth) Outcome {
 		outcome.RetryAfter = retryAfter(response.Header.Get("Retry-After"))
 	case status == http.StatusRequestEntityTooLarge:
 		outcome.Result, outcome.Words = Never, wordsTooLong
-	case said == "":
+	case !fromNtfy:
 		outcome.Result, outcome.Words = Refused, wordsNotNtfy
+	case said == "":
+		outcome.Result, outcome.Words = Never, wordsRefused
 	default:
 		outcome.Result, outcome.Words = Never, "ntfy refused it: "+said
 	}
@@ -493,22 +532,50 @@ func answered(response *http.Response, answer []byte, auth Auth) Outcome {
 	return outcome
 }
 
-// serverWords is the reason ntfy gives with a refusal, or "" when the answer
-// is not one of ntfy's.
-func serverWords(answer []byte) string {
+// serverWords is whether an answer is one of ntfy's, and the reason it gives
+// with a refusal. A reason that repeats some of the token or password is left
+// out: it goes to the log and to browsers, where those never go.
+func serverWords(answer []byte, auth Auth) (fromNtfy bool, reason string) {
 	var refusal struct {
 		Code  int    `json:"code"`
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(answer, &refusal) != nil || refusal.Code == 0 {
-		return ""
+		return false, ""
+	}
+	if auth.givenAwayBy(refusal.Error) || auth.givenAwayBy(PlainLine(refusal.Error)) {
+		return true, ""
 	}
 
-	return Cut(PlainLine(refusal.Error), maxServerWords)
+	return true, Cut(PlainLine(refusal.Error), maxServerWords)
 }
 
-// redirectWords names the address to enter instead: only its scheme and host,
-// and only when it is one.
+// givenAwayBy is whether text holds the token or the password, or eight
+// characters in a row of it, in any case, as it is or as a request carries it.
+func (a Auth) givenAwayBy(text string) bool {
+	if a.Secret == "" {
+		return false
+	}
+
+	const part = 8
+	text = strings.ToLower(text)
+	for _, secret := range []string{a.Secret, base64.StdEncoding.EncodeToString([]byte(a.User + ":" + a.Secret))} {
+		secret = strings.ToLower(secret)
+		for i := 0; i == 0 || i+part <= len(secret); i++ {
+			if strings.Contains(text, secret[i:min(i+part, len(secret))]) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// redirectWords names the address to enter instead, when that is the same
+// server's: with https:// for http://, with or without "www.", or on another
+// port. Any other is what answers saying where the notices and the token
+// should go, and an admin who reads it here would take it for the plugin's
+// advice.
 func redirectWords(response *http.Response) string {
 	const at = "The ntfy server answers at another address"
 	location, err := response.Location()
@@ -516,8 +583,16 @@ func redirectWords(response *http.Response) string {
 		return at + "."
 	}
 	server, err := ParseServer(location.Scheme + "://" + location.Host)
-	if err != nil || len(server.host) > 100 || PlainLine(server.host) != server.host {
+	if err != nil {
 		return at + "."
+	}
+	asked, bare := response.Request.URL, func(host string) string { return strings.TrimPrefix(strings.ToLower(host), "www.") }
+	if bare(location.Hostname()) != bare(asked.Hostname()) || (asked.Scheme == "https" && location.Scheme != "https") {
+		return at + "."
+	}
+	if server.root == asked.Scheme+"://"+strings.ToLower(asked.Host) {
+		// Its own web page, or a page to sign in on.
+		return wordsNotNtfy
 	}
 
 	return at + ". Enter " + server.root + " instead."

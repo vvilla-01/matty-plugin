@@ -83,7 +83,7 @@ check('the card reads the fields the server sends, and sends the ones it reads',
 });
 
 check('every kind of notice the server sends has words, and there are no others', () => {
-    const kinds = Array.from(RULES.matchAll(/^\tntfy[A-Z][A-Za-z]+ +(?:ntfyKind )?= "([a-z]+)"$/gm), (match) => match[1]);
+    const kinds = Array.from(RULES.matchAll(/^\tntfyKind[A-Za-z]+ += "([a-z]+)"$/gm), (match) => match[1]);
     assert.ok(kinds.length >= 8, `kinds read from server/ntfy.go: ${kinds}`);
     const worded = Array.from(SOURCE.match(/const KINDS[^{]*\{([\s\S]*?)\n\};/)[1].matchAll(/^ {4}([a-z]+):/gm), (match) => match[1]);
     assert.deepEqual(worded.sort(), kinds.sort());
@@ -121,22 +121,41 @@ check('a problem and trouble come first, as errors, with the server’s own word
     assert.equal(texts(status({waiting: [1, 2].map((id) => ({id: String(id), kind: 'updates', title: 'x', at: NOW}))}))[0], '2 notices wait, and are tried again for a day.');
 });
 
+check('what holds up one topic is said of that topic, and the rest goes on', () => {
+    const typed = status({announceProblem: 'No such topic.'});
+    assert.equal(ntfy.ntfyHead(typed), 'Some notices do not get through.');
+    assert.deepEqual(ntfy.ntfyLines(typed)[0], {text: 'Announcements cannot go out: No such topic.', tone: 'error'});
+    const refused = status({sentAt: undefined, adminsTrouble: {since: NOW, at: NOW, words: 'Not allowed.'}});
+    assert.match(texts(refused)[0], /^Notices for the admins have not got through since .*: Not allowed\.$/);
+    assert.ok(!texts(refused).some((text) => text.startsWith('Send a test')));
+    assert.equal(ntfy.ntfyLines(status({announceProblem: 'a', announceTrouble: {since: NOW, at: NOW, words: 'a'}})).filter((line) => line.tone === 'error').length, 1, 'not twice');
+});
+
+check('while something waits the card looks again', () => {
+    const waiting = [{id: 'a', kind: 'updates', title: 'x', at: NOW}];
+    assert.equal(ntfy.ntfyMayChange(status()), false);
+    assert.equal(ntfy.ntfyMayChange(status({waiting})), true);
+    assert.equal(ntfy.ntfyMayChange(status({waiting, on: false})), false);
+});
+
 check('an address over http to another machine is a warning', () => {
     const line = ntfy.ntfyLines(status({plain: true})).find((l) => l.tone === 'warning');
     assert.match(line.text, /unencrypted to ntfy\.example\.com/);
 });
 
 check('the last notices: where, who, what came of them, and which can be taken back', () => {
-    const entry = {id: 'a', kind: 'admin', topic: 'Server', title: 'x', at: NOW, byName: 'anna'};
+    const entry = {id: 'a', kind: 'admin', server: 'ntfy.example.com', topic: 'Server', title: 'x', at: NOW, byName: 'anna'};
+    const canTakeBack = (more) => ntfy.ntfyCanTakeBack({...entry, ...more}, status());
     assert.match(ntfy.ntfyEntryLine(entry), / \u00b7 Written here \u00b7 Server \u00b7 @anna$/);
     assert.equal(ntfy.ntfyEntryNote(entry, NOW), '');
-    assert.equal(ntfy.ntfyCanTakeBack(entry), true);
+    assert.equal(canTakeBack({}), true);
+    assert.equal(canTakeBack({server: 'ntfy.sh'}), false, 'only the server that took it can');
     assert.match(ntfy.ntfyEntryNote({...entry, due: NOW + HOUR}, NOW), /^Goes out on /);
     assert.equal(ntfy.ntfyEntryNote({...entry, due: NOW - HOUR}, NOW), '');
     assert.match(ntfy.ntfyEntryNote({...entry, back: NOW}, NOW), /^Taken back on /);
-    assert.equal(ntfy.ntfyCanTakeBack({...entry, back: NOW}), false);
+    assert.equal(canTakeBack({back: NOW}), false);
     assert.equal(ntfy.ntfyEntryNote({...entry, error: 'No.'}, NOW), 'Not sent: No.');
-    assert.equal(ntfy.ntfyCanTakeBack({...entry, error: 'No.'}), false);
+    assert.equal(canTakeBack({error: 'No.'}), false);
 });
 
 check('a test to two topics says which of them failed', () => {
@@ -145,6 +164,7 @@ check('a test to two topics says which of them failed', () => {
     assert.equal(both.error, 'Members: Not allowed.');
     assert.match(ntfy.ntfyTestWords([{topic: 'Server'}, {topic: 'Members'}]).note, /for Server and Members\. .*those topics\.$/);
     assert.equal(ntfy.ntfyTestWords([{topic: 'Server', error: 'No.'}]).note, '');
+    assert.equal(ntfy.ntfyTestWords([{topic: 'Server'}, {error: 'No such topic.'}]).error, 'No such topic.');
 });
 
 check('what is wrong with a notice is said before it is sent', () => {
@@ -160,6 +180,9 @@ check('what is wrong with a notice is said before it is sent', () => {
     assert.equal(wrong({at: local(NOW + HOUR)}), '');
     assert.match(wrong({at: local(NOW - HOUR)}), /^ntfy sends a notice later only/);
     assert.match(wrong({at: local(NOW + 73 * HOUR)}), /^ntfy sends a notice later only/);
+    assert.match(wrong({at: local(NOW + HOUR), email: 'a@example.com'}), /neither by email nor by phone call/);
+    assert.match(wrong({at: local(NOW + HOUR), notKept: true}), /always keeps it/);
+    assert.ok(API.includes(wrong({at: local(NOW + HOUR), call: '+15551234567'})), 'in the words of the server');
     const button = (more) => wrong({buttons: [{...ntfy.blankNtfyButton(), label: 'Go', target: 'https://example.com', ...more}]});
     assert.equal(button({}), '');
     assert.equal(button({label: ''}), 'Give every button a label and an address.');
@@ -184,6 +207,8 @@ check('a draft becomes the request the server reads', () => {
             {...ntfy.blankNtfyButton(), action: 'http', label: 'Do', target: 'https://example.com', headers: 'A: b: c\nD:e', body: '{}', method: 'PUT', clear: true},
         ],
     }));
+    assert.match(request.id, /^[a-z0-9]{26}$/);
+    assert.notEqual(request.id, ntfy.ntfyRequest(draft()).id, 'each draft has its own');
     assert.equal(request.topic, 'Members');
     assert.equal(request.at, 0);
     assert.equal(request.priority, 3);
@@ -195,8 +220,27 @@ check('a draft becomes the request the server reads', () => {
     ]);
 });
 
+check('a draft with anything in it is not thrown away at one press', () => {
+    assert.equal(ntfy.ntfyWritten(ntfy.blankNtfyDraft()), false);
+    for (const more of [{}, {title: '', message: 'x'}, {title: '', priority: 5}, {title: '', buttons: [ntfy.blankNtfyButton()]}, {title: '', email: 'a'}]) {
+        assert.equal(ntfy.ntfyWritten(draft(more)), true);
+    }
+    assert.match(CARD, /confirm\.press\('cancel'/);
+});
+
+check('Send does not become Send a test under a key that is still down', () => {
+    const pills = CARD.slice(CARD.indexOf("<div className='vntv-admin-actions'>"), CARD.indexOf('<AdminStatus'));
+    assert.deepEqual(Array.from(pills.matchAll(/<AdminPill\s+key='([a-z]+)'/g), (match) => match[1]), ['send', 'cancel', 'test', 'write', 'refresh']);
+    assert.equal(pills.match(/<AdminPill/g).length, 5);
+});
+
+check('half a date and time is not taken for now', () => {
+    assert.match(CARD, /when\.current\?\.validity\.badInput/);
+    assert.match(CARD, /type='datetime-local'\s+inputRef=\{whenRef\}/);
+});
+
 check('the card reads the server again when the saved settings change', () => {
-    const settings = {enablentfy: true, ntfyserver: 'https://ntfy.example.com', ntfytopic: 'Server', ntfyannouncetopic: '', ntfyusername: '', ntfytokenfile: ''};
+    const settings = {enablentfy: true, ntfyserver: 'https://ntfy.example.com', ntfytopic: 'Server', ntfyannouncetopic: '', ntfytoken: '', ntfyusername: '', ntfytokenfile: ''};
     const before = ntfy.ntfySavedKey(settings);
     for (const key of Object.keys(settings)) {
         assert.notEqual(ntfy.ntfySavedKey({...settings, [key]: 'other'}), before, key);
@@ -209,7 +253,7 @@ check('the card reads the server again when the saved settings change', () => {
 check('an announcement can be sent to ntfy too, and says what it needs while ntfy is off', () => {
     assert.match(EDITOR, /label='Also send it to ntfy'/);
     assert.match(EDITOR, /Needs Send notices to ntfy, in the ntfy section of these settings\./);
-    assert.match(read('webapp/src/components/AdminAnnouncements.tsx'), /ntfy=\{Boolean\(list\.ntfy\)\}/);
+    assert.match(read('webapp/src/components/AdminAnnouncements.tsx'), /ntfy=\{Boolean\(settings \? settings\.enablentfy : list\.ntfy\)\}/);
 });
 
 console.log(`check-ntfy: ${checks} checks passed`);

@@ -15,6 +15,9 @@ export type NtfyEntry = {
     priority?: number;
     at: number;
 
+    // The ntfy server that took it, which alone can take it back.
+    server?: string;
+
     // When ntfy sends out one with a time of its own.
     due?: number;
     error?: string;
@@ -25,11 +28,16 @@ export type NtfyEntry = {
     back?: number;
 };
 
+export type NtfyTrouble = {since: number; at: number; words: string};
+
 export type NtfyStatus = {
     on: boolean;
 
-    // What keeps every notice from going out, and where they go.
+    // What keeps every notice from going out, or only those for the admins or
+    // the announcements, and where they go.
     problem?: string;
+    adminsProblem?: string;
+    announceProblem?: string;
     host?: string;
 
     // Whether the token travels unencrypted to another machine.
@@ -39,14 +47,18 @@ export type NtfyStatus = {
     announceTopic: string;
     sentAt?: number;
 
-    // Since when nothing has gone through, and why.
-    trouble?: {since: number; at: number; words: string};
+    // Since when nothing has gone through, or none of those for one topic, and
+    // why.
+    trouble?: NtfyTrouble;
+    adminsTrouble?: NtfyTrouble;
+    announceTrouble?: NtfyTrouble;
     waiting: NtfyWaiting[];
     log: NtfyEntry[];
     now: number;
 };
 
-export type NtfyTested = {topic: string; error?: string};
+// What came of a test in one topic, or without one why there is none.
+export type NtfyTested = {topic?: string; error?: string};
 
 export type NtfyLine = {text: string; tone: 'plain' | 'quiet' | 'warning' | 'error'};
 
@@ -77,6 +89,9 @@ export function ntfyHead(status: NtfyStatus): string {
     if (status.trouble) {
         return 'Notices do not get through just now.';
     }
+    if (status.adminsProblem || status.announceProblem || status.adminsTrouble || status.announceTrouble) {
+        return 'Some notices do not get through.';
+    }
 
     return status.sentAt ? 'Notices go to ntfy.' : 'Nothing has been sent yet.';
 }
@@ -100,6 +115,16 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
     } else if (status.trouble) {
         lines.push({text: `Since ${ntfyMoment(status.trouble.since)}: ${status.trouble.words}`, tone: 'error'});
     }
+    for (const [whose, problem, trouble] of [
+        ['Notices for the admins', status.adminsProblem, status.adminsTrouble],
+        ['Announcements', status.announceProblem, status.announceTrouble],
+    ] as Array<[string, string | undefined, NtfyTrouble | undefined]>) {
+        if (problem) {
+            lines.push({text: `${whose} cannot go out: ${problem}`, tone: 'error'});
+        } else if (trouble && !status.problem) {
+            lines.push({text: `${whose} have not got through since ${ntfyMoment(trouble.since)}: ${trouble.words}`, tone: 'error'});
+        }
+    }
     if (status.waiting.length > 0) {
         lines.push({text: `${plural(status.waiting.length, 'notice waits', 'notices wait')}, and ${status.waiting.length === 1 ? 'is' : 'are'} tried again for a day.`, tone: 'plain'});
     }
@@ -110,7 +135,7 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
         const announcements = status.announceTopic && status.announceTopic !== status.topic ? `, announcements to ${status.announceTopic}` : '';
         lines.push({text: `To the topic ${status.topic}${announcements}, on ${status.host}. ${SIGN_IN[status.signIn]}.`, tone: 'quiet'});
     }
-    if (!status.problem && !status.trouble && !status.sentAt) {
+    if (!status.problem && lines.every((line) => line.tone !== 'error') && !status.sentAt) {
         lines.push({text: 'Send a test to see whether it arrives on your phone.', tone: 'plain'});
     }
 
@@ -143,7 +168,11 @@ export function ntfyEntryNote(entry: NtfyEntry, now: number): string {
     return entry.due && entry.due > now ? `Goes out on ${ntfyMoment(entry.due)}.` : '';
 }
 
-export const ntfyCanTakeBack = (entry: NtfyEntry): boolean => !entry.error && !entry.back && Boolean(entry.topic);
+export const ntfyCanTakeBack = (entry: NtfyEntry, status: NtfyStatus): boolean => !entry.error && !entry.back && Boolean(entry.topic) && entry.server === status.host;
+
+// Whether the card is to look again by itself, since how it stands may change
+// any minute: a new token, for one, looks the same as the old one here.
+export const ntfyMayChange = (status: NtfyStatus): boolean => status.on && status.waiting.length > 0;
 
 // What a test came to: words for the note, or for the error.
 export function ntfyTestWords(results: NtfyTested[]): {note: string; error: string} {
@@ -152,19 +181,22 @@ export function ntfyTestWords(results: NtfyTested[]): {note: string; error: stri
 
     return {
         note: sent.length > 0 ? `ntfy has taken the test for ${sent.join(' and ')}. It should be on your phone now, if the ntfy app there follows ${sent.length === 1 ? 'that topic' : 'those topics'}.` : '',
-        error: failed.map((result) => `${result.topic}: ${result.error}`).join(' '),
+        error: failed.map((result) => (result.topic ? `${result.topic}: ${result.error}` : result.error)).join(' '),
     };
 }
 
 // The settings as saved, in one string: the card reads the server's view
 // again when it changes, so a Save shows at once.
 export function ntfySavedKey(settings: Record<string, unknown> | undefined): string {
-    return JSON.stringify(['enablentfy', 'ntfyserver', 'ntfytopic', 'ntfyannouncetopic', 'ntfyusername', 'ntfytokenfile'].map((key) => settings?.[key] ?? null));
+    return JSON.stringify(['enablentfy', 'ntfyserver', 'ntfytopic', 'ntfyannouncetopic', 'ntfytoken', 'ntfyusername', 'ntfytokenfile'].map((key) => settings?.[key] ?? null));
 }
 
 // ---- What an admin writes ----
 
 export type NtfyButton = {
+    // This page's own name for it.
+    id: string;
+
     action: 'view' | 'http' | 'copy';
     label: string;
 
@@ -179,6 +211,10 @@ export type NtfyButton = {
 };
 
 export type NtfyDraft = {
+    // The notice's own from the start: sent again because the answer was lost,
+    // it takes its own place on the phones.
+    id: string;
+
     topic: string;
     title: string;
     message: string;
@@ -209,11 +245,15 @@ export const NTFY_PRIORITIES: Array<{value: number; label: string}> = [
 export const NTFY_MOST_BUTTONS = 3;
 export const NTFY_MOST_BYTES = 4000;
 
+// 26 letters and digits, as Mattermost's own IDs have.
+const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(26)), (byte) => 'abcdefghijklmnopqrstuvwxyz234567'[byte % 32]).join('');
+
 export const blankNtfyDraft = (): NtfyDraft => ({
+    id: newId(),
     topic: '', title: '', message: '', priority: 3, tags: '', click: '', icon: '', attach: '', filename: '', buttons: [], at: '', email: '', call: '', notKept: false, noFirebase: false,
 });
 
-export const blankNtfyButton = (): NtfyButton => ({action: 'view', label: '', target: '', method: 'POST', headers: '', body: '', clear: false});
+export const blankNtfyButton = (): NtfyButton => ({id: newId(), action: 'view', label: '', target: '', method: 'POST', headers: '', body: '', clear: false});
 
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -243,6 +283,9 @@ export function ntfyDraftProblem(draft: NtfyDraft, now: number): string {
         if (Number.isNaN(at) || at < now + SOONEST || at > now + LATEST) {
             return 'ntfy sends a notice later only from 10 seconds to 3 days ahead.';
         }
+        if (draft.email.trim() !== '' || draft.call.trim() !== '' || draft.notKept) {
+            return 'ntfy sends a notice with a time of its own neither by email nor by phone call, and always keeps it. Leave out the time or the rest.';
+        }
     }
     for (const button of draft.buttons) {
         if (button.label.trim() === '' || button.target.trim() === '') {
@@ -269,9 +312,15 @@ function headersOf(text: string): Record<string, string> {
     return headers;
 }
 
+// Whether anything has been written, which one press must not throw away.
+export function ntfyWritten(draft: NtfyDraft): boolean {
+    return JSON.stringify(ntfyRequest(draft)) !== JSON.stringify(ntfyRequest({...blankNtfyDraft(), id: draft.id}));
+}
+
 // The request for a draft: POST /api/v1/admin/ntfy/send.
 export function ntfyRequest(draft: NtfyDraft): Record<string, unknown> {
     return {
+        id: draft.id,
         topic: draft.topic.trim(),
         title: draft.title,
         message: draft.message,

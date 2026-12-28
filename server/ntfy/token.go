@@ -13,9 +13,12 @@ import (
 // a script that replaces the token everywhere can replace it here by writing
 // a file. It is read at every request, and needs no save and no restart.
 //
-// The path is a setting, so it could name any file Mattermost can read. What
-// is in the file is used only when it has the exact shape of an ntfy token,
-// and no error says anything of what else it holds.
+// The path is a setting, and a system admin does not always have access to the
+// server's disk. So a file counts only when its own name says that it is for
+// this: that keeps the setting from finding out which files there are, and
+// from taking a token out of another program's. What is in the file is used
+// only when it has the exact shape of an ntfy token, and no error says
+// anything of what else it holds.
 
 // maxTokenFile is the largest file read, far above what one token takes, for
 // a file of settings that has the token among others.
@@ -31,6 +34,7 @@ var (
 // Why the token file gave no token.
 const (
 	ErrTokenPath     = Problem("The path of the token file has to be a whole one, from the root of the disk.")
+	ErrTokenName     = Problem("The name of the token file has to have ntfy in it, such as /etc/matty/ntfy-token.")
 	ErrTokenMissing  = Problem("The token file is not there.")
 	ErrTokenAccess   = Problem("Mattermost's user account on the server may not read the token file.")
 	ErrTokenNotAFile = Problem("The token file is not an ordinary file, or it is too large to be one.")
@@ -43,6 +47,9 @@ const (
 func ReadTokenFile(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", ErrTokenPath
+	}
+	if path = filepath.Clean(path); !strings.Contains(strings.ToLower(filepath.Base(path)), "ntfy") {
+		return "", ErrTokenName
 	}
 
 	// Before it is opened: opening a pipe would wait for somebody to write.

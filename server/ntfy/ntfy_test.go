@@ -1,11 +1,15 @@
 package ntfy
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -134,8 +138,11 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		"not ntfy's no":    {account, 404, `<html>Not found</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
 		"not ntfy's yes":   {account, 200, `<html>Welcome</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
 		"another yes":      {account, 200, `{"ok":true}`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
-		"elsewhere":        {account, 301, ``, [2]string{"Location", "https://ntfy.example.com/"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address. Enter https://ntfy.example.com instead."}},
+		"a no, no reason":  {account, 400, `{"code":40018}`, [2]string{}, Outcome{Result: Never, Words: wordsRefused}},
+		"elsewhere":        {account, 301, ``, [2]string{"Location", "https://127.0.0.1/"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address. Enter https://127.0.0.1 instead."}},
+		"another server":   {account, 301, ``, [2]string{"Location", "https://ntfy.example.com/"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address."}},
 		"elsewhere, odd":   {account, 302, ``, [2]string{"Location", "javascript:alert(1)"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address."}},
+		"a sign-in page":   {account, 302, ``, [2]string{"Location", "/login"}, Outcome{Result: Refused, Words: wordsNotNtfy}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			outcome, _, _ := ask(t, test.auth, Message{Topic: "Server", Message: "x"}, func(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +174,108 @@ func TestWhatTheServerSaysIsCleaned(t *testing.T) {
 	require.Contains(t, outcome.Words, "ntfy refused it: a bcddd")
 }
 
+func TestWhichOtherAddressIsNamed(t *testing.T) {
+	for _, test := range [][3]string{
+		{"http://ntfy.example.com", "https://ntfy.example.com/", "https://ntfy.example.com"},
+		{"http://ntfy.example.com:8080", "https://NTFY.example.com:8443/x", "https://ntfy.example.com:8443"},
+		{"https://example.com", "https://www.example.com/", "https://www.example.com"},
+		{"https://www.example.com", "https://example.com/", "https://example.com"},
+
+		// Never one that would send the token out in the clear, and never
+		// another server.
+		{"https://ntfy.example.com", "http://ntfy.example.com/", ""},
+		{"https://ntfy.example.com", "https://ntfy-login.evil.example/", ""},
+		{"https://ntfy.example.com", "https://ntfy.example.com.evil.example/", ""},
+		{"https://ntfy.example.com", "https://a)**b**.evil.example/", ""},
+	} {
+		asked, err := url.Parse(test[0])
+		require.NoError(t, err)
+		words := redirectWords(&http.Response{Request: &http.Request{URL: asked}, Header: http.Header{"Location": {test[1]}}})
+		want := "The ntfy server answers at another address."
+		if test[2] != "" {
+			want += " Enter " + test[2] + " instead."
+		}
+		require.Equal(t, want, words, test)
+	}
+}
+
+func TestAnAnswerNeverCarriesTheSecret(t *testing.T) {
+	const password = "correct horse"
+	basic := base64.StdEncoding.EncodeToString([]byte("ann:" + password))
+	for name, test := range map[string]struct {
+		auth   Auth
+		error  string
+		hidden bool
+	}{
+		"the header":             {Auth{Secret: testToken}, "bad header Bearer " + testToken, true},
+		"in capitals":            {Auth{Secret: testToken}, strings.ToUpper(testToken), true},
+		"cut short":              {Auth{Secret: testToken}, "unknown token " + testToken[:12] + "…", true},
+		"pulled apart":           {Auth{Secret: testToken}, testToken[:5] + `\u0007` + testToken[5:9], true},
+		"the password":           {Auth{User: "ann", Secret: password}, "no such password: " + password, true},
+		"as a request has it":    {Auth{User: "ann", Secret: password}, "Basic " + basic, true},
+		"a short one":            {Auth{User: "ann", Secret: "p7!"}, "wrong: p7!", true},
+		"nothing of it":          {Auth{Secret: testToken}, "invalid request: topic invalid", false},
+		"nobody, and so nothing": {Auth{}, "invalid request: topic invalid", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outcome, _, _ := ask(t, test.auth, Message{Topic: "a", Message: "x"}, says(400, `{"code":40000,"error":"`+test.error+`"}`))
+			want := wordsRefused
+			if !test.hidden {
+				want = "ntfy refused it: " + test.error
+			}
+			require.Equal(t, Outcome{Result: Never, Status: 400, Words: want}, outcome)
+		})
+	}
+
+	outcome, _, _ := ask(t, Auth{Secret: testToken}, Message{Topic: "a", Message: "x"}, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://"+strings.ReplaceAll(testToken, "_", "-")+".example.com/")
+		w.WriteHeader(http.StatusFound)
+	})
+	require.Equal(t, "The ntfy server answers at another address.", outcome.Words)
+}
+
+// What follows "Switching Protocols" is the connection itself, which no timeout
+// and no context ends.
+func TestAnAnswerThatNeverEnds(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(connection))
+			_, _ = io.WriteString(connection, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n")
+			// And holds it.
+		}
+	}()
+
+	server, err := ParseServer("http://" + listener.Addr().String())
+	require.NoError(t, err)
+	client := NewClient(Options{})
+	defer client.Close()
+	came := make(chan Outcome, 2)
+	go func() {
+		came <- client.Publish(context.Background(), server, Auth{}, Message{Topic: "a", Message: "x"})
+		came <- client.Retract(context.Background(), server, Auth{}, "a", "x")
+	}()
+	for range 2 {
+		select {
+		case outcome := <-came:
+			require.Equal(t, Outcome{Result: Refused, Status: http.StatusSwitchingProtocols, Words: wordsNotNtfy}, outcome)
+		case <-time.After(5 * time.Second):
+			t.Fatal("still waiting")
+		}
+	}
+}
+
+func TestANoticeWithOnlyATitle(t *testing.T) {
+	_, _, body := ask(t, Auth{}, Message{Topic: "a", Title: "Maintenance *tonight*", Markdown: true}, says(200, taken))
+	require.JSONEq(t, `{"topic":"a","message":"Maintenance *tonight*"}`, body, "ntfy would say \"triggered\" under it")
+}
+
 func TestNoAnswer(t *testing.T) {
 	client := NewClient(Options{})
 	defer client.Close()
@@ -185,9 +294,17 @@ func TestNoAnswer(t *testing.T) {
 
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	require.Equal(t, Outcome{Result: Later, Words: wordsTimeout}, tryWith(hurried, slow.URL))
+	require.Equal(t, Outcome{Result: Later, Words: wordsTimeout, Perhaps: true}, tryWith(hurried, slow.URL))
 	close(release)
 	slow.Close()
+
+	hangsUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		connection, _, _ := w.(http.Hijacker).Hijack()
+		_ = connection.Close()
+	}))
+	require.Equal(t, Outcome{Result: Later, Words: wordsConnection, Perhaps: true}, try(hangsUp.URL))
+	hangsUp.Close()
 
 	secure := httptest.NewTLSServer(says(200, taken))
 	require.Equal(t, Outcome{Result: Later, Words: wordsCertificate}, try(secure.URL))
@@ -224,11 +341,11 @@ func TestShortening(t *testing.T) {
 
 func TestTakingANoticeBack(t *testing.T) {
 	var got *http.Request
-	status := http.StatusOK
+	status, body := http.StatusOK, `{"id":"x","event":"message_delete"}`
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, `{"id":"x","event":"message_delete"}`)
+		_, _ = io.WriteString(w, body)
 	}))
 	defer origin.Close()
 	server, _ := ParseServer(origin.URL)
@@ -238,6 +355,9 @@ func TestTakingANoticeBack(t *testing.T) {
 	require.Equal(t, Done, client.Retract(context.Background(), server, Auth{Secret: testToken}, "Server", "one").Result)
 	require.Equal(t, "DELETE /Server/one", got.Method+" "+got.URL.Path)
 	require.Equal(t, "Bearer "+testToken, got.Header.Get("Authorization"))
+
+	body = `<html>Welcome</html>`
+	require.Equal(t, Outcome{Result: Refused, Status: 200, Words: wordsNotNtfy}, client.Retract(context.Background(), server, Auth{}, "Server", "one"))
 
 	status = http.StatusNotFound
 	require.Equal(t, wordsNoRetract, client.Retract(context.Background(), server, Auth{}, "Server", "one").Words)

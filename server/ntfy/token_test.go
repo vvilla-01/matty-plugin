@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,13 +46,23 @@ func TestTheTokenInAFile(t *testing.T) {
 
 func TestAFileThatIsNoTokenFile(t *testing.T) {
 	dir := t.TempDir()
+	folder, pipe := filepath.Join(dir, "ntfy"), filepath.Join(dir, "ntfy-pipe")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	require.NoError(t, syscall.Mkfifo(pipe, 0o600))
 	for path, want := range map[string]error{
-		"":                         ErrTokenPath,
-		"ntfy-token":               ErrTokenPath,
-		"../../etc/passwd":         ErrTokenPath,
-		filepath.Join(dir, "none"): ErrTokenMissing,
-		dir:                        ErrTokenNotAFile,
-		os.DevNull:                 ErrTokenNotAFile,
+		"":                              ErrTokenPath,
+		"ntfy-token":                    ErrTokenPath,
+		"../../etc/ntfy":                ErrTokenPath,
+		filepath.Join(dir, "none.ntfy"): ErrTokenMissing,
+		folder:                          ErrTokenNotAFile,
+		pipe:                            ErrTokenNotAFile,
+
+		// Nothing is said of a file that is not for this.
+		"/etc/passwd":                            ErrTokenName,
+		"/no/such/file":                          ErrTokenName,
+		folder + "/../secrets.env":               ErrTokenName,
+		"/etc/ntfy/server.yml":                   ErrTokenName,
+		filepath.Join(dir, "x") + "/ntfy/../env": ErrTokenName,
 	} {
 		_, err := ReadTokenFile(path)
 		require.Equal(t, want, err, path)

@@ -278,7 +278,7 @@ export const AdminAnnouncements: React.FC<Props> = ({id, label, disabled, config
                     names={editing.names}
                     hasCopies={editing.hasCopies}
                     botName={botName}
-                    ntfy={Boolean(list.ntfy)}
+                    ntfy={Boolean(settings ? settings.enablentfy : list.ntfy)}
                     onClose={closeEditor}
                 />
             ) : null}

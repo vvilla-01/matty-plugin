@@ -1601,25 +1601,26 @@ what is kept. The settings decide where to; these routes show how it stands and 
 | Field | What it is |
 | --- | --- |
 | `on`, `now` | The setting is on. The server's clock. |
-| `problem?` | What in the settings or the token file keeps every notice from going out. A sentence. |
+| `problem?`, `adminsProblem?`, `announceProblem?` | What in the settings or the token file keeps every notice from going out, or only those for the admins' topic, or for the announcements'. A sentence. |
 | `host?`, `plain?` | The ntfy server's host and port, and that the token travels to it unencrypted. |
 | `signIn` | `file`, `token`, `password` or `none`: what the plugin signs in to ntfy with. Never the secret itself. |
 | `topic`, `announceTopic` | Where the admins' notices go, and where announcements do. |
-| `sentAt?`, `trouble?` | When ntfy last took one. `{since, at, words, told}` while none gets through: since when, the last try, why, and whether the bot has told the system admins. |
+| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
 | `waiting` | `{id, kind, title, at}` of each that is still to go out. |
-| `log` | The last 30 that are done with, newest first: `{id, kind, topic?, title, priority?, at, due?, error?, by?, byName?, back?}`. `due` is when ntfy sends it, for one with a time; `error` why it was given up; `by` and `byName` who wrote it; `back` when it was taken back. |
+| `log` | The last 30 that are done with, newest first: `{id, kind, server?, topic?, title, priority?, at, due?, error?, by?, byName?, back?}`. `server` is the ntfy server that took it, as `host` has it, and only that one can take it back; `due` is when ntfy sends it, for one with a time; `error` why it was given up; `by` and `byName` who wrote it; `back` when it was taken back. |
 
 `kind` is `updates`, `trouble`, `cleanup`, `inactive`, `starts`, `announcement`, `test` or `admin`. Show one
 you do not know as it is.
 
 | Read | Does |
 | --- | --- |
-| `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic, error?}]}`. |
-| `POST /admin/ntfy/send` `{"title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
+| `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic?, error?}]}`, without `topic` for one that is not set up. |
+| `POST /admin/ntfy/send` `{"id"?, "title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead, not together with `email`, `call` or `notKept`; `id` is 26 letters and digits of your own making, the same when you send the same notice again; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
 | `POST /admin/ntfy/retract` `{"id"}` | Takes one in `log` back. `{ok: true}`. |
 
 `400` says what about the notice cannot be sent, `404` is one that is not in the list any more, `409` that
-ntfy is off, not set up or did not take it, with ntfy's reason, and `429` too many in a minute.
+ntfy is off, not set up or did not take it, with ntfy's reason, or that another ntfy server took the notice, and
+`429` too many in a minute.
 
 ### Preview pictures
 

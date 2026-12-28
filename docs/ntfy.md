@@ -50,7 +50,8 @@ Each kind has its own switch.
 **Trouble** is told once it has lasted five minutes, so a restart next door is not, and again when it is
 over, in the place of the first notice. The disk is nearly full with less than 5 % of it or 10 GB left,
 whichever is less, and only a disk of the server's own is looked at. A server that is down cannot say so
-itself. For that, have something else watch it.
+itself. For that, have something else watch it. In a cluster, Broadcast Box and Mumble count as away only
+when no server reaches them, and each server looks at its own disk and files.
 
 The plugin's own notices hold numbers, versions and the name of your server, never a person's name or
 anything people wrote. Tapping one opens the plugin's settings.
@@ -78,15 +79,19 @@ in Markdown, a priority and a topic. **More options** has the rest of what ntfy 
 - **Up to three buttons.** One opens an address, copies a text (ntfy 2.17 and newer) or has the phone send
   a request. Everybody who may read the topic can read what a button does, the headers of its request
   included, so put no password there.
-- **Send it at** a time from 10 seconds to 3 days ahead. ntfy keeps it until then.
+- **Send it at** a time from 10 seconds to 3 days ahead. ntfy keeps it until then, so it cannot also go by
+  email or phone call, or not be kept.
 - **Also by email or phone call**, where the ntfy server is set up for that.
 - **Do not keep it** for phones that are away just now, and **do not pass it to Google's push service**.
 
 What ntfy refuses, the card shows in ntfy's own words. Nothing is tried again by itself here: you are there
-to see what came of it. A file has to be on the web already. The plugin uploads none.
+to see what came of it. When ntfy's answer never comes, the card says that the notice may have arrived all the
+same. Press **Send** again then, and with ntfy 2.16 or newer it takes its own place on the phones. A file has to
+be on the web already. The plugin uploads none.
 
 **Take back**, after a second press, removes a notice from everybody's phone, and one that is still to go
-out later never does. It needs ntfy 2.16 or newer. The ntfy app has to be new enough as well.
+out later never does. It needs ntfy 2.16 or newer. The ntfy app has to be new enough as well. Only the server
+that took a notice can take it back, so after a change to another server the older ones have no such button.
 
 ## When ntfy cannot be reached
 
@@ -95,8 +100,12 @@ then every 15 minutes, for a day, also over a restart, and one that comes late s
 most 50 wait; the oldest are given up first. The card says since when nothing gets through and why, and
 after an hour the plugin's bot tells the system admins once.
 
+When only one of the two topics is wrong, or not open to the account, the notices for the other go out all the
+same, and the card and the bot say which it is. A single notice that does not get through lets the others go
+first.
+
 Something ntfy will never take, such as a notice it calls invalid, is not tried again and is listed on the
-card with the reason.
+card with the reason. Trouble whose notice was given up is told again if it is still there.
 
 In a cluster one server sends each notice.
 
@@ -107,8 +116,10 @@ If a script replaces your ntfy tokens, let it write the new one to a file, and e
 moment it is written: no save, no restart, no Mattermost sign-in for the script. What could not be sent with
 the old token goes out with the new one by itself.
 
-The file holds the token alone, or a line `NTFY_TOKEN=tk_…` among others, as in an environment file. Only
-Mattermost's own user account has to be able to read it:
+The file holds the token alone, or a line `NTFY_TOKEN=tk_…` among others, as in an environment file. **Its own
+name has to have `ntfy` in it.** Another file is not opened, so that nobody can use the setting to look around on
+the server or to take a token out of another program's file. Only Mattermost's own user account has to be able to
+read it:
 
 ```
 install -d -m 750 -o root -g mattermost /etc/matty
@@ -159,7 +170,7 @@ In **System Console > Plugins > Matty**, section **ntfy**:
 | Notices | | The card. |
 
 A [settings backup](install.md#backing-the-settings-up) has all of it, the access token only with **Include the
-passwords and keys** ticked.
+passwords and keys** ticked. The names of the topics are in it either way.
 
 ## What is sent where
 
@@ -172,9 +183,11 @@ passwords and keys** ticked.
   through Google's or Apple's push service, as the ntfy server is set up.
 - **The access token** is kept with Mattermost's other settings, or in your file. It is never logged and
   never shown, in a settings backup only when you ask for the passwords and keys, and sent only to the ntfy
-  server.
-- **Kept in the plugin's store:** the notices that wait (`ntfy_outbox`), how it stands and the titles of the
-  last 30 (`ntfy_state`), and which versions and trouble were told (`ntfy_watch`).
+  server you entered. After a change to another server, change the token too. An answer that repeats some of
+  the token is not passed on to the card or the log, and an answer that sends the plugin elsewhere is named
+  only when it is the same server's other address.
+- **Kept in the plugin's store:** the notices that wait and why (`ntfy_outbox`), the titles of the last 30, or
+  how one without a title begins (`ntfy_state`), and which versions and trouble were told (`ntfy_watch`).
 
 ## The routes
 

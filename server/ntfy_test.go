@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/vvilla-01/matty-plugin/server/ntfy"
 	"github.com/vvilla-01/matty-plugin/server/release"
 )
 
@@ -45,6 +47,7 @@ type ntfyScene struct {
 	clock   time.Time
 	version string
 	free    uint64
+	cluster bool
 
 	// The stand-in ntfy server: whom it knows, and what it answers instead.
 	origin *httptest.Server
@@ -88,6 +91,7 @@ func (s *ntfyScene) server() *Plugin {
 		cfg := &model.Config{}
 		cfg.TeamSettings.SiteName, cfg.ServiceSettings.SiteURL = &name, &site
 		cfg.FileSettings.DriverName, cfg.FileSettings.Directory = &driver, &directory
+		cfg.ClusterSettings.Enable = &s.cluster
 
 		return cfg
 	}).Maybe()
@@ -105,8 +109,11 @@ func (s *ntfyScene) server() *Plugin {
 
 		return post
 	}, nil).Maybe()
-	for _, level := range []string{"LogInfo", "LogWarn", "LogError"} {
-		for pairs := range 7 {
+	// In place of the ones that note nothing, of which testify would take the
+	// first.
+	api.ExpectedCalls = slices.DeleteFunc(api.ExpectedCalls, func(call *mock.Call) bool { return strings.HasPrefix(call.Method, "Log") })
+	for _, level := range []string{"LogDebug", "LogInfo", "LogWarn", "LogError"} {
+		for pairs := range 9 {
 			args := make([]any, 1+2*pairs)
 			for i := range args {
 				args[i] = mock.Anything
@@ -203,7 +210,11 @@ func (s *ntfyScene) titles() []string {
 	defer s.mu.Unlock()
 	titles := []string{}
 	for _, message := range s.got {
-		title, _ := message["title"].(string)
+		// One with nothing but a title goes as a message without one.
+		title, titled := message["title"].(string)
+		if !titled {
+			title, _ = message["message"].(string)
+		}
 		titles = append(titles, title)
 	}
 
@@ -224,15 +235,27 @@ func (s *ntfyScene) box() ntfyOutbox {
 	return box
 }
 
+// nothingSecretIsLogged is that no token is in the log, in the store or in what
+// the bot told, and nothing a notice says in the log.
 func (s *ntfyScene) nothingSecretIsLogged() {
 	s.t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, line := range s.logged {
+	for _, line := range append(slices.Clone(s.logged), s.told...) {
 		for _, secret := range []string{ntfyTestToken, ntfyRotatedToken, "deleted 12"} {
 			require.NotContains(s.t, line, secret)
 		}
 	}
+	for key, kept := range s.kv {
+		require.NotContains(s.t, string(kept), ntfyTestToken, key)
+		require.NotContains(s.t, string(kept), ntfyRotatedToken, key)
+	}
+}
+
+func TestTheSceneNotesWhatIsLogged(t *testing.T) {
+	s := newNtfyScene(t)
+	s.p.API.LogWarn("something", "error", "a reason")
+	require.Equal(t, []string{`LogWarn "something" "error" "a reason"`}, s.logged)
 }
 
 var ntfyReport = ntfyNotice{Kind: ntfyKindCleanup, Title: "history cleanup", Message: "deleted 12 messages"}
@@ -254,7 +277,7 @@ func TestANoticeGoesOut(t *testing.T) {
 	}, s.got[0])
 	require.Empty(t, s.box().Items)
 	require.Equal(t, ntfyState{SentAt: ntfyStart.UnixMilli(), Log: []ntfyLine{{
-		ID: id.(string), Kind: "cleanup", Topic: "Server", Title: "Our server: history cleanup", Priority: 2, At: ntfyStart.UnixMilli(),
+		ID: id.(string), Kind: "cleanup", Server: strings.TrimPrefix(s.origin.URL, "http://"), Topic: "Server", Title: "Our server: history cleanup", Priority: 2, At: ntfyStart.UnixMilli(),
 	}}}, s.state())
 	s.nothingSecretIsLogged()
 }
@@ -285,7 +308,7 @@ func TestANoticeWaitsForNtfyToComeBack(t *testing.T) {
 	s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "second"})
 	s.pass(s.p)
 	require.Equal(t, 1, s.asked, "one failure stands for all of them")
-	require.Equal(t, "The ntfy server answered with an error (502).", s.state().Trouble.Words)
+	require.Equal(t, "The ntfy server answered with an error (502).", s.box().Trouble.Words)
 
 	s.pass(s.p)
 	require.Equal(t, 1, s.asked, "not before the wait is over")
@@ -302,10 +325,9 @@ func TestANoticeWaitsForNtfyToComeBack(t *testing.T) {
 	s.answer = nil
 	s.later(15 * time.Minute)
 	s.pass(s.p)
-	require.Equal(t, []string{"Our server: history cleanup", "Our server: second"}, s.titles())
-	require.Equal(t, "deleted 12 messages\n\n_Written at 14:05 UTC on 28 December. It could not be sent sooner._", s.got[0]["message"])
-	require.Nil(t, s.state().Trouble)
-	require.Equal(t, ntfyOutbox{Tried: s.box().Tried}, s.box())
+	require.Equal(t, []string{"Our server: second", "Our server: history cleanup"}, s.titles(), "the one tried less often first")
+	require.Equal(t, "deleted 12 messages\n\n_Written at 14:05 UTC on 28 December. It could not be sent sooner._", s.got[1]["message"])
+	require.Equal(t, ntfyOutbox{}, s.box(), "and nothing is left of the trouble")
 	s.nothingSecretIsLogged()
 }
 
@@ -353,7 +375,7 @@ func TestANoticeNtfyWillNeverTakeIsNotTriedAgain(t *testing.T) {
 	require.Equal(t, 1, s.asked)
 	require.Empty(t, s.box().Items)
 	require.Equal(t, "ntfy refused it: no such luck", s.state().Log[0].Error)
-	require.Nil(t, s.state().Trouble)
+	require.Nil(t, s.box().Trouble)
 }
 
 func TestARestartLosesNothing(t *testing.T) {
@@ -384,7 +406,7 @@ func TestARestartLosesNothing(t *testing.T) {
 	close(release)
 	s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "while it stops"})
 	require.Len(t, s.box().Items, 3)
-	require.Nil(t, s.state().Trouble, "stopping is not ntfy's trouble")
+	require.Nil(t, s.box().Trouble, "stopping is not ntfy's trouble")
 
 	s.mu.Lock()
 	s.answer = nil
@@ -477,7 +499,7 @@ func TestANewTokenInTheFileCountsAtOnce(t *testing.T) {
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	require.Len(t, s.titles(), 1)
-	require.Equal(t, "ntfy does not know this access token, or user name and password.", s.state().Trouble.Words)
+	require.Equal(t, "ntfy does not know this access token, or user name and password.", s.box().Trouble.Words)
 	require.NoError(t, os.WriteFile(path, []byte("NTFY_TOKEN="+ntfyRotatedToken), 0o600))
 	s.later(time.Minute)
 	s.pass(s.p)
@@ -489,7 +511,7 @@ func TestANewTokenInTheFileCountsAtOnce(t *testing.T) {
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	require.Equal(t, asked, s.asked)
-	require.Equal(t, "The token file is not there.", s.state().Trouble.Words)
+	require.Equal(t, "The token file is not there.", s.box().Trouble.Words)
 	s.nothingSecretIsLogged()
 }
 
@@ -512,7 +534,7 @@ func TestSwitchedOffWhatWaitsIsThrownAway(t *testing.T) {
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
-	require.Eventually(t, func() bool { return len(s.box().Items) == 0 && s.state().Trouble == nil }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return len(s.box().Items) == 0 && s.box().Trouble == nil }, 5*time.Second, time.Millisecond)
 
 	s.answer = nil
 	s.pass(s.p)
@@ -537,12 +559,247 @@ func TestOneTopicRefusedDoesNotHoldUpTheOther(t *testing.T) {
 	s.pass(s.p)
 	require.Equal(t, []string{"Our server: history cleanup"}, s.titles())
 	require.Len(t, s.box().Items, 1)
+	require.Nil(t, s.box().Trouble)
+	require.Equal(t, "ntfy does not let this account publish to this topic.", s.box().Topics[ntfyForEveryone].Words)
 
 	s.answer = nil
 	s.later(time.Minute)
 	s.pass(s.p)
 	require.Equal(t, "for everybody", s.titles()[1], "an announcement keeps its own title")
 	require.Equal(t, "Members", s.got[1]["topic"])
+	require.Equal(t, ntfyOutbox{}, s.box())
+}
+
+func TestATopicThatIsNoneHoldsUpOnlyItsOwn(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(cfg *configuration)
+		goes   string
+		whose  string
+		told   string
+	}{
+		"the announcements'": {
+			func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Team News" }, "Our server: history cleanup", ntfyForEveryone,
+			"Announcements for ntfy have not gone out for an hour. The topic for announcements has to have 1 to 64 letters, digits, dashes and underscores, and nothing else. They are tried",
+		},
+		"the admins'": {
+			func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "", "Members" }, "for everybody", ntfyForAdmins,
+			"Notices to the admins' ntfy topic have not gone out for an hour. Enter a topic. They are tried",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newNtfyScene(t)
+			s.save(s.p, test.change)
+			s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "for everybody"})
+			s.p.ntfySend(ntfyReport)
+			s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "again"})
+			for range 90 {
+				s.pass(s.p)
+				s.later(time.Minute)
+			}
+			require.Contains(t, s.titles(), test.goes)
+			require.NotNil(t, s.box().Topics[test.whose])
+			require.Nil(t, s.box().Trouble)
+			require.Len(t, s.told, 1, "once")
+			require.Contains(t, s.told[0], test.told)
+
+			s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "Server", "Members" })
+			require.Eventually(t, func() bool { return s.box().Items[0].Next == 0 }, 5*time.Second, time.Millisecond)
+			s.pass(s.p)
+			require.Len(t, s.titles(), 3)
+			require.Equal(t, ntfyOutbox{}, s.box())
+		})
+	}
+}
+
+// A topic the account may not write to is told once, however often notices go
+// out to the other, and however rarely.
+func TestTheBotTellsOfOneTopicOnce(t *testing.T) {
+	for _, every := range []int{30, 120} {
+		s := newNtfyScene(t)
+		s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			if strings.Contains(string(raw), `"Members"`) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `{"code":40301,"error":"forbidden"}`)
+				return true
+			}
+			return false
+		}
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "for everybody"})
+		for minute := range 23 * 60 {
+			if minute%every == 0 {
+				s.p.ntfySend(ntfyReport)
+			}
+			s.pass(s.p)
+			s.later(time.Minute)
+		}
+		require.Len(t, s.titles(), (23*60+every-1)/every)
+		require.Len(t, s.told, 1)
+		require.Contains(t, s.told[0], "Announcements for ntfy have not gone out for an hour. ntfy does not let this account publish to this topic.")
+	}
+}
+
+// Something in front of ntfy may refuse one notice for what is in it. The
+// others are not to wait for that one.
+func TestOneNoticeThatNeverPassesHoldsUpNoOther(t *testing.T) {
+	for _, status := range []int{http.StatusNotAcceptable, http.StatusBadRequest, http.StatusInternalServerError} {
+		s := newNtfyScene(t)
+		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			if !strings.Contains(string(raw), "DROP TABLE") {
+				return false
+			}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "<html>No.</html>")
+			return true
+		}
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "DROP TABLE"})
+		s.p.ntfySend(ntfyReport)
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "third"})
+		s.pass(s.p)
+		require.Empty(t, s.titles())
+		s.later(time.Minute)
+		s.pass(s.p)
+		require.Equal(t, []string{"Our server: history cleanup", "Our server: third"}, s.titles())
+		require.Len(t, s.box().Items, 1)
+	}
+}
+
+func TestAnOutageKeepsTheOrder(t *testing.T) {
+	s := newNtfyScene(t)
+	s.token = ntfyRotatedToken
+	for _, title := range []string{"one", "two", "three"} {
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: title})
+	}
+	for range 40 {
+		s.pass(s.p)
+		s.later(time.Minute)
+	}
+	s.token = ntfyTestToken
+	s.later(time.Hour)
+	s.pass(s.p)
+	require.Equal(t, []string{"Our server: one", "Our server: two", "Our server: three"}, s.titles())
+}
+
+// A virtual machine may start with its clock ahead, and have a try fail before
+// it is put right.
+func TestAClockThatWasAheadHoldsNothingUp(t *testing.T) {
+	s := newNtfyScene(t)
+	s.later(8 * time.Hour)
+	s.down()
+	s.p.ntfySend(ntfyReport)
+	s.pass(s.p)
+	s.later(-8 * time.Hour)
+	s.pass(s.p)
+	require.Equal(t, 2, s.asked)
+	require.Equal(t, ntfyStart.UnixMilli(), s.box().Trouble.Since)
+
+	s.answer = nil
+	s.later(2 * time.Minute)
+	s.pass(s.p)
+	require.Len(t, s.titles(), 1)
+}
+
+// What is left of an outage must not have a later hiccup told as an hour's
+// trouble, nor a later outage pass in silence.
+func TestTroubleEndsWithWhatWaited(t *testing.T) {
+	s := newNtfyScene(t)
+	for _, end := range []func(){
+		func() { s.later(24 * time.Hour); s.pass(s.p) },
+		func() {
+			s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"code":40099,"error":"no such luck"}`)
+				return true
+			}
+			s.later(20 * time.Minute)
+			s.pass(s.p)
+		},
+		func() {
+			s.save(s.p, func(cfg *configuration) { cfg.NtfyInactive = false })
+			s.pass(s.p)
+			s.save(s.p, func(cfg *configuration) { cfg.NtfyInactive = true })
+		},
+	} {
+		s.told = nil
+		s.down()
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "x"})
+		for range 70 {
+			s.pass(s.p)
+			s.later(time.Minute)
+		}
+		require.Len(t, s.told, 1, "each outage is told")
+		end()
+		require.Equal(t, ntfyOutbox{}, s.box())
+
+		s.later(10 * 24 * time.Hour)
+		s.down()
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "x"})
+		s.pass(s.p)
+		s.later(time.Minute)
+		s.pass(s.p)
+		require.Len(t, s.told, 1, "and a hiccup is not")
+		s.answer = nil
+		s.later(time.Hour)
+		s.pass(s.p)
+		require.Equal(t, ntfyOutbox{}, s.box())
+	}
+}
+
+func TestTheBotTellsOnlyWhatIsKeptAsTold(t *testing.T) {
+	s := newNtfyScene(t)
+	s.down()
+	s.p.ntfySend(ntfyReport)
+	s.pass(s.p)
+	s.later(time.Hour)
+	s.faults.writeFails[kvNtfyOutbox] = true
+	for range 5 {
+		s.p.ntfyTellTrouble()
+	}
+	require.Empty(t, s.told)
+	s.faults.writeFails[kvNtfyOutbox] = false
+	s.p.ntfyTellTrouble()
+	s.p.ntfyTellTrouble()
+	require.Len(t, s.told, 1)
+}
+
+func TestAnAnswerThatRepeatsTheTokenLeavesNoTrace(t *testing.T) {
+	s := newNtfyScene(t)
+	for _, answer := range []func(w http.ResponseWriter, r *http.Request){
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":40000,"error":"bad header `+r.Header.Get("Authorization")+`"}`)
+		},
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", "https://"+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")+".example.com/")
+			w.WriteHeader(http.StatusFound)
+		},
+	} {
+		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			answer(w, r)
+			return true
+		}
+		s.p.ntfySend(ntfyReport)
+		for range 70 {
+			s.pass(s.p)
+			s.later(time.Minute)
+		}
+		for path, body := range map[string]any{"/test": nil, "/send": map[string]any{"title": "x"}} {
+			_, said := s.ask(http.MethodPost, path, "uid-admin", body)
+			require.NotContains(t, strings.ToLower(said), strings.ToLower(ntfyTestToken))
+		}
+		_, said := s.ask(http.MethodGet, "", "uid-admin", nil)
+		require.NotContains(t, strings.ToLower(said), strings.ToLower(ntfyTestToken))
+	}
+	require.NotEmpty(t, s.logged)
+	require.Len(t, s.told, 1)
+	for _, line := range append(s.logged, s.told...) {
+		require.NotContains(t, strings.ToLower(line), strings.ToLower(ntfyTestToken))
+	}
+	s.nothingSecretIsLogged()
 }
 
 func TestNtfySettingsAreTidied(t *testing.T) {
@@ -628,23 +885,180 @@ func TestVoiceTheDiskAndTheFilesAreWatched(t *testing.T) {
 	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles()[3:])
 }
 
-func TestTwoServersTellOfTroubleOnce(t *testing.T) {
-	s := newNtfyScene(t)
-	s.kv[kvNtfyWatch] = []byte(`{"troubles":{"voice":{"since":1,"seen":0,"server":"another"}}}`)
-	s.save(s.p, func(cfg *configuration) { cfg.EnableVoice, cfg.MumbleServer = true, "voice.example.com" })
+// connected is whether a server has the plugin's place on the Mumble server.
+func connected(p *Plugin, is bool) {
+	p.voiceLock.Lock()
+	defer p.voiceLock.Unlock()
+	p.voice.connected = is
+}
 
+// In a cluster only one server can hold the plugin's name on Mumble, so the
+// others are never connected.
+func TestAClusterIsConnectedWhenOneOfItsServersIs(t *testing.T) {
+	s := newNtfyScene(t)
+	s.cluster = true
+	s.save(s.p, func(cfg *configuration) { cfg.EnableVoice, cfg.MumbleServer = true, "voice.example.com" })
+	other := s.server()
+	both := func(minutes int) {
+		for range minutes {
+			s.later(time.Minute)
+			other.ntfyLook()
+			s.p.ntfyLook()
+			s.pass(s.p)
+		}
+	}
+
+	connected(s.p, true)
+	both(120)
+	require.Empty(t, s.titles(), "nothing is wrong")
+
+	connected(s.p, false)
+	both(60)
+	require.Equal(t, []string{"Our server: No connection to the voice server"}, s.titles(), "told by one of them")
+	connected(other, true)
+	both(60)
+	require.Equal(t, []string{"Our server: Connected to the voice server again"}, s.titles()[1:], "whichever has it now")
+	connected(s.p, true)
+	connected(other, false)
+	both(60)
+	require.Len(t, s.titles(), 2, "and nothing when it changes hands")
+}
+
+func TestEachServerOfAClusterHasItsOwnDisk(t *testing.T) {
+	s := newNtfyScene(t)
+	s.cluster = true
 	seen := func(at time.Time) {
 		_, err := changeNtfyDoc(s.p, kvNtfyWatch, func(watched *ntfyWatched) bool {
-			watched.Troubles["voice"] = ntfyOpenTrouble{Since: 1, Seen: at.UnixMilli(), Server: "another"}
+			watched.Troubles = map[string]ntfyOpenTrouble{"disk": {Since: 1, Seen: at.UnixMilli(), Server: "another"}}
 			return true
 		})
 		require.NoError(t, err)
 	}
 	seen(ntfyStart)
 	s.minutes(s.p, 29)
-	require.Empty(t, s.titles(), "the other server told of it, and still sees it")
+	require.Empty(t, s.titles(), "this disk having room says nothing of the other's")
 	s.minutes(s.p, 3)
-	require.Len(t, s.titles(), 1, "until that one is gone")
+	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles(), "until that server is gone")
+	require.Equal(t, "How long it took is not known.", s.got[0]["message"])
+
+	s.free = 1 << 30
+	seen(s.clock)
+	s.minutes(s.p, 29)
+	require.Len(t, s.titles(), 1, "the other told of it, and still sees it")
+	s.minutes(s.p, 3)
+	require.Equal(t, []string{"Our server: The disk is nearly full"}, s.titles()[1:])
+}
+
+// A container that is made anew has another host name.
+func TestTroubleIsOverForTheNextServerToo(t *testing.T) {
+	s := newNtfyScene(t)
+	s.free = 1 << 30
+	s.minutes(s.p, 6)
+	require.Len(t, s.titles(), 1)
+	_, err := changeNtfyDoc(s.p, kvNtfyWatch, func(watched *ntfyWatched) bool {
+		open := watched.Troubles["disk"]
+		open.Server = "3f9a1c"
+		watched.Troubles["disk"] = open
+		return true
+	})
+	require.NoError(t, err)
+
+	next := s.server()
+	s.minutes(next, 20)
+	require.Len(t, s.titles(), 1, "not told a second time")
+	s.free = 50 << 30
+	s.minutes(next, 6)
+	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles()[1:])
+	require.Contains(t, s.got[1]["message"], "It took 2")
+}
+
+// Trouble whose notice never went out is told once ntfy is back, if it is
+// still so. So is a newer version.
+func TestWhatWasThrownAwayIsToldAgain(t *testing.T) {
+	for name, lost := range map[string]func(s *ntfyScene){
+		"given up": func(s *ntfyScene) { s.minutes(s.p, 25*60) },
+		"switched off": func(s *ntfyScene) {
+			s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
+			require.Eventually(t, func() bool { return len(s.box().Items) == 0 }, 5*time.Second, time.Millisecond)
+			s.minutes(s.p, 5)
+			s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = true })
+		},
+		"their kinds switched off": func(s *ntfyScene) {
+			s.save(s.p, func(cfg *configuration) { cfg.NtfyTrouble, cfg.NtfyUpdates = false, false })
+			s.minutes(s.p, 5)
+			s.save(s.p, func(cfg *configuration) { cfg.NtfyTrouble, cfg.NtfyUpdates = true, true })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newNtfyScene(t)
+			s.down()
+			s.free = 1 << 30
+			s.minutes(s.p, 10)
+			s.p.ntfyTellUpdate("4.99.0", "https://example.com/v4.99.0")
+			s.pass(s.p)
+			require.Len(t, s.box().Items, 2)
+
+			lost(s)
+			s.answer = nil
+			require.Eventually(t, func() bool {
+				watched, err := readNtfyDoc[ntfyWatched](s.p, kvNtfyWatch)
+				return err == nil && watched.Offered == ""
+			}, 5*time.Second, time.Millisecond)
+			s.p.ntfyTellUpdate("4.99.0", "https://example.com/v4.99.0")
+			s.minutes(s.p, 30)
+			require.ElementsMatch(t, []string{"Our server: The disk is nearly full", "Our server: Matty Plugin 4.99.0 is out"}, s.titles())
+
+			s.p.ntfyTellUpdate("4.99.0", "https://example.com/v4.99.0")
+			s.minutes(s.p, 60)
+			require.Len(t, s.titles(), 2, "and only once")
+		})
+	}
+}
+
+// What began or ended while telling of trouble was off is not mixed up with
+// what was told before.
+func TestSwitchedOffTroubleIsForgotten(t *testing.T) {
+	s := newNtfyScene(t)
+	s.free = 1 << 30
+	s.minutes(s.p, 10)
+	require.Len(t, s.titles(), 1)
+
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyTrouble = false })
+	s.minutes(s.p, 5)
+	s.free = 50 << 30
+	s.later(7 * 24 * time.Hour)
+	s.minutes(s.p, 5)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyTrouble = true })
+	s.minutes(s.p, 10)
+	require.Len(t, s.titles(), 1, "no end of what nobody was told of")
+
+	s.free = 1 << 30
+	s.minutes(s.p, 20)
+	require.Equal(t, []string{"Our server: The disk is nearly full"}, s.titles()[1:])
+}
+
+// A network drive whose server is away may never answer.
+func TestADiskThatNeverAnswersHoldsUpNothing(t *testing.T) {
+	s := newNtfyScene(t)
+	s.free = 1 << 30
+	s.minutes(s.p, 10)
+	require.Len(t, s.titles(), 1)
+
+	answer, asked := make(chan struct{}), 0
+	s.p.ntfys().freeSpace = func(string) (uint64, uint64, bool) {
+		asked++
+		<-answer
+		return 50 << 30, 100 << 30, true
+	}
+	s.minutes(s.p, 6)
+	require.Equal(t, 1, asked, "one question at a time")
+	s.p.ntfySend(ntfyReport)
+	s.pass(s.p)
+	require.Equal(t, []string{"Our server: history cleanup"}, s.titles()[1:], "not over either, as nobody knows")
+
+	close(answer)
+	s.minutes(s.p, 1)
+	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles()[2:])
 }
 
 func TestNewVersionsAreTold(t *testing.T) {
@@ -737,7 +1151,7 @@ func TestTheCardSaysHowItStands(t *testing.T) {
 	for problem, change := range map[string]func(cfg *configuration){
 		"Enter the address of the ntfy server.": func(cfg *configuration) { cfg.NtfyServer = "" },
 		"Enter a topic.":                        func(cfg *configuration) { cfg.NtfyTopic = "" },
-		"A topic has 1 to 64 letters, digits, dashes and underscores, and nothing else.": func(cfg *configuration) { cfg.NtfyAnnounceTopic = "all of us" },
+		"A topic has 1 to 64 letters, digits, dashes and underscores, and nothing else.": func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "a b", "all of us" },
 		"The token file is not there.": func(cfg *configuration) { cfg.NtfyTokenFile = "/nonexistent/ntfy-token" },
 	} {
 		cfg := *s.cfg
@@ -746,6 +1160,31 @@ func TestTheCardSaysHowItStands(t *testing.T) {
 		_, body := s.ask(http.MethodGet, "", "uid-admin", nil)
 		require.Contains(t, body, `"problem":"`+problem+`"`)
 	}
+
+	// With one of two topics wrong, the rest goes out.
+	for field, change := range map[string]func(cfg *configuration){
+		"announceProblem": func(cfg *configuration) { cfg.NtfyAnnounceTopic = "all of us" },
+		"adminsProblem":   func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "", "Members" },
+	} {
+		cfg := *s.cfg
+		change(&cfg)
+		s.p.setConfiguration(&cfg)
+		_, body := s.ask(http.MethodGet, "", "uid-admin", nil)
+		require.Contains(t, body, `"`+field+`":"`)
+		require.NotContains(t, body, `"problem":`)
+	}
+}
+
+func TestATestSaysWhichTopicIsNone(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "all of us" })
+	code, body := s.ask(http.MethodPost, "/test", "uid-admin", nil)
+	require.Equal(t, http.StatusOK, code)
+	require.JSONEq(t, `{"results":[{"topic":"Server"},{"error":"`+string(errNtfyAnnounceShape)+`"}]}`, body)
+
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "", "" })
+	_, body = s.ask(http.MethodPost, "/test", "uid-admin", nil)
+	require.JSONEq(t, `{"results":[{"error":"Enter a topic."}]}`, body)
 }
 
 func TestATestGoesToBothTopics(t *testing.T) {
@@ -759,7 +1198,7 @@ func TestATestGoesToBothTopics(t *testing.T) {
 	_, body = s.ask(http.MethodPost, "/test", "uid-admin", nil)
 	const unknown = "ntfy does not know this access token, or user name and password."
 	require.JSONEq(t, `{"results":[{"topic":"Server","error":"`+unknown+`"},{"topic":"Members","error":"`+unknown+`"}]}`, body)
-	require.Nil(t, s.state().Trouble, "nothing waits because of it")
+	require.Nil(t, s.box().Trouble, "nothing waits because of it")
 
 	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
 	asked := s.asked
@@ -791,14 +1230,14 @@ func TestAnAdminWritesANotice(t *testing.T) {
 			{"action": "http", "label": "Postpone", "url": "http://10.0.0.7/x", "method": "PUT", "headers": map[string]string{"X-Key": "1"}, "body": "b", "clear": true},
 			{"action": "copy", "label": "Code", "value": "1234"},
 		},
-		"at": at.UnixMilli(), "email": "ann@example.com", "call": "+15551234567",
+		"email": "ann@example.com", "call": "+15551234567", "id": "abcdefghijklmnopqrstuvwxyz",
 	})
 	require.Equal(t, http.StatusOK, code, body)
-	id := s.got[0]["sequence_id"].(string)
+	const id = "abcdefghijklmnopqrstuvwxyz"
 	require.Equal(t, map[string]any{
 		"topic": "Server", "title": "Maintenance tonight", "message": "Back **soon**.", "markdown": true, "priority": 5.0,
 		"tags": []any{"tools", "server"}, "click": "https://status.example.com", "icon": "https://example.com/i.png",
-		"attach": "https://example.com/a.pdf", "filename": "plan.pdf", "delay": "1798470300", "email": "ann@example.com", "call": "+15551234567",
+		"attach": "https://example.com/a.pdf", "filename": "plan.pdf", "email": "ann@example.com", "call": "+15551234567",
 		"sequence_id": id,
 		"actions": []any{
 			map[string]any{"action": "view", "label": "Status", "url": "https://status.example.com"},
@@ -809,16 +1248,57 @@ func TestAnAdminWritesANotice(t *testing.T) {
 
 	_, body = s.ask(http.MethodGet, "", "uid-admin", nil)
 	require.Contains(t, body, `"byName":"ann"`)
+
+	code, body = s.ask(http.MethodPost, "/send", "uid-admin", map[string]any{"title": "Tonight", "at": at.UnixMilli(), "id": "../../else"})
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, "1798470300", s.got[1]["delay"])
+	require.Len(t, s.got[1]["sequence_id"], 26, "one of its own for an ID that is none")
+	_, body = s.ask(http.MethodGet, "", "uid-admin", nil)
 	require.Contains(t, body, `"due":1798470300000`)
 
 	code, body = s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": id})
 	require.Equal(t, http.StatusOK, code, body)
 	require.Equal(t, []string{"/Server/" + id}, s.taken)
-	require.Equal(t, ntfyStart.UnixMilli(), s.state().Log[0].Back)
+	require.Equal(t, ntfyStart.UnixMilli(), s.state().Log[1].Back)
 
 	code, body = s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": "another"})
 	require.Equal(t, http.StatusNotFound, code)
 	require.Contains(t, body, ntfyGoneText)
+	require.NotContains(t, strings.Join(s.logged, "\n"), `"Server"`, "a topic's name may be all that keeps others out")
+}
+
+func TestOnlyTheServerThatTookANoticeTakesItBack(t *testing.T) {
+	s := newNtfyScene(t)
+	_, body := s.ask(http.MethodPost, "/send", "uid-admin", map[string]any{"title": "x"})
+	id := s.state().Log[0].ID
+	require.Contains(t, body, id)
+
+	first := s.cfg.NtfyServer
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyServer = strings.Replace(first, "127.0.0.1", "localhost", 1) })
+	code, body := s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": id})
+	require.Equal(t, http.StatusConflict, code)
+	require.Contains(t, body, ntfyElsewhereText)
+	require.Empty(t, s.taken)
+	require.Zero(t, s.state().Log[0].Back)
+
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyServer = first })
+	code, _ = s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": id})
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, []string{"/Server/" + id}, s.taken)
+}
+
+// The answer to a notice may be lost on the way.
+func TestALostAnswerIsSaidToBeOne(t *testing.T) {
+	s := newNtfyScene(t)
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		_, _ = io.ReadAll(r.Body)
+		connection, _, _ := w.(http.Hijacker).Hijack()
+		_ = connection.Close()
+		return true
+	}
+	code, body := s.ask(http.MethodPost, "/send", "uid-admin", map[string]any{"title": "x"})
+	require.Equal(t, http.StatusConflict, code)
+	require.Contains(t, body, "The ntfy server could not be reached. "+ntfyPerhapsText)
 }
 
 func TestANoticeThatFailsIsNotKept(t *testing.T) {
@@ -842,7 +1322,7 @@ func TestWhatAnAdminMayNotWrite(t *testing.T) {
 		"another topic":       {map[string]any{"title": "x", "topic": "a/b"}, string(errNtfyTopicShape)},
 		"a priority":          {map[string]any{"title": "x", "priority": 6}, ntfyBadRequest},
 		"too long":            {map[string]any{"message": strings.Repeat("ä", 2001)}, ntfyLongText},
-		"too long as JSON":    {map[string]any{"message": strings.Repeat("\"", 4000), "title": "x"}, ntfyLongText},
+		"too long as JSON":    {map[string]any{"message": strings.Repeat("\"", 4000), "title": "x"}, ntfyAllLongText},
 		"a comma":             {map[string]any{"title": "x", "tags": []string{"a,b"}}, ntfyTagsText},
 		"many tags":           {map[string]any{"title": "x", "tags": strings.Split("abcdefghijk", "")}, ntfyTagsText},
 		"a script":            {map[string]any{"title": "x", "click": "JavaScript:alert(1)"}, ntfyClickText},
@@ -852,17 +1332,25 @@ func TestWhatAnAdminMayNotWrite(t *testing.T) {
 		"a name of nothing":   {map[string]any{"title": "x", "filename": "a.txt"}, ntfyNameText},
 		"too soon":            {map[string]any{"title": "x", "at": ntfyStart.Add(9 * time.Second).UnixMilli()}, ntfyWhenText},
 		"too late":            {map[string]any{"title": "x", "at": ntfyStart.Add(73 * time.Hour).UnixMilli()}, ntfyWhenText},
+		"a time and an email": {map[string]any{"title": "x", "at": ntfyStart.Add(time.Hour).UnixMilli(), "email": "ann@example.com"}, ntfyLaterText},
+		"a time and a call":   {map[string]any{"title": "x", "at": ntfyStart.Add(time.Hour).UnixMilli(), "call": "+15551234567"}, ntfyLaterText},
+		"a time, not kept":    {map[string]any{"title": "x", "at": ntfyStart.Add(time.Hour).UnixMilli(), "notKept": true}, ntfyLaterText},
 		"an email":            {map[string]any{"title": "x", "email": "Ann <ann@example.com>"}, ntfyEmailText},
 		"a call":              {map[string]any{"title": "x", "call": "yes"}, ntfyCallText},
 		"four buttons": {map[string]any{"title": "x", "actions": []any{
 			map[string]any{"action": "copy", "label": "a", "value": "a"}, map[string]any{"action": "copy", "label": "a", "value": "a"},
 			map[string]any{"action": "copy", "label": "a", "value": "a"}, map[string]any{"action": "copy", "label": "a", "value": "a"},
-		}}, ntfyButtonText},
-		"no label":     {button(map[string]any{"action": "view", "url": "https://example.com"}), ntfyButtonText},
-		"no value":     {button(map[string]any{"action": "copy", "label": "a"}), ntfyButtonText},
-		"another kind": {button(map[string]any{"action": "broadcast", "label": "a"}), ntfyButtonText},
-		"a method":     {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "method": "CONNECT"}), ntfyButtonText},
-		"a header":     {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "headers": map[string]string{"A": "b\r\nC: d"}}), ntfyButtonText},
+		}}, ntfyButtonsText},
+		"no label":         {button(map[string]any{"action": "view", "url": "https://example.com"}), ntfyLabelText},
+		"half an address":  {button(map[string]any{"action": "view", "label": "a", "url": "example.com"}), ntfyOpensText},
+		"no value":         {button(map[string]any{"action": "copy", "label": "a"}), ntfyCopiesText},
+		"another kind":     {button(map[string]any{"action": "broadcast", "label": "a"}), ntfyBadRequest},
+		"a method":         {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "method": "CONNECT"}), ntfyBadRequest},
+		"a login":          {button(map[string]any{"action": "http", "label": "a", "url": "https://a:b@example.com"}), ntfyAsksText},
+		"a long body":      {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "body": strings.Repeat("b", 1001)}), ntfyBodyText},
+		"a header":         {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "headers": map[string]string{"A": "b\r\nC: d"}}), ntfyHeadersText},
+		"a header's name":  {button(map[string]any{"action": "http", "label": "a", "url": "https://example.com", "headers": map[string]string{"A b": "c"}}), ntfyHeadersText},
+		"much in a button": {map[string]any{"message": strings.Repeat("a", 3000), "click": "https://example.com/" + strings.Repeat("a", 1900), "icon": "https://example.com/" + strings.Repeat("a", 1900), "attach": "https://example.com/" + strings.Repeat("a", 1900)}, ntfyAllLongText},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newNtfyScene(t)
@@ -874,6 +1362,8 @@ func TestWhatAnAdminMayNotWrite(t *testing.T) {
 			require.Zero(t, s.asked)
 		})
 	}
+	_, problem := ntfyButton(ntfy.Action{Action: "http", Label: "a", URL: "https://example.com", Headers: map[string]string{"X_Key": "a  b"}})
+	require.Empty(t, problem)
 	for _, opens := range []string{"https://example.com", "mailto:ann@example.com", "geo:47.1,8.2", "ntfy://ntfy.sh/Server", "TEL:+1555"} {
 		require.True(t, ntfyOpens(opens), opens)
 	}
@@ -939,6 +1429,22 @@ func TestAnAnnouncementMarkedForItGoesToNtfyOnce(t *testing.T) {
 	require.Equal(t, "The **server** moves tonight.\n\nBack by noon.\n\n**When**\n22:00", item.Message, "and no @channel")
 	require.Equal(t, announceSiteURL+"/town/pl/"+w.copiesIn(announceNews)[2].Id, item.Click, "the first that was posted")
 	require.Equal(t, "https://example.com/a.png", item.Attach)
+
+	// A field may have no name, and a card nothing but who it is from.
+	require.Nil(t, p.API.KVSet(kvNtfyOutbox, []byte("{}")))
+	whole := saved.Card
+	saved.Card = announceCard{Fields: []announceField{{Value: "22:00"}}}
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	now(saved.ID)
+	require.Equal(t, "The **server** moves tonight.\n\n22:00", waiting()[0].Message)
+	words := saved.Message
+	saved.Message, saved.Card = "", announceCard{AuthorName: "Molly"}
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	now(saved.ID)
+	require.Equal(t, "Molly", waiting()[1].Message)
+	saved.Message, saved.Card = words, whole
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	require.Nil(t, p.API.KVSet(kvNtfyOutbox, []byte(`{"items":[{"id":"x","kind":"announcement","at":1}]}`)))
 
 	// An editor from before says nothing of it, and one that knows can take
 	// the mark away.

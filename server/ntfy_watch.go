@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vvilla-01/matty-plugin/server/release"
@@ -24,16 +25,24 @@ const (
 	// a restart next door is not.
 	ntfyWrongFor = 5 * time.Minute
 
-	// A server that sees some trouble says so in the store this often. When
-	// it has not for ntfyWatchGone, another server that sees it takes over.
+	// While something is wrong, that is kept in the store afresh this often.
+	// When it has not been for ntfyWatchGone, nobody was looking.
 	ntfyWatchEvery = 10 * time.Minute
 	ntfyWatchGone  = 30 * time.Minute
+
+	// ntfyRightEvery is how often a server of a cluster keeps that it sees
+	// something right that they share.
+	ntfyRightEvery = 2 * time.Minute
 
 	// ntfyDiskEvery is how often the disk is looked at. It is nearly full
 	// with a twentieth of it left, or ntfyDiskLeft if that is less.
 	ntfyDiskEvery = 5 * time.Minute
 	ntfyDiskPart  = 20
 	ntfyDiskLeft  = 10 << 30
+
+	// ntfyDiskWait is how long a look waits for the answer. A network drive
+	// whose server is away may never give one.
+	ntfyDiskWait = 2 * time.Second
 )
 
 // ntfyWatched is what the servers have told ntfy of, kept so that it is told
@@ -45,55 +54,73 @@ type ntfyWatched struct {
 	Mattermost string `json:"mattermost,omitempty"`
 	Offered    string `json:"offered,omitempty"`
 
-	// Troubles are what is wrong now, by the name of what.
+	// Troubles are what is wrong now and was told, by the name of what.
 	Troubles map[string]ntfyOpenTrouble `json:"troubles,omitempty"`
+
+	// Right is when a server of the cluster last saw something right that they
+	// share, by the name of what.
+	Right map[string]int64 `json:"right,omitempty"`
 }
 
 // ntfyOpenTrouble is trouble somebody was told of: since when, which server
-// told of it, and when that server last still saw it.
+// told of it, and when it was last seen still to be so.
 type ntfyOpenTrouble struct {
 	Since  int64  `json:"since"`
 	Seen   int64  `json:"seen"`
 	Server string `json:"server"`
 }
 
+// watched is whether somebody was looking all the while.
+func (t ntfyOpenTrouble) watched(now time.Time) bool {
+	return ntfyWithin(now, t.Seen, ntfyWatchGone)
+}
+
+// ntfyWithin is whether at, in ms, is less than d from now. One further ahead
+// was written by a clock that was wrong.
+func ntfyWithin(now time.Time, at int64, d time.Duration) bool {
+	return now.Sub(time.UnixMilli(at)).Abs() < d
+}
+
 // ntfyWatching is what this server sees. Only the loop touches it.
 type ntfyWatching struct {
-	// read is whether open holds what an earlier run of this server left.
-	read bool
+	// forgotten is whether the troubles in the store were taken out since
+	// telling of them was switched off.
+	forgotten bool
 
-	// since is since when each thing is wrong, and open which this server has
-	// told of, with when it last said in the store that it still is.
-	since map[string]time.Time
-	open  map[string]time.Time
-
-	diskAt  time.Time
-	diskNow ntfyFinding
+	// wrong is since when each thing is wrong, and right when this server last
+	// kept that it is right.
+	wrong, right map[string]time.Time
 }
 
 // ntfyFinding is how one thing is.
 type ntfyFinding struct {
-	// used is whether this server uses it at all, and can tell.
-	used  bool
-	wrong bool
+	// used is whether this server uses it at all, and unsure that it cannot
+	// tell just now.
+	used, unsure bool
+	wrong        bool
 
-	// words are for the notice, when it is wrong.
+	// words are for the notice, when it is wrong. A %s in them is for how long.
 	words string
 }
 
-// ntfyWatchedThings are the things looked at every minute.
+// ntfyWatchedThings are the things looked at every minute. What is shared is one
+// and the same for every server of a cluster, and wrong only when no server
+// sees it right: only one of them can be connected to Mumble.
 var ntfyWatchedThings = []struct {
 	key         string
+	shared      bool
 	wrong, over string
-	look        func(p *Plugin, cfg *configuration, w *ntfyWatching) ntfyFinding
+
+	// look says how it is. told is whether it was told to be wrong.
+	look func(p *Plugin, cfg *configuration, told bool) ntfyFinding
 }{
-	{"streams", "Broadcast Box does not answer", "Broadcast Box answers again", (*Plugin).ntfyLookAtStreams},
-	{"voice", "No connection to the voice server", "Connected to the voice server again", (*Plugin).ntfyLookAtVoice},
-	{"disk", "The disk is nearly full", "There is room on the disk again", (*Plugin).ntfyLookAtDisk},
-	{"files", "The plugin's files were changed", "The plugin's files are as released again", (*Plugin).ntfyLookAtFiles},
+	{"streams", true, "Broadcast Box does not answer", "Broadcast Box answers again", (*Plugin).ntfyLookAtStreams},
+	{"voice", true, "No connection to the voice server", "Connected to the voice server again", (*Plugin).ntfyLookAtVoice},
+	{"disk", false, "The disk is nearly full", "There is room on the disk again", (*Plugin).ntfyLookAtDisk},
+	{"files", false, "The plugin's files were changed", "The plugin's files are as released again", (*Plugin).ntfyLookAtFiles},
 }
 
-func (p *Plugin) ntfyLookAtStreams(cfg *configuration, _ *ntfyWatching) ntfyFinding {
+func (p *Plugin) ntfyLookAtStreams(cfg *configuration, _ bool) ntfyFinding {
 	p.pollFailLock.Lock()
 	defer p.pollFailLock.Unlock()
 
@@ -104,7 +131,7 @@ func (p *Plugin) ntfyLookAtStreams(cfg *configuration, _ *ntfyWatching) ntfyFind
 	}
 }
 
-func (p *Plugin) ntfyLookAtVoice(cfg *configuration, _ *ntfyWatching) ntfyFinding {
+func (p *Plugin) ntfyLookAtVoice(cfg *configuration, _ bool) ntfyFinding {
 	return ntfyFinding{
 		used:  cfg.needsMumble(),
 		wrong: !p.getVoice().connected,
@@ -112,40 +139,77 @@ func (p *Plugin) ntfyLookAtVoice(cfg *configuration, _ *ntfyWatching) ntfyFindin
 	}
 }
 
-// ntfyLookAtDisk is the disk Mattermost keeps its files on, when that is one
-// of this machine's.
-func (p *Plugin) ntfyLookAtDisk(_ *configuration, w *ntfyWatching) ntfyFinding {
-	now := p.ntfys().now()
-	if !w.diskAt.IsZero() && now.Sub(w.diskAt) < ntfyDiskEvery {
-		return w.diskNow
-	}
+// ntfyDisk is the last look at the disk. Only the loop touches it.
+type ntfyDisk struct {
+	at    time.Time
+	found ntfyFinding
 
-	w.diskAt, w.diskNow = now, ntfyFinding{}
-	server := p.API.GetConfig()
-	if server == nil || server.FileSettings.Directory == nil || server.FileSettings.DriverName == nil || *server.FileSettings.DriverName != "local" {
-		return w.diskNow
-	}
-	free, total, ok := p.ntfys().freeSpace(*server.FileSettings.Directory)
-	if !ok || total == 0 {
-		return w.diskNow
-	}
-
-	least := min(total/ntfyDiskPart, ntfyDiskLeft)
-	if _, told := w.open["disk"]; told {
-		// A little more before it counts as right again, or it would go to
-		// and fro.
-		least += least / 4
-	}
-	w.diskNow = ntfyFinding{
-		used:  true,
-		wrong: free < least,
-		words: fmt.Sprintf("%s of %s are left where Mattermost keeps its files.", gigabytes(free), gigabytes(total)),
-	}
-
-	return w.diskNow
+	// asked is where the answer comes, while one is waited for.
+	asked chan ntfyRoom
 }
 
-func (p *Plugin) ntfyLookAtFiles(*configuration, *ntfyWatching) ntfyFinding {
+type ntfyRoom struct {
+	free, total uint64
+	ok          bool
+}
+
+// ntfyLookAtDisk is the disk Mattermost keeps its files on, when that is one
+// of this machine's.
+func (p *Plugin) ntfyLookAtDisk(_ *configuration, told bool) ntfyFinding {
+	r := p.ntfys()
+	d, now := &r.disk, r.now()
+	if d.asked == nil {
+		if !d.at.IsZero() && now.Sub(d.at).Abs() < ntfyDiskEvery {
+			return d.found
+		}
+		d.at, d.found = now, ntfyFinding{}
+		server := p.API.GetConfig()
+		if server == nil || server.FileSettings.Directory == nil || server.FileSettings.DriverName == nil || *server.FileSettings.DriverName != "local" {
+			return d.found
+		}
+
+		// On its own, so that a drive that never answers holds up no notice,
+		// and never twice at a time.
+		asked, directory := make(chan ntfyRoom, 1), *server.FileSettings.Directory
+		d.asked = asked
+		p.goSafely("asking how full the disk is", func() {
+			defer close(asked)
+			free, total, ok := r.freeSpace(directory)
+			asked <- ntfyRoom{free: free, total: total, ok: ok}
+		})
+	}
+
+	timer := time.NewTimer(ntfyDiskWait)
+	defer timer.Stop()
+	select {
+	case room := <-d.asked:
+		d.asked, d.found = nil, room.finding(told)
+	case <-timer.C:
+		d.found = ntfyFinding{unsure: true}
+	}
+
+	return d.found
+}
+
+// finding is what the room left means. After it was told, it takes a little
+// more before it counts as right again, or it would go to and fro.
+func (r ntfyRoom) finding(told bool) ntfyFinding {
+	if !r.ok || r.total == 0 {
+		return ntfyFinding{unsure: true}
+	}
+	least := min(r.total/ntfyDiskPart, ntfyDiskLeft)
+	if told {
+		least += least / 4
+	}
+
+	return ntfyFinding{
+		used:  true,
+		wrong: r.free < least,
+		words: fmt.Sprintf("%s of %s are left where Mattermost keeps its files.", gigabytes(r.free), gigabytes(r.total)),
+	}
+}
+
+func (p *Plugin) ntfyLookAtFiles(*configuration, bool) ntfyFinding {
 	return ntfyFinding{
 		used:  p.ownRelease().State != release.Unsigned,
 		wrong: p.ownRelease().State == release.Altered,
@@ -172,116 +236,211 @@ func minutesWords(d time.Duration) string {
 	}
 }
 
-// ntfyLook is the minute's look at everything that can go wrong.
+// ntfyLook is the minute's look at everything that can go wrong. What was told
+// is in the store alone, for every server and over a restart.
 func (p *Plugin) ntfyLook() {
 	cfg, r := p.getConfiguration(), p.ntfys()
 	w := &r.watch
 	if !cfg.ntfyTells(ntfyKindTrouble) {
-		*w = ntfyWatching{}
+		// Trouble that begins or ends meanwhile is not told, so what was told
+		// before would be wrong once it is switched on again.
+		if !w.forgotten {
+			*w = ntfyWatching{forgotten: p.ntfyForgetTroubles()}
+		}
+		return
+	}
+	if w.wrong == nil {
+		*w = ntfyWatching{wrong: map[string]time.Time{}, right: map[string]time.Time{}}
+	}
+	watched, err := readNtfyDoc[ntfyWatched](p, kvNtfyWatch)
+	if err != nil {
 		return
 	}
 
-	here := ntfyThisServer()
-	if !w.read {
-		watched, err := readNtfyDoc[ntfyWatched](p, kvNtfyWatch)
-		if err != nil {
-			return
-		}
-		*w = ntfyWatching{read: true, since: map[string]time.Time{}, open: map[string]time.Time{}}
-		for key, trouble := range watched.Troubles {
-			if trouble.Server == here {
-				w.open[key] = time.UnixMilli(trouble.Seen)
-				w.since[key] = time.UnixMilli(trouble.Since)
-			}
-		}
-	}
-
-	now := r.now()
+	now, here, cluster := r.now(), ntfyThisServer(), p.ntfyInCluster()
 	for _, thing := range ntfyWatchedThings {
-		found := thing.look(p, cfg, w)
-		seen, open := w.open[thing.key]
-		since, wrong := w.since[thing.key]
-		if found.used && found.wrong {
-			if !wrong {
-				since = now
-				w.since[thing.key] = now
-			}
-			if (!open && now.Sub(since) >= ntfyWrongFor) || (open && now.Sub(seen) >= ntfyWatchEvery) {
-				mine, news := p.ntfyTroubleOpen(thing.key, here, since, now)
-				if mine {
-					w.open[thing.key] = now
-				}
-				if news {
-					words := found.words
-					if thing.key == "streams" || thing.key == "voice" {
-						words = fmt.Sprintf(words, minutesWords(now.Sub(since)))
-					}
-					p.ntfySend(ntfyNotice{Kind: ntfyKindTrouble, Title: thing.wrong, Message: words, Replaces: p.ntfyName(thing.key)})
-				}
-			}
+		open, told := watched.Troubles[thing.key]
+		found := thing.look(p, cfg, told)
+		if found.unsure {
 			continue
 		}
+		// Whether this server may say how it stands: a server of a cluster
+		// speaks for its own disk, and for another's once that one is gone.
+		mine := thing.shared || !cluster || open.Server == here || !open.watched(now)
 
-		delete(w.since, thing.key)
-		if !open || !p.ntfyTroubleOver(thing.key, here) {
-			continue
-		}
-		delete(w.open, thing.key)
-		// Something that is not used any more is not right again either.
-		if found.used {
+		switch {
+		case !found.used:
+			// Something that is not used any more is not right again either.
+			delete(w.wrong, thing.key)
+			if told && mine {
+				p.ntfyTroubleOver(thing.key, open, now)
+			}
+
+		case found.wrong:
+			since, already := w.wrong[thing.key]
+			if !already {
+				since = now
+				w.wrong[thing.key] = now
+			}
+			if told && open.watched(now) {
+				if mine && !ntfyWithin(now, open.Seen, ntfyWatchEvery) {
+					p.ntfyTroubleStill(thing.key, now)
+				}
+				continue
+			}
+			if now.Sub(since) < ntfyWrongFor || !p.ntfyTroubleOpen(thing.key, here, since, now) {
+				continue
+			}
 			p.ntfySend(ntfyNotice{
-				Kind: ntfyKindTrouble, Title: thing.over, Message: "It took " + minutesWords(now.Sub(since)) + ".",
+				Kind: ntfyKindTrouble, Title: thing.wrong, Message: strings.Replace(found.words, "%s", minutesWords(now.Sub(since)), 1),
+				Replaces: p.ntfyName(thing.key),
+			})
+
+		default:
+			delete(w.wrong, thing.key)
+			if thing.shared && cluster && now.Sub(w.right[thing.key]).Abs() >= ntfyRightEvery && p.ntfyStillRight(thing.key, now) {
+				w.right[thing.key] = now
+			}
+			if !told || !mine || !p.ntfyTroubleOver(thing.key, open, now) {
+				continue
+			}
+			took := "It took " + minutesWords(now.Sub(time.UnixMilli(open.Since))) + "."
+			if !open.watched(now) {
+				took = "How long it took is not known."
+			}
+			p.ntfySend(ntfyNotice{
+				Kind: ntfyKindTrouble, Title: thing.over, Message: took,
 				Priority: 3, Tags: []string{"white_check_mark"}, Replaces: p.ntfyName(thing.key),
 			})
 		}
 	}
 }
 
-// ntfyTroubleOpen keeps that something is wrong: whether this server is the
-// one that tells of it, and whether nobody has been told yet.
-func (p *Plugin) ntfyTroubleOpen(key, here string, since, now time.Time) (mine, news bool) {
+func (p *Plugin) ntfyInCluster() bool {
+	server := p.API.GetConfig()
+
+	return server != nil && server.ClusterSettings.Enable != nil && *server.ClusterSettings.Enable
+}
+
+// changeNtfyWatched changes what was told, and is whether it was changed and
+// kept. When it is not, the next look tries again.
+func (p *Plugin) changeNtfyWatched(change func(watched *ntfyWatched) bool) bool {
+	changed := false
 	_, err := changeNtfyDoc(p, kvNtfyWatch, func(watched *ntfyWatched) bool {
-		mine, news = true, false
-		open, known := watched.Troubles[key]
-		switch {
-		case !known || (open.Server != here && now.Sub(time.UnixMilli(open.Seen)) >= ntfyWatchGone):
-			news = true
-			open = ntfyOpenTrouble{Since: since.UnixMilli(), Server: here}
-		case open.Server != here:
-			mine = false
+		changed = change(watched)
+
+		return changed
+	})
+	if err != nil {
+		p.API.LogWarn("Could not keep what ntfy is told of; it is tried again", "error", err.Error())
+		return false
+	}
+
+	return changed
+}
+
+// ntfyTroubleOpen keeps that something is wrong, and is whether this server is
+// to tell of it: nobody has, and no server sees it right.
+func (p *Plugin) ntfyTroubleOpen(key, here string, since, now time.Time) bool {
+	return p.changeNtfyWatched(func(watched *ntfyWatched) bool {
+		if open, told := watched.Troubles[key]; told && open.watched(now) {
 			return false
 		}
-		open.Seen = now.UnixMilli()
+		if right, seen := watched.Right[key]; seen && ntfyWithin(now, right, ntfyWrongFor) {
+			return false
+		}
 		if watched.Troubles == nil {
 			watched.Troubles = map[string]ntfyOpenTrouble{}
 		}
-		watched.Troubles[key] = open
+		watched.Troubles[key] = ntfyOpenTrouble{Since: since.UnixMilli(), Seen: now.UnixMilli(), Server: here}
 
 		return true
 	})
-	if err != nil {
-		p.API.LogWarn("Could not keep that ntfy is told of trouble; it is tried again", "error", err.Error())
-		return false, false
-	}
-
-	return mine, news
 }
 
-// ntfyTroubleOver forgets some trouble, and is whether it is forgotten.
-func (p *Plugin) ntfyTroubleOver(key, here string) bool {
-	_, err := changeNtfyDoc(p, kvNtfyWatch, func(watched *ntfyWatched) bool {
-		if open, known := watched.Troubles[key]; !known || open.Server != here {
+// ntfyTroubleStill keeps that some trouble goes on.
+func (p *Plugin) ntfyTroubleStill(key string, now time.Time) {
+	p.changeNtfyWatched(func(watched *ntfyWatched) bool {
+		open, told := watched.Troubles[key]
+		if told {
+			open.Seen = now.UnixMilli()
+			watched.Troubles[key] = open
+		}
+
+		return told
+	})
+}
+
+// ntfyTroubleOver forgets some trouble, and is whether this server was the one
+// that did.
+func (p *Plugin) ntfyTroubleOver(key string, was ntfyOpenTrouble, now time.Time) bool {
+	return p.changeNtfyWatched(func(watched *ntfyWatched) bool {
+		if open, told := watched.Troubles[key]; !told || open.Since != was.Since {
 			return false
 		}
 		delete(watched.Troubles, key)
+		watched.seenRight(key, now)
 
 		return true
 	})
-	if err != nil {
-		p.API.LogWarn("Could not keep that some trouble is over; it is tried again", "error", err.Error())
+}
+
+// ntfyStillRight keeps that this server sees something right.
+func (p *Plugin) ntfyStillRight(key string, now time.Time) bool {
+	return p.changeNtfyWatched(func(watched *ntfyWatched) bool {
+		watched.seenRight(key, now)
+
+		return true
+	})
+}
+
+func (w *ntfyWatched) seenRight(key string, now time.Time) {
+	if w.Right == nil {
+		w.Right = map[string]int64{}
 	}
+	w.Right[key] = now.UnixMilli()
+}
+
+// ntfyForgetTroubles forgets all trouble that was told, and is whether none is
+// left.
+func (p *Plugin) ntfyForgetTroubles() bool {
+	_, err := changeNtfyDoc(p, kvNtfyWatch, func(watched *ntfyWatched) bool {
+		had := len(watched.Troubles) > 0
+		watched.Troubles, watched.Right = nil, nil
+
+		return had
+	})
 
 	return err == nil
+}
+
+// ntfyUnsaid forgets that something was told when its notice will not go out
+// after all. If it is still so, the next look tells it again.
+func (p *Plugin) ntfyUnsaid(items []ntfyItem) {
+	names := map[string]bool{}
+	for _, item := range items {
+		if item.Kind == ntfyKindTrouble || item.Kind == ntfyKindUpdates {
+			names[item.ID] = true
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+
+	p.changeNtfyWatched(func(watched *ntfyWatched) bool {
+		changed := false
+		for key := range watched.Troubles {
+			if names[p.ntfyName(key)] {
+				delete(watched.Troubles, key)
+				changed = true
+			}
+		}
+		if watched.Offered != "" && names[p.ntfyName(ntfyNameOut)] {
+			watched.Offered, changed = "", true
+		}
+
+		return changed
+	})
 }
 
 // ntfyThisServer tells the servers of a cluster apart, also after a restart.
@@ -293,6 +452,9 @@ func ntfyThisServer() string {
 
 	return name
 }
+
+// ntfyNameOut is the name for that a newer version is out.
+const ntfyNameOut = "out"
 
 // ntfyName is a name for what a notice is about, of this Mattermost's own:
 // another one may send to the same topic.
@@ -365,7 +527,8 @@ func (p *Plugin) ntfyTellUpdate(version, page string) {
 	if news {
 		p.ntfySend(ntfyNotice{
 			Kind: ntfyKindUpdates, Title: updateProduct + " " + version + " is out",
-			Message: "Install it in System Console > Plugins > Matty > Updates. [What is new](" + page + ")",
+			Message:  "Install it in System Console > Plugins > Matty > Updates. [What is new](" + page + ")",
+			Replaces: p.ntfyName(ntfyNameOut),
 		})
 	}
 }

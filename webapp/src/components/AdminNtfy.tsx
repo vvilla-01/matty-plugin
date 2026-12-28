@@ -4,7 +4,7 @@ import {fetchNtfy, retractNtfy, sendNtfy, testNtfy} from '../client';
 import {PLUGIN_ID} from '../manifest';
 import {
     NTFY_MOST_BUTTONS, NTFY_PRIORITIES, blankNtfyButton, blankNtfyDraft, ntfyCanTakeBack, ntfyDraftProblem, ntfyEntryLine, ntfyEntryNote, ntfyHead,
-    ntfyLines, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTestWords,
+    ntfyLines, ntfyMayChange, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTestWords, ntfyWritten,
 } from '../ntfyAdmin';
 import type {NtfyButton, NtfyDraft, NtfyEntry, NtfyStatus} from '../ntfyAdmin';
 
@@ -28,6 +28,9 @@ type Props = {
 
 // How many of the last notices are shown before the rest is asked for.
 const FEW = 5;
+
+// How long until the card looks again while something waits (ms).
+const AGAIN = 20 * 1000;
 
 const words = (reason: unknown): string => (reason instanceof Error ? reason.message : String(reason));
 
@@ -105,14 +108,26 @@ const ButtonFields: React.FC<{button: NtfyButton; at: number; change: (next: Par
         <button
             type='button'
             className='vntv-pill'
-            onClick={remove}
+            onClick={(event) => {
+                // The second click of a double one lands on the next button,
+                // which has moved up.
+                if (event.detail < 2) {
+                    remove();
+                }
+            }}
         >{'Remove button'}</button>
     </fieldset>
 );
 
 // The fields of a notice: the four that every notice has, and the rest folded
 // away under one line.
-const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string; change: (next: Partial<NtfyDraft>) => void}> = ({draft, status, problem, change}) => {
+const Composer: React.FC<{
+    draft: NtfyDraft;
+    status: NtfyStatus;
+    problem: string;
+    whenRef: React.Ref<HTMLInputElement>;
+    change: (next: Partial<NtfyDraft>) => void;
+}> = ({draft, status, problem, whenRef, change}) => {
     const topics = React.useMemo(() => Array.from(new Set([status.topic, status.announceTopic].filter((topic) => topic !== ''))), [status.topic, status.announceTopic]);
     const first = React.useRef<HTMLInputElement | null>(null);
     const [more, setMore] = React.useState(false);
@@ -195,7 +210,7 @@ const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string;
                 />
                 {draft.buttons.map((button, index) => (
                     <ButtonFields
-                        key={index}
+                        key={button.id}
                         button={button}
                         at={index}
                         change={(next) => changeButton(index, next)}
@@ -212,6 +227,7 @@ const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string;
                 <TextBox
                     label='Send it at'
                     type='datetime-local'
+                    inputRef={whenRef}
                     value={draft.at}
                     hint='In your own time, up to 3 days ahead. Empty is now.'
                     onChange={(at) => change({at})}
@@ -277,15 +293,31 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
         });
     }, []);
 
+    // What is under way stays so: a Save meanwhile must not let it be pressed
+    // a second time.
     const saved = ntfySavedKey(config?.PluginSettings?.Plugins?.[PLUGIN_ID]);
     React.useEffect(() => {
-        setBusy('load');
-        load().then(() => setBusy(''));
+        setBusy((was) => (was === '' ? 'load' : was));
+        load().then(() => setBusy((was) => (was === 'load' ? '' : was)));
 
         return () => {
             latest.current++;
         };
     }, [load, saved]);
+
+    const again = busy === '' && status !== null && ntfyMayChange(status);
+    React.useEffect(() => {
+        if (!again) {
+            return undefined;
+        }
+        const timer = window.setInterval(() => {
+            if (!document.hidden) {
+                load();
+            }
+        }, AGAIN);
+
+        return () => window.clearInterval(timer);
+    }, [again, load]);
 
     // One thing at a time, and then how it stands is read again.
     const act = (key: string, work: () => Promise<void>) => {
@@ -302,12 +334,28 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
     }));
 
     const problem = draft ? ntfyDraftProblem(draft, Date.now()) : '';
+    const when = React.useRef<HTMLInputElement | null>(null);
     const send = () => {
+        if (when.current?.validity.badInput) {
+            // A date with no time yet is an empty value, which means now. The
+            // browser tells of it only here.
+            setNote('');
+            setError('Send it at has only part of a date and time. Fill in the rest, or empty it.');
+            return;
+        }
         if (draft && status && problem === '') {
             act('send', () => sendNtfy(ntfyRequest(draft)).then(() => {
                 setNote(ntfySentWords(draft, status));
                 setDraft(null);
             }));
+        }
+    };
+
+    const cancel = (event: {detail: number}) => {
+        if (draft && (!ntfyWritten(draft) || confirm.press('cancel', 'Press again to throw away what you wrote.', event))) {
+            confirm.disarm();
+            setError('');
+            setDraft(null);
         }
     };
 
@@ -353,14 +401,18 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                     draft={draft}
                     status={status}
                     problem={problem}
+                    whenRef={when}
                     change={(next) => setDraft((was) => (was ? {...was, ...next} : was))}
                 />
             ) : null}
 
+            {/* With keys, so that Send is never the button that becomes Send a
+                test under a key still held down. */}
             <div className='vntv-admin-actions'>
                 {draft ? (
                     <>
                         <AdminPill
+                            key='send'
                             tone='primary'
                             off={!ready || problem !== ''}
                             waiting={busy !== ''}
@@ -369,13 +421,17 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                             onPress={send}
                         >{'Send'}</AdminPill>
                         <AdminPill
+                            key='cancel'
                             waiting={busy !== ''}
-                            onPress={() => setDraft(null)}
+                            confirms={true}
+                            armed={confirm.armed === 'cancel'}
+                            onPress={cancel}
                         >{'Cancel'}</AdminPill>
                     </>
                 ) : (
                     <>
                         <AdminPill
+                            key='test'
                             tone='primary'
                             off={!ready}
                             waiting={busy !== ''}
@@ -384,6 +440,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                             onPress={test}
                         >{'Send a test'}</AdminPill>
                         <AdminPill
+                            key='write'
                             off={!ready}
                             waiting={busy !== ''}
                             onPress={() => {
@@ -393,6 +450,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                             }}
                         >{'Write a notice'}</AdminPill>
                         <AdminPill
+                            key='refresh'
                             waiting={busy !== ''}
                             working={busy === 'refresh'}
                             workingWords='Reading…'
@@ -445,7 +503,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                                         <p className='vntv-admin-row-meta'>{ntfyEntryLine(entry)}</p>
                                         {said ? <div className='vntv-admin-row-text'>{said}</div> : null}
                                     </div>
-                                    {ntfyCanTakeBack(entry) ? (
+                                    {ntfyCanTakeBack(entry, status) ? (
                                         <AdminPill
                                             off={!ready}
                                             waiting={busy !== ''}

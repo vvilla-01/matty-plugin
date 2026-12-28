@@ -462,10 +462,10 @@ connect, 5 for TLS and 15 for the whole request, and reads at most 64 KiB of an 
 your LAN or this machine, over `http://` too, but at every connection, after the name has been looked up,
 link-local addresses, a cloud's metadata service and the others a listed push server may not be at (above)
 are refused. The token can be read from a file on the server (**File with the access token**): an ordinary
-file of at most 64 KiB, read again for every notice. A firewall must let the Mattermost server reach the ntfy
+file of at most 64 KiB with `ntfy` in its own name, read again for every notice. A firewall must let the Mattermost server reach the ntfy
 server at the port in its address. What the plugin keeps is in its key-value store: the notices that wait, at
-most 50, with their text (`ntfy_outbox`); how it stands and the last 30, by title, with who wrote one
-(`ntfy_state`); and which versions and which trouble were told (`ntfy_watch`). See
+most 50, with their text, and why (`ntfy_outbox`); the last 30, by title or how one without a title begins,
+with who wrote one (`ntfy_state`); and which versions and which trouble were told (`ntfy_watch`). See
 [Notices to ntfy](docs/ntfy.md).
 
 **GitHub, only if an admin switches on "Look for updates" or sets "Minimum Matty version" to the

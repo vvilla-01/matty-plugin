@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -38,16 +39,27 @@ const (
 	ntfyTooMany     = "That was a lot of notices. Wait a moment."
 	ntfyStoreText   = "This server could not read how notices to ntfy stand just now. Try again in a moment."
 	ntfyGoneText    = "That notice is not in the list any more, so it cannot be taken back from here."
+	ntfyPerhapsText = "The notice may have arrived all the same."
 	ntfyEmptyText   = "Write a title or a message."
 	ntfyLongText    = "The title or the message is too long for ntfy. A message may have 4,000 bytes: fewer characters with accents or emoji in it."
+	ntfyAllLongText = "With its buttons, addresses and special characters the notice is too long for ntfy. It takes 8,000 bytes in all."
 	ntfyTagsText    = "Tags are 10 at most, separated by commas, and 500 characters together."
 	ntfyClickText   = "What opens on a tap has to be a whole address, such as https://example.com."
 	ntfyPictureText = "A picture or file has to be at an https:// or http:// address."
 	ntfyNameText    = "A file's name has 200 characters at most, and needs the file's address."
 	ntfyWhenText    = "ntfy sends a notice later only from 10 seconds to 3 days ahead."
+	ntfyLaterText   = "ntfy sends a notice with a time of its own neither by email nor by phone call, and always keeps it. Leave out the time or the rest."
 	ntfyEmailText   = "That is not an email address."
 	ntfyCallText    = "A phone number has to begin with + and the country's code."
-	ntfyButtonText  = "A button needs a label, and an address or the text it copies. There can be three."
+	ntfyButtonsText = "A notice can have three buttons."
+	ntfyLabelText   = "A button needs a label, of 100 characters at most."
+	ntfyOpensText   = "A button that opens something needs a whole address, such as https://example.com."
+	ntfyAsksText    = "A button that sends a request needs an https:// or http:// address, without a user name in it."
+	ntfyCopiesText  = "A button that copies needs the text it copies, of 1,000 bytes at most."
+	ntfyBodyText    = "The body of a button's request may have 1,000 bytes."
+	ntfyHeadersText = "The headers of a button's request are 10 at most. A name has letters, digits, dashes and underscores, and a value is one line of 1,000 bytes at most."
+
+	ntfyElsewhereText = "That notice went to another ntfy server than the one entered now, and only that one can take it back."
 )
 
 // ntfyStatus is how it stands.
@@ -55,9 +67,12 @@ type ntfyStatus struct {
 	On bool `json:"on"`
 
 	// Problem is what keeps any notice from going out, for an admin to put
-	// right, and Host the server they go to.
-	Problem string `json:"problem,omitempty"`
-	Host    string `json:"host,omitempty"`
+	// right, and Host the server they go to. AdminsProblem and AnnounceProblem
+	// are what keeps only the notices for one topic from it.
+	Problem         string `json:"problem,omitempty"`
+	AdminsProblem   string `json:"adminsProblem,omitempty"`
+	AnnounceProblem string `json:"announceProblem,omitempty"`
+	Host            string `json:"host,omitempty"`
 
 	// Plain is whether the token travels unencrypted to another machine.
 	Plain bool `json:"plain,omitempty"`
@@ -68,8 +83,14 @@ type ntfyStatus struct {
 	Topic         string `json:"topic"`
 	AnnounceTopic string `json:"announceTopic"`
 
-	SentAt  int64         `json:"sentAt,omitempty"`
-	Trouble *ntfyTrouble  `json:"trouble,omitempty"`
+	SentAt int64 `json:"sentAt,omitempty"`
+
+	// Trouble is why nothing that waits gets through, and the two after it why
+	// what waits for one topic does not.
+	Trouble         *ntfyTrouble `json:"trouble,omitempty"`
+	AdminsTrouble   *ntfyTrouble `json:"adminsTrouble,omitempty"`
+	AnnounceTrouble *ntfyTrouble `json:"announceTrouble,omitempty"`
+
 	Waiting []ntfyWaiting `json:"waiting"`
 	Log     []ntfyShown   `json:"log"`
 
@@ -92,6 +113,10 @@ type ntfyShown struct {
 
 // ntfyWritten is a notice as an admin writes it.
 type ntfyWritten struct {
+	// ID is the draft's own. When the answer to it was lost and it is sent
+	// again, it takes its own place and does not come twice.
+	ID string `json:"id"`
+
 	// Topic is where it goes; "" is the topic for the admins' notices.
 	Topic    string `json:"topic"`
 	Title    string `json:"title"`
@@ -116,9 +141,10 @@ type ntfyWritten struct {
 	NoFirebase bool `json:"noFirebase"`
 }
 
-// ntfySent is what came of a test in one topic.
+// ntfySent is what came of a test in one topic, or without one why there is
+// none.
 type ntfySent struct {
-	Topic string `json:"topic"`
+	Topic string `json:"topic,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -202,15 +228,18 @@ func (p *Plugin) ntfyStatusNow() (ntfyStatus, error) {
 		_, status.Plain = plainHTTPElsewhere(server.URL())
 	}
 	if status.On {
-		_, err := cfg.ntfyWayNow()
-		if err == nil {
-			_, err = cfg.ntfyTopicOf(ntfyKindTest)
-		}
-		if err == nil {
-			_, err = cfg.ntfyTopicOf(ntfyKindAnnouncement)
-		}
-		if err != nil {
-			status.Problem = err.Error()
+		_, way := cfg.ntfyWayNow()
+		_, admins := cfg.ntfyTopicOf(ntfyKindTest)
+		_, announce := cfg.ntfyTopicOf(ntfyKindAnnouncement)
+		switch {
+		case way != nil:
+			status.Problem = way.Error()
+		case admins != nil && announce != nil:
+			status.Problem = admins.Error()
+		case admins != nil:
+			status.AdminsProblem = admins.Error()
+		case announce != nil:
+			status.AnnounceProblem = announce.Error()
 		}
 	}
 
@@ -222,7 +251,8 @@ func (p *Plugin) ntfyStatusNow() (ntfyStatus, error) {
 	if err != nil {
 		return status, err
 	}
-	status.SentAt, status.Trouble = state.SentAt, state.Trouble
+	status.SentAt, status.Trouble = state.SentAt, box.Trouble
+	status.AdminsTrouble, status.AnnounceTrouble = box.Topics[ntfyForAdmins], box.Topics[ntfyForEveryone]
 	for _, item := range box.Items {
 		status.Waiting = append(status.Waiting, ntfyWaiting{ID: item.ID, Kind: item.Kind, Title: item.Title, At: item.At})
 	}
@@ -254,13 +284,13 @@ func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID s
 	cfg := p.getConfiguration()
 	results := []ntfySent{}
 	for _, kind := range []string{ntfyKindTest, ntfyKindAnnouncement} {
+		if kind == ntfyKindAnnouncement && (cfg.ntfyFor(kind) == ntfyForAdmins || cfg.NtfyAnnounceTopic == cfg.NtfyTopic) {
+			break
+		}
 		topic, err := cfg.ntfyTopicOf(kind)
 		if err != nil {
-			writeError(w, http.StatusConflict, err.Error())
-			return
-		}
-		if len(results) > 0 && results[0].Topic == topic {
-			break
+			results = append(results, ntfySent{Error: err.Error()})
+			continue
 		}
 		item := p.ntfyItemOf(ntfyNotice{
 			Kind: ntfyKindTest, Title: "a test", Tags: []string{"wave"},
@@ -271,7 +301,7 @@ func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID s
 		}, ntfyLine{Kind: ntfyKindTest, By: userID})
 		result := ntfySent{Topic: topic}
 		if outcome.Result != ntfy.Done {
-			result.Error = outcome.Words
+			result.Error = ntfyFailedWords(outcome)
 		}
 		results = append(results, result)
 	}
@@ -286,14 +316,24 @@ func (p *Plugin) ntfyNow(ctx context.Context, way ntfyWay, message ntfy.Message,
 		return outcome
 	}
 
-	line.ID, line.Topic, line.Title, line.Priority = message.SequenceID, message.Topic, message.Title, message.Priority
+	line.ID, line.Server, line.Topic, line.Title, line.Priority = message.SequenceID, way.server.Host(), message.Topic, message.Title, message.Priority
 	if line.Title == "" {
 		line.Title = ntfy.PlainLine(message.Message)
 	}
 	p.ntfyNote(line, outcome)
-	p.ntfyTryNow()
+	p.ntfyTryNow(true)
 
 	return outcome
+}
+
+// ntfyFailedWords is why something an admin asked for did not go through, and
+// that it may have all the same, when ntfy's answer never came.
+func ntfyFailedWords(outcome ntfy.Outcome) string {
+	if outcome.Perhaps {
+		return outcome.Words + " " + ntfyPerhapsText
+	}
+
+	return outcome.Words
 }
 
 // handleNtfySend answers POST /api/v1/admin/ntfy/send.
@@ -321,10 +361,11 @@ func (p *Plugin) handleNtfySend(w http.ResponseWriter, r *http.Request, userID s
 	outcome := p.ntfyNow(r.Context(), way, message, ntfyLine{Kind: ntfyKindAdmin, By: userID, Due: written.At})
 	if outcome.Result != ntfy.Done {
 		// Not a 502, which some proxies replace with a page of their own.
-		writeError(w, http.StatusConflict, outcome.Words)
+		writeError(w, http.StatusConflict, ntfyFailedWords(outcome))
 		return
 	}
-	p.API.LogInfo("A system admin sent a notice to ntfy", "user_id", userID, "topic", message.Topic, "id", message.SequenceID)
+	// Without the topic: on some servers its name is all that keeps others out.
+	p.API.LogInfo("A system admin sent a notice to ntfy", "user_id", userID, "id", message.SequenceID)
 	writeJSON(w, http.StatusOK, map[string]any{"id": message.SequenceID})
 }
 
@@ -345,14 +386,14 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 		writeError(w, http.StatusServiceUnavailable, ntfyStoreText)
 		return
 	}
-	topic := ""
+	var sent ntfyLine
 	for _, line := range state.Log {
 		if line.ID == request.ID && line.ID != "" && line.Error == "" {
-			topic = line.Topic
+			sent = line
 			break
 		}
 	}
-	if topic == "" {
+	if sent.Topic == "" {
 		writeError(w, http.StatusNotFound, ntfyGoneText)
 		return
 	}
@@ -360,8 +401,13 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 	if !ok {
 		return
 	}
+	if sent.Server != way.server.Host() {
+		// The present one would say yes, and the notice would stay.
+		writeError(w, http.StatusConflict, ntfyElsewhereText)
+		return
+	}
 
-	outcome := p.ntfys().client.Retract(r.Context(), way.server, way.auth, topic, request.ID)
+	outcome := p.ntfys().client.Retract(r.Context(), way.server, way.auth, sent.Topic, request.ID)
 	if outcome.Result != ntfy.Done {
 		writeError(w, http.StatusConflict, outcome.Words)
 		return
@@ -377,7 +423,7 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 
 		return changed
 	})
-	p.API.LogInfo("A system admin took back a notice to ntfy", "user_id", userID, "topic", topic, "id", request.ID)
+	p.API.LogInfo("A system admin took back a notice to ntfy", "user_id", userID, "id", request.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -385,7 +431,7 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 
 var (
 	ntfyPhoneRE  = regexp.MustCompile(`^\+[0-9]{5,15}$`)
-	ntfyHeaderRE = regexp.MustCompile(`^[-A-Za-z0-9]{1,100}$`)
+	ntfyHeaderRE = regexp.MustCompile(`^[-_A-Za-z0-9]{1,100}$`)
 
 	// ntfySchemeRE is the scheme of an address an app opens.
 	ntfySchemeRE = regexp.MustCompile(`^[a-z][a-z0-9+.-]{1,30}$`)
@@ -397,7 +443,10 @@ func (n ntfyWritten) message(now time.Time) (ntfy.Message, error) {
 		Topic: n.Topic, Title: ntfy.PlainLine(n.Title), Message: strings.TrimSpace(n.Message), Markdown: true, Priority: n.Priority,
 		Click: strings.TrimSpace(n.Click), Icon: strings.TrimSpace(n.Icon), Attach: strings.TrimSpace(n.Attach), Filename: ntfy.PlainLine(n.Filename),
 		Email: strings.TrimSpace(n.Email), Call: strings.TrimSpace(n.Call),
-		NotKept: n.NotKept, NoFirebase: n.NoFirebase, SequenceID: model.NewId(),
+		NotKept: n.NotKept, NoFirebase: n.NoFirebase, SequenceID: n.ID,
+	}
+	if len(message.SequenceID) != len(model.NewId()) || !ntfy.ValidTopic(message.SequenceID) {
+		message.SequenceID = model.NewId()
 	}
 
 	switch {
@@ -428,6 +477,9 @@ func (n ntfyWritten) message(now time.Time) (ntfy.Message, error) {
 		if at.Before(now.Add(ntfySoonest)) || at.After(now.Add(ntfyLatest)) {
 			return message, ntfy.Problem(ntfyWhenText)
 		}
+		if message.Email != "" || message.Call != "" || message.NotKept {
+			return message, ntfy.Problem(ntfyLaterText)
+		}
 		message.Delay = strconv.FormatInt(at.Unix(), 10)
 	}
 
@@ -447,57 +499,69 @@ func (n ntfyWritten) message(now time.Time) (ntfy.Message, error) {
 	}
 
 	if len(n.Actions) > ntfy.MaxActions {
-		return message, ntfy.Problem(ntfyButtonText)
+		return message, ntfy.Problem(ntfyButtonsText)
 	}
 	for _, action := range n.Actions {
-		action, ok := ntfyButton(action)
-		if !ok {
-			return message, ntfy.Problem(ntfyButtonText)
+		action, problem := ntfyButton(action)
+		if problem != "" {
+			return message, problem
 		}
 		message.Actions = append(message.Actions, action)
 	}
 
-	if !message.Fits() {
+	switch {
+	case message.Fits():
+		return message, nil
+	case len(message.Title) > ntfy.MaxTitle || len(message.Message) > ntfy.MaxMessage:
 		return message, ntfy.Problem(ntfyLongText)
+	default:
+		return message, ntfy.Problem(ntfyAllLongText)
 	}
-
-	return message, nil
 }
 
-// ntfyButton is a button with only what its kind has, and whether it is one.
-func ntfyButton(from ntfy.Action) (ntfy.Action, bool) {
+// ntfyButton is a button with only what its kind has, and what is wrong with
+// it.
+func ntfyButton(from ntfy.Action) (ntfy.Action, ntfy.Problem) {
 	button := ntfy.Action{Action: from.Action, Label: ntfy.PlainLine(from.Label), Clear: from.Clear}
 	if button.Label == "" || utf8.RuneCountInString(button.Label) > ntfyMaxLabel {
-		return button, false
+		return button, ntfyLabelText
 	}
 
 	switch from.Action {
 	case "view":
-		button.URL = strings.TrimSpace(from.URL)
-
-		return button, ntfyOpens(button.URL)
+		if button.URL = strings.TrimSpace(from.URL); !ntfyOpens(button.URL) {
+			return button, ntfyOpensText
+		}
 	case "copy":
-		button.Value = from.Value
-
-		return button, button.Value != "" && len(button.Value) <= ntfyMaxValue
+		if button.Value = from.Value; button.Value == "" || len(button.Value) > ntfyMaxValue {
+			return button, ntfyCopiesText
+		}
 	case "http":
-		button.URL, button.Method, button.Body = strings.TrimSpace(from.URL), from.Method, from.Body
+		button.URL, button.Method, button.Body, button.Headers = strings.TrimSpace(from.URL), from.Method, from.Body, from.Headers
 		switch button.Method {
 		case "", http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		default:
-			return button, false
+			return button, ntfyBadRequest
 		}
-		for name, value := range from.Headers {
-			if !ntfyHeaderRE.MatchString(name) || len(value) > ntfyMaxValue || ntfy.PlainLine(value) != value {
-				return button, false
+		if !ntfyWebAddress(button.URL) {
+			return button, ntfyAsksText
+		}
+		if len(button.Body) > ntfyMaxValue {
+			return button, ntfyBodyText
+		}
+		if len(button.Headers) > ntfyMaxHeaders {
+			return button, ntfyHeadersText
+		}
+		for name, value := range button.Headers {
+			if !ntfyHeaderRE.MatchString(name) || len(value) > ntfyMaxValue || strings.ContainsFunc(value, unicode.IsControl) {
+				return button, ntfyHeadersText
 			}
 		}
-		button.Headers = from.Headers
-
-		return button, ntfyWebAddress(button.URL) && len(button.Body) <= ntfyMaxValue && len(button.Headers) <= ntfyMaxHeaders
 	default:
-		return button, false
+		return button, ntfyBadRequest
 	}
+
+	return button, ""
 }
 
 // ntfyWebAddress is whether text is an address on the web.

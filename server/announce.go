@@ -763,10 +763,16 @@ func (p *Plugin) announceToNtfy(a *announcement, posted []announceCopy) {
 
 	parts := []string{a.Message, a.Card.Pretext, a.Card.Text}
 	for _, field := range a.Card.Fields {
-		parts = append(parts, strings.TrimSpace("**"+field.Title+"**\n"+field.Value))
+		if field.Title != "" {
+			field.Value = strings.TrimSpace("**" + field.Title + "**\n" + field.Value)
+		}
+		parts = append(parts, field.Value)
 	}
 	parts = append(parts, a.Card.Footer)
 	parts = slices.DeleteFunc(parts, func(part string) bool { return strings.TrimSpace(part) == "" })
+	if len(parts) == 0 && a.Card.Title == "" {
+		parts = append(parts, a.Card.AuthorName)
+	}
 
 	site := strings.TrimRight(strings.TrimSpace(p.siteURL()), "/")
 	notice := ntfyNotice{Kind: ntfyKindAnnouncement, Title: a.Card.Title, Message: strings.Join(parts, "\n\n"), Attach: a.Card.Image}

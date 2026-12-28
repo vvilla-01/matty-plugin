@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -105,6 +107,10 @@ const (
 	ntfyEvery = time.Minute
 	ntfyHeld  = 2 * time.Minute
 
+	// ntfyLongest is above every wait there is, the hour ntfy may ask for the
+	// longest. A time further ahead was written by a clock that was wrong.
+	ntfyLongest = time.Hour + 5*time.Minute
+
 	// ntfyTellAfter is how long nothing has gone through before the bot tells
 	// the system admins.
 	ntfyTellAfter = time.Hour
@@ -117,8 +123,21 @@ const (
 	ntfyConsolePage = "/admin_console/plugins/plugin_" + manifestID
 
 	ntfyPlainWarning = "The ntfy server's address is plain http:// to another machine, so its access token and the notices travel unencrypted to that host. Use https:// for it, or keep the path between the two servers on a network you trust."
-	ntfyTroubleTold  = "Notices to ntfy have not gone out for an hour. %s They are tried again for a day. How it stands: System Console > Plugins > Matty > ntfy."
+	ntfyTroubleTold  = "%s have not gone out for an hour. %s They are tried again for a day. How it stands: System Console > Plugins > Matty > ntfy."
 )
+
+// The topics there are, by whose notices go there: the admins' own, and the
+// announcements' where they have one.
+const (
+	ntfyForAdmins   = "admins"
+	ntfyForEveryone = "announcements"
+)
+
+// ntfyWhose are the notices for each, at the start of a sentence.
+var ntfyWhose = map[string]string{
+	ntfyForAdmins:   "Notices to the admins' ntfy topic",
+	ntfyForEveryone: "Announcements for ntfy",
+}
 
 // ntfyWaits is how long nothing is tried after so many failures in a row.
 var ntfyWaits = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute}
@@ -171,25 +190,37 @@ func (c *configuration) ntfyWayNow() (ntfyWay, error) {
 }
 
 const (
-	errNtfyNoTopic    = ntfy.Problem("Enter a topic.")
-	errNtfyTopicShape = ntfy.Problem("A topic has 1 to 64 letters, digits, dashes and underscores, and nothing else.")
-	errNtfyOff        = ntfy.Problem("ntfy is off. Switch on Send notices to ntfy and save first.")
+	errNtfyNoTopic       = ntfy.Problem("Enter a topic.")
+	errNtfyTopicShape    = ntfy.Problem("A topic has 1 to 64 letters, digits, dashes and underscores, and nothing else.")
+	errNtfyAnnounceShape = ntfy.Problem("The topic for announcements has to have 1 to 64 letters, digits, dashes and underscores, and nothing else.")
+	errNtfyOff           = ntfy.Problem("ntfy is off. Switch on Send notices to ntfy and save first.")
 )
+
+// ntfyFor is whose topic a kind of notice goes to.
+func (c *configuration) ntfyFor(kind string) string {
+	if kind == ntfyKindAnnouncement && c.NtfyAnnounceTopic != "" {
+		return ntfyForEveryone
+	}
+
+	return ntfyForAdmins
+}
 
 // ntfyTopicOf is the topic for a kind of notice.
 func (c *configuration) ntfyTopicOf(kind string) (string, error) {
-	topic := c.NtfyTopic
-	if kind == ntfyKindAnnouncement && c.NtfyAnnounceTopic != "" {
-		topic = c.NtfyAnnounceTopic
-	}
 	switch {
-	case topic == "":
+	case c.ntfyFor(kind) == ntfyForEveryone:
+		if !ntfy.ValidTopic(c.NtfyAnnounceTopic) {
+			return "", errNtfyAnnounceShape
+		}
+
+		return c.NtfyAnnounceTopic, nil
+	case c.NtfyTopic == "":
 		return "", errNtfyNoTopic
-	case !ntfy.ValidTopic(topic):
+	case !ntfy.ValidTopic(c.NtfyTopic):
 		return "", errNtfyTopicShape
 	}
 
-	return topic, nil
+	return c.NtfyTopic, nil
 }
 
 // ntfyTells is whether notices of a kind go out.
@@ -246,13 +277,75 @@ type ntfyItem struct {
 	Tries int   `json:"tries,omitempty"`
 }
 
-// ntfyOutbox is what waits, the oldest first. After a failure that every
-// notice would meet, none is tried before Hold.
+// ntfyOutbox is what waits, the oldest first, and why. After a failure that
+// every notice would meet, none is tried before Hold.
 type ntfyOutbox struct {
 	Items    []ntfyItem `json:"items,omitempty"`
 	Failures int        `json:"failures,omitempty"`
 	Tried    int64      `json:"tried,omitempty"`
 	Hold     int64      `json:"hold,omitempty"`
+
+	// Trouble is why nothing goes out, and Topics why only the notices for one
+	// topic do not, by whose it is.
+	Trouble *ntfyTrouble            `json:"trouble,omitempty"`
+	Topics  map[string]*ntfyTrouble `json:"topics,omitempty"`
+}
+
+// ntfyTrouble is that nothing has gone through since Since.
+type ntfyTrouble struct {
+	Since int64  `json:"since"`
+	At    int64  `json:"at"`
+	Words string `json:"words"`
+	Told  bool   `json:"told,omitempty"`
+}
+
+// failing is the trouble after one more failure, and whether that is news.
+func (t *ntfyTrouble) failing(words string, now time.Time) (*ntfyTrouble, bool) {
+	if t == nil {
+		return &ntfyTrouble{Since: now.UnixMilli(), At: now.UnixMilli(), Words: words}, true
+	}
+	changed := t.Words != words
+	t.At, t.Words = now.UnixMilli(), words
+
+	return t, changed
+}
+
+// settled leaves only the trouble that something still waits because of.
+func (b *ntfyOutbox) settled(cfg *configuration) {
+	if len(b.Items) == 0 {
+		*b = ntfyOutbox{}
+		return
+	}
+	for whose := range b.Topics {
+		if !slices.ContainsFunc(b.Items, func(item ntfyItem) bool { return cfg.ntfyFor(item.Kind) == whose }) {
+			delete(b.Topics, whose)
+		}
+	}
+}
+
+// rightly puts right what a clock that was ahead for a while has left, such as
+// that of a virtual machine that has only just started, and is whether there
+// was anything. Otherwise nothing would go out until the time it wrote.
+func (b *ntfyOutbox) rightly(now time.Time) bool {
+	wrong, latest := false, now.Add(ntfyLongest).UnixMilli()
+	if b.Hold > latest {
+		b.Hold, wrong = 0, true
+	}
+	if b.Tried > now.UnixMilli() {
+		b.Tried, wrong = 0, true
+	}
+	for i := range b.Items {
+		if b.Items[i].Next > latest {
+			b.Items[i].Next, wrong = 0, true
+		}
+	}
+	for _, trouble := range append(slices.Collect(maps.Values(b.Topics)), b.Trouble) {
+		if trouble != nil && trouble.Since > now.UnixMilli() {
+			trouble.Since, wrong = now.UnixMilli(), true
+		}
+	}
+
+	return wrong
 }
 
 // ntfyLine is a notice that is done with, as the card lists it.
@@ -262,6 +355,9 @@ type ntfyLine struct {
 	Topic    string `json:"topic,omitempty"`
 	Title    string `json:"title"`
 	Priority int    `json:"priority,omitempty"`
+
+	// Server is the ntfy server that took it, which alone can take it back.
+	Server string `json:"server,omitempty"`
 
 	// At is when ntfy took it or it was given up, and Error then why. Due is
 	// when ntfy sends out one with a time of its own.
@@ -274,37 +370,16 @@ type ntfyLine struct {
 	Back int64  `json:"back,omitempty"`
 }
 
-// ntfyTrouble is that nothing has gone through since Since.
-type ntfyTrouble struct {
-	Since int64  `json:"since"`
-	At    int64  `json:"at"`
-	Words string `json:"words"`
-	Told  bool   `json:"told,omitempty"`
-}
-
-// ntfyState is how it stands, for the card.
+// ntfyState is what has been sent, for the card.
 type ntfyState struct {
-	SentAt  int64        `json:"sentAt,omitempty"`
-	Trouble *ntfyTrouble `json:"trouble,omitempty"`
-	Log     []ntfyLine   `json:"log,omitempty"`
+	SentAt int64      `json:"sentAt,omitempty"`
+	Log    []ntfyLine `json:"log,omitempty"`
 }
 
 func (s *ntfyState) note(line ntfyLine) {
 	line.Title = ntfy.Cut(line.Title, 200)
 	s.Log = append([]ntfyLine{line}, s.Log...)
 	s.Log = s.Log[:min(len(s.Log), ntfyMostLogged)]
-}
-
-// failing notes a failure, and is whether it is a new one.
-func (s *ntfyState) failing(words string, now int64) bool {
-	if s.Trouble == nil {
-		s.Trouble = &ntfyTrouble{Since: now, At: now, Words: words}
-		return true
-	}
-	changed := s.Trouble.Words != words
-	s.Trouble.At, s.Trouble.Words = now, words
-
-	return changed
 }
 
 var errNtfyStore = errors.New("the plugin's store did not keep it")
@@ -350,11 +425,11 @@ func readNtfyDoc[T any](p *Plugin, key string) (T, error) {
 	return changeNtfyDoc(p, key, func(*T) bool { return false })
 }
 
-// changeNtfyState changes how it stands. It is only told on the card, so a
-// store that fails here holds up nothing.
+// changeNtfyState changes what has been sent. That is only told on the card, so
+// a store that fails here holds up nothing.
 func (p *Plugin) changeNtfyState(change func(state *ntfyState) bool) {
 	if _, err := changeNtfyDoc(p, kvNtfyState, change); err != nil {
-		p.API.LogWarn("Could not keep how notices to ntfy stand", "error", err.Error())
+		p.API.LogWarn("Could not keep which notices ntfy has taken", "error", err.Error())
 	}
 }
 
@@ -373,6 +448,7 @@ type ntfyRuntime struct {
 	wake    chan struct{}
 
 	watch ntfyWatching
+	disk  ntfyDisk
 
 	// What tests replace.
 	now       func() time.Time
@@ -467,7 +543,9 @@ func (p *Plugin) ntfyChanged(previous, cfg *configuration) {
 	}
 	p.goSafely("changing how notices go to ntfy", func() {
 		if !cfg.EnableNtfy {
+			var thrown []ntfyItem
 			_, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
+				thrown = box.Items
 				kept := len(box.Items) > 0 || box.Hold != 0
 				*box = ntfyOutbox{}
 
@@ -475,19 +553,15 @@ func (p *Plugin) ntfyChanged(previous, cfg *configuration) {
 			})
 			if err != nil {
 				p.API.LogWarn("Could not throw away the notices that waited for ntfy", "error", err.Error())
+				return
 			}
-			p.changeNtfyState(func(state *ntfyState) bool {
-				had := state.Trouble != nil
-				state.Trouble = nil
-
-				return had
-			})
+			p.ntfyUnsaid(thrown)
 			return
 		}
 		if !previous.EnableNtfy {
 			p.ntfyVersions(false)
 		}
-		p.ntfyTryNow()
+		p.ntfyTryNow(false)
 	})
 }
 
@@ -503,14 +577,17 @@ func (p *Plugin) ntfyWarnPlain(previous, cfg *configuration) {
 }
 
 // ntfyTryNow has everything that waits tried now, since what held it up may be
-// over.
-func (p *Plugin) ntfyTryNow() {
+// over: the settings are others, or ntfy has just taken a notice.
+func (p *Plugin) ntfyTryNow(works bool) {
 	box, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
 		if len(box.Items) == 0 && box.Hold == 0 {
 			return false
 		}
 		now := p.ntfys().now()
 		box.Hold, box.Failures = 0, 0
+		if works {
+			box.Trouble = nil
+		}
 		for i := range box.Items {
 			// One that is being sent just now is left to it.
 			if box.Items[i].Next > now.Add(ntfyHeld).UnixMilli() {
@@ -622,7 +699,9 @@ func (p *Plugin) ntfyKeepFresh() {
 		box.Items = box.Items[over:]
 
 		// Something new is a reason to try again, but not all the time.
-		if now := r.now(); box.Hold != 0 && now.Sub(time.UnixMilli(box.Tried)) >= ntfyWaits[0] {
+		now := r.now()
+		box.rightly(now)
+		if box.Hold != 0 && now.Sub(time.UnixMilli(box.Tried)) >= ntfyWaits[0] {
 			box.Hold = 0
 		}
 
@@ -653,6 +732,7 @@ func (p *Plugin) ntfyGaveUp(items []ntfyItem, words string) {
 		return true
 	})
 	p.API.LogWarn("Notices to ntfy were given up", "notices", len(items), "reason", words)
+	p.ntfyUnsaid(items)
 }
 
 // ntfyPass sends everything that is due.
@@ -667,62 +747,81 @@ func (p *Plugin) ntfyPass(ctx context.Context) {
 			return
 		}
 
-		topic, outcome := p.ntfyTry(ctx, item)
-		if ctx.Err() != nil && outcome.Result != ntfy.Done {
+		tried := p.ntfyTry(ctx, item)
+		if ctx.Err() != nil && tried.outcome.Result != ntfy.Done {
 			p.ntfyLetGo(item)
 			return
 		}
-		p.ntfySettle(item, topic, outcome)
+		p.ntfySettle(item, tried)
 	}
 }
 
-// ntfyClaim takes the first notice that is due, so that no other server of a
-// cluster sends it meanwhile, and is whether any still wait.
+// ntfyClaim takes a notice that is due, so that no other server of a cluster
+// sends it meanwhile, and is whether any still wait. It is the oldest, except
+// that one ntfy's answer may be the fault of lets the others go first.
 func (p *Plugin) ntfyClaim() (item ntfyItem, waiting, claimed bool) {
 	cfg, now := p.getConfiguration(), p.ntfys().now()
-	var expired []ntfyItem
+	var expired, unwanted []ntfyItem
 	box, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
-		claimed, expired = false, nil
-		before := len(box.Items)
+		claimed, expired, unwanted = false, nil, nil
+		changed := box.rightly(now)
 		box.Items = slices.DeleteFunc(box.Items, func(item ntfyItem) bool {
-			if now.Sub(time.UnixMilli(item.At)) >= ntfyKept {
+			switch {
+			case now.Sub(time.UnixMilli(item.At)) >= ntfyKept:
 				expired = append(expired, item)
-				return true
+			case !cfg.ntfyTells(item.Kind):
+				unwanted = append(unwanted, item)
+			default:
+				return false
 			}
+			changed = true
 
-			return !cfg.ntfyTells(item.Kind)
+			return true
 		})
-		if box.Hold <= now.UnixMilli() {
-			for i := range box.Items {
-				if box.Items[i].Next <= now.UnixMilli() {
-					box.Items[i].Next = now.Add(ntfyHeld).UnixMilli()
-					item, claimed = box.Items[i], true
-					break
-				}
+		box.settled(cfg)
+
+		first := -1
+		for i := range box.Items {
+			if box.Items[i].Next <= now.UnixMilli() && (first < 0 || box.Items[i].Tries < box.Items[first].Tries) {
+				first = i
 			}
 		}
+		if box.Hold <= now.UnixMilli() && first >= 0 {
+			box.Items[first].Next = now.Add(ntfyHeld).UnixMilli()
+			item, claimed = box.Items[first], true
+		}
 
-		return claimed || len(box.Items) != before
+		return claimed || changed
 	})
 	if err != nil {
 		p.API.LogWarn("Could not read which notices wait for ntfy; it is tried again", "error", err.Error())
 		return ntfyItem{}, false, false
 	}
 	p.ntfyGaveUp(expired, "ntfy did not take it for a day.")
+	p.ntfyUnsaid(unwanted)
 
 	return item, len(box.Items) > 0, claimed
 }
 
-// ntfyTry sends one, and is the topic it went to.
-func (p *Plugin) ntfyTry(ctx context.Context, item ntfyItem) (string, ntfy.Outcome) {
+// ntfyTried is what came of one try.
+type ntfyTried struct {
+	outcome ntfy.Outcome
+
+	// server and topic are where it went, and alone is whether only notices
+	// for this topic would fare the same.
+	server, topic string
+	alone         bool
+}
+
+func (p *Plugin) ntfyTry(ctx context.Context, item ntfyItem) ntfyTried {
 	cfg := p.getConfiguration()
-	topic, err := cfg.ntfyTopicOf(item.Kind)
-	if err != nil {
-		return "", ntfy.Outcome{Result: ntfy.Refused, Words: err.Error()}
-	}
 	way, err := cfg.ntfyWayNow()
 	if err != nil {
-		return "", ntfy.Outcome{Result: ntfy.Refused, Words: err.Error()}
+		return ntfyTried{outcome: ntfy.Outcome{Result: ntfy.Refused, Words: err.Error()}}
+	}
+	topic, err := cfg.ntfyTopicOf(item.Kind)
+	if err != nil {
+		return ntfyTried{outcome: ntfy.Outcome{Result: ntfy.Refused, Words: err.Error()}, alone: true}
 	}
 
 	message := ntfy.Message{
@@ -733,8 +832,9 @@ func (p *Plugin) ntfyTry(ctx context.Context, item ntfyItem) (string, ntfy.Outco
 		late := "\n\n_Written at " + written.Format("15:04 UTC on 2 January") + ". It could not be sent sooner._"
 		message.Message = strings.TrimSpace(ntfy.Cut(message.Message, ntfy.MaxMessage-len(late)) + late)
 	}
+	outcome := p.ntfys().client.Publish(ctx, way.server, way.auth, message.Shortened())
 
-	return topic, p.ntfys().client.Publish(ctx, way.server, way.auth, message.Shortened())
+	return ntfyTried{outcome: outcome, server: way.server.Host(), topic: topic, alone: outcome.Status == http.StatusForbidden}
 }
 
 // ntfyLetGo gives back a notice whose sending was cut short.
@@ -754,87 +854,125 @@ func (p *Plugin) ntfyLetGo(item ntfyItem) {
 }
 
 // ntfySettle keeps what came of a try.
-func (p *Plugin) ntfySettle(item ntfyItem, topic string, outcome ntfy.Outcome) {
-	now := p.ntfys().now()
-	over := outcome.Result == ntfy.Done || outcome.Result == ntfy.Never
+func (p *Plugin) ntfySettle(item ntfyItem, tried ntfyTried) {
+	cfg, now, outcome := p.getConfiguration(), p.ntfys().now(), tried.outcome
+	over, whose := outcome.Result == ntfy.Done || outcome.Result == ntfy.Never, cfg.ntfyFor(item.Kind)
+	news, back := false, false
 	if _, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
-		// One with the same ID that has come since is another notice.
-		same := func(kept ntfyItem) bool { return kept.ID == item.ID && kept.At == item.At }
-		if over {
-			box.Items = slices.DeleteFunc(box.Items, same)
-			box.Failures, box.Hold = 0, 0
-			return true
+		news, back = false, false
+		if over || outcome.Status == http.StatusForbidden {
+			// ntfy has answered for this account, so nothing holds up the rest.
+			back = box.Trouble != nil
+			box.Failures, box.Hold, box.Trouble = 0, 0, nil
 		}
 
-		box.Tried = now.UnixMilli()
-		i := slices.IndexFunc(box.Items, same)
-		if outcome.Status == http.StatusForbidden && i >= 0 {
-			// Only this topic, which the others may not go to.
-			box.Items[i].Tries++
-			box.Items[i].Next = now.Add(ntfyWait(box.Items[i].Tries)).UnixMilli()
-			return true
+		// One with the same ID that has come since is another notice.
+		i := slices.IndexFunc(box.Items, func(kept ntfyItem) bool { return kept.ID == item.ID && kept.At == item.At })
+		switch {
+		case over:
+			back = back || box.Topics[whose] != nil
+			delete(box.Topics, whose)
+			if i >= 0 {
+				box.Items = slices.Delete(box.Items, i, i+1)
+			}
+		case tried.alone:
+			var trouble *ntfyTrouble
+			trouble, news = box.Topics[whose].failing(outcome.Words, now)
+			if box.Topics == nil {
+				box.Topics = map[string]*ntfyTrouble{}
+			}
+			box.Topics[whose] = trouble
+			if i >= 0 {
+				box.Items[i].Tries++
+				box.Items[i].Next = now.Add(ntfyWait(box.Items[i].Tries)).UnixMilli()
+			}
+		default:
+			box.Trouble, news = box.Trouble.failing(outcome.Words, now)
+			box.Failures++
+			box.Tried, box.Hold = now.UnixMilli(), now.Add(max(outcome.RetryAfter, ntfyWait(box.Failures))).UnixMilli()
+			if i >= 0 {
+				box.Items[i].Next = 0
+				if ntfyMayBlame(outcome) {
+					box.Items[i].Tries++
+				}
+			}
 		}
-		box.Failures++
-		box.Hold = now.Add(max(outcome.RetryAfter, ntfyWait(box.Failures))).UnixMilli()
-		if i >= 0 {
-			box.Items[i].Next = 0
-		}
+		box.settled(cfg)
 
 		return true
 	}); err != nil {
 		p.API.LogWarn("Could not keep whether ntfy took a notice; it may come twice", "error", err.Error())
 	}
 
-	p.ntfyNote(ntfyLine{ID: item.ID, Kind: item.Kind, Topic: topic, Title: item.Title, Priority: item.Priority}, outcome)
+	switch {
+	case over:
+		p.ntfyNote(ntfyLine{ID: item.ID, Kind: item.Kind, Server: tried.server, Topic: tried.topic, Title: item.Title, Priority: item.Priority}, outcome)
+		if back {
+			p.API.LogInfo("ntfy takes notices again")
+		}
+	case news:
+		p.API.LogWarn("A notice did not reach ntfy; it is tried again for a day", "kind", item.Kind, "status", outcome.Status, "reason", outcome.Words)
+	}
 }
 
-// ntfyNote keeps how it stands after a try, for the card and the log. A line
-// is added when the notice is done with.
+// ntfyMayBlame is whether a failure may be this one notice's fault, such as an
+// error or no answer at all to what is in it. The others then go before it, so
+// that it does not hold them up for a day.
+func ntfyMayBlame(outcome ntfy.Outcome) bool {
+	switch outcome.Status {
+	case 0:
+		return outcome.Perhaps
+	case http.StatusUnauthorized, http.StatusTooManyRequests:
+		return false
+	default:
+		return true
+	}
+}
+
+// ntfyNote lists a notice that is done with.
 func (p *Plugin) ntfyNote(line ntfyLine, outcome ntfy.Outcome) {
 	line.At = p.ntfys().now().UnixMilli()
-	news, back := false, false
+	if outcome.Result != ntfy.Done {
+		line.Error = outcome.Words
+		p.API.LogWarn("ntfy will not take a notice", "kind", line.Kind, "status", outcome.Status, "reason", outcome.Words)
+	}
 	p.changeNtfyState(func(state *ntfyState) bool {
-		news, back = false, false
-		switch outcome.Result {
-		case ntfy.Done:
-			back = state.Trouble != nil
-			state.Trouble, state.SentAt = nil, line.At
-			state.note(line)
-		case ntfy.Never:
-			line.Error = outcome.Words
-			state.note(line)
-		default:
-			news = state.failing(outcome.Words, line.At)
+		if outcome.Result == ntfy.Done {
+			state.SentAt = line.At
 		}
+		state.note(line)
 
 		return true
 	})
-
-	switch {
-	case back:
-		p.API.LogInfo("ntfy takes notices again")
-	case news:
-		p.API.LogWarn("A notice did not reach ntfy; it is tried again for a day", "kind", line.Kind, "status", outcome.Status, "reason", outcome.Words)
-	case outcome.Result == ntfy.Never:
-		p.API.LogWarn("ntfy will not take a notice", "kind", line.Kind, "status", outcome.Status, "reason", outcome.Words)
-	}
 }
 
 // ntfyTellTrouble has the bot tell the system admins, once, when notices have
 // waited for an hour: what tells them of trouble is in trouble itself.
 func (p *Plugin) ntfyTellTrouble() {
-	due := func(state *ntfyState) bool {
-		return state.Trouble != nil && !state.Trouble.Told && p.ntfys().now().Sub(time.UnixMilli(state.Trouble.Since)) >= ntfyTellAfter
-	}
-	words, tell := "", false
-	p.changeNtfyState(func(state *ntfyState) bool {
-		if tell = due(state); tell {
-			state.Trouble.Told, words = true, state.Trouble.Words
+	now, words := p.ntfys().now(), ""
+	_, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
+		words = ""
+		for _, trouble := range []struct {
+			what string
+			*ntfyTrouble
+		}{
+			{"Notices to ntfy", box.Trouble},
+			{ntfyWhose[ntfyForAdmins], box.Topics[ntfyForAdmins]},
+			{ntfyWhose[ntfyForEveryone], box.Topics[ntfyForEveryone]},
+		} {
+			if trouble.ntfyTrouble != nil && !trouble.Told && now.Sub(time.UnixMilli(trouble.Since)) >= ntfyTellAfter {
+				trouble.Told, words = true, fmt.Sprintf(ntfyTroubleTold, trouble.what, trouble.Words)
+				return true
+			}
 		}
 
-		return tell
+		return false
 	})
-	if tell {
-		p.tellAdmins(strings.Replace(ntfyTroubleTold, "%s", words, 1))
+	if err != nil {
+		p.API.LogWarn("Could not keep that the admins are told of trouble with ntfy; it is tried again", "error", err.Error())
+		return
+	}
+	if words != "" {
+		p.tellAdmins(words)
 	}
 }
