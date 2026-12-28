@@ -177,7 +177,7 @@ func (p *Plugin) MessageWillBePosted(_ *plugin.Context, post *model.Post) (*mode
 	}
 
 	// Not for the message itself, which goes on as it is.
-	p.rightPhotoPreviews(post)
+	p.rightPhotoPreviews(post.UserId, post.FileIds)
 
 	card, carded := cardTypes[post.Type]
 	if !carded && !claimsCard(post.GetProps()) {
@@ -254,6 +254,8 @@ func (p *Plugin) MessageWillBeUpdated(_ *plugin.Context, newPost, oldPost *model
 
 	card, carded := cardTypes[oldPost.Type]
 	if !carded {
+		p.rightPhotoPreviews(newPost.UserId, addedFiles(newPost, oldPost))
+
 		if claimsCard(newPost.GetProps()) {
 			props := copyProps(newPost.GetProps())
 			delete(props, "type")

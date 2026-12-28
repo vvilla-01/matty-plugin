@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -137,8 +138,7 @@ func TestAPhotosPreviewsAreRightOnceItIsPosted(t *testing.T) {
 			requireFields(t, washedOut, pale, 4)
 			thumbBefore, _ := store.fieldsOf(t, store.info.ThumbnailPath)
 
-			posted := &model.Post{UserId: "author", FileIds: []string{"another", "file1"}}
-			p.rightPhotoPreviews(posted)
+			p.rightPhotoPreviews("author", []string{"another", "file1"})
 
 			after, right := store.fieldsOf(t, store.info.PreviewPath)
 			require.Equal(t, before, after, "the size Mattermost made it")
@@ -154,7 +154,7 @@ func TestAPhotosPreviewsAreRightOnceItIsPosted(t *testing.T) {
 
 			// Once more changes nothing: they are made from the photo, not
 			// from what was there.
-			p.rightPhotoPreviews(posted)
+			p.rightPhotoPreviews("author", []string{"another", "file1"})
 			_, again := store.fieldsOf(t, store.info.PreviewPath)
 			require.Equal(t, right[0].R < 6, again[0].R < 6)
 			requireFields(t, photoFields, again, 4)
@@ -173,11 +173,45 @@ func TestTheHookPutsPreviewsRightAndPostsTheMessage(t *testing.T) {
 	requireFields(t, photoFields, right, 4)
 }
 
+// A photo in a phone's wide colours carries their profile, in the extended form.
+func TestAPhotoWithAColourProfileIsPutRightToo(t *testing.T) {
+	plain := lossyPhoto(t, 800, 600)
+	header := []byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x20, 0, 0, 0, 0x1f, 3, 0, 0x57, 2, 0, 'I', 'C', 'C', 'P', 4, 0, 0, 0, 1, 2, 3, 4}
+	body := append(append([]byte("WEBP"), header...), plain[12:]...)
+	photo := append(binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body))), body...)
+
+	store := newPhotoStore(t, photo, 800, 600)
+	p := photoNode(t, store, model.ImageDriverLocal)
+	p.rightPhotoPreviews("author", []string{"file1"})
+	_, right := store.fieldsOf(t, store.info.PreviewPath)
+	requireFields(t, photoFields, right, 4)
+}
+
+func TestAnEditThatAddsAPhotoPutsItsPreviewsRight(t *testing.T) {
+	store := newPhotoStore(t, lossyPhoto(t, 800, 600), 800, 600)
+	p := photoNode(t, store, model.ImageDriverLocal)
+	post := func(files ...string) *model.Post {
+		return &model.Post{Id: "post1", UserId: "author", Message: "look", FileIds: files}
+	}
+
+	before := store.read(t, store.info.PreviewPath)
+	edited, refusal := p.MessageWillBeUpdated(nil, post("file1"), post("file1"))
+	require.NotNil(t, edited)
+	require.Empty(t, refusal)
+	require.Equal(t, before, store.read(t, store.info.PreviewPath), "it was there before the edit")
+
+	edited, refusal = p.MessageWillBeUpdated(nil, post("another", "file1"), post("another"))
+	require.NotNil(t, edited)
+	require.Empty(t, refusal)
+	_, right := store.fieldsOf(t, store.info.PreviewPath)
+	requireFields(t, photoFields, right, 4)
+}
+
 func TestPreviewsThatAreLeftAlone(t *testing.T) {
 	unchanged := func(t *testing.T, store *photoStore, driver string) {
 		t.Helper()
 		before, thumb := store.read(t, store.info.PreviewPath), store.read(t, store.info.ThumbnailPath)
-		photoNode(t, store, driver).rightPhotoPreviews(&model.Post{UserId: "author", FileIds: []string{"file1"}})
+		photoNode(t, store, driver).rightPhotoPreviews("author", []string{"file1"})
 		require.Equal(t, before, store.read(t, store.info.PreviewPath))
 		require.Equal(t, thumb, store.read(t, store.info.ThumbnailPath))
 	}
@@ -199,7 +233,7 @@ func TestPreviewsThatAreLeftAlone(t *testing.T) {
 			if store.info.ThumbnailPath == "" {
 				thumb := "20261228/file1/photo_thumb.jpg"
 				before := store.read(t, store.info.PreviewPath)
-				photoNode(t, store, model.ImageDriverLocal).rightPhotoPreviews(&model.Post{UserId: "author", FileIds: []string{"file1"}})
+				photoNode(t, store, model.ImageDriverLocal).rightPhotoPreviews("author", []string{"file1"})
 				require.Equal(t, before, store.read(t, store.info.PreviewPath))
 				require.NotEmpty(t, store.read(t, thumb))
 				return
@@ -246,7 +280,7 @@ func TestABusyServerPostsAMessageAsItIs(t *testing.T) {
 	}
 
 	before := store.read(t, store.info.PreviewPath)
-	p.rightPhotoPreviews(&model.Post{UserId: "author", FileIds: []string{"file1"}})
+	p.rightPhotoPreviews("author", []string{"file1"})
 	require.Equal(t, before, store.read(t, store.info.PreviewPath))
 }
 

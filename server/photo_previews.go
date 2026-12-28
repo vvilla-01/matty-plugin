@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -25,13 +26,14 @@ import (
 // out as a dark grey and the whole photo washed out. The file itself is right,
 // and so is what opens at full size.
 //
-// So when a message with such a photo is posted, and before anybody else sees
-// it, the two JPEGs are made again here, from the photo, the size Mattermost
-// made them, and put in their places. A WebP that is lossless comes out right
-// as it is, and nothing but a still WebP is looked at. The snapshot says
-// whether this server does it (pictures.photos), and Matty sends its photos as
-// WebP only then, as JPEG otherwise. The tiny blurred picture Mattermost shows
-// while a preview loads is in its database, and stays pale.
+// So when a message with such a photo is posted, or edited to have one, and
+// before anybody else sees it, the two JPEGs are made again here, from the
+// photo, the size Mattermost made them, and put in their places. A WebP that
+// is lossless comes out right as it is, and nothing but a still WebP is looked
+// at. The snapshot says whether this server does it (pictures.photos), and
+// Matty sends its photos as WebP only then, as JPEG otherwise. The tiny blurred
+// picture Mattermost shows while a preview loads is in its database, and stays
+// pale.
 //
 // The files are Mattermost's own, in its own directory, and only the local
 // file system can be written to from here (dataroot.go). What is written there
@@ -96,19 +98,19 @@ func (p *Plugin) photosWord() []string {
 	return photosTaken
 }
 
-// rightPhotoPreviews puts the previews of a new message's WebP photos right.
-// It runs for every message on the server, so it is a length check for one
-// without files, and it never keeps one from being posted: whatever goes wrong
-// leaves Mattermost's own previews.
-func (p *Plugin) rightPhotoPreviews(post *model.Post) {
+// rightPhotoPreviews puts the previews of the WebP photos right that author is
+// putting in a message now. It runs for every message on the server, so it is
+// a length check for one without files, and it never keeps one from being
+// posted: whatever goes wrong leaves Mattermost's own previews.
+func (p *Plugin) rightPhotoPreviews(author string, files []string) {
 	previews := p.photoPreviews.Load()
-	if previews == nil || !previews.able || len(post.FileIds) == 0 {
+	if previews == nil || !previews.able || len(files) == 0 {
 		return
 	}
 
 	var photos []*model.FileInfo
-	for _, id := range post.FileIds[:min(len(post.FileIds), maxPhotosPerPost)] {
-		if info, appErr := p.API.GetFileInfo(id); appErr == nil && photoToRight(info, post.UserId) {
+	for _, id := range files[:min(len(files), maxPhotosPerPost)] {
+		if info, appErr := p.API.GetFileInfo(id); appErr == nil && photoToRight(info, author) {
 			photos = append(photos, info)
 		}
 	}
@@ -157,6 +159,18 @@ func (p *Plugin) rightPhotoPreviews(post *model.Post) {
 			return
 		}
 	}
+}
+
+// addedFiles is the files an edit puts in a message.
+func addedFiles(newPost, oldPost *model.Post) []string {
+	var added []string
+	for _, id := range newPost.FileIds {
+		if !slices.Contains(oldPost.FileIds, id) {
+			added = append(added, id)
+		}
+	}
+
+	return added
 }
 
 // photoToRight reports whether a file is a WebP Mattermost has made previews
