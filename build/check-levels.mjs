@@ -312,7 +312,7 @@ await check('the System Console card', () => {
     const setting = manifest.settings_schema.sections.flatMap((section) => section.settings).find((item) => item.key === 'LevelsAdmin');
     assert.ok(setting, 'plugin.json has the LevelsAdmin setting');
     assert.equal(setting.type, 'custom');
-    assert.match(adminSettings, /\{key: 'levelsadmin', component: AdminLevels, showTitle: true\}/);
+    assert.match(adminSettings, /\{key: 'levelsadmin', component: AdminLevels\}/);
     assert.match(admin, /changeLevels\(\{action: 'set', username: who, xp: /);
     assert.match(admin, /confirm\.press\('reset', /, 'one person\'s reset waits for a second press');
     assert.match(admin, /confirm\.press\('resetAll', /, 'and everybody\'s');

@@ -827,8 +827,10 @@ await check('a board left open in a hidden tab is read as the tab is looked at a
 await check('a component reading the boards misses no change made between its first render and its subscription', () => {
     const hook = readFileSync(new URL('../webapp/src/useBoards.ts', import.meta.url), 'utf8');
     const useBoards = hook.slice(hook.indexOf('export function useBoards('), hook.indexOf('export function useBoardsLookedAt('));
-    assert.match(useBoards, /rendered\.current = current;/);
-    assert.match(useBoards, /\/\/ Anything that changed between the render and now\.\n\s+listener\(\);/);
+
+    // React's own hook for a store reads it again as it subscribes, and
+    // draws again when that is not what was drawn.
+    assert.match(useBoards, /return React\.useSyncExternalStore\(onBoards, getBoards\);/);
 });
 
 Math.random = realRandom;

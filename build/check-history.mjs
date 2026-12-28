@@ -62,7 +62,7 @@ check('historyAdmin.ts imports nothing, so it can be run on its own', () => {
 });
 
 check('the card is registered under its setting, and plugin.json lists that setting as custom', () => {
-    assert.match(SETTINGS, /\{key: 'historycleanup', component: AdminHistory, showTitle: true\}/);
+    assert.match(SETTINGS, /\{key: 'historycleanup', component: AdminHistory\}/);
     const section = MANIFEST.settings_schema.sections.find((s) => s.key === 'history');
     assert.ok(section, 'the History cleanup section');
     const setting = section.settings.find((s) => s.key === 'HistoryCleanup');

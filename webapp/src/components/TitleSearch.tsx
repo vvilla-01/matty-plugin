@@ -55,7 +55,7 @@ type Props = {
 };
 
 // Ids for the list and its options, unique per box. From a module counter
-// rather than React.useId (which Mattermost 11.11's React 18 does have):
+// rather than React.useId:
 // plain ids read well in the page and need no escaping in a selector, where
 // useId's colons would. Every other id counter in the plugin is there for
 // the same reason.

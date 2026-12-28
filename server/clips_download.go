@@ -26,7 +26,7 @@ import (
 // A clip can be five minutes, so it is never fetched into the page: the
 // browser saves it from the plugin's own address, through an <a download>.
 // That address is a GET, and Mattermost asks no CSRF token of a GET carried by
-// the session cookie (11.11.1, server/channels/app/plugin_requests.go), so a
+// the session cookie (server/channels/app/plugin_requests.go), so a
 // GET alone could be made by any page or a Markdown image. Two steps, then, as
 // Connect Twitch does it:
 //

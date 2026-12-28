@@ -152,23 +152,6 @@ function returnTargetOf(back: HTMLElement | null | undefined, handle: string): H
         document.querySelector<HTMLElement>('.vntv-panel');
 }
 
-// React 18 has no inert prop (19 adds it); the attribute is set on the
-// element itself.
-function useInert(ref: React.RefObject<HTMLElement>, inert: boolean): void {
-    React.useLayoutEffect(() => {
-        const element = ref.current;
-        if (!element) {
-            return;
-        }
-
-        if (inert) {
-            element.setAttribute('inert', '');
-        } else {
-            element.removeAttribute('inert');
-        }
-    });
-}
-
 export const ClipEditor: React.FC<Props> = ({state, linked}) => {
     const draft = state.draft;
     const phase = state.phase;
@@ -648,15 +631,13 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
     // Whether closing keeps a draft: one there, or one being cut, which the
     // server keeps whether or not anybody waits for it.
     const keeps = (Boolean(draft) && !gone) || phase === 'cutting';
-    useInert(stage, phase === 'cutting' || publishing || noPicture);
-    useInert(trimBox, phase === 'cutting' || publishing || noPicture);
-    useInert(titleBox, publishing || locked);
-    useInert(publishButton, phase === 'cutting' || locked);
+    const pictureInert = phase === 'cutting' || publishing || noPicture;
+    const titleInert = publishing || locked;
+    const publishInert = phase === 'cutting' || locked;
 
     // Linked again while it was locked: Link your stream, which had focus,
     // has gone with the alert, so focus goes to the title, live again — or,
-    // once published, to Done. After the inert effects above, which have
-    // just let the title go. Only when focus fell out of the card.
+    // once published, to Done. Only when focus fell out of the card.
     const wasLocked = React.useRef(locked);
     React.useLayoutEffect(() => {
         const before = wasLocked.current;
@@ -770,6 +751,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
     const stageView = (
         <div
             ref={stage}
+            inert={pictureInert}
             className='vntv-clipedit-stage'
             tabIndex={0}
             role='group'
@@ -982,6 +964,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
                 {draft || phase === 'cutting' ? (
                     <div
                         ref={trimBox}
+                        inert={pictureInert}
                         className='vntv-clipedit-trim'
                     >
                         <ClipTrimmer
@@ -1002,6 +985,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
 
                 <div
                     ref={titleBox}
+                    inert={titleInert}
                     className='vntv-clipedit-title'
                 >
                     <label
@@ -1123,6 +1107,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
                     >{keeps ? 'Later' : 'Close'}</button>
                     <button
                         ref={publishButton}
+                        inert={publishInert}
                         type='button'
                         className='vntv-clipedit-publish'
                         aria-disabled={canPublish ? undefined : true}

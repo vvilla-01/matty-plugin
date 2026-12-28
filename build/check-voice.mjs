@@ -217,18 +217,20 @@ console.log('check-voice: the In voice row by channel, its order, its marks and 
     assert.equal(admin.voiceTalkAlertText('The voice port 8445 (UDP) could not be opened: bind: address already in use'),
         'Talking from Matty is down: The voice port 8445 (UDP) could not be opened: bind: address already in use.');
 
-    // The card is the VoiceTalkStatus setting's, in the Mumble section,
-    // registered under its lowercased key.
+    // The card is the VoiceTalkStatus setting's, in the section the alert
+    // names, registered under its lowercased key. Which channels are shown is
+    // set with the rest of Mumble.
     const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
-    const section = manifest.settings_schema.sections.find((candidate) => candidate.key === 'voice');
+    const section = manifest.settings_schema.sections.find((candidate) => candidate.key === 'voicetalk');
     assert.equal(section.title, admin.VOICE_SECTION);
     const status = section.settings.find((setting) => setting.key === 'VoiceTalkStatus');
     assert.equal(status.type, 'custom');
-    const channelsShown = section.settings.find((setting) => setting.key === 'VoiceChannelsShown');
+    const mumble = manifest.settings_schema.sections.find((candidate) => candidate.key === 'voice');
+    const channelsShown = mumble.settings.find((setting) => setting.key === 'VoiceChannelsShown');
     assert.equal(channelsShown.display_name, admin.VOICE_CHANNELS_SETTING);
     assert.equal(channelsShown.type, 'longtext');
     const registry = readFileSync(new URL('../webapp/src/adminSettings.ts', import.meta.url), 'utf8');
-    assert.match(registry, /\{key: 'voicetalkstatus', component: AdminVoice, showTitle: true\}/);
+    assert.match(registry, /\{key: 'voicetalkstatus', component: AdminVoice\}/);
 }
 
 console.log('check-voice: the Talking from Matty card and its alert say what the server sends');

@@ -485,7 +485,7 @@ What that produced, beyond the fixes themselves:
   tried once unless it could not be read or the picture not stored.
 
 `make check` runs `go vet`, `gofmt`, `go test -race`, a check that `plugin.json` and the compiled
-`manifestVersion` agree, a check that the webapp is on the React Mattermost 11.11 ships, `tsc`, the
+`manifestVersion` agree, a check that the webapp is on the React Mattermost 12.2 ships, `tsc`, the
 stylesheet checks, `build/check-away.mjs`, `build/check-twitch.mjs`, from 3.4.0
 `build/check-accounts.mjs` (the Connected accounts rows, the Steam and Hytale popover rows, the
 Playing line, the Disconnect line and the connect steps' timings), and from 3.2.0

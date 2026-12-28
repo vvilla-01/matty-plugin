@@ -33,18 +33,15 @@ import sys
 # webapp/channels/package.json pins react and react-dom in dependencies and
 # @types/react and @types/react-dom in devDependencies, and
 # webapp/package-lock.json holds exactly one copy of each, at those versions.
-#
-# Mattermost 11.11 mounts its page with ReactDOM.render, a legacy root, unless
-# the EnableConcurrentReact feature flag is on (webapp/channels/src/entry.tsx);
-# the lab can mount either way.
+# What a released Mattermost hands its browsers says the same: React's version
+# is in the files under client/ of the release (reconcilerVersion).
 MATTERMOST = {
-    '11.11.0': {
-        'source': 'mattermost/mattermost tags v11.11.0 and v11.11.1, '
-                  'webapp/channels/package.json and webapp/package-lock.json',
-        'react': '18.2.0',
-        'react-dom': '18.2.0',
-        '@types/react': '18.2.64',
-        '@types/react-dom': '18.2.25',
+    '12.2.0': {
+        'source': 'the client/ files of the releases 12.2.0 and 12.2.1',
+        'react': '19.3.1',
+        'react-dom': '19.3.1',
+        '@types/react': '19.3.4',
+        '@types/react-dom': '19.3.0',
     },
 }
 

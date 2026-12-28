@@ -174,7 +174,7 @@ connection without it.
 ## Talking from Matty
 
 Off unless an admin switches on **Let people talk from Matty** (System Console > Plugins > Matty >
-Mumble). Then the Matty app (0.1.31 and later) lists the Mumble channels in a team's channel list,
+Talking from Matty). Then the Matty app (0.1.31 and later) lists the Mumble channels in a team's channel list,
 as Discord lists its voice channels, and anybody who may watch can join one, talk, mute, deafen,
 move to another channel and leave. The web panel stays read only.
 

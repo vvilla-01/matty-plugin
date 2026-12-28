@@ -7,9 +7,8 @@
 // player needs more: inputs and text areas, a <video> with its own controls
 // (focusable, with no tabindex of its own), Twitch's player in its frame
 // (focusable too, and the only way a keyboard reaches its play, sound and
-// fullscreen), and nothing inside an [inert] part — React 18 has no inert
-// prop, so the editor sets the attribute, and what is under it cannot take
-// focus however the selector reads. Nor anything hidden: a view kept in the
+// fullscreen), and nothing inside an [inert] part, which cannot take focus
+// however the selector reads. Nor anything hidden: a view kept in the
 // page but not shown.
 
 const STOPS = [

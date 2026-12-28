@@ -2369,7 +2369,7 @@ check('push card: it is the PushStatus setting’s, drawn from these words, and 
     assert.equal(section.title, push.PUSH_SECTION, 'the alert names the section by its title');
     const status = section.settings.find((setting) => setting.key === 'PushStatus');
     assert.equal(status?.type, 'custom');
-    assert.match(codeOf('adminSettings.ts'), /\{key: 'pushstatus', component: AdminPush, showTitle: true\}/, 'registered under the lowercased key');
+    assert.match(codeOf('adminSettings.ts'), /\{key: 'pushstatus', component: AdminPush\}/, 'registered under the lowercased key');
 
     const card = codeOf('components/AdminPush.tsx');
     assert.match(card, /fetchAdminPush\(\)/);
