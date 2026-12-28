@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -407,9 +406,6 @@ func TestAMinimumEndsTheVoiceOfAMattyThatJoinedThroughTheRoute(t *testing.T) {
 
 		return saved
 	}
-	s.api.On("GetUnsanitizedConfig").Return(func() *model.Config {
-		return &model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{manifestID: stored()}}}
-	}).Maybe()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
 		encoded, err := json.Marshal(stored())
 		require.NoError(t, err)

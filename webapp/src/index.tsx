@@ -18,7 +18,7 @@ import type {UserSettings} from './userSettings';
 import {setMattermostStore, setPanelCloser} from './mattermost';
 import {answerPopout, forgetTagSearch} from './tagSearch';
 import type {PopoutListeners} from './tagSearch';
-import {ADMIN_SETTINGS} from './adminSettings';
+import {registerConsole} from './console';
 import {PanelGate} from './components/PanelGate';
 import {installAccess, signedOut} from './access';
 import {openerPress} from './lockPending';
@@ -64,7 +64,7 @@ type RHSRegistration = {
     toggleRHSPlugin: unknown;
 };
 
-// Only the handful of registry methods this plugin uses, as Mattermost 11.11
+// Only the handful of registry methods this plugin uses, as Mattermost 12.2
 // has them (webapp/channels/src/plugins/registry.ts). Two are marked INTERNAL
 // there, subject to change without notice: registerAppBarComponent and
 // registerGlobalComponent. Those stay optional, so a Mattermost that drops one
@@ -100,6 +100,7 @@ type Registry = {
         component: React.ComponentType<any>,
         options?: {showTitle: boolean},
     ) => void;
+    registerAdminConsoleCustomSection: (key: string, component: React.ComponentType<any>) => void;
 
     // Called each time this plugin's panel is popped out into a window of its
     // own, with a way to talk to that window. Mattermost hands over only the
@@ -434,13 +435,9 @@ export default class Plugin {
         // formatted or rendered.
         registry.registerPostHeaderComponent(PostAwardBadges);
 
-        // The plugin's own controls on System Console → Plugins → Matty,
-        // not in the panel: the airtime tools, the birthday list, the bot's
-        // picture, the artwork and the rest. The list, and why each is where
-        // it is, is in adminSettings.ts, which the lab renders too.
-        for (const setting of ADMIN_SETTINGS) {
-            registry.registerAdminConsoleCustomSetting(setting.key, setting.component, {showTitle: setting.showTitle});
-        }
+        // System Console → Plugins → Matty: the whole settings page, drawn
+        // from plugin.json (console/index.tsx).
+        registerConsole(registry);
 
         registry.registerWebSocketEventHandler(WS_EVENT, (message: any) => {
             const payload = message?.data?.payload;

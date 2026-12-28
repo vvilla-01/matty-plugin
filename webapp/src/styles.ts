@@ -10330,6 +10330,417 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     color: #ffffff;
 }
 
+/* ---- The System Console: the page ----
+   The whole settings page of the plugin (console/ConsolePage.tsx), in the
+   place of Mattermost's form: a search and tabs that stay at the top, and a
+   white block for each section, like Mattermost's own panel over it. It is
+   drawn in the place of the first section; the empty places of the others
+   are taken out, with the gaps between them. */
+.admin-console__schema-sections:has(> div > .vntv-console) > div:empty {
+    display: none;
+}
+
+.vntv-console {
+    container: matty-console / inline-size;
+}
+
+.vntv-console [hidden] {
+    display: none;
+}
+
+/* Flush with the console's header: what scrolls has a padding of 20px. */
+.vntv-console-bar {
+    position: sticky;
+    z-index: 3;
+    top: -20px;
+    margin: -8px 0 0;
+    padding: 8px 0 0;
+    background: var(--vntv-console-ground, rgb(244, 244, 246));
+}
+
+.vntv-admin .vntv-console-search {
+    width: 100%;
+    height: 40px;
+    padding: 8px 14px;
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.vntv-console-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 4px;
+    margin: 8px 0 0;
+    border-bottom: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-console-tab {
+    position: relative;
+    padding: 9px 10px 11px;
+    border: none;
+    background: transparent;
+    color: var(--vntv-admin-quiet);
+    font: inherit;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.vntv-console-tab:hover {
+    color: var(--vntv-admin-text);
+}
+
+.vntv-console-tab[aria-selected="true"] {
+    box-shadow: inset 0 -3px 0 rgb(var(--vntv-admin-accent-rgb));
+    color: rgb(var(--vntv-admin-accent-rgb));
+}
+
+.vntv-console-dot {
+    position: absolute;
+    top: 9px;
+    right: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: rgb(var(--vntv-admin-warning-rgb));
+}
+
+.vntv-console-status {
+    margin: 12px 0 0;
+    color: var(--vntv-admin-quiet);
+}
+
+.vntv-console-status:empty {
+    margin: 0;
+}
+
+.vntv-console-section {
+    margin: 16px 0 0;
+    padding: 20px 24px 4px;
+    border: 1px solid var(--vntv-admin-rule);
+    border-radius: 8px;
+    background: rgb(var(--center-channel-bg-rgb, 255, 255, 255));
+}
+
+/* Moving back with Shift+Tab scrolls a control to the edge, which is under
+   the search and the tabs. */
+.vntv-console-section,
+.vntv-console-row,
+.vntv-console-section :is(input, textarea, select, button, a) {
+    scroll-margin-top: 120px;
+}
+
+.vntv-console-head {
+    margin: 0 0 4px;
+}
+
+/* Higher than the console's own h3 and p. */
+.vntv-admin .vntv-console-heading {
+    margin: 0;
+    padding: 0;
+    color: var(--vntv-admin-text);
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+}
+
+.vntv-console-where {
+    color: var(--vntv-admin-quiet);
+    font-weight: 400;
+}
+
+.vntv-admin .vntv-console-sub {
+    margin: 0;
+    color: var(--vntv-admin-quiet);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+/* A setting: words on the left, the control on the right. */
+.vntv-console-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+    gap: 8px 32px;
+    align-items: start;
+    padding: 16px 0;
+    border-top: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-console-row[data-kind="switch"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.vntv-console-row[data-kind="wide"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.vntv-console-head + .vntv-console-row {
+    margin-top: 12px;
+}
+
+.vntv-console-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+}
+
+/* Higher than the console's labels, which are blocks with a margin. */
+.vntv-admin .vntv-console-name {
+    margin: 0;
+    padding: 0;
+    color: var(--vntv-admin-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+.vntv-console-unsaved {
+    color: var(--vntv-admin-small);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.vntv-console-unsaved::before {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: rgb(var(--vntv-admin-warning-rgb));
+    content: "";
+    vertical-align: 1px;
+}
+
+.vntv-console-help {
+    max-width: 640px;
+    margin: 2px 0 0;
+    color: var(--vntv-admin-quiet);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.vntv-admin .vntv-console-help p {
+    display: inline;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.vntv-admin .vntv-console-more p {
+    display: block;
+    margin: 8px 0 0;
+}
+
+.vntv-console-code {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--vntv-admin-wash);
+    color: inherit;
+    font-size: 12px;
+}
+
+/* A button that reads as a link: More, a feature's name, what one needs. */
+.vntv-console-link {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: rgb(var(--vntv-admin-accent-rgb));
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+}
+
+.vntv-console-link:hover {
+    text-decoration: underline;
+}
+
+.vntv-console-note {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.vntv-console-needs {
+    margin: 6px 0 0;
+    padding: 4px 10px;
+    border-left: 3px solid rgb(var(--vntv-admin-warning-rgb));
+    background: rgba(var(--vntv-admin-warning-rgb), 0.14);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+/* The controls. */
+.vntv-console-control {
+    min-width: 0;
+}
+
+.vntv-console-control > .vntv-input,
+.vntv-console-control > .vntv-select {
+    width: 100%;
+}
+
+.vntv-admin .vntv-console-control > .vntv-console-number {
+    width: 120px;
+}
+
+.vntv-admin .vntv-console-lines {
+    height: auto;
+    min-height: 72px;
+    resize: vertical;
+}
+
+.vntv-console-secret {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.vntv-admin .vntv-console-secret > .vntv-input {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.vntv-console-said {
+    margin-right: 4px;
+}
+
+.vntv-console-switch {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 12px;
+    background: rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.32);
+    transition: background-color 120ms ease;
+}
+
+.vntv-console-switch[aria-checked="true"] {
+    background: rgb(var(--vntv-admin-accent-rgb));
+}
+
+.vntv-console-switch:disabled {
+    opacity: 0.48;
+}
+
+.vntv-console-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 120ms ease;
+}
+
+.vntv-console-switch[aria-checked="true"] > .vntv-console-knob {
+    transform: translateX(16px);
+}
+
+/* What shows the rest of a section, along its foot. */
+.vntv-console-fold {
+    display: block;
+    width: 100%;
+    padding: 12px 0;
+    border: none;
+    border-top: 1px solid var(--vntv-admin-rule);
+    background: transparent;
+    color: rgb(var(--vntv-admin-accent-rgb));
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+}
+
+.vntv-console-fold:hover {
+    text-decoration: underline;
+}
+
+.vntv-console-tab:focus-visible,
+.vntv-console-link:focus-visible,
+.vntv-console-fold:focus-visible,
+.vntv-console-switch:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid rgba(var(--vntv-admin-accent-rgb), 0.6);
+    outline-offset: 2px;
+}
+
+.vntv-admin .vntv-console-switch:focus-visible {
+    border-radius: 12px;
+}
+
+/* The Overview. */
+.vntv-console-start {
+    padding-bottom: 20px;
+}
+
+.vntv-console-start > .vntv-pill {
+    margin-top: 12px;
+}
+
+/* Two columns of groups, each group whole. */
+.vntv-console-groups {
+    margin: 16px 0 0;
+    columns: 2;
+    column-gap: 16px;
+}
+
+.vntv-console-groups > .vntv-console-section {
+    margin: 0 0 16px;
+    break-inside: avoid;
+}
+
+.vntv-admin .vntv-console-features {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vntv-console-feature {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-console-words {
+    min-width: 0;
+}
+
+@container matty-console (max-width: 640px) {
+    .vntv-console-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .vntv-console-section {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .vntv-console-section,
+    .vntv-console-row,
+    .vntv-console-section :is(input, textarea, select, button, a) {
+        scroll-margin-top: 200px;
+    }
+
+    .vntv-console-groups {
+        columns: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vntv-console-switch,
+    .vntv-console-knob {
+        transition: none;
+    }
+}
+
 /* ---- The System Console: the app check ----
    This plugin's release in a line over the verdicts, its manifest's SHA-256
    on a line of its own; a verdict's word in the console's colours, and the
@@ -10570,9 +10981,9 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 .vntv-admin .vntv-select {
     height: 34px;
     padding: 6px 10px;
-    border: 1px solid rgba(0, 0, 0, 0.15);
+    border: 1px solid rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.2);
     border-radius: 2px;
-    background: #ffffff;
+    background: var(--center-channel-bg, #ffffff);
     box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.075);
     color: var(--vntv-admin-text);
     font: inherit;
@@ -10589,7 +11000,7 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 
 .vntv-admin .vntv-input:disabled,
 .vntv-admin .vntv-select:disabled {
-    background: rgb(245, 245, 245);
+    background: rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.05);
     cursor: not-allowed;
 }
 

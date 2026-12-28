@@ -87,7 +87,7 @@ check('announceLogic.ts imports nothing, so it can be run on its own', () => {
 });
 
 check('the card is registered as the Announcements setting', () => {
-    assert.match(SETTINGS, /\{key: 'announcements', component: AdminAnnouncements, showTitle: true\}/);
+    assert.match(SETTINGS, /\{key: 'announcements', component: AdminAnnouncements\}/);
     const manifest = JSON.parse(read('../plugin.json'));
     const section = manifest.settings_schema.sections.find((s) => s.key === 'announcements');
     assert.ok(section, 'plugin.json has the Announcements section');

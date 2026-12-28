@@ -458,7 +458,7 @@ await check('the card with nothing made, nothing smaller, or some that failed', 
 });
 
 await check('the card is one of the plugin’s settings, and reads its numbers as it opens and when Refresh is pressed', () => {
-    assert.match(read('webapp/src/adminSettings.ts'), /\{key: 'pictureformats', component: AdminPictureFormats, showTitle: true\},/);
+    assert.match(read('webapp/src/adminSettings.ts'), /\{key: 'pictureformats', component: AdminPictureFormats\},/);
     const settings = JSON.parse(read('plugin.json')).settings_schema.sections.flatMap((section) => section.settings);
     const at = settings.findIndex((setting) => setting.key === 'PictureFormats');
     assert.equal(settings[at]?.type, 'custom');

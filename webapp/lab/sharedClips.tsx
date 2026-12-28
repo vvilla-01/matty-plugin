@@ -28,7 +28,7 @@ export type CentreTheme = 'denim' | 'onyx';
 
 // The variables Mattermost sets for every theme that the card reads, with
 // their -rgb twins, as Denim and Onyx set them (mattermost-redux
-// constants/preferences.ts at v11.11.1, lines 95-122 and 207-234:
+// constants/preferences.ts:
 // centerChannelBg, centerChannelColor, buttonBg, buttonColor, linkColor,
 // errorTextColor). Onyx's were 9.0's until 3.2.0, which drew the cards on a
 // darker channel than Mattermost's own.
@@ -270,9 +270,9 @@ const SharedPost: React.FC<{sample: Sample}> = ({sample}) => (
 );
 
 // Mattermost's permalink preview round a post, with its click handler copied
-// (post_attachment_container.tsx, 11.11): a click whose target is not an A,
+// (post_attachment_container.tsx): a click whose target is not an A,
 // IMG, BUTTON or I, or something with role button, follows the permalink, a
-// click on an svg included (11.11 reads an svg's class from its baseVal).
+// click on an svg included (it reads an svg's class from its baseVal).
 // That is not done here; it is counted and said.
 const LabPermalink: React.FC<{children: React.ReactNode}> = ({children}) => {
     const [count, setCount] = React.useState(0);

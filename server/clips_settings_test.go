@@ -136,9 +136,8 @@ func TestClipSettingsAreClampedAndDefaulted(t *testing.T) {
 		require.Equal(t, want, cfg.ClipStorageLimitGB, "space for clips %d GB", stored)
 	}
 
-	// Never saved, on a Mattermost that applies no section defaults itself
-	// (as before 11.8): on, two minutes, thirty days, twenty gigabytes.
-	p, _ := olderServerPlugin(t, map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
+	// Never saved: on, two minutes, thirty days, twenty gigabytes.
+	p, _ := savedServerPlugin(t, map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
 	require.NoError(t, p.OnConfigurationChange())
 
 	cfg := p.getConfiguration()
@@ -150,7 +149,7 @@ func TestClipSettingsAreClampedAndDefaulted(t *testing.T) {
 
 	// Saved, they are what runs, held inside their bounds like any other
 	// value: a stored 0 is the default, not a limit of nothing.
-	p, _ = olderServerPlugin(t, map[string]any{
+	p, _ = savedServerPlugin(t, map[string]any{
 		"enableclips":        false,
 		"cliplengthseconds":  "300",
 		"clipretentiondays":  7,

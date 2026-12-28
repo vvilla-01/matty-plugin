@@ -1,6 +1,7 @@
 import React from 'react';
 import type {Store} from 'redux';
 
+import manifestJson from '../../plugin.json';
 import {setMattermostStore, setPanelCloser} from '../src/mattermost';
 import {answerPopout} from '../src/tagSearch';
 import type {MattermostChannel, MattermostUser} from '../src/types';
@@ -108,6 +109,7 @@ type LabState = {
         channels: {currentChannelId: string; channels: Record<string, MattermostChannel>};
         preferences: {myPreferences: Record<string, {value: string}>};
         posts: {posts: Record<string, LabPost>; postsInThread: Record<string, string[]>};
+        admin: {plugins: Record<string, unknown>};
     };
     views: {
         rhs: LabRhs;
@@ -144,6 +146,9 @@ let state: LabState = {
         channels: {currentChannelId: LAB_CHANNELS[0]?.id || '', channels: byId(LAB_CHANNELS, LOADED_CHANNELS)},
         preferences: {myPreferences: {}},
         posts: samplePosts(),
+
+        // What the System Console has read of the plugins: plugin.json.
+        admin: {plugins: {[PLUGIN_ID]: manifestJson}},
     },
     views: {
         // The panel open, as it is when somebody is watching.
@@ -166,11 +171,7 @@ let state: LabState = {
 
 // The lab's own views of the store, which stand for Mattermost's components,
 // are told about a change before anything that subscribed through the store —
-// as Mattermost's Provider subscribes before any plugin initializes, so on a
-// legacy root its components have already re-rendered by the time a plugin's
-// listener runs. The lab mounts a legacy root too, as Mattermost 11.11 does by
-// default, so the same holds here; under ?root=concurrent it may not, as on a
-// server with EnableConcurrentReact.
+// as Mattermost's Provider subscribes before any plugin initializes.
 const viewListeners = new Set<() => void>();
 const listeners = new Set<() => void>();
 

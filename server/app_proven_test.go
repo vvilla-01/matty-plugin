@@ -403,9 +403,6 @@ func TestAVoiceJoinThroughTheRouteGoesByWhatThePhoneProved(t *testing.T) {
 
 		return saved
 	}
-	s.api.On("GetUnsanitizedConfig").Return(func() *model.Config {
-		return &model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{manifestID: stored()}}}
-	}).Maybe()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
 		encoded, err := json.Marshal(stored())
 		require.NoError(t, err)

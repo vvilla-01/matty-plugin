@@ -46,7 +46,7 @@ const HASHTAG = new RegExp(
 );
 
 // @names, by Mattermost's own mention rule, so a title reads the way a post
-// does: MENTIONS_REGEX in webapp/channels/src/utils/constants.tsx (v11.11.1).
+// does: MENTIONS_REGEX in webapp/channels/src/utils/constants.tsx (12.2.1).
 // The @ has to start a word, or follow underscores, so "user@host" and
 // "mailto:a@b.c" are not mentions. Then, as AtMention and the server have it:
 //   - a name with a ":remote" part stays text (a shared channel's name means

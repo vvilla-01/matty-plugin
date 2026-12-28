@@ -112,10 +112,8 @@ export const Reveal: React.FC<Props> = ({show, children, label, keep = false, cl
                 aria-label={label}
                 aria-hidden={show ? undefined : true}
 
-                // inert is what actually takes it out of the tab order; the
-                // attribute is ignored by browsers that do not have it, which
-                // is why aria-hidden is set as well rather than instead.
-                {...(show ? {} : {inert: ''})}
+                // Out of the tab order while it is closed.
+                inert={!show}
             >
                 {show || keep ? children : (lingering ? kept.current : null)}
             </div>

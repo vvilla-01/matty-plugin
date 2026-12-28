@@ -1,4 +1,5 @@
 const path = require('path');
+const webpack = require('webpack');
 
 module.exports = {
     entry: './src/index.tsx',
@@ -28,6 +29,13 @@ module.exports = {
             },
         ],
     },
+
+    plugins: [
+
+        // Which sections and settings the settings page registers
+        // (src/console/index.tsx).
+        new webpack.DefinePlugin({CONSOLE_KEYS: require('../build/console-keys.js')}),
+    ],
 
     // Mattermost provides these on the page; bundling copies would break hooks.
     externals: {

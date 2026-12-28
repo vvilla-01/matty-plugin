@@ -1126,7 +1126,7 @@ The voice row is read only: it shows who is on the Mumble server, by channel (se
 talking from the Matty app is listed under their Mattermost name, not the name the plugin gave them
 on Mumble, and muted or deafened as they are there. While talking from Matty is switched on and its
 voice port is down, system admins see why among the panel's alerts, with where in the System Console
-to put it right: the Talking from Matty card at the end of the Mumble section.
+to put it right: the Talking from Matty card, in the section of that name.
 
 ### Rows that open and close
 

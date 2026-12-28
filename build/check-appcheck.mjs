@@ -87,7 +87,7 @@ assert.deepEqual(card.minimumTypedNote('0.1'), {tone: 'error', text: '“0.1” 
     assert.equal((editor.match(/disabled=\{disabled\}/g) || []).length, 2, 'the radio choices and the box');
     assert.match(editor, /type='radio'/);
     const settings = readFileSync(new URL('../webapp/src/adminSettings.ts', import.meta.url), 'utf8');
-    assert.match(settings, /\{key: 'minimumappversion', component: AdminMinimum, showTitle: true\}/);
+    assert.match(settings, /\{key: 'minimumappversion', component: AdminMinimum\}/);
     const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
     const setting = manifest.settings_schema.sections.flatMap((section) => section.settings).find((s) => s.key === 'MinimumAppVersion');
     assert.equal(setting.type, 'custom');
