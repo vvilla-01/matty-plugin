@@ -175,6 +175,9 @@ type Picture struct {
 	Bytes int64
 	Sum   [sha256.Size]byte
 
+	// Moves is a WebP that says it is an animation.
+	Moves bool
+
 	ETag     string
 	Modified string
 
@@ -564,7 +567,7 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	if !ok {
 		return Picture{}, ErrNotPicture
 	}
-	picture.Type = kind
+	picture.Type, picture.Moves = kind, MovingWebP(head)
 
 	// Only of a picture: a page that asks whether a person is there says so of
 	// itself, not of the picture that stood there before and will again.
@@ -600,6 +603,12 @@ func TypeOf(head []byte) (string, bool) {
 	}
 
 	return "", false
+}
+
+// MovingWebP is whether head begins a WebP that says there is an animation in it
+// (RFC 9649, 2.7).
+func MovingWebP(head []byte) bool {
+	return len(head) > 20 && string(head[:4]) == "RIFF" && string(head[8:16]) == "WEBPVP8X" && head[20]&2 != 0
 }
 
 // validator is an ETag or a date as it may be kept and sent back: printable

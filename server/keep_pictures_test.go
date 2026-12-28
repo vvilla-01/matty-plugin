@@ -39,6 +39,7 @@ type outsideWeb struct {
 	lock    sync.Mutex
 	pages   map[string]outsideAnswer
 	asked   []string
+	at      []picfetch.Address
 	asking  []picfetch.Asking
 	options []picfetch.Options
 
@@ -66,7 +67,7 @@ func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, hel
 
 	w.lock.Lock()
 	hold := w.hold
-	w.asked = append(w.asked, address.Host())
+	w.asked, w.at = append(w.asked, address.Host()), append(w.at, address)
 	w.asking = append(w.asking, held)
 	answer, known := outsideAnswer{}, false
 	for raw, page := range w.pages {
@@ -104,6 +105,7 @@ func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, hel
 	}
 	answer.picture.Read = read
 	answer.picture.Type, _ = picfetch.TypeOf([]byte(answer.body))
+	answer.picture.Moves = picfetch.MovingWebP([]byte(answer.body))
 	answer.picture.Bytes = int64(len(answer.body))
 	answer.picture.Sum = sha256.Sum256([]byte(answer.body))
 

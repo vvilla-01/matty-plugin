@@ -58,6 +58,13 @@ to pass requests for them through a server, and to load them from the app itself
 uses that API with your key, and GIPHY can switch a key off. **To keep to those rules, put `giphy.com`
 in Sites to leave alone**: its GIFs then load as they did before.
 
+GIPHY has its GIFs as animated WebP too, at the same address but for the ending. That is what this server
+fetches, keeps and hands out for a GIF from GIPHY: the same clip in the same size, which plays about as
+long and as often, in about a third of the bytes. Of 21 well-known ones 19 were an eighth to a bit over
+half as large as the GIF, and two were larger. Where GIPHY has no WebP that moves, as for its "downsized"
+GIFs, the GIF is kept. Whoever saves such a picture from a message saves a WebP. This server converts
+nothing for it: it copies what GIPHY has.
+
 Copies save GIPHY's servers the loading, not searches: those still go to its API and count towards your
 key's limit. GIPHY's documentation does not say that loading a GIF counts. Only GIFs in messages are
 copied, never the ones shown while somebody searches.
@@ -67,8 +74,8 @@ says: it has none of its own.
 
 ## What is kept, and for how long
 
-- **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them. Not SVG, which can
-  hold a script, and nothing else. A site that marks its pictures as private or not to be stored is
+- **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them, and
+  [GIPHY's GIFs](#giphy) as its own WebP. Not SVG, which can hold a script, and nothing else. A site that marks its pictures as private or not to be stored is
   taken at its word.
 - **In** `<FileSettings.Directory>/ceo.villa.matty/kept-pictures/`, up to **Space for copies (GB)** (2)
   and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one

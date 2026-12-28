@@ -823,14 +823,9 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return errKeepingBusy
 	}
 
-	asking := picfetch.Asking{}
-	if known != nil {
-		asking = picfetch.Asking{ETag: known.ETag, Modified: known.Modified}
-	}
-
 	// What it costs is what came over the network, or, for one that is still
 	// the same, what is copied on the disk for its new dates.
-	picture, err := client.Fetch(ctx, address, asking, temp)
+	picture, err := fetchSmallest(ctx, client, address, known, temp)
 	cost := picture.Read
 	if picture.Same && known != nil {
 		cost = max(cost, known.Bytes)
@@ -871,6 +866,44 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 	landed = true
 
 	return nil
+}
+
+// fetchSmallest fetches the picture at address into temp, behind the room for
+// its header: from where its site has it as a WebP that moves, if that is known,
+// and from address itself when there is none after all. A site that can't be
+// reached is not asked twice.
+func fetchSmallest(ctx context.Context, client pictureFetcher, address picfetch.Address, known *keptPictureHeader, temp *os.File) (picfetch.Picture, error) {
+	webp, has := address.WebP()
+	if !has {
+		return client.Fetch(ctx, address, askingFor(known, ""), temp)
+	}
+
+	picture, err := client.Fetch(ctx, webp, askingFor(known, "image/webp"), temp)
+	if errors.Is(err, picfetch.ErrUnavailable) || err == nil && (picture.Same || picture.Moves) {
+		return picture, err
+	}
+
+	read := picture.Read
+	if err := temp.Truncate(keptPictureHead); err != nil {
+		return picfetch.Picture{Read: read}, picfetch.ErrUnavailable
+	}
+	if _, err := temp.Seek(keptPictureHead, io.SeekStart); err != nil {
+		return picfetch.Picture{Read: read}, picfetch.ErrUnavailable
+	}
+	picture, err = client.Fetch(ctx, address, askingFor(known, "image/gif"), temp)
+	picture.Read += read
+
+	return picture, err
+}
+
+// askingFor is what is held of a picture, for its site to say "that one still",
+// if that is of kind, "" for any.
+func askingFor(known *keptPictureHeader, kind string) picfetch.Asking {
+	if known == nil || kind != "" && known.Type != kind {
+		return picfetch.Asking{}
+	}
+
+	return picfetch.Asking{ETag: known.ETag, Modified: known.Modified}
 }
 
 func (p *Plugin) warnKeptPicture(err error) {

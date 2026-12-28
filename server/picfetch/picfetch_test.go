@@ -197,7 +197,12 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, kind, picture.Type)
 		require.Equal(t, text, got)
+		require.False(t, picture.Moves)
 	}
+	w.pages["example.com/x"] = body("image/webp", "RIFF\x24\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00")
+	moving, _, err := fetch(t, c, "https://example.com/x")
+	require.NoError(t, err)
+	require.True(t, moving.Moves)
 
 	for name, text := range map[string]string{
 		"nothing":     "",
@@ -226,7 +231,7 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 		out.Header().Set("Content-Encoding", "gzip")
 		_, _ = out.Write(packed.Bytes())
 	}
-	_, _, err := fetch(t, c, "https://example.com/x")
+	_, _, err = fetch(t, c, "https://example.com/x")
 	require.ErrorIs(t, err, ErrNotPicture)
 }
 
