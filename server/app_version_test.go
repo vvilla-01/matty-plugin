@@ -285,7 +285,10 @@ func TestAMinimumEndsTheVoiceOfAMattyBelowIt(t *testing.T) {
 }
 
 // Through the plugin's own hook: a save that sets a minimum ends the voice
-// of a Matty below it, and one that clears it ends nobody.
+// of a Matty below it, and one that clears it ends nobody. The settings are
+// loaded once before the plugin is up, as Mattermost loads them: a first load
+// after that starts talking from Matty afresh on a goroutine of its own, and
+// ends, whenever it gets to run, the sessions these settings know nothing of.
 func TestSavingAMinimumEndsTheVoiceOfAMattyBelowIt(t *testing.T) {
 	const site = "http://localhost:8065"
 	w, save := appCheckSaves(t)
@@ -295,8 +298,8 @@ func TestSavingAMinimumEndsTheVoiceOfAMattyBelowIt(t *testing.T) {
 		return map[string]any{"appcheck": "report", "minimumappversion": minimum}
 	}
 
-	setActivation(w.p, true)
 	save(settings(""), site)
+	setActivation(w.p, true)
 	alice := s.joinFrom(talkAlice, mattyOlder)
 	bob := s.joinFrom(talkBob, mattyEqual)
 
@@ -330,8 +333,8 @@ func TestAMinimumSavedDuringAJoinEndsIt(t *testing.T) {
 		return map[string]any{"appcheck": "report", "minimumappversion": minimum}
 	}
 
-	setActivation(w.p, true)
 	save(settings(""), site)
+	setActivation(w.p, true)
 
 	dialing, release := make(chan struct{}, 1), make(chan struct{})
 	dial := s.r.dial
