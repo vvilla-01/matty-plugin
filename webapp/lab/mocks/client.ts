@@ -884,6 +884,17 @@ export type SettingsImportResult = {
 // The interesting answer rather than the boring one: a file with no passwords in
 // it, from an older build, carrying one setting this build has dropped. That is
 // the shape of every line the panel has to render.
+// The lab's secrets are what its page was opened with: the proxy's password
+// and nothing else.
+export const fetchSecretsSaved = async (): Promise<Record<string, boolean>> => ({
+    basicauthpassword: true,
+    mumblepassword: false,
+    tmdbtoken: false,
+    twitchclientsecret: false,
+    steamwebapikey: false,
+    hytaleclientsecret: false,
+});
+
 export const importSettings = (backup: string): Promise<SettingsImportResult> => write(() => {
     let parsed: {kind?: string} = {};
     try {

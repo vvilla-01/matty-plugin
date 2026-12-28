@@ -1,11 +1,11 @@
 import React from 'react';
 
 import {HelpLine} from './Help';
-import {ADVANCED, FEATURES, MASTERS, OVERVIEW, TABS, firstSentence, found, isSet, missing, sectionsOf, tabOf, valueOf, viewOf, wordsOf} from './layout';
+import {ADVANCED, FEATURES, MASTERS, OVERVIEW, TABS, firstSentence, isSet, missing, search, sectionsOf, tabOf, viewOf, wordsOf} from './layout';
 import type {Feature, SchemaSection, SchemaSetting, Values} from './layout';
 import {Row, nameOf} from './Row';
 import {Switch} from './controls';
-import {isUnsaved, sections as schemaSections, useSettings} from './store';
+import {isUnsaved, learnSecrets, sections as schemaSections, shownValue, useSettings} from './store';
 
 // System Console > Plugins > Matty: every setting of plugin.json on tabs, a
 // search over all of them, and an Overview with the switch of each feature.
@@ -23,7 +23,7 @@ function sidebarSearch(schema: SchemaSection[]): string {
         return '';
     }
 
-    return schema.some((section) => found(section, typed).length > 0) ? typed : '';
+    return search(schema, typed).size > 0 ? typed : '';
 }
 
 type Goal = {tab: string; section?: string; setting?: string};
@@ -100,13 +100,13 @@ export const ConsolePage: React.FC = () => {
     const values: Values = (key) => {
         const setting = settingOf(key);
 
-        return setting ? valueOf(setting, propsOf(key)?.value) : undefined;
+        return setting ? shownValue(setting, propsOf(key)) : undefined;
     };
     const unsaved = (section: SchemaSection) => section.settings.some((setting) => isUnsaved(setting, propsOf(setting.key)));
 
     const searching = wordsOf(query).length > 0;
     const known = schema.map((section) => section.key);
-    const hits = new Map(searching ? schema.map((section) => [section.key, found(section, query)]) : []);
+    const hits = search(schema, query);
     const count = [...hits.values()].reduce((sum, keys) => sum + keys.length, 0);
 
     const show = (next: string) => {
@@ -133,9 +133,11 @@ export const ConsolePage: React.FC = () => {
         }
     };
 
+    React.useEffect(learnSecrets, []);
+
     // To the setting asked for, once it is on the page.
     React.useEffect(() => {
-        if (!goal) {
+        if (!goal || (goal.setting && !propsOf(goal.setting))) {
             return;
         }
         setGoal(null);
@@ -145,7 +147,7 @@ export const ConsolePage: React.FC = () => {
             row.scrollIntoView({block: 'center'});
             row.querySelector<HTMLElement>('.vntv-console-control :is(input, textarea, select, button):enabled')?.focus({preventScroll: true});
         }
-    }, [goal]);
+    }, [goal, settings]);
 
     const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
         const at = TABS.findIndex((candidate) => candidate.key === tab);
@@ -384,7 +386,7 @@ export const ConsolePage: React.FC = () => {
                         id={`matty-panel-${key}`}
                         role='tabpanel'
                         aria-labelledby={`matty-tab-${key}`}
-                        hidden={searching ? !sectionsOf(key, known).some((section) => (hits.get(section) || []).length > 0) : !here}
+                        hidden={searching ? !sectionsOf(key, known).some((section) => hits.has(section)) : !here}
                     >
                         {key === OVERVIEW ? here && !searching && overview : sectionsOf(key, known).map((name) => {
                             const section = schema.find((candidate) => candidate.key === name);

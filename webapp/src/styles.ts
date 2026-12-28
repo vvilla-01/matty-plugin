@@ -10354,7 +10354,7 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     top: 0;
     margin: -8px 0 0;
     padding: 8px 0 0;
-    background: var(--vntv-console-ground, rgb(243, 243, 244));
+    background: var(--vntv-console-ground, rgb(244, 244, 246));
 }
 
 .vntv-admin .vntv-console-search {
@@ -10540,10 +10540,6 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     font: inherit;
     font-weight: 600;
     text-align: left;
-}
-
-.vntv-console-help > .vntv-console-link {
-    margin-left: 6px;
 }
 
 .vntv-console-link:hover {
@@ -10970,9 +10966,9 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 .vntv-admin .vntv-select {
     height: 34px;
     padding: 6px 10px;
-    border: 1px solid rgba(0, 0, 0, 0.15);
+    border: 1px solid rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.2);
     border-radius: 2px;
-    background: #ffffff;
+    background: var(--center-channel-bg, #ffffff);
     box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.075);
     color: var(--vntv-admin-text);
     font: inherit;
@@ -10989,7 +10985,7 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
 
 .vntv-admin .vntv-input:disabled,
 .vntv-admin .vntv-select:disabled {
-    background: rgb(245, 245, 245);
+    background: rgba(var(--center-channel-color-rgb, 63, 67, 80), 0.05);
     cursor: not-allowed;
 }
 

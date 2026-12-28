@@ -689,6 +689,7 @@ const MM_CSS = `
     --online-indicator: #3db887;
     --away-indicator: #f5ab00;
     --away-indicator-rgb: 245, 171, 0;
+    --vntv-console-ground: #111215;
     background: #111215;
     color: #e3e4e8;
     color-scheme: dark;

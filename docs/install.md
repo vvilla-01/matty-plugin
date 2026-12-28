@@ -310,7 +310,7 @@ the settings themselves, in sections:
 - **Appearance**: Name and artwork, Theme.
 - **Server**: Updates, Backup, Troubleshooting.
 
-**Find a setting** above the tabs looks through every tab at once, by a setting's name and the words
+**Find a setting** above the tabs looks through every tab at once, by a setting's name and the line
 under it. Each setting says what it does in one line, and **More** has the rest.
 
 - A section whose switch is off shows that switch alone, with **Show the other … settings** under it.

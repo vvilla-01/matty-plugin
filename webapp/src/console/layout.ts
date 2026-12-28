@@ -290,15 +290,7 @@ export function wordsOf(query: string): string[] {
     return plainText(query).split(/\s+/).filter((word) => word !== '');
 }
 
-// The settings of a section a search finds, by key: by their name, help,
-// choices or key; or all of them, when it is the section itself that is
-// found, by its title.
-export function found(section: SchemaSection, query: string): string[] {
-    const words = wordsOf(query);
-    if (words.length === 0) {
-        return [];
-    }
-
+function foundIn(section: SchemaSection, words: string[], deep: boolean): string[] {
     const title = plainText(section.title || '');
     if (words.every((word) => title.includes(word))) {
         return section.settings.map((setting) => setting.key);
@@ -309,10 +301,27 @@ export function found(section: SchemaSection, query: string): string[] {
             section.title,
             setting.display_name,
             setting.key,
-            setting.help_text,
+            deep ? setting.help_text : helpOf(setting.help_text).lead,
             ...(setting.options || []).map((option) => option.display_name),
         ].map((part) => plainText(part || '')).join('\n');
 
         return words.every((word) => text.includes(word));
     }).map((setting) => setting.key);
+}
+
+// What a search finds, by section, each with the keys of its settings that
+// match: by name, first line of help, choices or key, and all of a section's
+// when it is the section that is found, by its title. Only when that finds
+// nothing are the words behind More looked through as well.
+export function search(sections: SchemaSection[], query: string): Map<string, string[]> {
+    const words = wordsOf(query);
+    const look = (deep: boolean) => sections.
+        map((section): [string, string[]] => [section.key, foundIn(section, words, deep)]).
+        filter(([, keys]) => keys.length > 0);
+    if (words.length === 0) {
+        return new Map();
+    }
+    const first = look(false);
+
+    return new Map(first.length > 0 ? first : look(true));
 }

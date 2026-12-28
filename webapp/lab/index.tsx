@@ -3012,7 +3012,7 @@ const AccessStates: React.FC = () => {
 
 // A made-up proxy password too, so the page shows how Mattermost draws a
 // secret: masked.
-const CONSOLE_SEED = {birthdays: LAB_BIRTHDAYS, basicauthusername: 'proxy', basicauthpassword: 'lab-proxy-password'};
+const CONSOLE_SEED = {birthdays: LAB_BIRTHDAYS, basicauthusername: 'proxy', basicauthpassword: '*'.repeat(32)};
 
 const Lab: React.FC = () => {
     const [width, setWidth] = React.useState(400);

@@ -57,6 +57,7 @@ export const Help: React.FC<Props> = ({id, lead, rest, name}) => {
             </p>
             {rest.length > 0 ? (
                 <>
+                    {' '}
                     <button
                         type='button'
                         className='vntv-console-link'

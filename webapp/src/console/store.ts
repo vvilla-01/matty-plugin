@@ -1,10 +1,11 @@
 import React from 'react';
 
+import {fetchSecretsSaved} from '../client';
 import {mattermostStore} from '../mattermost';
 import {PLUGIN_ID} from '../manifest';
 
 import type {SchemaSection, SchemaSetting} from './layout';
-import {valueOf} from './layout';
+import {isSet, valueOf} from './layout';
 
 // What Mattermost hands the settings page, gathered in one place.
 //
@@ -43,11 +44,17 @@ let settings: Settings = {};
 const bySection = new Map<string, string[]>();
 const listeners = new Set<() => void>();
 
-// Secrets saved since the page opened. Mattermost never sends a saved secret
-// back, only a row of asterisks for it, so once one that was typed here is
-// saved the page still holds the typed one and the configuration the
-// asterisks: without this it would look unsaved until the page is opened
-// again.
+// Mattermost never sends a saved secret back, only this for it, and it sends
+// this for a secret that is saved empty as well.
+const MASK = '*'.repeat(32);
+
+// Which secrets there is anything in: as the plugin's server says when the
+// page opens, and then as they are saved here.
+let held: Record<string, boolean> = {};
+
+// Secrets saved since the page opened. The page still holds the one that was
+// typed, and the configuration the asterisks: without this it would look
+// unsaved until the page is opened again.
 let savedSecrets: Record<string, unknown> = {};
 
 const last = (id: string): string => id.slice(id.lastIndexOf('.') + 1);
@@ -78,6 +85,9 @@ export function publish(section: string, elements: React.ReactNode): void {
         }
         if (before && before.config !== given.config) {
             savedSecrets = {...savedSecrets, [key]: given.value};
+            if (given.value !== MASK) {
+                held = {...held, [key]: isSet(given.value)};
+            }
         }
         next[key] = Object.fromEntries(PROPS.map((name) => [name, given[name]])) as unknown as SettingProps;
         same = false;
@@ -103,6 +113,7 @@ export function withdraw(section: string): void {
     bySection.delete(section);
     if (bySection.size === 0) {
         savedSecrets = {};
+        held = {};
     }
     if (gone.length > 0) {
         changed(Object.fromEntries(Object.entries(settings).filter(([key]) => !gone.includes(key))));
@@ -121,6 +132,17 @@ export function useSettings(): Settings {
     return React.useSyncExternalStore(subscribe, () => settings);
 }
 
+// Asks the plugin which secrets are saved. Without an answer, every one
+// Mattermost sends asterisks for is taken to be.
+export function learnSecrets(): void {
+    fetchSecretsSaved().then((answer) => {
+        if (bySection.size > 0) {
+            held = {...answer, ...held};
+            changed({...settings});
+        }
+    }).catch(() => undefined);
+}
+
 // ---- The words of plugin.json ----------------------------------------------
 
 // The settings page's texts, choices and defaults, from Mattermost's own
@@ -134,12 +156,21 @@ export function sections(): SchemaSection[] {
     return state?.entities?.admin?.plugins?.[PLUGIN_ID]?.settings_schema?.sections || [];
 }
 
-// A setting's value in the configuration as last saved, shown as the page
-// shows it.
+function worth(setting: SchemaSetting, value: unknown): unknown {
+    const empty = setting.secret && value === MASK && held[setting.key.toLowerCase()] === false;
+
+    return empty ? '' : valueOf(setting, value);
+}
+
+// What a setting is worth on the page now. A secret that is saved is a row
+// of asterisks, and one that is not is empty.
+export const shownValue = (setting: SchemaSetting, props: SettingProps | undefined): unknown => worth(setting, props?.value);
+
+// The same in the configuration as last saved.
 export function savedValue(setting: SchemaSetting, props: SettingProps): unknown {
     const plugins = props.config?.PluginSettings?.Plugins || {};
 
-    return valueOf(setting, plugins[PLUGIN_ID]?.[setting.key.toLowerCase()]);
+    return worth(setting, plugins[PLUGIN_ID]?.[setting.key.toLowerCase()]);
 }
 
 // Whether what is on the page differs from what is saved.
@@ -147,7 +178,7 @@ export function isUnsaved(setting: SchemaSetting, props: SettingProps | undefine
     if (!props || (setting.type === 'custom' && props.value === undefined)) {
         return false;
     }
-    const value = valueOf(setting, props.value);
+    const value = shownValue(setting, props);
     if (setting.secret && value !== '' && savedSecrets[setting.key.toLowerCase()] === value) {
         return false;
     }

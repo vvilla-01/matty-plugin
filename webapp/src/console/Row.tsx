@@ -4,9 +4,9 @@ import {ADMIN_SETTINGS} from '../adminSettings';
 
 import {Control} from './controls';
 import {Help} from './Help';
-import {helpOf, valueOf} from './layout';
+import {helpOf} from './layout';
 import type {SchemaSetting} from './layout';
-import {isUnsaved} from './store';
+import {isUnsaved, shownValue} from './store';
 import type {SettingProps} from './store';
 
 // One setting: its name and the first line of its help on the left, its
@@ -81,7 +81,7 @@ const RowBody: React.FC<Props> = ({setting, props, shown, master, children}) => 
             <Control
                 setting={setting}
                 props={props}
-                value={valueOf(setting, props.value)}
+                value={shownValue(setting, props)}
                 off={Boolean(props.disabled || props.setByEnv)}
                 labelId={label}
                 helpId={help}

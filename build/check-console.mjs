@@ -261,14 +261,22 @@ check('help is a first line and the rest', () => {
 });
 
 check('a search finds settings by their name, help, choices and section', () => {
-    const all = (query) => sections.flatMap((section) => page.found(section, query));
-    assert.deepEqual(page.found(sectionOf('steam'), 'steam'), sectionOf('steam').settings.map((candidate) => candidate.key));
+    const all = (query) => [...page.search(sections, query).values()].flat();
+    assert.deepEqual(page.search(sections, 'steam').get('steam'), sectionOf('steam').settings.map((candidate) => candidate.key));
     assert.ok(all('BANNER colour').includes('BannerColor'));
     assert.ok(all('24/7').includes('AlwaysOnStreamKeys'));
     assert.ok(all('mumbleserver').includes('MumbleServer'));
     assert.ok(all('no computer passes').includes('DesktopAppCheck'));
     assert.deepEqual(all('   '), []);
     assert.deepEqual(all('zzzz'), []);
+
+    // The words behind More only count when nothing else has them.
+    const two = [{key: 'a', title: 'One', settings: [
+        {key: 'X', type: 'text', display_name: 'Voice port', help_text: 'Open it.\nIn the firewall, as a rule.'},
+        {key: 'Y', type: 'text', display_name: 'Rule', help_text: 'Any.'},
+    ]}];
+    assert.deepEqual([...page.search(two, 'rule')], [['a', ['Y']]]);
+    assert.deepEqual([...page.search(two, 'firewall')], [['a', ['X']]]);
     for (const [key] of home) {
         assert.ok(all(setting(key).display_name).includes(key), key);
     }

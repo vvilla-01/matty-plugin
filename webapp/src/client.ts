@@ -919,6 +919,16 @@ export const exportSettings = (withSecrets: boolean): Promise<void> =>
         withSecrets ? 'matty-settings-with-passwords.json' : 'matty-settings.json',
     );
 
+// Admin only. Which passwords and keys are saved, by their settings' keys in
+// lower case. Mattermost sends a row of asterisks for each one it has a place
+// for, an empty one too; the plugin says whether there is anything in it.
+export const fetchSecretsSaved = async (): Promise<Record<string, boolean>> => {
+    const form = await requestJSON<{sections: Array<{settings: Array<{key: string; secret?: boolean; set?: boolean}>}>}>('/api/v1/admin/settings/form');
+    const secrets = form.sections.flatMap((section) => section.settings).filter((setting) => setting.secret);
+
+    return Object.fromEntries(secrets.map((setting) => [setting.key.toLowerCase(), Boolean(setting.set)]));
+};
+
 export type SettingsImportResult = {
     ok: boolean;
     changed: number;

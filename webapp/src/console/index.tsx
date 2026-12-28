@@ -28,6 +28,12 @@ type Registry = {
 // setting itself, so this is never drawn.
 const Handed: React.FC = () => null;
 
+// Drawn again only when what was published changed, never because Mattermost
+// drew the section again: that is one step before the new values are
+// published, and a box drawn with the old one then would have what was just
+// typed taken out and put back, and the caret moved to its end.
+const Page = React.memo(ConsolePage);
+
 function sectionFor(key: string, first: boolean): React.FC<{settingsList?: React.ReactNode}> {
     return function MattySection({settingsList}) {
         // Before the browser paints, so that what is typed is never drawn a
@@ -35,7 +41,7 @@ function sectionFor(key: string, first: boolean): React.FC<{settingsList?: React
         React.useLayoutEffect(() => publish(key, settingsList), [settingsList]);
         React.useLayoutEffect(() => () => withdraw(key), []);
 
-        return first ? <ConsolePage/> : null;
+        return first ? <Page/> : null;
     };
 }
 
