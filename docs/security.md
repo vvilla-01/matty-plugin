@@ -297,7 +297,8 @@ What that produced, beyond the fixes themselves:
   be open, and when the plugin stops.
 - **Sharing makes posts on people's behalf**, the one place the plugin writes into a channel as
   anybody but its bot: a clip's share and, from 3.2.0, a plan's. A share is posted as the person who
-  pressed Share, into the channel they have open, only after the plugin has checked what Mattermost would have checked had they posted it
+  pressed Share, into the channel they have open, or, while **Share new clips in the main chat** is on, as the person who
+  published the clip, into that channel; either way only after the plugin has checked what Mattermost would have checked had they posted it
   themselves, since a plugin's post skips all of it: that they are in the channel and have
   `create_post` there, that it is not archived or shared with another workspace, that a direct
   message's other person is still active, and the team rule for direct messages where it applies.

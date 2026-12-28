@@ -113,6 +113,7 @@ use the default; on a server with a name of its own, that name stands where they
 - **Clips.** A ✂ on a playing stream keeps its last two minutes (the **Clip length** an admin
   sets). You can trim it, name it, publish
   it, give it a thumbs up, and share it into a channel as a card, which carries its thumbs up too.
+  A new clip is posted in the main chat by itself, unless an admin switches that off.
   Whoever's clips have the most upvotes is the **Best Clipper**. Making, upvoting and sharing clips
   is for people who have linked their stream; people an admin has let in can watch them. It is on
   unless an admin switches it off, and while it is on the server records every live stream that is
@@ -406,6 +407,8 @@ not mark `secret`.
 | Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
 | **Clips** | | |
 | Let people clip streams | **on** | The ✂, the Clips list, Best Clipper and sharing, for people who have linked their stream; people let in can watch clips. While it is on, this server records the last few minutes of every live stream that is not a 24/7 channel. Off stops every recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them. See [Clips](panel.md#clips). |
+| Share new clips in the main chat | **on** | Each clip is posted as a card the moment it is published, whichever app it was made in, as the person who made it. Drafts never are. See [New clips in the main chat](panel.md#new-clips-in-the-main-chat). |
+| Channel for new clips | *(blank)* | `team/channel`, using the names in the URL. Blank: the main channel every team starts with, Town Square unless you renamed it. |
 | Clip length | 2 minutes | What one press keeps, from 30 seconds to 5 minutes, and how much of each live stream is held on the disk. People can trim a clip shorter, never longer. |
 | Keep clips for (days) | `30` | 1 to 365. Clips that lowering it makes too old are removed only after 24 hours. See [How long things are kept](panel.md#how-long-things-are-kept). |
 | Keep the 3 most upvoted clips | off | The three clips with the most thumbs up are not deleted when the retention runs out, for as long as they stay among the three; each shows "Top 1" to "Top 3" in the panel and in Matty 0.1.37 and newer. A clip that drops out of the three, and every kept clip when this is turned off, is deleted 24 hours later or at its usual time, whichever comes last. Kept clips count toward the storage limit. See [How long things are kept](panel.md#how-long-things-are-kept). |

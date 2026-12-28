@@ -333,6 +333,10 @@ type clipsView struct {
 
 	// True while Keep the 3 most upvoted clips is on; absent otherwise.
 	KeepTop bool `json:"keepTop,omitempty"`
+
+	// True while publishing a clip also shares it in the main chat
+	// (clips_autoshare.go), for an editor to say so first; absent otherwise.
+	ShareNew bool `json:"shareNew,omitempty"`
 }
 
 // bestClipperView is the award, which is public like the crowns and medals: a
@@ -486,6 +490,9 @@ type draftView struct {
 	StreamNote  string     `json:"streamNote,omitempty"`
 	Tag         *clipTag   `json:"tag,omitempty"`
 	ClipID      string     `json:"clipId,omitempty"`
+
+	// Once published, as the answer to the publish says it.
+	clipMainShare
 
 	// For a draft cut from the held end of a stream: how the stream had
 	// stopped, "ended" or "dropped".
@@ -1964,6 +1971,7 @@ func clipsViewOf(doc *clipsDoc, cfg *configuration, enabled bool, now int64, cou
 		LengthSeconds: cfg.clipLengthSeconds(),
 		RetentionDays: cfg.clipRetentionDays(),
 		KeepTop:       cfg.KeepTopClips,
+		ShareNew:      cfg.ShareNewClips,
 	}
 	if doc == nil {
 		return view

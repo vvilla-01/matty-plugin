@@ -7,6 +7,7 @@ import {
     CLIP_CANNOT_PLAY,
     CLIP_NO_SOUND,
     PUBLISH_SLOW_MS,
+    SHARES_NEW_NOTE,
     clampIn,
     clampOut,
     clampPosition,
@@ -46,6 +47,7 @@ import {openLock} from '../lockPending';
 import {composing} from '../keys';
 import {nameNow} from '../name';
 import {getSessionInfo, takeSound} from '../sessions';
+import {useSnapshot} from '../store';
 import {clockSeconds, clockTime, dayMonth, viewerZone} from '../time';
 import {useTwoClicks} from '../twoClicks';
 import {getAudio, setAudio, useAudio} from '../watching';
@@ -184,7 +186,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
     const [ids] = React.useState(() => {
         editors += 1;
 
-        return {heading: `villanet-clipedit-title-${editors}`, title: `villanet-clipedit-name-${editors}`};
+        return {heading: `villanet-clipedit-title-${editors}`, title: `villanet-clipedit-name-${editors}`, shares: `villanet-clipedit-shares-${editors}`};
     });
 
     const card = React.useRef<HTMLDivElement>(null);
@@ -541,7 +543,8 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
 
     // Share, once published: the clip the draft became. Kept with the rest
     // of the editor's state, so hooks run the same in every phase.
-    const share = useShareClip(state.clip?.id || '');
+    const share = useShareClip(state.clip?.id || '', state.clip?.sharedTo?.channelId);
+    const sharesNew = useSnapshot().clips?.shareNew === true;
     const [discarding, setDiscarding] = React.useState(false);
     const [discardError, setDiscardError] = React.useState('');
     const discard = (event: React.MouseEvent) => {
@@ -937,6 +940,10 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
             publishWords = 'Publishing…';
         }
 
+        // Tied to what publishes, Enter in the title and Publish, so that a
+        // screen reader says it before either is pressed.
+        const sharesNote = sharesNew && !locked && !gone;
+
         body = (
             <>
                 {stageView}
@@ -1009,6 +1016,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
                         value={title}
                         maxLength={80}
                         placeholder='What happened?'
+                        aria-describedby={sharesNote ? ids.shares : undefined}
                         autoComplete='off'
                         spellCheck={true}
                         onChange={(event) => setTitle(event.target.value)}
@@ -1034,6 +1042,13 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
                         <span className='vntv-clipedit-count'>{`${title.length} / 80`}</span>
                     ) : null}
                 </div>
+
+                {sharesNote ? (
+                    <p
+                        id={ids.shares}
+                        className='vntv-clipedit-note'
+                    >{SHARES_NEW_NOTE}</p>
+                ) : null}
 
                 <div
                     ref={alertBox}
@@ -1111,6 +1126,7 @@ export const ClipEditor: React.FC<Props> = ({state, linked}) => {
                         type='button'
                         className='vntv-clipedit-publish'
                         aria-disabled={canPublish ? undefined : true}
+                        aria-describedby={sharesNote ? ids.shares : undefined}
                         onClick={publish}
                     >{publishWords}</button>
                 </div>
