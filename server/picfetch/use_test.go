@@ -262,13 +262,16 @@ func TestUsesAreReadInTimeWhateverTheText(t *testing.T) {
 		"gifs":          "//giphy.com/gifs/a-",
 		"one address":   "a",
 		"ends":          "//a,b,c,d,e,f,g,h",
+		"long and ends": strings.Repeat("//a", useNested) + "/" + strings.Repeat("a,", maxAddress),
 		"escapes":       `\u0026`,
 	} {
-		text := "https://example.com/" + strings.Repeat(piece, size/len(piece))
-		start := time.Now()
-		UsesIn(text, func(uint64) bool { return false }, func(Use) {})
-		t.Log(name, time.Since(start))
-		require.Less(t, time.Since(start), 20*time.Second, name)
+		text := "https://example.com/" + strings.Repeat(piece, 1+size/len(piece))
+		for looked, wanted := range map[string]func(uint64) bool{"nothing": func(uint64) bool { return false }, "everything": everything} {
+			start := time.Now()
+			UsesIn(text, wanted, func(Use) {})
+			t.Log(name, looked, time.Since(start))
+			require.Less(t, time.Since(start), 20*time.Second, name)
+		}
 	}
 }
 
@@ -285,6 +288,9 @@ func TestAUseIsWrittenDownAndRead(t *testing.T) {
 		UsesIn(text, func(quick uint64) bool { return quick == one.Quick() }, func(use Use) { found = append(found, use) })
 		require.Equal(t, []Use{one}, found)
 	}
+
+	// Copies on the disk have it, and it is not to change unnoticed.
+	require.Equal(t, "6137a6a4bc2ff663ac5c66efad71b0ea663f031cbc6b9043", UseOf("https://media.example.com/a/Cat_1.gif?x=1&y=%C3%BC").String())
 
 	for _, bad := range []string{"", "00", use.String() + "00", strings.Repeat("z", 48)} {
 		_, ok := ParseUse(bad)
