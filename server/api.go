@@ -511,6 +511,14 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 		p.handleLookPicture(w, r)
 
+	// Copies of pictures from other sites: see keep_pictures.go.
+	case "/api/v1/picture":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleKeptPicture(w, r, userID)
+
 	case "/api/v1/me":
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
@@ -1223,6 +1231,11 @@ type accessResponse struct {
 	Everybody bool     `json:"everybody,omitempty"`
 	Can       []string `json:"can,omitempty"`
 	Whip      string   `json:"whip,omitempty"`
+
+	// From 4.12.0 (keep_pictures.go): GET /api/v1/picture has copies of
+	// pictures from other sites, but for the sites it lists. Absent while
+	// there are none to be had. From memory: no store read.
+	Pictures *picturesWord `json:"pictures,omitempty"`
 }
 
 // handleAccess answers GET /api/v1/access: the caller's access, and which
@@ -1250,6 +1263,7 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 		Push:       p.pushWordNow(cfg),
 		Voice:      p.voiceWordNow(cfg),
 		LastSeen:   cfg.LastSeen && p.seenAnswers(userID),
+		Pictures:   p.picturesWordNow(),
 	}
 
 	// Who is a system admin is asked only while the setting is on and a

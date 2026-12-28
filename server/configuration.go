@@ -14,6 +14,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 
 	"github.com/vvilla-01/matty-plugin/server/appcheck"
+	"github.com/vvilla-01/matty-plugin/server/picfetch"
 )
 
 // configuration mirrors the settings_schema in plugin.json. Field names must
@@ -245,6 +246,14 @@ type configuration struct {
 	// switches them on.
 	EnableProfileLooks bool
 	LookPictures       bool
+
+	// 4.12.0: copies of the pictures people post from other sites
+	// (keep_pictures.go). Whether they are kept, how much room they may take,
+	// and the sites that are left alone, one to a line. Off unless an admin
+	// switches it on.
+	KeepPictures       bool
+	KeepPicturesGB     int
+	KeepPicturesExcept string
 
 	// No AccessContact any more. "Who to ask" fed only the lock screen's
 	// line telling people with no token whom to ask to be let in, and in
@@ -954,6 +963,10 @@ func (c *configuration) normalize() {
 	if c.ClipStorageLimitGB > clipStorageMaxGB {
 		c.ClipStorageLimitGB = clipStorageMaxGB
 	}
+
+	c.KeepPicturesGB = keptPicturesGB(c.KeepPicturesGB)
+	leftAlone, _ := picfetch.ParseExcept(c.KeepPicturesExcept)
+	c.KeepPicturesExcept = leftAlone.String()
 
 	c.SoundCooldownSeconds = c.soundCooldownSeconds()
 

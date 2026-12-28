@@ -16,13 +16,15 @@ func prefix(text, name string) namedPrefix {
 // notGlobal4 is every IPv4 range a push server that is not listed may not
 // be at: IANA's IPv4 Special-Purpose Address Registry's entries that are
 // not globally reachable, the ranges it marks reachable but that are no
-// place for a push server (192.0.0.0/24 whole, the old 6to4 relays), and
-// multicast and the reserved block.
+// place for a push server (192.0.0.0/24 whole, the old 6to4 relays),
+// multicast and the reserved block, and the one public address that inside
+// Azure is the platform's own.
 var notGlobal4 = []namedPrefix{
 	prefix("0.0.0.0/8", "this network"),
 	prefix("10.0.0.0/8", "private use (RFC 1918)"),
 	prefix("100.64.0.0/10", "shared address space (carrier-grade NAT)"),
 	prefix("127.0.0.0/8", "loopback"),
+	prefix("168.63.129.16/32", "a cloud's platform service"),
 	prefix("169.254.0.0/16", "link local"),
 	prefix("172.16.0.0/12", "private use (RFC 1918)"),
 	prefix("192.0.0.0/24", "IETF protocol assignments"),
@@ -78,6 +80,7 @@ var neverEvenListed = []namedPrefix{
 	prefix("224.0.0.0/4", "multicast"),
 	prefix("255.255.255.255/32", "limited broadcast"),
 	prefix("100.100.100.200/32", "a cloud's instance metadata service"),
+	prefix("168.63.129.16/32", "a cloud's platform service"),
 	prefix("::/128", "unspecified"),
 	prefix("::/96", "IPv4-compatible (deprecated)"),
 	prefix("fe80::/10", "link local"),
@@ -85,6 +88,7 @@ var neverEvenListed = []namedPrefix{
 	prefix("fd00:ec2::254/128", "a cloud's instance metadata service"),
 	prefix("64:ff9b::a9fe:0/112", "link local, through NAT64"),
 	prefix("64:ff9b::6464:64c8/128", "a cloud's instance metadata service, through NAT64"),
+	prefix("64:ff9b::a83f:8110/128", "a cloud's platform service, through NAT64"),
 }
 
 // addressAllowed says whether a connection may be made to addr: for a

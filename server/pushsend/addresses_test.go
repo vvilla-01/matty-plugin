@@ -93,6 +93,7 @@ func TestAListedPushServerMayBeOnTheOwnNetworkButNotEverywhere(t *testing.T) {
 		"169.254.169.254", "169.254.0.1", "0.0.0.0", "0.1.2.3", "224.0.0.251", "239.1.2.3",
 		"255.255.255.255", "::", "fe80::1", "ff02::fb", "fd00:ec2::254", "::ffff:169.254.169.254", "::7f00:1",
 		"100.100.100.200", "::ffff:100.100.100.200", "64:ff9b::a9fe:a9fe", "64:ff9b::169.254.169.254", "64:ff9b::a9fe:aa02", "64:ff9b::a9fe:1", "64:ff9b::6464:64c8",
+		"168.63.129.16", "64:ff9b::a83f:8110",
 	} {
 		require.False(t, addressAllowed(netip.MustParseAddr(text), true, true), text)
 	}
