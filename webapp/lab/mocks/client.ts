@@ -3775,7 +3775,7 @@ const labNtfy: NtfyStatus = {
         {id: 'lab-1', server: 'ntfy.lan:8080', kind: 'announcement', topic: 'Members', title: 'Game night at eight', priority: 3, at: Date.UTC(2026, 11, 21, 9, 0)},
         {id: 'lab-2', server: 'ntfy.lan:8080', kind: 'admin', topic: 'Server', title: 'Restart tonight', priority: 4, at: Date.UTC(2026, 11, 20, 18, 0), due: Date.UTC(2026, 11, 22, 3, 0), by: 'uid-ana', byName: 'ana'},
         {id: 'lab-3', server: 'ntfy.lan:8080', kind: 'trouble', topic: 'Server', title: 'The stream server does not answer', priority: 4, at: Date.UTC(2026, 11, 20, 4, 0), back: Date.UTC(2026, 11, 20, 4, 30)},
-        {id: 'lab-4', kind: 'updates', title: 'Matty 4.12.0 is out', priority: 3, at: Date.UTC(2026, 11, 19, 4, 0), error: 'ntfy does not know this access token.'},
+        {id: 'lab-4', kind: 'updates', title: 'Matty 4.13.0 is out', priority: 3, at: Date.UTC(2026, 11, 19, 4, 0), error: 'ntfy does not know this access token.'},
     ],
     now: Date.UTC(2026, 11, 21, 12, 5),
 };
