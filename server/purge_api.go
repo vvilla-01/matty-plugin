@@ -5,9 +5,10 @@ import (
 	"net/http"
 )
 
-// The card of Database cleanup in the System Console (docs/database-cleanup.md): what
-// waits with the settings as saved, and what the last runs removed. It only
-// reads; the settings above it decide, and the nightly run does it.
+// The card of Database cleanup in the System Console
+// (docs/database-cleanup.md): what waits with the settings as saved, and what
+// the last runs removed. It only reads; the settings above it decide, and the
+// nightly run does it.
 
 const (
 	purgeRefuseAdmin    = "Only a system admin can see what is removed from the database."

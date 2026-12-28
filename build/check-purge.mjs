@@ -82,9 +82,10 @@ check('the section comes right after History cleanup, whose files, hour and zone
     }
 });
 
-check('what each setting does fits in its first paragraph', () => {
+check('what each setting does fits in its first line, and no blank line follows, which the System Console swallows', () => {
     for (const setting of SECTION.settings) {
-        assert.ok(setting.help_text.split('\n\n')[0].length <= 160, setting.key);
+        assert.ok(setting.help_text.split('\n')[0].length <= 160, setting.key);
+        assert.ok(!setting.help_text.includes('\n\n'), setting.key);
     }
 });
 
