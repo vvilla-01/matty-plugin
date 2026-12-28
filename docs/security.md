@@ -400,9 +400,17 @@ What that produced, beyond the fixes themselves:
   about ten), and only two are decoded at a time. The WebP decoder is the Go project's own, written in
   Go, and a fault in it is a refused picture. These are the only pictures the plugin decodes, but for
   the live previews while an admin has [the AVIF test](panel.md#trying-avif) on, which are decoded
-  under the same limits, one at a time. Of the
+  under the same limits, one at a time, and WebP photos in messages (below). Of the
   others people send — preview pictures, banners, looks, pictures for announcements — it reads no
   more than the header, and how many frames a moving one has.
+- **The previews of WebP photos are the one thing of Mattermost's that the plugin writes.** When a message
+  is posted, a lossy WebP in it that its author uploaded, and that is in no message yet, is read from
+  Mattermost's own file directory, and its preview and thumbnail are made again
+  ([why](panel.md#photos-in-messages)). Mattermost has decoded the same file with the same library when it
+  was uploaded. It may have 64 MB and 40 million pixels at most, two are worked on at a time with forty
+  waiting, and a message waits six seconds at the most. The paths are Mattermost's own record's, nothing
+  outside its directory is opened, whatever a path or a link in it says, and only a JPEG that is already
+  there, and is a smaller one of the same shape, is replaced. A fault leaves Mattermost's preview.
 - **What makes pictures is only ever handed pixels.** WebP is made by Google's libwebp translated to Go,
   and AVIF, only while the test is on, by libaom run as WebAssembly in a sandbox (wazero) with no files,
   no network, no clock, at most 512 MB of memory and 30 seconds. Neither reads a picture anybody sent:

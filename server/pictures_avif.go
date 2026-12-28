@@ -30,10 +30,12 @@ import (
 const (
 	pictureAVIF = "image/avif"
 
-	// A little better than our WebP looks, measured on clip pictures
-	// (SSIMULACRA 2), at about 30% fewer bytes. A speed of 6 saves 7% more
-	// and takes four times as long.
-	avifQuality = 72
+	// What looks like our WebP does, made from the same original (SSIMULACRA 2),
+	// in a tenth (stills) to a quarter (clip pictures) fewer bytes. The copies
+	// here are made from the picture as it was sent, which is no original any
+	// more, so they look a little softer than that; their size is what counts.
+	// A speed of 6 saves 7% more and takes four times as long.
+	avifQuality = 63
 	avifSpeed   = 8
 
 	// What is held at once, in bytes and in pictures looked at, and how many
@@ -98,17 +100,20 @@ type avifCounts struct {
 }
 
 // picturesView is what the snapshot says about pictures: which types the
-// uploads of them take beside what they always did, and whether the AVIF test
-// is on, which is when Matty offers to send photos as AVIF too.
+// uploads of them take beside what they always did, which types photos in
+// messages may be, beside what they always could (photo_previews.go), and
+// whether the AVIF test is on, which is when Matty offers to send photos as
+// AVIF too.
 type picturesView struct {
-	Types []string `json:"types"`
-	AVIF  bool     `json:"avif,omitempty"`
+	Types  []string `json:"types"`
+	Photos []string `json:"photos,omitempty"`
+	AVIF   bool     `json:"avif,omitempty"`
 }
 
 // picturesWord is the snapshot's word about pictures, under the settings in
 // force.
 func (p *Plugin) picturesWord() *picturesView {
-	return &picturesView{Types: picturesTaken, AVIF: p.getConfiguration().TryAVIF}
+	return &picturesView{Types: picturesTaken, Photos: p.photosWord(), AVIF: p.getConfiguration().TryAVIF}
 }
 
 func (p *Plugin) avifTest() *avifTest {

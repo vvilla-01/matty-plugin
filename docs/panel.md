@@ -260,6 +260,22 @@ shape, only from the browser it gave that stream's job to, and only for a stream
 Until the first one arrives, a card shows the streamer's own picture blurred into a wash of its
 colours, so no card is ever an empty black box.
 
+### Photos in messages
+
+Matty's apps send photos in messages as WebP, and screenshots as WebP without any loss, wherever that is
+smaller. Mattermost has a fault with WebP photos: the previews it makes of them, which its website and
+its own apps show in a conversation, come out washed out, with greys for black and white. The photo itself
+is right, and so is what opens when it is clicked.
+
+So when a message with a WebP photo is posted, whoever sent it and from whichever app, the plugin makes its
+preview and its thumbnail again, in their right colours, and puts them in the place of Mattermost's, before
+anybody sees the message. That takes a fraction of a second for a photo, and a message waits six seconds
+at the very most. There is nothing to switch on.
+
+It needs Mattermost's File Storage System to be **Local file system**, as Clips and banners do. Where it is
+not, Matty's apps send photos as JPEG, as they did before. The previews of WebP photos that were posted
+earlier stay as they are.
+
 ### Trying AVIF
 
 Matty's small pictures are WebP, which is about a tenth to a third smaller than the JPEG before it. AVIF

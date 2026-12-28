@@ -411,8 +411,9 @@ export type Snapshot = {
     // pictures behind names. Absent from a plugin before it took any, which
     // is sent a JPEG (pictureMake.ts). avif is true while an admin has the
     // AVIF test on: the server then keeps AVIF copies of stills and clip
-    // pictures of its own making, and nobody ever sends it one.
-    pictures?: {types: string[]; avif?: boolean};
+    // pictures of its own making, and nobody ever sends it one. photos is
+    // for Matty's apps: what a photo in a message may be sent as there.
+    pictures?: {types: string[]; photos?: string[]; avif?: boolean};
 
     // Clips. clips is there once the plugin is running, whether or not they
     // are switched on, and carries counts, never a title. clipTails are the

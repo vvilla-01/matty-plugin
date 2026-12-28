@@ -524,6 +524,10 @@ type Plugin struct {
 	avifOnce  sync.Once
 	avifState *avifTest
 
+	// Whether and how the previews of WebP photos are put right
+	// (photo_previews.go).
+	photoPreviews atomic.Pointer[photoPreviews]
+
 	// Where those pictures are kept on the disk, if anywhere: worked out at
 	// activation, used only while lookups are on. See mediaDisk.
 	mediaDiskOnce  sync.Once
@@ -1062,6 +1066,10 @@ func (p *Plugin) usualStarters() []starter {
 		// Levels' loop, which reads them while they are on and writes what
 		// was counted (levels.go).
 		{"levels", p.startLevels},
+
+		// Whether the previews Mattermost makes of WebP photos can be put
+		// right here, which the first snapshot says.
+		{"the previews of photos", p.startPhotoPreviews},
 
 		// The AVIF test's worker, while an admin has the test on.
 		{"the AVIF test", p.followAVIFTest},

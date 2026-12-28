@@ -175,6 +175,7 @@ func TestContractSnapshot(t *testing.T) {
 	// third of a square picture across its whole width; Bob and Dave chose
 	// none.
 	bannersAt := filepath.Join(t.TempDir(), bannersDir)
+	g.p.photoPreviews.Store(newPhotoPreviews(true))
 	g.p.banners().setDir(bannersAt, "")
 	for userID, kept := range map[string]string{
 		contractBannerDave: "testdata/banner-square.png",

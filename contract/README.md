@@ -871,6 +871,7 @@ An addition to revision 4, from 4.12.0: what the small pictures a client sends a
 ```jsonc
 "pictures": {
   "types": ["image/webp"],                    // what the uploads below take beside what they always did
+  "photos": ["image/webp"],                   // what a photo in a post may be, too; absent where only a JPEG will do
   "avif": true                                // only while an admin has the AVIF test on; absent otherwise
 }
 ```
@@ -880,6 +881,15 @@ An addition to revision 4, from 4.12.0: what the small pictures a client sends a
   as it did before (a JPEG) where it can make none, or where `pictures` is absent, which is a server
   up to 4.11.1. JPEG is taken everywhere as ever. A WebP is a still one; one that moves is refused
   as no picture at all.
+- **`photos`** is for photos in posts, which go to Mattermost's own `/api/v4/files`. Mattermost makes
+  the previews of a lossy WebP washed out: black comes out as (16, 16, 16), white as (235, 235, 235).
+  Where `photos` has `image/webp`, this server makes them again, in their right colours, when the
+  post is made and before anybody is told of it. So a client sends a photo as a lossy WebP only
+  while `photos` says so, and as a JPEG otherwise: a server up to 4.11.1, one whose File Storage
+  System is not Local file system, or no plugin at all. It is done for a still WebP with no EXIF and
+  nothing to see through, uploaded by whoever posts it, of up to 64 MB and 40 million pixels. A
+  lossless WebP needs none of this and can be sent anywhere. One with see-through parts loses them
+  in Mattermost's preview, which is a JPEG, so a client sends a PNG for that.
 - **What a picture is, is said by its `Content-Type`** when it is loaded: a still, a clip's picture,
   a banner and a picture behind a name can each be a WebP or what it was before, whoever sent it,
   and a clip's picture made by the server is a WebP. What was kept by an earlier version stays as
@@ -889,7 +899,7 @@ An addition to revision 4, from 4.12.0: what the small pictures a client sends a
   copy, once the server has made one and where it is smaller, a request whose `Accept` names
   `image/avif`, and everybody else as before (`Vary: Accept`; each form has its own `ETag`, and
   either in `If-None-Match` is a `304`). A client may then also offer the reader to send photos in
-  posts as AVIF. The server takes no AVIF anywhere. `GET /admin/pictures`, for system admins, is how
+  posts as AVIF, where `photos` lets it send them as WebP. The server takes no AVIF anywhere. `GET /admin/pictures`, for system admins, is how
   the test goes on this server: `{"on": false}`, or
 
 ```jsonc

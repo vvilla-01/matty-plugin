@@ -122,6 +122,9 @@
     "types": [
       "image/webp"
     ],
+    "photos": [
+      "image/webp"
+    ],
     "avif": true
   },
   "schedule": [
