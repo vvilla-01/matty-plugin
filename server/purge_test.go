@@ -1309,8 +1309,13 @@ func TestWhatTheReportSaysOfARunThatStopped(t *testing.T) {
 
 		return notice.Title + "\n" + notice.Message
 	}
-	require.Equal(t, "Message cleanup: all clean\n- **Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
+	require.Equal(t, "Message cleanup: all clean\n- **Deleted messages removed from the database:** 0",
+		says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, nil))
+	require.Equal(t, "The message cleanup did not finish\n- **Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
 		says(purgeRecord{purgeEnd: purgeEnd{Stopped: historyStopSettings}}, nil))
+	busy := cleanupNotice([]purgeRecord{{purgeEnd: purgeEnd{Stopped: purgeStopBusy}}}, []historyRunRecord{{Finished: true}}, keptPicturesDropped{}, nil)
+	require.Equal(t, "The message cleanup did not finish", busy.Title)
+	require.Equal(t, 3, busy.Priority)
 	require.Equal(t, "Message cleanup: 3 items removed\n- **Deleted messages removed from the database:** 0\n- **Older versions of edited messages removed:** 3\n\nThe removal from the database stopped because the two hours were up. The next night carries on.",
 		says(purgeRecord{purgeTally: purgeTally{Versions: 3}, purgeEnd: purgeEnd{Stopped: historyStopWindow}}, nil))
 	require.Equal(t, "The message cleanup had problems\n- **Old messages deleted:** 0\n- **Deleted messages removed from the database:** 0\n\nThe nightly delete of old messages stopped because the database could not be read. The next night carries on.\n\nThe nightly delete of old messages ran into problems.\n\nThe cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.",
