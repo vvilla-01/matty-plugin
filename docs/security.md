@@ -865,11 +865,12 @@ hours. It is always whoever looks who pays, not who posted: also for asking a si
 that is past its time. Sites under one registered name (all of `example.com`) are together asked at
 most 300 times a minute and for eight pictures at a time; where a provider gives everybody a name under
 its own, as `github.io` and `duckdns.org` do, each of those is a site of its own. The server fetches 32
-at a time, and the fuller that is the fewer one person may hold, so a few with slow pictures don't take
-it all. A picture many people want at once is one of those, not many. A picture that failed is not
-tried again for between two minutes and an hour. Past any of these the app loads the picture as it did
-before. The copies stay within **Space for copies (GB)**, and none is made while the disk is nearly
-full. What one person has fetched, and nobody else looked at, makes room first.
+at a time, and once half of that is taken it begins another only for somebody who has none under way,
+so it takes many people with slow pictures to fill it. A picture many people want at once is one of
+those, not many. A picture that failed is not tried again for between two minutes and an hour. Past
+any of these the app loads the picture as it did before. The copies stay within **Space for copies
+(GB)**, and none is made while the disk is nearly full. What one person has fetched, and nobody else
+looked at, makes room first.
 
 **What is written down.** Copies are named by a hash of the address. The file says the site's name and
 the IP address it was at, so that a copy can be told when either comes on the list, and not the
@@ -881,6 +882,8 @@ What remains, and is so by design:
 - Somebody signed in can make this server ask any public web site for something, within the limits
   above. The site sees this server's address. The limits go by the name in the posted address, so a
   site that other names or redirects lead to can be asked more often, up to what the server does in all.
+  Checking a site's certificates costs some of this server's processor each time, which is within those
+  limits and not counted by itself.
 - Whoever posts the address of a picture on a site of their own learns when somebody here first looked
   at it, though not who. Without the copies they would learn it of everybody, with their address.
 - A site of yours elsewhere that lets this server's address in without signing in answers it for

@@ -745,10 +745,10 @@ func TestAFewWithSlowPicturesLeaveRoomForWhoeverHasNone(t *testing.T) {
 	require.NotNil(t, enter("ann"))
 	require.NotNil(t, enter("ann"))
 
-	few := []string{"ben", "cat", "dan"}
-	for range keptPicturesAtOnce {
-		for _, person := range few {
-			enter(person)
+	// As many as their first ones let in, and all they want of the rest.
+	for i := range keptPicturesAtOnce / 2 {
+		for range keptPicturesAtOnce {
+			enter("greedy " + strconv.Itoa(i))
 		}
 	}
 	require.Less(t, g.inside(), keptPicturesAtOnce)

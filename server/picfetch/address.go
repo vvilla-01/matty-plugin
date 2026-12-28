@@ -157,25 +157,22 @@ func ParseHosts(typed string) (hosts Hosts, bad []string) {
 }
 
 // isName is whether host is the name of a site: of two parts or more, the last
-// of which begins with a letter, as in no way of writing down an IP address or
-// a range of them.
+// of which has two letters or more and begins with one, as in no way of writing
+// down an IP address or a range of them ("203.0.113.x").
 func isName(host string) bool {
 	dot := strings.LastIndexByte(host, '.')
 
-	return dot > 0 && dot+1 < len(host) && host[dot+1] >= 'a' && host[dot+1] <= 'z'
+	return dot > 0 && dot+2 < len(host) && host[dot+1] >= 'a' && host[dot+1] <= 'z'
 }
 
 // hostIn is the host in what somebody typed for one: a whole address, a host
 // with its port, or the host alone.
 func hostIn(typed string) string {
-	if _, rest, found := strings.Cut(typed, "://"); found {
-		typed = rest
-	}
-	if end := strings.IndexAny(typed, "/?#"); end >= 0 {
-		typed = typed[:end]
-	}
+	typed, _ = splitHost(typed)
 	if inside, bracket := strings.CutPrefix(typed, "["); bracket {
-		typed, _, _ = strings.Cut(inside, "]")
+		if host, after, _ := strings.Cut(inside, "]"); after == "" || after[0] == ':' {
+			return host
+		}
 		return typed
 	}
 	if name, port, found := strings.Cut(typed, ":"); found && !strings.Contains(port, ":") {
@@ -185,8 +182,21 @@ func hostIn(typed string) string {
 	return typed
 }
 
-// networkIn is the network somebody typed, and whether it was one they meant:
-// "203.0.113.0/24", but not an address with a path behind it.
+// splitHost is the host in what somebody typed, with its port and brackets, and
+// what stands behind it.
+func splitHost(typed string) (host, behind string) {
+	if _, rest, found := strings.Cut(typed, "://"); found {
+		typed = rest
+	}
+	if end := strings.IndexAny(typed, "/?#"); end >= 0 {
+		return typed[:end], typed[end:]
+	}
+
+	return typed, ""
+}
+
+// networkIn is the network somebody typed, and whether it was one as it should
+// be written: "203.0.113.0/24".
 func networkIn(typed string) (network netip.Prefix, meant bool, err error) {
 	host, bits, found := strings.Cut(typed, "/")
 	if !found || bits == "" || strings.Trim(bits, "0123456789") != "" {
@@ -215,9 +225,9 @@ type Except struct {
 
 // ParseExcept reads the list an admin typed of what is left alone: names as in
 // ParseHosts, IP addresses, and networks as 203.0.113.0/24. An IP address may
-// stand in a whole address too, and an IPv6 one stands for the whole network a
-// provider hands out. What is none of these is left out, and is in bad as it
-// was typed.
+// stand as https://203.0.113.7/ too, and an IPv6 one stands for the whole
+// network a provider hands out. What is none of these is left out, and is in
+// bad as it was typed.
 func ParseExcept(typed string) (except Except, bad []string) {
 	names := []string{}
 	for _, field := range listed(typed) {
@@ -226,6 +236,12 @@ func ParseExcept(typed string) (except Except, bad []string) {
 			addr, notOne := netip.ParseAddr(hostIn(field))
 			if notOne != nil {
 				names = append(names, field)
+				continue
+			}
+			// Behind an IP address stands how large a network was meant, in
+			// some other way of writing it: never taken for the address alone.
+			if _, behind := splitHost(field); behind != "" && behind != "/" {
+				bad = append(bad, field)
 				continue
 			}
 			network = placeOf(addr.Unmap(), 32)

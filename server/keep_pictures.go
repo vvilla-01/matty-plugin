@@ -857,6 +857,10 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		}
 	}
 
+	// Before anybody can see the copy: their own next look is not another's.
+	if known == nil {
+		k.fetched.put(person, key)
+	}
 	if err := k.land(client, dir, temp, path, header); err != nil {
 		if !errors.Is(err, errKeepingBusy) {
 			p.warnKeptPicture(err)
@@ -865,9 +869,6 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return errKeepingBusy
 	}
 	landed = true
-	if known == nil {
-		k.fetched.put(person, key)
-	}
 
 	return nil
 }
@@ -1237,9 +1238,13 @@ func (g *pictureGate) take(person, site, key string) (fetch *pictureFetch, mine 
 	if fetch = g.fetches[key]; fetch != nil {
 		return fetch, false
 	}
-	// The fuller it is the less one person may hold, so that a few with slow
-	// pictures never fill it: there is a place for whoever has none.
-	if g.all >= g.inAll || g.people[person] >= min(g.perPerson, g.inAll-g.all) || g.sites[site] >= g.perSite {
+	// Once half of it is taken there is a place only for whoever has none, so
+	// that it takes many with slow pictures to fill it.
+	most := g.perPerson
+	if g.all >= g.inAll/2 {
+		most = 1
+	}
+	if g.all >= g.inAll || g.people[person] >= most || g.sites[site] >= g.perSite {
 		return nil, false
 	}
 	g.all++
