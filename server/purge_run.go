@@ -773,20 +773,27 @@ func (p *Plugin) stopPurge() {
 	if cancel != nil {
 		cancel()
 	}
-	if job == nil {
-		return
+	if job != nil && !closeInTime(job, r.stopWait) {
+		p.API.LogInfo("Not waiting any longer for the removal of deleted messages to stop")
 	}
+}
+
+// closeInTime closes a job of the cluster and waits at most so long for it: a
+// job that waits for another server's run cannot be told to stop waiting. It
+// is whether the job was over by then.
+func closeInTime(job clipsJob, wait time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		_ = job.Close()
 	}()
-	timer := time.NewTimer(r.stopWait)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-done:
+		return true
 	case <-timer.C:
-		p.API.LogInfo("Not waiting any longer for the removal of deleted messages to stop")
+		return false
 	}
 }
 

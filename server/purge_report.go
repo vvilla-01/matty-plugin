@@ -156,7 +156,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord, pictures k
 	deleted, files, bytes := 0, 0, int64(0)
 	pinned := 0
 	var notes []string
-	trouble := false
+	trouble, whole := false, true
 
 	for _, run := range cleanups {
 		deleted += run.Tally.Messages
@@ -172,6 +172,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord, pictures k
 			notes = append(notes, "The nightly delete of old messages ran into problems.")
 		}
 		trouble = trouble || run.NotStarted != "" || len(run.Errors) > 0
+		whole = whole && run.Finished
 	}
 	for i, run := range purges {
 		gone.add(purgeBatch{Messages: run.Messages, Versions: run.Versions, Records: run.Records, Files: run.Files, Bytes: run.Bytes})
@@ -188,6 +189,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord, pictures k
 			notes = append(notes, "The removal from the database ran into a problem.")
 		}
 		trouble = trouble || run.failing()
+		whole = whole && run.Finished
 	}
 
 	if trouble {
@@ -232,6 +234,10 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord, pictures k
 	switch {
 	case trouble:
 		notice.Title, notice.Priority, notice.Tags = "The message cleanup had problems", 4, []string{"warning"}
+	case total == 0 && !whole:
+		// Nothing went, but there may have been something to remove: another job
+		// at the same hour can hold the tables every night.
+		notice.Title, notice.Priority, notice.Tags = "The message cleanup did not finish", 3, []string{"hourglass"}
 	case total == 0:
 		notice.Title, notice.Priority, notice.Tags = "Message cleanup: all clean", 1, []string{"white_check_mark"}
 	default:

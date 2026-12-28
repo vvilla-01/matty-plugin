@@ -204,6 +204,16 @@ func (s *ntfyScene) save(p *Plugin, change func(cfg *configuration)) {
 	<-done
 }
 
+// start has the settings be these from before the plugin was up. A save has
+// what waits tried again on a goroutine of its own, which may run late: after
+// the first pass of a test that counts the tries.
+func (s *ntfyScene) start(change func(cfg *configuration)) {
+	next := *s.p.getConfiguration()
+	change(&next)
+	s.cfg = &next
+	s.p.setConfiguration(s.cfg)
+}
+
 func (s *ntfyScene) pass(p *Plugin) { p.ntfyPass(context.Background()) }
 
 func (s *ntfyScene) titles() []string {
@@ -532,7 +542,7 @@ func TestASaveTriesWhatWaits(t *testing.T) {
 // A notice for a topic that is none waits by itself, and only for a minute.
 func TestASaveTriesWhatWaitsForItsTopicAtOnce(t *testing.T) {
 	s := newNtfyScene(t)
-	s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic = "" })
+	s.start(func(cfg *configuration) { cfg.NtfyTopic = "" })
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	require.Zero(t, s.asked)
@@ -574,7 +584,7 @@ func TestSwitchedOffWhatWaitsIsThrownAway(t *testing.T) {
 
 func TestOneTopicRefusedDoesNotHoldUpTheOther(t *testing.T) {
 	s := newNtfyScene(t)
-	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+	s.start(func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
 	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
 		raw, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -619,7 +629,7 @@ func TestATopicThatIsNoneHoldsUpOnlyItsOwn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newNtfyScene(t)
-			s.save(s.p, test.change)
+			s.start(test.change)
 			s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "for everybody"})
 			s.p.ntfySend(ntfyReport)
 			s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "again"})
@@ -647,7 +657,7 @@ func TestATopicThatIsNoneHoldsUpOnlyItsOwn(t *testing.T) {
 func TestTheBotTellsOfOneTopicOnce(t *testing.T) {
 	for _, every := range []int{30, 120} {
 		s := newNtfyScene(t)
-		s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+		s.start(func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
 		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
 			raw, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(bytes.NewReader(raw))
@@ -675,7 +685,7 @@ func TestTheBotTellsOfOneTopicOnce(t *testing.T) {
 // Both topics may be in trouble, each for a reason of its own.
 func TestARefusedTopicHidesNoOtherTrouble(t *testing.T) {
 	s := newNtfyScene(t)
-	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+	s.start(func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
 	full := true
 	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
 		raw, _ := io.ReadAll(r.Body)

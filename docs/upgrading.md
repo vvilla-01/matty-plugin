@@ -2,6 +2,63 @@
 
 # Upgrading
 
+## Upgrading to 4.12.0
+
+**Upgrade Mattermost to 12.2 first.** 4.12.0 does not start on anything older; 4.11.1 stays the release
+for older servers. **Install** in 4.11.1, and in Matty up to 0.1.43 and Matty Plasma up to 0.41.0, does not
+look at this: on an older server Mattermost takes the running plugin away and then refuses the new one. If
+that happened, upload the 4.11.1 bundle again under **System Console > Plugins > Plugin Management**; no
+setting is lost. From 4.12.0 on, **Install** says so before anything is touched.
+
+4.12.0 goes with Matty 0.1.44 for Android and Matty Plasma 0.42.0. Every setting keeps its name and its
+value, and nothing has to be saved again.
+
+**Different without anybody switching it on:**
+
+- **New clips are posted in the main chat**, in the name of whoever made them, from the first one published
+  after the upgrade, also when it was made with an older Matty. To name another channel, or to switch it
+  off: **Clips**, **Channel for new clips** and **Share new clips in the main chat**. See
+  [New clips in the main chat](panel.md#new-clips-in-the-main-chat).
+- **The settings page** has tabs from **Overview** to **Server**, a search, and shorter texts. The settings for
+  talking from Matty have a section of their own, apart from **Mumble**.
+- **Pictures are made as WebP**, which is smaller: previews of streams, pictures of clips, banners and still
+  pictures behind names. What is already kept stays as it is. Matty Plasma up to 0.41.0 shows a plain row
+  where somebody has set a new still picture behind their name, so update it too.
+- **Photos in messages.** Matty 0.1.44 and Matty Plasma 0.42.0 send photos as WebP where Mattermost keeps
+  its files on the local disk, and the plugin makes their previews again in their right colours. A message
+  waits six seconds for that at the very most. See [Photos in messages](panel.md#photos-in-messages).
+
+**New, and off until an admin switches it on:**
+
+- **Database cleanup** removes deleted messages from the database for good, every night, and never a pinned
+  one. There is no undo, and it needs PostgreSQL. It first runs a day after it is switched on. Once it
+  runs, stop any script of your own that does the same. See [Database cleanup](database-cleanup.md).
+- **Inactive accounts** deactivates accounts nobody has used for a number of days, and erases their
+  passwords. See [Inactive accounts](inactive.md).
+- **Pictures from other sites** keeps copies of the pictures and GIFs people post from other sites, so those
+  sites see this server's address and not people's. Copies of pictures from other sites are removed once no
+  message shows them any more. Matty from 0.1.44 and Matty Plasma from 0.42.0 use the copies by themselves;
+  browsers need two more steps, and Mattermost's own image proxy only goes on once every Matty Plasma is
+  newer than 0.41.0. See [Pictures from other sites](pictures.md).
+- **ntfy** sends the admins' notices to an ntfy server: new versions, trouble, what the nightly cleanups did
+  and who was deactivated. An announcement can go there as well. See [Notices to ntfy](ntfy.md).
+- **Try AVIF for pictures (test)**, for finding out whether AVIF is worth moving to. See
+  [Trying AVIF](panel.md#trying-avif).
+
+**No contract change.** Everything is an addition to revision 4, among them `GET /picture`, `pictures` in
+the snapshot, `clips.shareNew`, and `GET /admin/purge`, `/admin/inactive` and `/admin/ntfy`.
+
+**Going back to 4.11.1**, which runs on Mattermost 12.2 as well:
+
+- Switch **Keep copies of pictures from other sites** off first, which deletes the copies. 4.11.1 does not
+  know them and leaves them on the disk.
+- Remove ntfy's **Access token** and save first, or replace the token on the ntfy server afterwards: 4.11.1
+  does not know that it is a secret, and Mattermost then shows it to whoever may read its configuration.
+- Banners and still pictures behind names that were set on 4.12.0 are not shown. One that is taken down
+  meanwhile comes back with the next upgrade, unless its `.webp` file is deleted from `banners/` or `looks/`
+  under `ceo.villa.matty/` in the file storage directory.
+- What was removed from the database does not come back, and accounts that were deactivated stay so.
+
 ## Upgrading to 4.11.1
 
 4.11.1 goes with Matty 0.1.43 for Android. Nothing has to be set up, and either works with the
