@@ -28,7 +28,8 @@
 #                      (build/check-top.mjs), members and the WHIP address
 #                      (build/check-people.mjs), the announcements
 #                      (build/check-announce.mjs), the History cleanup card
-#                      (build/check-history.mjs), the Inactive accounts card
+#                      (build/check-history.mjs), the Database cleanup card
+#                      (build/check-purge.mjs), the Inactive accounts card
 #                      (build/check-inactive.mjs), levels
 #                      (build/check-levels.mjs), profile looks
 #                      (build/check-looks.mjs), what the pictures are made as
@@ -187,6 +188,7 @@ check-webapp:
 	node build/check-people.mjs
 	node build/check-announce.mjs
 	node build/check-history.mjs
+	node build/check-purge.mjs
 	node build/check-inactive.mjs
 	node build/check-levels.mjs
 	node build/check-looks.mjs

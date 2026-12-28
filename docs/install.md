@@ -156,6 +156,9 @@ use the default; on a server with a name of its own, that name stands where they
 - **History cleanup.** If an admin switches it on, and then counts and confirms, messages older than
   a number of days (30 by default) are deleted every night, pinned messages kept. Off by default;
   see [History cleanup](history.md).
+- **Database cleanup.** If an admin switches it on, messages that have been marked deleted for a number of
+  days (7 by default) are removed from Mattermost's database for good every night, with their files; never a
+  pinned one. Off by default; see [Database cleanup](database-cleanup.md).
 - **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
   (30 by default) has its password erased and is deactivated; never a system admin's or a bot's. Off
   by default; see [Inactive accounts](inactive.md).
@@ -303,7 +306,8 @@ the settings themselves, in sections:
 - **Streams**: Broadcast Box, Panel, Streams, Live badge, Twitch, Movies and games.
 - **Clips**: Clips.
 - **Voice**: Mumble, Talking from Matty, Soundboard, Mumble chat bridge.
-- **Chat**: Announcements, Birthdays, History cleanup, Pictures from other sites, Picture format, Bot account.
+- **Chat**: Announcements, Birthdays, History cleanup, Database cleanup, Pictures from
+  other sites, Picture format, Bot account.
 - **People**: Airtime and awards, Levels, Profile looks, Steam, Hytale.
 - **Access**: Access, App check, Inactive accounts.
 - **Notifications**: Push notifications.
@@ -453,6 +457,10 @@ not mark `secret`.
 | Hour to run (0 to 23) | 3 | Each night's run lasts at most two hours from it. |
 | Time zone | *(blank)* | Blank for the server's own. |
 | Count and confirm | | **Count**, **Confirm**, **Pause** and the run log. See [Count and confirm](history.md#count-and-confirm). |
+| **Chat › Database cleanup** | | |
+| Remove deleted messages from the database | off | Removes messages that are marked deleted from Mattermost's database for good every night, with their files, never a pinned one. The first go a day after this is switched on, at the earliest. There is no undo. See [Database cleanup](database-cleanup.md). |
+| Keep deleted messages for (days) | 7 | Counted from the delete. At least 1. |
+| What is removed | | When the next run is and what it removes, what is left alone, and the last ten runs. |
 | **Chat › Pictures from other sites** | | |
 | Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
@@ -665,6 +673,8 @@ pressing **Save** on that stale form would put every one of them straight back.
 - **History cleanup's count, its confirmation and its run log.** A server set up from the backup
   starts unconfirmed; restoring onto this server keeps a confirmation only if the restored settings
   delete no more. See [History cleanup](history.md#count-and-confirm).
+- **Database cleanup's run log.** It lives in the plugin's store. A server set up from the backup removes
+  nothing for a day.
 - **Which inactive accounts were deactivated.** The list lives in the plugin's store. A server set up from
   the backup deactivates nobody for a day.
 - **Everybody's XP.** It has its own **Export** under *Levels*.

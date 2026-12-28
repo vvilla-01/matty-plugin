@@ -1,0 +1,123 @@
+[The Matty Plugin manual](README.md)
+
+# Database cleanup
+
+When somebody deletes a message, Mattermost hides it from everybody and keeps it in its database, marked
+deleted. So does [History cleanup](history.md). Database cleanup removes those messages for good, every
+night, with their files, their edit history and everything else that hangs on them. It replaces a script
+of your own that deletes such rows with SQL.
+
+**It is off by default**, and nothing is removed in the first 24 hours after you switch it on. Its card
+says what would go before you do.
+
+**There is no undo**, other than a backup of the database, and of the file storage for the files.
+
+## What is removed, and what never is
+
+A message is removed when it is marked deleted and has been for the number of days you set. It makes no
+difference how old the message is, which channel it was in, direct messages and archived channels
+included, or whether a person, History cleanup or a program deleted it.
+
+Never removed:
+
+- **A message that still stands.** Nor its edit history, nor a file that was taken off it in an edit:
+  Mattermost keeps both marked deleted while the message is there. They go with the message.
+- **A pinned message**, also when it is marked deleted. Everything in its thread that is marked deleted
+  stays with it. The card says how many there are. To let such a message go one day, unpin it before you
+  delete it.
+- **The first message of a thread** while any reply under it is still in the database.
+- **A message under review** (content flagging, in some editions of Mattermost), and its thread. Mattermost
+  marks a reported message deleted while it is looked at, and may bring it back.
+
+With a message go its older versions, files and their records, reactions, the thread's record and who
+follows it, acknowledgements, priority, reminders, "saved" marks, translations and properties. Mattermost's
+own way to remove a message for good leaves the last three behind.
+
+Each night it also removes what earlier removals left in the database: older versions, deleted file
+records and the rows above, when their message is gone.
+
+## Files
+
+Files go from the disk when **Files of deleted messages**, under History cleanup, says **Remove from disk**
+(the default) and Mattermost keeps files on the **Local file system**. A file that any other message's
+record names stays until the last of them goes. Only a plain file under Mattermost's storage directory is
+ever removed, never a link or a folder. The folders of an upload go once they are empty and their day is over.
+
+With **Leave on disk**, or with other storage (Amazon S3 and the like), the files stay where they are, and
+so do their records in the database, because nothing else says which file is whose. The messages go all the
+same.
+
+If a file cannot be removed, its message stays in the database too, and both are tried again the next night.
+
+## The settings
+
+In **System Console > Plugins > Matty**, section **Database cleanup**:
+
+| Setting | Default | What it does |
+|---|---|---|
+| Remove deleted messages from the database | off | Switches it on. Switching it off and on again starts the first 24 hours again, and switching it off stops a run under way. |
+| Keep deleted messages for (days) | 7 | Counted from the delete. At least 1; blank or 0 is the default, 7. Lowering it starts the first 24 hours again. |
+| What is removed | | The card: when the next run is and how many messages it removes, what is left alone, and the last ten runs. It changes nothing by itself. |
+
+It shares three settings with [History cleanup](history.md#the-settings), and goes by them whether or not
+that is switched on: **Files of deleted messages**, **Hour to run** and **Time zone**.
+
+**Why keep them for some days?** A phone or a computer that was offline asks Mattermost what has changed
+since. It learns that a message was deleted from the deleted message itself. Once that is gone from the
+database, a device that has been away for longer may go on showing its copy. A week is
+enough for most of them; one day is the least.
+
+It needs Mattermost on **PostgreSQL**. On any other database nothing is removed, and the card says so.
+
+## The nightly run
+
+- It starts at the hour, on one server of a cluster, and lasts at most two hours. Where it stops, the next
+  night finds what is left.
+- It works in batches of 200, each one transaction. In each it locks the messages, holds them to every rule
+  above again, and removes all that hangs on them, or nothing at all.
+- A message that cannot be removed is left whole, and the others go on without it. After 20 failures in a row
+  the run stops.
+- If the job has not looked for more than a day, the first 24 hours start again. The server was off, or its
+  clock has jumped ahead, and then a message deleted yesterday looks long gone.
+
+The space in the database is used again for new messages. The database's files do not get smaller by
+themselves: PostgreSQL gives space back to the disk only with `VACUUM FULL`, which locks each table while it
+works and is not worth it for a nightly trickle.
+
+## Who is told
+
+- **The card** shows the last ten runs, with the reasons for whatever failed. The last 100 are kept.
+- **ntfy**: one notice a night for this and History cleanup together, once both are done, when ntfy is set
+  up and its switch for cleanup reports is on. It says how many messages, file records and files went, how
+  much space that freed on the disk, and whether anything failed. It names no message, channel or person.
+- **The system admins** get a direct message from the plugin's bot after a night on which something failed,
+  and not again until a night has gone well.
+- **The logs**: one line for each run in the server log, "Deleted messages were removed from the database",
+  and the event `mattyDatabaseCleanup` in Mattermost's audit log, where that is set up.
+
+## Coming from a script of your own
+
+1. Switch this on, and set the days. Read the card.
+2. After the first night, look at the card: the run is listed there with what it removed. It also sweeps up
+   what the script left behind.
+3. Take your script out of cron. Until then the two do not harm each other, but a script that knows nothing
+   of the days above or of pinned messages goes on removing what this keeps.
+
+## The route
+
+`GET /plugins/ceo.villa.matty/api/v1/admin/purge` is what the card reads: for system admins only, and only
+with `X-Requested-With: XMLHttpRequest` (403 without either). See the
+[contract](../contract/README.md#database-cleanup).
+
+## How it writes to the database
+
+The plugin API has no call that removes a message for good, so this is the one part of the plugin that
+changes Mattermost's tables with SQL, through Mattermost's own connection to the database. It writes only
+while it is switched on. Every value is a parameter. Every statement is given up after a minute, and after
+five seconds of waiting for somebody else's lock, so that it holds nobody up. It reads ids, times and file
+paths, never the text of a message.
+
+The tables: Posts, FileInfo, Threads, ThreadMemberships, Reactions, PostAcknowledgements, PostsPriority,
+PersistentNotifications, PostReminders, Preferences (only the "saved" marks), Translations, PropertyValues,
+TemporaryPosts and ReadReceipts, the ones that this version of Mattermost has. It also reads PropertyGroups
+and ChannelBookmarks.

@@ -188,11 +188,15 @@ messages, as an admin chooses, only to the person, in the channel and thread whe
 one channel the admin names. With history cleanup on (off by default) and confirmed by an admin,
 the plugin deletes old messages every night, removes their files under the storage directory, and
 reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. With
+**Remove deleted messages from the database** on (off by default), it removes messages already marked deleted
+for a number of days, never a pinned one, from Mattermost's tables for good, with SQL through the same
+connection, and their files from the storage directory. With
 **Deactivate inactive accounts** on (off by default), it erases the password of each account nobody
 has used for a number of days and deactivates it, never a system admin's or a bot's, tells the system
 admins who went, and reads Users, Bots, Status, Sessions, UserAccessTokens, OAuthAccessData,
 ChannelMembers and Posts through the same connection. See
 [Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md),
+[Database cleanup](docs/database-cleanup.md),
 [Inactive accounts](docs/inactive.md) and [Announcements](docs/announcements.md).
 
 **What it keeps on the Mattermost server's disk.** Clips need Mattermost's file storage to be the

@@ -28,7 +28,8 @@ kept in a config file, not in the database.
   gone for everybody, on every device, in search, in saved messages and in threads. Mattermost
   keeps the row in its database, marked deleted, as it does for every deleted message. So the
   cleanup does not make the database smaller, and an admin who reads the database directly can
-  still read a deleted message.
+  still read a deleted message. [Database cleanup](database-cleanup.md), a setting of its own, removes
+  those rows for good some days later.
 - **Files**: with **Files of deleted messages** set to **Remove from disk** (the default), the file
   attached to a deleted message, its thumbnail and its preview are removed from the server's disk,
   unless another message that is kept uses the same file (a forwarded copy, say). This works only
@@ -74,7 +75,7 @@ In **System Console > Plugins > Matty**, section **History cleanup**:
 | Channel list | *(empty)* | One channel a line, as `team/channel`, using the names in the URL. Lines starting with `#` are ignored. |
 | Direct and group messages too | off | Off leaves everybody's direct and group messages alone, whatever Channels says. |
 | Keep a thread whole when a message in it is pinned | on | See [Threads](#threads). |
-| Files of deleted messages | Remove from disk | Or **Leave on disk**. See above. |
+| Files of deleted messages | Remove from disk | Or **Leave on disk**. See above. [Database cleanup](database-cleanup.md#files) goes by it too. |
 | Hour to run (0 to 23) | 3 | When each night's run starts, in the time zone below. |
 | Time zone | *(blank)* | An IANA name such as `Europe/London`. Blank is the server's own zone. |
 | Count and confirm | | The card: Count, Confirm, Pause and the run log. |
@@ -153,6 +154,8 @@ Every run is recorded:
 - In the server log: one line per run, "History cleanup ran", with the totals.
 - In Mattermost's audit log, where that is set up: the event `mattyHistoryCleanup` for each run and
   `mattyHistoryCleanupConfirm` for each confirmation, with the admin who confirmed.
+- Through ntfy, where that is set up and its switch for cleanup reports is on: one notice a night, for this
+  and [Database cleanup](database-cleanup.md#who-is-told) together, with totals and no names.
 - A direct message from the plugin's bot to the admin who confirmed, after each run, with the totals
   and why it stopped. Of nights in a row refused because nobody has posted, only the first under each
   confirmation is told.

@@ -735,7 +735,7 @@
                         "key": "EnableHistoryCleanup",
                         "display_name": "Delete old messages",
                         "type": "bool",
-                        "help_text": "Messages are deleted the way Mattermost deletes them: gone for everybody, still kept in Mattermost's database.\nNever on the day it is switched on or confirmed. Switching it off voids the confirmation. PostgreSQL only.",
+                        "help_text": "Messages are deleted the way Mattermost deletes them: gone for everybody, still kept in Mattermost's database.\nDatabase cleanup is what removes them from there. Never on the day it is switched on or confirmed. Switching it off voids the confirmation. PostgreSQL only.",
                         "default": false
                     },
                     {
@@ -792,7 +792,7 @@
                         "key": "HistoryFiles",
                         "display_name": "Files of deleted messages",
                         "type": "dropdown",
-                        "help_text": "Remove takes them off the server's disk, unless another kept message uses the same file.\nOnly with Mattermost's Local file system storage; with any other storage the files stay, and the card says so.",
+                        "help_text": "Remove takes them off the server's disk, unless another kept message uses the same file.\nOnly with Mattermost's Local file system storage; with any other storage the files stay, and the card says so. Database cleanup goes by this too.",
                         "default": "remove",
                         "options": [
                             {
@@ -809,14 +809,14 @@
                         "key": "HistoryHour",
                         "display_name": "Hour to run (0 to 23)",
                         "type": "number",
-                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.",
+                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour.",
                         "default": 3
                     },
                     {
                         "key": "HistoryZone",
                         "display_name": "Time zone",
                         "type": "text",
-                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.",
+                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.\nDatabase cleanup goes by it too.",
                         "placeholder": "Europe/London",
                         "default": ""
                     },
@@ -825,6 +825,35 @@
                         "display_name": "Count and confirm",
                         "type": "custom",
                         "help_text": "Count shows what the next run would delete with the settings as saved. Confirm that count to let the nightly runs start, from the next night on.\nA change that would delete more voids the confirmation; one that deletes less keeps it. Pause stops a run at once and keeps the next ones from starting."
+                    }
+                ]
+            },
+            {
+                "key": "purge",
+                "title": "Database cleanup",
+                "subtitle": "Removes deleted messages from Mattermost's database for good every night, from a day after you switch it on; there is no undo. Pinned messages are kept.",
+                "custom": true,
+                "fallback": true,
+                "settings": [
+                    {
+                        "key": "EnableDatabaseCleanup",
+                        "display_name": "Remove deleted messages from the database",
+                        "type": "bool",
+                        "help_text": "Removes every message that is marked deleted, with its files, whoever deleted it. Never a pinned message, and nothing in the first 24 hours after this is switched on.\nMattermost itself keeps deleted messages in its database. This goes for every channel and for direct messages, and never for a message that still stands. A pinned message that is marked deleted stays too, and so does what is marked deleted in its thread. It works on its own, also while History cleanup is off, and goes by its hour, time zone and Files of deleted messages. Switch off any script or job of your own that does the same. PostgreSQL only.",
+                        "default": false
+                    },
+                    {
+                        "key": "DatabaseCleanupDays",
+                        "display_name": "Keep deleted messages for (days)",
+                        "type": "number",
+                        "help_text": "A message is removed once it has been deleted for this many days. At least 1; blank or 0 is the default, 7.\nIt counts from the delete, not from when the message was written. Keep a few days: a phone or a computer that was offline learns that a message was deleted only while the database still has it. Lowering it starts the first 24 hours again.",
+                        "default": 7
+                    },
+                    {
+                        "key": "DatabaseCleanup",
+                        "display_name": "What is removed",
+                        "type": "custom",
+                        "help_text": "What waits with the settings as saved, also while this is switched off, and what the last runs removed. It changes nothing by itself."
                     }
                 ]
             },

@@ -43,6 +43,7 @@ import {CLIP_POST_TYPE, MIN_CLIP_MS} from '../../src/clipLogic';
 import {channelOf, mattermostStore} from '../../src/mattermost';
 import type {HistoryStatus} from '../../src/historyAdmin';
 import type {InactiveStatus} from '../../src/inactiveAdmin';
+import type {PurgeStatus} from '../../src/purgeAdmin';
 import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
@@ -3706,6 +3707,29 @@ export const pauseHistory = (paused: boolean): Promise<HistoryStatus> => answer(
 });
 
 export const downloadHistoryRuns = (): Promise<void> => answer(() => undefined);
+
+// Database cleanup's card: a server where it has been on for a while, with a
+// pinned message somebody deleted and a night on which a file would not go.
+const labPurge: PurgeStatus = {
+    on: true,
+    days: 7,
+    files: 'remove',
+    filesLocal: true,
+    nextRun: Date.UTC(2026, 11, 22, 3, 0),
+    firstWait: false,
+    deleted: 214,
+    due: 38,
+    kept: 4,
+    pinned: 1,
+    runs: [
+        {start: Date.UTC(2026, 11, 21, 3, 1), end: Date.UTC(2026, 11, 21, 3, 1, 9), days: 7, filesToo: true, messages: 52, replies: 11, versions: 6, leftovers: 0, records: 9, files: 9, bytes: 48_200_000, finished: true, kept: 4, pinned: 1},
+        {start: Date.UTC(2026, 11, 20, 3, 0), end: Date.UTC(2026, 11, 20, 3, 0, 4), days: 7, filesToo: true, messages: 17, replies: 2, versions: 0, leftovers: 0, records: 2, files: 1, bytes: 310_000, finished: true, failed: 1, errors: ['The file 9n3fp6yktpn6mkt5zyr1ktxdco could not be removed: permission denied'], kept: 4, pinned: 1},
+        {start: Date.UTC(2026, 11, 19, 3, 4), end: Date.UTC(2026, 11, 19, 3, 4, 1), days: 7, filesToo: true, messages: 0, replies: 0, versions: 0, leftovers: 0, records: 0, files: 0, bytes: 0, finished: true, kept: 4, pinned: 1},
+    ],
+    now: Date.UTC(2026, 11, 21, 12, 5),
+};
+
+export const fetchPurge = (): Promise<PurgeStatus> => answer(() => labPurge);
 
 // Inactive accounts' card: a server where it has been on for a while, with a
 // name on the list nobody has and one account that would not go.

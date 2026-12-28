@@ -869,6 +869,7 @@ func TestSettingsNotIncludedNamesEveryStore(t *testing.T) {
 		kvHistoryConfirm:  "History cleanup's count, its confirmation and its run log",
 		kvHistoryCount:    "History cleanup's count, its confirmation and its run log",
 		kvHistoryRuns:     "History cleanup's count, its confirmation and its run log",
+		kvPurgeRuns:       "Database cleanup's run log",
 		kvLevels:          "Everybody's XP from levels",
 		kvLooks:           "Name colours and pictures behind names",
 	}

@@ -902,6 +902,11 @@ type Plugin struct {
 	historyOnce         sync.Once
 	historyRuntimeState *historyRuntime
 
+	// Database cleanup: the job that removes deleted messages for good, made
+	// on first use. See purge_run.go.
+	purgeOnce         sync.Once
+	purgeRuntimeState *purgeRuntime
+
 	// Inactive accounts: the job that deactivates them, made on first use.
 	// See inactive_run.go.
 	inactiveOnce         sync.Once
@@ -1117,6 +1122,11 @@ func (p *Plugin) usualStarters() []starter {
 		// nothing until an admin has switched it on, counted and confirmed.
 		{"history cleanup", p.startHistory},
 
+		// Database cleanup's nightly job (purge_run.go), which removes nothing
+		// until a day after an admin has switched it on. It also reports
+		// both cleanups.
+		{"database cleanup", p.startPurge},
+
 		// Inactive accounts' job (inactive_run.go), which deactivates nobody
 		// until a day after an admin has switched it on.
 		{"inactive accounts", p.startInactive},
@@ -1193,6 +1203,10 @@ func (p *Plugin) stopUsual() {
 	p.activatedLock.Lock()
 	p.activated = false
 	p.activatedLock.Unlock()
+
+	// Database cleanup's job ended, and a run under way stopped after its
+	// batch and waited for.
+	p.stopPurge()
 
 	// Inactive accounts' job ended, and a look under way stopped before its
 	// next account: first, so that none goes while the rest is waited for.
@@ -1474,6 +1488,12 @@ func (p *Plugin) OnConfigurationChange() error {
 		// hook holds up Save.
 		p.historySwitchedOn(previous, &cfg)
 		p.goSafely("checking history cleanup's confirmation", func() { p.historyConfigured(&cfg) })
+
+		// Database cleanup: switched on, or changed to remove more, nothing
+		// goes for a day from now.
+		if cfg.EnableDatabaseCleanup || (previous != nil && previous.EnableDatabaseCleanup) {
+			p.goSafely("noting since when deleted messages are removed", p.purgeConfigured)
+		}
 
 		// Inactive accounts: switched on, with fewer days or with somebody
 		// taken off the list, nobody goes for a day from now. On its own

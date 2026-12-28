@@ -259,6 +259,13 @@ What that produced, beyond the fixes themselves:
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
+- **Deleted messages are removed from Mattermost's database only while an admin has that switched on.** Off
+  by default and only on PostgreSQL, Database cleanup is the one part of the plugin that writes to
+  Mattermost's tables with SQL: the plugin API cannot remove a message for good. It removes only messages
+  already marked deleted, for some days at least, and never a pinned one; each batch is one transaction that
+  holds its messages to those rules again before it deletes, and every value is a parameter. Nothing goes on
+  the first day. Files go under the same limits as History cleanup's. Its card and its notices name no
+  message. See [Database cleanup](database-cleanup.md).
 - **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
   and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
   UserAccessTokens, ChannelMembers and Posts, in the same way: read-only, on the main database server,

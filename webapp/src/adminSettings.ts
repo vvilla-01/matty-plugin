@@ -14,6 +14,7 @@ import {AdminInactive} from './components/AdminInactive';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
 import {AdminPictureFormats} from './components/AdminPictureFormats';
+import {AdminPurge} from './components/AdminPurge';
 import {AdminPush} from './components/AdminPush';
 import {AdminVoice} from './components/AdminVoice';
 import {AdminSettingsBackup} from './components/AdminSettingsBackup';
@@ -131,6 +132,11 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // Confirm, without which no run starts; Pause, and the run log. Admin
     // routes only, and nothing here deletes anything: the nightly run does.
     {key: 'historycleanup', component: AdminHistory},
+
+    // Database cleanup: how many deleted messages wait to be removed for good
+    // with the settings as saved, and what the last runs removed. Read-only:
+    // the settings above it decide.
+    {key: 'databasecleanup', component: AdminPurge},
 
     // Inactive accounts: who goes next with the settings as saved, and who
     // went. Read-only: the settings above it decide.

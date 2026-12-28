@@ -161,11 +161,10 @@ func (p *Plugin) historySQLStore() (historyStore, error) {
 	return p.mattermostSQL()
 }
 
-// mattermostSQL reads Mattermost's database: each read in a read-only
-// transaction on the master.
-func (p *Plugin) mattermostSQL() (historySQL, error) {
+// mattermostDB is Mattermost's database, on the master.
+func (p *Plugin) mattermostDB() (*sql.DB, error) {
 	if p.Driver == nil {
-		return historySQL{}, errHistoryNoDriver
+		return nil, errHistoryNoDriver
 	}
 
 	h := p.historyState()
@@ -173,7 +172,16 @@ func (p *Plugin) mattermostSQL() (historySQL, error) {
 		h.database.db = sql.OpenDB(driver.NewConnector(p.Driver, true))
 	})
 
-	db := h.database.db
+	return h.database.db, nil
+}
+
+// mattermostSQL reads Mattermost's database: each read in a read-only
+// transaction.
+func (p *Plugin) mattermostSQL() (historySQL, error) {
+	db, err := p.mattermostDB()
+	if err != nil {
+		return historySQL{}, err
+	}
 
 	return historySQL{open: func(ctx context.Context) (historyQuerier, func(), error) {
 		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
