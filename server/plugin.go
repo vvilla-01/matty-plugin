@@ -902,6 +902,12 @@ type Plugin struct {
 	historyOnce         sync.Once
 	historyRuntimeState *historyRuntime
 
+	// Database cleanup: the job that removes deleted messages for good, made
+	// on first use. See purge_run.go.
+	purgeOnce         sync.Once
+	lent              lentDB
+	purgeRuntimeState *purgeRuntime
+
 	// Inactive accounts: the job that deactivates them, made on first use.
 	// See inactive_run.go.
 	inactiveOnce         sync.Once
@@ -1122,6 +1128,11 @@ func (p *Plugin) usualStarters() []starter {
 		// nothing until an admin has switched it on, counted and confirmed.
 		{"history cleanup", p.startHistory},
 
+		// Database cleanup's nightly job (purge_run.go), which removes nothing
+		// until a day after an admin has switched it on. It also reports
+		// both cleanups.
+		{"database cleanup", p.startPurge},
+
 		// Inactive accounts' job (inactive_run.go), which deactivates nobody
 		// until a day after an admin has switched it on.
 		{"inactive accounts", p.startInactive},
@@ -1134,6 +1145,7 @@ func (p *Plugin) usualStarters() []starter {
 
 // startUsual is the usual start, from OnActivate.
 func (p *Plugin) startUsual() {
+	p.lent.begin()
 	for _, s := range p.usualStarters() {
 		s.run()
 	}
@@ -1203,6 +1215,14 @@ func (p *Plugin) stopUsual() {
 	p.activated = false
 	p.activatedLock.Unlock()
 
+	// Reads of Mattermost's database for the cards in the System Console broken
+	// off; the jobs end their own.
+	p.lent.end()
+
+	// Database cleanup's job ended, and a run under way stopped at the step it
+	// is at and waited for, a few seconds at most.
+	p.stopPurge()
+
 	// Inactive accounts' job ended, and a look under way stopped before its
 	// next account: first, so that none goes while the rest is waited for.
 	p.stopInactive()
@@ -1262,6 +1282,11 @@ func (p *Plugin) stopUsual() {
 	// History cleanup's job ended, and a run or a count under way stopped
 	// where it is and waited for; a run carries on from there next night.
 	p.stopHistory()
+
+	// Nothing of this plugin's is under way in Mattermost's database any more.
+	if !p.lent.rest(lentEndWait) {
+		p.API.LogWarn("Not waiting any longer for the plugin's last step in the database to end")
+	}
 
 	// Notices to ntfy, after everything that may still send one: what has
 	// not gone out is kept for the next start.
@@ -1490,6 +1515,13 @@ func (p *Plugin) OnConfigurationChange() error {
 		// hook holds up Save.
 		p.historySwitchedOn(previous, &cfg)
 		p.goSafely("checking history cleanup's confirmation", func() { p.historyConfigured(&cfg) })
+
+		// Database cleanup: switched on, or changed to remove more, nothing
+		// goes for a day from now.
+		p.purgeSwitchedOn(previous, &cfg)
+		if cfg.EnableDatabaseCleanup || (previous != nil && previous.EnableDatabaseCleanup) {
+			p.goSafely("noting since when deleted messages are removed", p.purgeConfigured)
+		}
 
 		// Inactive accounts: switched on, with fewer days or with somebody
 		// taken off the list, nobody goes for a day from now. On its own

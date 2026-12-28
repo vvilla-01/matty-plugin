@@ -43,7 +43,7 @@ Each kind has its own switch.
 |---|---|---|
 | Tell of new versions | on | A newer Matty Plugin is out, which is only known while [Look for updates](updates.md) is on. This server runs another version of the plugin, or of Mattermost, than before. |
 | Tell of trouble | on | Broadcast Box does not answer, the connection to Mumble is lost, the disk with Mattermost's files is nearly full, or the plugin's files [are not as released](security.md#signed-releases). |
-| Tell of the nightly cleanups | on | How many old messages and files a night's cleanup removed, and whether anything went wrong. |
+| Tell of the nightly cleanups | on | How many old messages [History cleanup](history.md) deleted in a night, how many deleted ones [Database cleanup](database-cleanup.md) removed for good, how many files went, and whether anything went wrong. One notice for both, without a sound when all is well and there was little to do. |
 | Tell of deactivated accounts | on | How many [inactive accounts](inactive.md) were deactivated, or could not be. |
 | Tell of every start | off | The plugin has started: with Mattermost, after an update, or after a crash. |
 

@@ -115,8 +115,8 @@ only with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 ## How it reads the database
 
 The plugin API cannot say when an account was last used on every device, so the plugin reads Mattermost's
-own tables through Mattermost's own connection to the database: on the main database server, in
-read-only transactions, with every value passed as a parameter. It reads columns of Users, Bots, Status,
+own tables through Mattermost's own connection to the database: on the main database server, with
+single SELECT statements and every value passed as a parameter. It reads columns of Users, Bots, Status,
 Sessions, UserAccessTokens, OAuthAccessData, ChannelMembers and Posts, never a password, a token or the
 text of a message, and it writes nothing with SQL. The erasing and the deactivating go through the plugin API, so
 Mattermost does its own tidying, caches and events.

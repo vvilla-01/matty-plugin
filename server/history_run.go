@@ -597,8 +597,6 @@ type historyRuntime struct {
 	// a confirmation from before it may stand, or 0.
 	switchedOn int64
 
-	database historyDB
-
 	// What tests replace.
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
 	now      func() time.Time
@@ -645,7 +643,7 @@ func (p *Plugin) startHistory() {
 	p.stopHistory()
 
 	h := p.historyState()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(duringJob(context.Background()))
 	h.mu.Lock()
 	h.started, h.ctx, h.cancel = true, ctx, cancel
 	h.mu.Unlock()

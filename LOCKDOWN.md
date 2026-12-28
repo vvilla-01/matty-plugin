@@ -188,12 +188,22 @@ messages, as an admin chooses, only to the person, in the channel and thread whe
 one channel the admin names. With history cleanup on (off by default) and confirmed by an admin,
 the plugin deletes old messages every night, removes their files under the storage directory, and
 reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. With
+**Remove deleted messages from the database** on (off by default), it removes messages already marked deleted
+for a number of days, never a pinned one, from Mattermost's tables for good, with SQL through the same
+connection, and their files from the storage directory. With
 **Deactivate inactive accounts** on (off by default), it erases the password of each account nobody
 has used for a number of days and deactivates it, never a system admin's or a bot's, tells the system
 admins who went, and reads Users, Bots, Status, Sessions, UserAccessTokens, OAuthAccessData,
-ChannelMembers and Posts through the same connection. See
+ChannelMembers and Posts through the same connection. While **Keep copies of pictures from other sites**
+is on (off by default) and the database is PostgreSQL, it reads the text of every message once a day
+through that connection, direct messages included, to see which copies are still in use: Posts,
+LinkMetadata (the previews of links), Channels (header, purpose and banner), ChannelBookmarks, Drafts,
+ScheduledPosts, TemporaryPosts, and the position of people and the description of bots. It writes
+nothing there and keeps nothing of what it read. See
 [Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md),
-[Inactive accounts](docs/inactive.md) and [Announcements](docs/announcements.md).
+[Database cleanup](docs/database-cleanup.md), [Inactive accounts](docs/inactive.md),
+[Pictures from other sites](docs/pictures.md#what-is-kept-and-for-how-long) and
+[Announcements](docs/announcements.md).
 
 **What it keeps on the Mattermost server's disk.** Clips need Mattermost's file storage to be the
 local disk (`FileSettings.DriverName` `local`) and switch themselves off otherwise; the cover-art
@@ -208,7 +218,7 @@ folders `0750` and files `0600`:
 | `media/` | cover art of looked-up movies, shows and games | as long as the title is remembered; at most 256 MB |
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 | `looks/` | pictures people put behind their names in the member list, from the Matty app or the web panel | until their owner or a system admin takes them away |
-| `kept-pictures/` | copies of pictures people post from other sites, while **Keep copies of pictures from other sites** is on (off by default) | until their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
+| `kept-pictures/` | copies of pictures people post from other sites, while **Keep copies of pictures from other sites** is on (off by default) | until no message shows them any more (looked at once a day), their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume

@@ -4,6 +4,7 @@ import {PLUGIN_BASE} from './manifest';
 import {bundleProblem} from './updateAdmin';
 import type {HistoryStatus} from './historyAdmin';
 import type {InactiveStatus} from './inactiveAdmin';
+import type {PurgeStatus} from './purgeAdmin';
 import type {NtfyStatus, NtfyTested} from './ntfyAdmin';
 import type {
     AccountService,
@@ -1888,6 +1889,14 @@ export const pauseHistory = (paused: boolean): Promise<HistoryStatus> =>
 // The whole run log, the last 100 runs, as a file.
 export const downloadHistoryRuns = (): Promise<void> =>
     downloadJSON('/api/v1/admin/history/runs', 'matty-history-runs.json');
+
+// ---- Database cleanup (System Console) ----
+
+// What waits to be removed from the database with the settings as saved, and
+// what the last runs removed: server/purge_api.go. System admins only, and it
+// changes nothing.
+export const fetchPurge = (): Promise<PurgeStatus> =>
+    requestJSON<PurgeStatus>('/api/v1/admin/purge');
 
 // ---- Inactive accounts (System Console) ----
 

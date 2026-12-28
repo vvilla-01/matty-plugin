@@ -216,6 +216,13 @@ type configuration struct {
 	HistoryHour              int
 	HistoryZone              string
 
+	// Database cleanup (purge.go, docs/database-cleanup.md). Whether messages marked
+	// deleted for a number of days (at least 1) are removed from Mattermost's
+	// database for good, off unless an admin switches it on. It goes by History
+	// cleanup's files, hour and zone, whether or not that is on.
+	EnableDatabaseCleanup bool
+	DatabaseCleanupDays   int
+
 	// Inactive accounts (inactive.go, docs/inactive.md). Whether accounts
 	// nobody has used for a number of days (at least 7) are deactivated, off
 	// unless an admin switches it on, and the usernames never deactivated,

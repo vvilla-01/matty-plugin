@@ -1240,3 +1240,26 @@ func TestTheInactiveCardIsForSystemAdmins(t *testing.T) {
 	s.mu.Unlock()
 	require.Equal(t, "This works only with PostgreSQL, and this server's database is mysql.", s.status().Problem)
 }
+
+// inactiveJobStore tells whether a read comes as a job's.
+type inactiveJobStore struct {
+	inactiveStore
+	job bool
+}
+
+func (s *inactiveJobStore) accounts(ctx context.Context, _ string, _ int64) ([]inactiveAccount, error) {
+	s.job, _ = ctx.Value(lentJob{}).(bool)
+
+	return nil, ctx.Err()
+}
+
+// Whether a password that was being erased as the plugin stops is gone is asked
+// all the same, when other reads of the database have been broken off.
+func TestAnAccountIsLookedAtAgainWhileThePluginStops(t *testing.T) {
+	s := newInactiveScene(t)
+	store := &inactiveJobStore{}
+	account, err := s.p.inactiveAgain(store, "id")
+	require.NoError(t, err)
+	require.Nil(t, account)
+	require.True(t, store.job)
+}

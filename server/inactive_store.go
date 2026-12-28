@@ -9,8 +9,8 @@ import (
 // The reads of Mattermost's own tables that say who has used their account
 // and when. The plugin API has no list of anybody's sessions, so these go the
 // way history cleanup's do (history_store.go): through Mattermost's own
-// connection to the database, on the master, inside a read-only transaction,
-// every value a parameter. Nothing here writes: erasing a password and
+// connection to the database, on the master, each read a single SELECT, every
+// value a parameter. Nothing here writes: erasing a password and
 // deactivating go through the plugin API.
 //
 // The columns read: Users (Id, Username, Roles, AuthService, CreateAt,

@@ -26,7 +26,8 @@ nothing and asks the site every time; the two work together, as below.
 1. **System Console > Plugins > Matty > Pictures from other sites**, switch on **Keep copies of
    pictures from other sites**, and save. Mattermost's **File Storage System** has to be **Local file
    system**; on any other nothing is kept, and the server log says so.
-2. **Matty for Android and Matty Plasma** use the copies from then on. There is nothing to set.
+2. **Matty for Android** newer than 0.1.43 and **Matty Plasma** newer than 0.41.0 use the copies from
+   then on. There is nothing to set. Older ones load the pictures from their sites as before.
 3. **Browsers, and Mattermost's own apps**, load pictures the way Mattermost tells them to, so they need
    two things more. [Matty Plasma has to be newer than 0.41.0 first](#giphy).
    - **System Console > Environment > Image Proxy**: **Enable Image Proxy** on, and **Image Proxy Type**
@@ -95,9 +96,24 @@ says: it has none of its own.
   checked: after about five weeks when the site says nothing, and 60 days at most.
 - **The copies from a site you add to the list go**, also those that a link on another site led to, and
   for an IP address those that came from there, whatever its name was.
-- **Deleting a message leaves the copy** of a picture it linked to, whether somebody deletes it or
-  [History cleanup](history.md) does: the same picture can be in other messages. Nobody finds it
-  without its address, and it goes like any that nobody looks at.
+- **As long as a message shows the picture.** Once a day the plugin looks which copies are still in use,
+  and removes the others. It does so right after the night's [History cleanup](history.md) and
+  [Database cleanup](database-cleanup.md), or by itself when that was 25 hours ago. It makes no
+  difference whether a person deleted the message or a cleanup did.
+  - **In use** is a picture that a message still shows: by its address, in an integration's card, in the
+    preview of a link, or as the cover of a YouTube link. So is one in a channel's header, purpose,
+    banner or bookmarks, in a draft or a scheduled message, in the announcement banner, in what people
+    and bots say of themselves, and in an older version of an edited message, which its author can still
+    look at. The note that a channel's header was changed is a message as well.
+  - **A copy that is found nowhere** goes, unless it was fetched in the last six hours, or somebody other
+    than the person it was fetched for looked at it in that time: the message may still be being written.
+  - A link to a YouTube playlist keeps every copy of a YouTube cover, and an embedded Spotify player
+    every copy of a Spotify cover: nothing says which one it shows.
+  - A few pictures that are still shown are not recognised, such as one in the preview of a page with a
+    very long address. The next look fetches those again.
+  - This needs Mattermost on **PostgreSQL**. On any other database a copy goes by the other rules here.
+    So it does while the messages cannot all be read: then no copy is removed, and the server log says
+    why. A look that the server's end cut off is made up for a day later.
 - **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
   plugin older than 4.12.0, or have Mattermost keep its files somewhere else, switch this off first, or
   delete the folder yourself.

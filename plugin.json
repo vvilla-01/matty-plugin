@@ -735,7 +735,7 @@
                         "key": "EnableHistoryCleanup",
                         "display_name": "Delete old messages",
                         "type": "bool",
-                        "help_text": "Messages are deleted the way Mattermost deletes them: gone for everybody, still kept in Mattermost's database.\nNever on the day it is switched on or confirmed. Switching it off voids the confirmation. PostgreSQL only.",
+                        "help_text": "Messages are deleted the way Mattermost deletes them: gone for everybody, still kept in Mattermost's database.\nDatabase cleanup is what removes them from there. Never on the day it is switched on or confirmed. Switching it off voids the confirmation. PostgreSQL only.",
                         "default": false
                     },
                     {
@@ -792,7 +792,7 @@
                         "key": "HistoryFiles",
                         "display_name": "Files of deleted messages",
                         "type": "dropdown",
-                        "help_text": "Remove takes them off the server's disk, unless another kept message uses the same file.\nOnly with Mattermost's Local file system storage; with any other storage the files stay, and the card says so.",
+                        "help_text": "Remove takes them off the server's disk, unless another kept message uses the same file.\nOnly with Mattermost's Local file system storage; with any other storage the files stay, and the card says so. Database cleanup goes by this too.",
                         "default": "remove",
                         "options": [
                             {
@@ -809,14 +809,14 @@
                         "key": "HistoryHour",
                         "display_name": "Hour to run (0 to 23)",
                         "type": "number",
-                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.",
+                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour.",
                         "default": 3
                     },
                     {
                         "key": "HistoryZone",
                         "display_name": "Time zone",
                         "type": "text",
-                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.",
+                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.\nDatabase cleanup goes by it too.",
                         "placeholder": "Europe/London",
                         "default": ""
                     },
@@ -825,6 +825,35 @@
                         "display_name": "Count and confirm",
                         "type": "custom",
                         "help_text": "Count shows what the next run would delete with the settings as saved. Confirm that count to let the nightly runs start, from the next night on.\nA change that would delete more voids the confirmation; one that deletes less keeps it. Pause stops a run at once and keeps the next ones from starting."
+                    }
+                ]
+            },
+            {
+                "key": "purge",
+                "title": "Database cleanup",
+                "subtitle": "Removes deleted messages from Mattermost's database for good every night, from a day after you switch it on; there is no undo. Pinned messages are kept.",
+                "custom": true,
+                "fallback": true,
+                "settings": [
+                    {
+                        "key": "EnableDatabaseCleanup",
+                        "display_name": "Remove deleted messages from the database",
+                        "type": "bool",
+                        "help_text": "Removes every message that is marked deleted, with its files, whoever deleted it. Never a pinned message, and nothing in the first 24 hours after this is switched on.\nMattermost itself keeps deleted messages in its database. This goes for every channel and for direct messages, and never for a message that still stands. A pinned message that is marked deleted stays too, and so does what is marked deleted in its thread. It works on its own, also while History cleanup is off, and goes by its hour, time zone and Files of deleted messages. Switch off any script or job of your own that does the same. PostgreSQL only.",
+                        "default": false
+                    },
+                    {
+                        "key": "DatabaseCleanupDays",
+                        "display_name": "Keep deleted messages for (days)",
+                        "type": "number",
+                        "help_text": "A message is removed once it has been deleted for this many days. At least 1; blank or 0 is the default, 7.\nIt counts from the delete, not from when the message was written. Keep a few days: a phone or a computer that was offline learns that a message was deleted only while the database still has it. Lowering it starts the first 24 hours again.",
+                        "default": 7
+                    },
+                    {
+                        "key": "DatabaseCleanup",
+                        "display_name": "What is removed",
+                        "type": "custom",
+                        "help_text": "What waits with the settings as saved, also while this is switched off, and what the last runs removed. It changes nothing by itself."
                     }
                 ]
             },
@@ -839,7 +868,7 @@
                         "key": "KeepPictures",
                         "display_name": "Keep copies of pictures from other sites",
                         "type": "bool",
-                        "help_text": "Matty loads pictures from a copy this server keeps, so the other site sees this server's address, not people's. Browsers and Mattermost's own apps need two more steps, described below.\nThe first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. Where there is no copy (a site that refuses, a picture that is too large), pictures load as they did before; to hide people's addresses then too, switch on Mattermost's own image proxy as well.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, always over https, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, nothing is asked at an address inside a private network, and nothing about who is looking is sent. If this server's names lead to Cloudflare or to an address on your own network, or its public address changes, read \"Pictures from other sites\" in docs/security.md first.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture.\nOff: nothing is fetched, and every copy is deleted.",
+                        "help_text": "Matty loads pictures from a copy this server keeps, so the other site sees this server's address, not people's. Browsers and Mattermost's own apps need two more steps, described below.\nThe first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. Where there is no copy (a site that refuses, a picture that is too large), pictures load as they did before; to hide people's addresses then too, switch on Mattermost's own image proxy as well.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, always over https, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, nothing is asked at an address inside a private network, and nothing about who is looking is sent. If this server's names lead to Cloudflare or to an address on your own network, or its public address changes, read \"Pictures from other sites\" in docs/security.md first.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture. It also goes, within a day or so, once no message shows the picture any more: for that the server goes through the messages in Mattermost's database once a day.\nOff: nothing is fetched, and every copy is deleted.",
                         "default": false
                     },
                     {
@@ -1462,7 +1491,7 @@
                         "key": "NtfyCleanup",
                         "display_name": "Tell of the nightly cleanups",
                         "type": "bool",
-                        "help_text": "After every night in which old messages were cleaned up: how many messages and files.\nThese make no sound, unless there were many or something went wrong.",
+                        "help_text": "After every night in which History cleanup or Database cleanup ran: how many messages and files went.\nOne notice for both. It makes no sound, unless there were many or something went wrong.",
                         "default": true
                     },
                     {

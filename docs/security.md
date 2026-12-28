@@ -255,14 +255,23 @@ What that produced, beyond the fixes themselves:
 - **History cleanup reads Mattermost's database and deletes messages, only once an admin has
   confirmed it.** It is off by default and works only on PostgreSQL. It reads Posts, Channels, Teams
   and FileInfo through Mattermost's own connection to the database (the plugin driver), on the main
-  database server, in read-only transactions, with every value passed as a parameter, and writes
+  database server, with single SELECT statements and every value passed as a parameter, and writes
   nothing with SQL. Each night it deletes old messages only through the plugin API's `DeletePost`. A
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
+- **Deleted messages are removed from Mattermost's database only while an admin has that switched on.** Off
+  by default and only on PostgreSQL, Database cleanup is the one part of the plugin that writes to
+  Mattermost's tables with SQL: the plugin API cannot remove a message for good. It removes only messages
+  already marked deleted, for some days at least, and never a pinned one. Each batch is a single statement
+  that locks its messages, holds them to those rules again and deletes them, whole or not at all, and leaves
+  nothing open on Mattermost's connection when the plugin ends in the middle of one. The only values in it
+  are numbers and quoted ids that the database gave, nothing that people wrote. Nothing goes on the first
+  day. Files go under the same limits as History cleanup's. Its card and its notices name no message. See
+  [Database cleanup](database-cleanup.md).
 - **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
   and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
-  UserAccessTokens, ChannelMembers and Posts, in the same way: read-only, on the main database server,
+  UserAccessTokens, ChannelMembers and Posts, in the same way: SELECT only, on the main database server,
   every value a parameter, and never a password or a token. It erases an account's password, which signs it out
   everywhere, and deactivates it, both only through the plugin API. System admins are never
   deactivated, and they are told who was. See [Inactive accounts](inactive.md).
@@ -919,6 +928,17 @@ the IP address it was at, so that a copy can be told when either comes on the li
 picture's address, which can hold a token. The plugin's log never has an address. Mattermost's has:
 its own image proxy writes down each picture it could not fetch.
 
+**Which messages show a picture** is not written down anywhere. To remove the copies that none shows any
+more, the plugin goes through the text of all messages in Mattermost's database once a day, those of
+direct messages among them, with the previews of links, the headers, purposes, banners and bookmarks of
+channels, drafts, scheduled messages, and what people and bots say of themselves. It takes the addresses
+in them, compares their hashes with those in the files, and forgets both; all it notes is when it last
+did so. It only reads there, 2,000 messages at a time with a rest after each page, as long as the page
+took but a second at most, and at the end once more what was written meanwhile. What a member writes
+can keep a copy, and costs no more time than its length. A copy can go although something still shows the
+picture, where an address is written in a rare way or a preview is not on record; the next look fetches it
+again.
+
 What remains, and is so by design:
 
 - Somebody signed in can make this server ask any public web site for something, within the limits
@@ -936,6 +956,12 @@ What remains, and is so by design:
   server makes none for that site: when the disk is nearly full, or when the site has been asked for its
   300 pictures that minute, which two people together can see to. In the same way some of the names this
   server keeps away from can be guessed: they are refused at once.
+- As a copy stays only while something shows the picture, asking again some days later tells in the same
+  way whether a message here still has the picture's address, or a link that shows it: also one in a
+  channel that whoever asks is not in, a draft, or a scheduled message. It takes knowing or guessing the
+  address, or the part of it up to an "&", and tells neither where the message is nor whose. Addresses
+  are compared by their host, and by the letters and digits of the rest. It works only where there is a
+  picture, or a public page whose preview has one.
 - Two people together can have so much fetched, and look at each other's, that everybody's copies make
   room for theirs. The pictures then load as they did before, or are fetched again.
 - A public address of yours that none of the names above lead to **as seen from this server** is

@@ -18,7 +18,7 @@ export const TABS: Tab[] = [
     {key: 'streams', title: 'Streams', sections: ['origin', 'panel', 'streams', 'badge', 'twitch', 'media']},
     {key: 'clips', title: 'Clips', sections: ['clips']},
     {key: 'voice', title: 'Voice', sections: ['voice', 'voicetalk', 'soundboard', 'bridge']},
-    {key: 'chat', title: 'Chat', sections: ['announcements', 'birthdays', 'history', 'pictures', 'formats', 'bot']},
+    {key: 'chat', title: 'Chat', sections: ['announcements', 'birthdays', 'history', 'purge', 'pictures', 'formats', 'bot']},
     {key: 'people', title: 'People', sections: ['airtime', 'levels', 'looks', 'steam', 'hytale']},
     {key: 'access', title: 'Access', sections: ['access', 'appcheck', 'inactive']},
     {key: 'notifications', title: 'Notifications', sections: ['push', 'ntfy']},
@@ -67,6 +67,7 @@ export const MASTERS: Record<string, string> = {
     media: 'MediaLookup',
     ntfy: 'EnableNtfy',
     pictures: 'KeepPictures',
+    purge: 'EnableDatabaseCleanup',
     push: 'EnablePush',
     soundboard: 'EnableSoundboard',
     steam: 'EnableSteam',
@@ -92,6 +93,7 @@ export const FEATURES: Feature[] = [
     {section: 'announcements', setting: 'EnableAnnouncements'},
     {section: 'birthdays', setting: 'EnableBirthdays', needs: ['BirthdayChannel']},
     {section: 'history', setting: 'EnableHistoryCleanup'},
+    {section: 'purge', setting: 'EnableDatabaseCleanup'},
     {section: 'pictures', setting: 'KeepPictures'},
     {section: 'airtime', setting: 'EnableLeaderboard'},
     {section: 'levels', setting: 'EnableLevels'},
@@ -117,9 +119,12 @@ export const ADVANCED: Record<string, string[]> = {
     levels: ['LevelXPMin', 'LevelXPMax', 'LevelCooldownSeconds'],
 };
 
-// A card that also reports on settings of another section, and that switch of
-// theirs: while it is on, the card is in view with its own section's off.
+// A card or a setting that another section's settings use as well, and that
+// switch of theirs: while it is on, it is in view with its own section's off.
 export const KEPT: Record<string, string> = {
+    HistoryFiles: 'EnableDatabaseCleanup',
+    HistoryHour: 'EnableDatabaseCleanup',
+    HistoryZone: 'EnableDatabaseCleanup',
     VoiceTalkStatus: 'EnableVoice',
 };
 
