@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -628,45 +629,140 @@ func TestTheGateSharesOutItsPlaces(t *testing.T) {
 	g := newPictureGate(4, 2, 3, 1, 2)
 	ctx := context.Background()
 
-	require.True(t, g.enter(ctx, "ann", "a.example", 0))
-	require.True(t, g.enter(ctx, "ann", "b.example", 0))
-	require.False(t, g.enter(ctx, "ann", "c.example", 0), "her share")
-	require.True(t, g.enter(ctx, "ben", "a.example", 0))
-	require.True(t, g.enter(ctx, "cat", "a.example", 0))
+	// enter asks for a picture nobody else is asking for.
+	pictures := 0
+	enter := func(person, site string, wait time.Duration) *pictureFetch {
+		g.lock.Lock()
+		pictures++
+		key := strconv.Itoa(pictures)
+		g.lock.Unlock()
+		fetch, mine := g.enter(ctx, person, site, key, wait)
+		require.Equal(t, fetch != nil, mine)
+
+		return fetch
+	}
+	waiting := func(how int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			g.lock.Lock()
+			defer g.lock.Unlock()
+
+			return g.waiting == how
+		}, 5*time.Second, time.Millisecond)
+	}
+
+	annA, annB := enter("ann", "a.example", 0), enter("ann", "b.example", 0)
+	require.NotNil(t, annA)
+	require.NotNil(t, annB)
+	require.Nil(t, enter("ann", "c.example", 0), "her share")
+	ben, cat := enter("ben", "a.example", 0), enter("cat", "a.example", 0)
+	require.NotNil(t, ben)
+	require.NotNil(t, cat)
 	require.Equal(t, 4, g.inside())
-	g.leave("ann", "b.example")
-	require.False(t, g.enter(ctx, "dan", "a.example", 0), "the site's share")
-	require.True(t, g.enter(ctx, "dan", "c.example", 0))
-	require.False(t, g.enter(ctx, "eve", "d.example", 0), "all there is")
+	g.leave(annB)
+	require.Nil(t, enter("dan", "a.example", 0), "the site's share")
+	dan := enter("dan", "c.example", 0)
+	require.NotNil(t, dan)
+	require.Nil(t, enter("eve", "d.example", 0), "all there is")
 
 	// One waits, and is let in when somebody leaves; a second is turned
 	// away at once, since only one may wait.
-	let := make(chan bool)
-	go func() { let <- g.enter(ctx, "eve", "d.example", 10*time.Second) }()
+	let := make(chan *pictureFetch)
+	go func() { let <- enter("eve", "d.example", 10*time.Second) }()
+	waiting(1)
+	require.Nil(t, enter("fay", "d.example", 10*time.Second))
+	g.leave(dan)
+	eve := <-let
+	require.NotNil(t, eve)
+
+	// A picture that is being fetched takes no second place, whoever wants
+	// it, nor any of the queue.
+	for _, person := range []string{"ann", "fay", "gus"} {
+		same, mine := g.enter(ctx, person, "d.example", eve.key, 0)
+		require.Same(t, eve, same, person)
+		require.False(t, mine, person)
+	}
+	require.Equal(t, 4, g.inside())
+
+	// Nobody waits for ever.
+	require.Nil(t, enter("fay", "d.example", 10*time.Millisecond))
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	fetch, _ := g.enter(ended, "fay", "d.example", "another", time.Minute)
+	require.Nil(t, fetch)
+
+	for _, fetch := range []*pictureFetch{annA, ben, cat, eve} {
+		g.leave(fetch)
+	}
+	require.Zero(t, g.inside())
+	require.Empty(t, g.people)
+	require.Empty(t, g.sites)
+	require.Empty(t, g.fetches)
+	require.Zero(t, g.waiting)
+}
+
+// One place a picture, or a few slow ones with everybody looking at them would
+// hold them all.
+func TestAPictureTakesOnePlaceHoweverManyWantIt(t *testing.T) {
+	g := newPictureGate(3, 1, 3, 5, 2)
+	ctx := context.Background()
+
+	slow, mine := g.enter(ctx, "ann", "a.example", "slow", 0)
+	require.True(t, mine)
+
+	// Ann waits for her turn, and Ben comes to have the same fetched.
+	type entered struct {
+		fetch *pictureFetch
+		mine  bool
+	}
+	let := make(chan entered)
+	go func() {
+		fetch, mine := g.enter(ctx, "ann", "b.example", "wanted", 10*time.Second)
+		let <- entered{fetch, mine}
+	}()
 	require.Eventually(t, func() bool {
 		g.lock.Lock()
 		defer g.lock.Unlock()
 
 		return g.waiting == 1
 	}, 5*time.Second, time.Millisecond)
-	require.False(t, g.enter(ctx, "fay", "d.example", 10*time.Second))
-	g.leave("dan", "c.example")
-	require.True(t, <-let)
+	wanted, mine := g.enter(ctx, "ben", "b.example", "wanted", 0)
+	require.True(t, mine)
+	require.Equal(t, entered{wanted, false}, <-let)
+	require.Equal(t, 2, g.inside())
 
-	// Nobody waits for ever.
-	require.False(t, g.enter(ctx, "fay", "d.example", 10*time.Millisecond))
-	ended, cancel := context.WithCancel(ctx)
-	cancel()
-	require.False(t, g.enter(ended, "fay", "d.example", time.Minute))
+	wanted.err = picfetch.ErrGone
+	g.leave(wanted)
+	<-wanted.done
+	require.Equal(t, 1, g.inside())
+	g.leave(slow)
 
-	g.leave("ann", "a.example")
-	g.leave("ben", "a.example")
-	g.leave("cat", "a.example")
-	g.leave("eve", "d.example")
-	require.Zero(t, g.inside())
-	require.Empty(t, g.people)
-	require.Empty(t, g.sites)
-	require.Zero(t, g.waiting)
+	// The same of the whole of it.
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.web.set(numbered(1), outsideAnswer{body: keptGIF})
+	hold := make(chan struct{})
+	s.web.hold = hold
+	codes := make(chan int, 2*len(sceneCallers))
+	for _, person := range sceneCallers {
+		for _, address := range []string{somePic, numbered(1)} {
+			go func() { codes <- s.askAs(person, address, nil).Code }()
+		}
+	}
+	gate := s.p.pictureKeeper().gate
+	require.Eventually(t, func() bool {
+		gate.lock.Lock()
+		defer gate.lock.Unlock()
+
+		return len(gate.asking) == len(sceneCallers) && gate.all == 2 && s.web.count() == 2
+	}, 5*time.Second, time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	require.Equal(t, 2, gate.inside())
+	close(hold)
+	for range 2 * len(sceneCallers) {
+		require.Equal(t, http.StatusOK, <-codes)
+	}
+	require.Equal(t, 2, s.web.count())
 }
 
 func TestADiskThatIsNearlyFullTakesNoMore(t *testing.T) {
@@ -790,11 +886,11 @@ func TestADirectoryThatCannotBeReadIsNotAnEmptyOne(t *testing.T) {
 
 	elsewhere := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(elsewhere, nil, 0o600))
-	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), nil, 1, 1)
+	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), picfetch.Except{}, 1, 1)
 	require.Error(t, err)
 	k.count(0, 0, err)
 	require.False(t, k.counted)
-	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), nil, 1, 1)
+	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), picfetch.Except{}, 1, 1)
 	require.NoError(t, err)
 
 	require.True(t, k.makeRoom(s.dir, 10, s.clock.now()))
@@ -900,6 +996,25 @@ func TestASiteThatIsLeftAloneLosesItsCopies(t *testing.T) {
 	require.Len(t, filesIn(t, s.dir), 2)
 	s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "media.example.net" })
 	require.Len(t, filesIn(t, s.dir), 1)
+
+	// And what was at an address on it, whatever it was called.
+	at := func(addrs ...string) (reached []netip.Addr) {
+		for _, addr := range addrs {
+			reached = append(reached, netip.MustParseAddr(addr))
+		}
+
+		return reached
+	}
+	s.web.set("https://one.example.org/a", outsideAnswer{body: keptGIF, picture: picfetch.Picture{Reached: at("203.0.113.7", "198.51.100.1")}})
+	s.web.set("https://two.example.org/a", outsideAnswer{body: keptGIF, picture: picfetch.Picture{Reached: at("2a01:4b00::1")}})
+	s.web.set("https://three.example.org/a", outsideAnswer{body: keptGIF, picture: picfetch.Picture{Reached: at("203.0.113.8")}})
+	for _, address := range []string{"https://one.example.org/a", "https://two.example.org/a", "https://three.example.org/a"} {
+		require.Equal(t, http.StatusOK, s.ask(address, nil).Code)
+	}
+	require.Len(t, filesIn(t, s.dir), 4)
+	s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "203.0.113.7\n2a01:4b00::9" })
+	require.Len(t, filesIn(t, s.dir), 2)
+	require.Equal(t, http.StatusOK, s.ask("https://three.example.org/a", nil).Code)
 }
 
 func TestSwitchedOffEveryCopyGoes(t *testing.T) {
@@ -969,6 +1084,15 @@ func TestWhatIsAskedOfPicfetch(t *testing.T) {
 	require.Equal(t, picfetch.Hosts{"giphy.com"}, options.Except)
 	require.Empty(t, options.Networks)
 	require.EqualValues(t, maxKeptPictureBytes, options.MaxBytes)
+
+	// Where voice goes is this server's too, whatever stands in front of the
+	// rest.
+	s.change(func(cfg *configuration) {
+		cfg.VoiceTalkAddress, cfg.MumbleServer = "81.2.69.142\nvoice.example.com", "Mumble.example.com:64739"
+	})
+	require.Equal(t, []string{
+		"81.2.69.142", "box.internal", "chat.example.com", "mumble.example.com", "voice.example.com", "watch.example.com", "whip.example.com",
+	}, s.web.options[len(s.web.options)-1].Own)
 
 	// That nothing says which address is this server's is told once.
 	for range 3 {

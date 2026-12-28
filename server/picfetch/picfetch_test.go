@@ -148,6 +148,7 @@ func TestAPictureIsCopiedAsItIs(t *testing.T) {
 		require.Equal(t, Picture{
 			Type: "image/gif", Bytes: int64(len(gifBytes)), Sum: sha256.Sum256([]byte(gifBytes)),
 			ETag: `"one"`, Modified: "Mon, 28 Dec 2026 12:00:00 GMT", Fresh: 10 * time.Minute, HasFresh: true,
+			Reached: []netip.Addr{netip.MustParseAddr("127.0.0.1")},
 		}, picture)
 	}
 }
@@ -804,6 +805,14 @@ func TestWhenItsOwnAddressIsNotToBeSeen(t *testing.T) {
 	seen = []string{"104.21.3.4", "2606:4700:1:2::3"}
 	require.True(t, refused(place(), "[2a01:4b00:8d1:7700::1]:80"))
 	require.Equal(t, 1, told)
+
+	// An address among the names, as the one for voice often is, is itself.
+	c := New(Options{Own: []string{"81.2.69.142"}})
+	c.places.ifaces = place().ifaces
+	found, err := c.places.list(context.Background())
+	require.NoError(t, err)
+	require.True(t, found.has(netip.MustParseAddr("81.2.69.142")))
+	require.False(t, found.has(netip.MustParseAddr("81.2.69.143")))
 }
 
 func TestANameWithManyAddressesIsNotAWayToKnockOnAll(t *testing.T) {

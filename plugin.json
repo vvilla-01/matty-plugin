@@ -1410,7 +1410,7 @@
                         "key": "KeepPicturesExcept",
                         "display_name": "Sites to leave alone",
                         "type": "longtext",
-                        "help_text": "One site to a line, each with everything under it. Their pictures load as they did before, and are never fetched or kept here. Every Matty is told these names. An IP address or a network (203.0.113.7, 203.0.113.0/24) is left alone too, whatever name leads there, and nobody is told: add this server's own public address if its names lead somewhere else, as docs/security.md explains. giphy.com is listed because GIPHY's rules for apps that use its API say not to store or pass on its GIFs; take it out only if you have settled that with GIPHY. Empty means no site is left out.",
+                        "help_text": "One site to a line, each with everything under it. Their pictures load as they did before, and are never fetched or kept here. Every Matty is told these names. An IP address or a network (203.0.113.7, 203.0.113.0/24) is left alone too, whatever name leads there, and nobody is told: add this server's own public address if its names lead somewhere else, such as to Cloudflare or to an address on your own network, as docs/security.md explains. giphy.com is listed because GIPHY's rules for apps that use its API say not to store or pass on its GIFs; take it out only if you have settled that with GIPHY. Empty means no site is left out.",
                         "default": "giphy.com"
                     }
                 ]

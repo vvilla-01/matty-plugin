@@ -68,14 +68,18 @@ has no list of its own.
   and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one
   that only one person ever looked at counts as a week older than it is. New
   ones stop while the disk has less than 2 GiB free, or 5% of it if that is more. The files are named
-  by a hash, and say the site's name but not the picture's address.
+  by a hash, and say the site's name and IP address but not the picture's address.
 - **As long as the site says** in `Cache-Control`, but at least an hour and at most 30 days; seven days
   if it says nothing there. After that the copy is still shown while the site is asked, in the
   background, whether it is the same. If the site has no such picture any more, or refuses it, the copy
   goes. If it doesn't answer, the copy stays for 30 days more.
 - **A copy nobody looks at** is not asked about again, and so goes 30 days after it was last to be
   checked: after about five weeks when the site says nothing, and 60 days at most.
-- **The copies from a site you add to the list go**, also those that a link on another site led to.
+- **The copies from a site you add to the list go**, also those that a link on another site led to, and
+  for an IP address those that came from there, whatever its name was.
+- **Deleting a message leaves the copy** of a picture it linked to, whether somebody deletes it or
+  [History cleanup](history.md) does: the same picture can be in other messages. Nobody finds it
+  without its address, and it goes like any that nobody looks at.
 - **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
   plugin older than 4.12.0, switch this off first, or delete the folder yourself.
 

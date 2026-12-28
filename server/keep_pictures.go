@@ -98,7 +98,7 @@ const (
 	keptPicturesPerPerson   = 240
 	keptPicturesMiBAnHour   = 512
 	keptPicturesMiBLeast    = 0.25 // what one counts as, however small
-	keptPicturesFromOneSite = 300 // in a minute, everybody together, by who owns the site's name
+	keptPicturesFromOneSite = 300  // in a minute, everybody together, by who owns the site's name
 
 	// Fetches at one time: in all, for one person, from one site. One person
 	// can hold neither all of a site's nor all of the server's.
@@ -159,7 +159,7 @@ type pictureKeeper struct {
 	// From the settings: what fetches, nil while the setting is off, the
 	// sites left alone, the room there is, and which settings that was for.
 	client   pictureFetcher
-	except   picfetch.Hosts
+	except   picfetch.Except
 	maxBytes int64
 	rules    string
 	badLines int
@@ -314,7 +314,7 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration, badLines int) {
 	k.badLines = badLines
 	changed := rules != k.rules
 	if changed {
-		k.rules, k.except, k.maxBytes, k.client = rules, except.Sites, cfg.keptPicturesBytes(), nil
+		k.rules, k.except, k.maxBytes, k.client = rules, except, cfg.keptPicturesBytes(), nil
 		if cfg.KeepPictures {
 			k.client = k.newClient(picfetch.Options{
 				Except: except.Sites, Networks: except.Networks, Own: own, MaxBytes: maxKeptPictureBytes,
@@ -339,7 +339,9 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration, badLines int) {
 }
 
 // ownHosts is every name this server and what stands beside it is known by.
-// Nothing at them, or where they lead, is fetched as somebody's picture.
+// Nothing at them, or where they lead, is fetched as somebody's picture. The
+// voice addresses matter most where the others lead to a service in front of
+// this server: voice can't go through one, so they are the server's own.
 func (p *Plugin) ownHosts(cfg *configuration) []string {
 	addresses := []string{cfg.BroadcastBoxURL, cfg.PublicSiteURL, cfg.WhipURL}
 	if server := p.API.GetConfig(); server != nil && server.ServiceSettings.SiteURL != nil {
@@ -350,6 +352,11 @@ func (p *Plugin) ownHosts(cfg *configuration) []string {
 	for _, address := range addresses {
 		if parsed, err := url.Parse(strings.TrimSpace(address)); err == nil && parsed.Hostname() != "" {
 			hosts = append(hosts, strings.ToLower(parsed.Hostname()))
+		}
+	}
+	for _, address := range append(cfg.voiceTalkAddresses(), cfg.voiceServerName()) {
+		if address != "" {
+			hosts = append(hosts, strings.ToLower(address))
 		}
 	}
 	slices.Sort(hosts)
@@ -455,7 +462,7 @@ func (p *Plugin) picturesWordNow() *picturesWord {
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
-	return &picturesWord{Except: append([]string{}, k.except...)}
+	return &picturesWord{Except: append([]string{}, k.except.Sites...)}
 }
 
 // handleKeptPicture answers GET /api/v1/picture?url=.
@@ -669,8 +676,9 @@ func (c *countingWriter) Write(piece []byte) (int, error) {
 // fetchKeptPicture fetches one picture and puts its copy in place, or, with
 // known, asks its site whether the copy that is held still stands: for person,
 // who mayAsk, whose turn it waits for, and whose bytes they are. Somebody else
-// who asks for the same has a turn of their own, so nobody waits for the turn
-// of a person who has asked for much; whoever comes first fetches it for all.
+// who asks for the same waits for a turn of their own, so nobody waits for that
+// of a person who has asked for much. Whoever's comes first fetches it for all
+// of them, in one place.
 func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address picfetch.Address, person string, known *keptPictureHeader) error {
 	k := p.pictureKeeper()
 
@@ -680,22 +688,25 @@ func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address pic
 	}
 	defer k.pending.Done()
 
-	key, site := address.Key(), address.Owner()
-
 	wait := keptPicturesQueueWait
 	if known != nil {
 		wait = 0
 	}
-	if !k.gate.enter(ctx, person, site, wait) {
+	fetch, mine := k.gate.enter(ctx, person, address.Owner(), address.Key(), wait)
+	if fetch == nil {
 		return errKeepingBusy
 	}
-	defer k.gate.leave(person, site)
+	if !mine {
+		<-fetch.done
+		return fetch.err
+	}
 
-	_, err := k.flights.do(key, func() (any, error) {
-		return nil, p.fetchKeptPictureNow(ctx, client, dir, address, person, known)
-	})
+	// What the others are told however this ends.
+	fetch.err = errMediaPanicked
+	defer k.gate.leave(fetch)
+	fetch.err = p.fetchKeptPictureNow(ctx, client, dir, address, person, known)
 
-	return err
+	return fetch.err
 }
 
 // fetchKeptPictureNow is fetchKeptPicture once it has its turn. A failure is
@@ -759,7 +770,7 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 
 	now := k.now()
 	header := keptPictureHeader{
-		Key: key, Site: address.Host(), Via: picture.Via, Type: picture.Type,
+		Key: key, Site: address.Host(), Via: picture.Via, Reached: picture.Reached, Type: picture.Type,
 		At: now.UnixMilli(), Until: now.Add(keptPictureFresh(picture)).UnixMilli(),
 		Bytes: picture.Bytes, Sum: hex.EncodeToString(picture.Sum[:]),
 		ETag: picture.ETag, Modified: picture.Modified,
@@ -1026,9 +1037,10 @@ func (g *givenPictures) put(person, key string) {
 	g.now[name] = struct{}{}
 }
 
-// pictureGate is how many fetches are under way: in all, for each person and
-// from each site. The rest wait their turn, and nobody has more than pending
-// of them.
+// pictureGate is which fetches are under way, and how many: in all, for each
+// person and from each site. The rest wait their turn, and nobody has more than
+// pending of them. A picture is fetched once at a time and takes one place,
+// however many people wait for it.
 type pictureGate struct {
 	lock sync.Mutex
 
@@ -1039,15 +1051,26 @@ type pictureGate struct {
 	people  map[string]int
 	sites   map[string]int
 	asking  map[string]int
+	fetches map[string]*pictureFetch
 
-	// moved is closed, and replaced, whenever somebody leaves.
+	// moved is closed, and replaced, whenever a fetch begins or ends.
 	moved chan struct{}
+}
+
+// pictureFetch is one of them. done is closed once it is over, and err is how
+// it went.
+type pictureFetch struct {
+	person, site, key string
+
+	done chan struct{}
+	err  error
 }
 
 func newPictureGate(inAll, perPerson, perSite, queue, pending int) *pictureGate {
 	return &pictureGate{
 		inAll: inAll, perPerson: perPerson, perSite: perSite, queue: queue, pending: pending,
-		people: map[string]int{}, sites: map[string]int{}, asking: map[string]int{}, moved: make(chan struct{}),
+		people: map[string]int{}, sites: map[string]int{}, asking: map[string]int{},
+		fetches: map[string]*pictureFetch{}, moved: make(chan struct{}),
 	}
 }
 
@@ -1087,16 +1110,18 @@ func (g *pictureGate) knock(person string) *pendingPicture {
 	return &pendingPicture{gate: g, person: person}
 }
 
-// enter is whether there is a place within wait. Whoever is given one leaves.
-func (g *pictureGate) enter(ctx context.Context, person, site string, wait time.Duration) bool {
+// enter is the fetch of the picture key: person's to make, once there is a
+// place for it, and then to leave; or somebody else's, who came first. It is
+// nil when neither comes within wait.
+func (g *pictureGate) enter(ctx context.Context, person, site, key string, wait time.Duration) (fetch *pictureFetch, mine bool) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 
-	if g.take(person, site) {
-		return true
+	if fetch, mine = g.take(person, site, key); fetch != nil {
+		return fetch, mine
 	}
 	if wait <= 0 || g.waiting >= g.queue {
-		return false
+		return nil, false
 	}
 
 	g.waiting++
@@ -1120,38 +1145,54 @@ func (g *pictureGate) enter(ctx context.Context, person, site string, wait time.
 
 		g.lock.Lock()
 		if over {
-			return false
+			return nil, false
 		}
-		if g.take(person, site) {
-			return true
+		if fetch, mine = g.take(person, site, key); fetch != nil {
+			return fetch, mine
 		}
 	}
 }
 
-func (g *pictureGate) take(person, site string) bool {
+func (g *pictureGate) take(person, site, key string) (fetch *pictureFetch, mine bool) {
+	if fetch = g.fetches[key]; fetch != nil {
+		return fetch, false
+	}
 	if g.all >= g.inAll || g.people[person] >= g.perPerson || g.sites[site] >= g.perSite {
-		return false
+		return nil, false
 	}
 	g.all++
 	g.people[person]++
 	g.sites[site]++
+	fetch = &pictureFetch{person: person, site: site, key: key, done: make(chan struct{})}
+	g.fetches[key] = fetch
+	g.wake()
 
-	return true
+	return fetch, true
 }
 
-func (g *pictureGate) leave(person, site string) {
+// leave ends a fetch that was the caller's to make.
+func (g *pictureGate) leave(fetch *pictureFetch) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 
 	g.all--
-	if g.people[person]--; g.people[person] <= 0 {
-		delete(g.people, person)
+	if g.people[fetch.person]--; g.people[fetch.person] <= 0 {
+		delete(g.people, fetch.person)
 	}
-	if g.sites[site]--; g.sites[site] <= 0 {
-		delete(g.sites, site)
+	if g.sites[fetch.site]--; g.sites[fetch.site] <= 0 {
+		delete(g.sites, fetch.site)
 	}
-	close(g.moved)
-	g.moved = make(chan struct{})
+	delete(g.fetches, fetch.key)
+	close(fetch.done)
+	g.wake()
+}
+
+// wake has everybody who is waiting look again.
+func (g *pictureGate) wake() {
+	if g.waiting > 0 {
+		close(g.moved)
+		g.moved = make(chan struct{})
+	}
 }
 
 func (g *pictureGate) inside() int {

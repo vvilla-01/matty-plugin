@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,21 +50,23 @@ var errKeptPictureTorn = errors.New("not a whole copy as this plugin keeps one")
 
 // keptPictureHeader is what is known of a copy.
 type keptPictureHeader struct {
-	Key      string   `json:"key"`           // the address, hashed (picfetch.Address.Key)
-	Site     string   `json:"site"`          // the site's name, for the list of sites left alone
-	Via      []string `json:"via,omitempty"` // and those it was sent on to
-	Type     string   `json:"type"`
-	At       int64    `json:"at"`    // fetched, or said to hold still, unix ms
-	Until    int64    `json:"until"` // believed until, unix ms
-	Bytes    int64    `json:"bytes"`
-	Sum      string   `json:"sha256"`
-	ETag     string   `json:"etag,omitempty"`
-	Modified string   `json:"modified,omitempty"`
+	Key      string       `json:"key"`               // the address, hashed (picfetch.Address.Key)
+	Site     string       `json:"site"`              // the site's name, for the list of sites left alone
+	Via      []string     `json:"via,omitempty"`     // and those it was sent on to
+	Reached  []netip.Addr `json:"reached,omitempty"` // the addresses they were at, for the networks on it
+	Type     string       `json:"type"`
+	At       int64        `json:"at"`    // fetched, or said to hold still, unix ms
+	Until    int64        `json:"until"` // believed until, unix ms
+	Bytes    int64        `json:"bytes"`
+	Sum      string       `json:"sha256"`
+	ETag     string       `json:"etag,omitempty"`
+	Modified string       `json:"modified,omitempty"`
 }
 
-// from is whether the picture came from, or by way of, one of sites.
-func (h *keptPictureHeader) from(sites picfetch.Hosts) bool {
-	return sites.Has(h.Site) || slices.ContainsFunc(h.Via, sites.Has)
+// from is whether the picture came from, or by way of, somewhere in places.
+func (h *keptPictureHeader) from(places picfetch.Except) bool {
+	return places.Sites.Has(h.Site) || slices.ContainsFunc(h.Via, places.Sites.Has) ||
+		slices.ContainsFunc(h.Reached, places.At)
 }
 
 // fresh is whether the copy is served without asking its site again.
@@ -223,10 +226,10 @@ func dropKeptPicture(dir, key string) {
 }
 
 // tidyKeptPictures removes the copies that are past use, broken, or from a
-// site that is now left alone, and what stands past the limits, least recently
+// place that is now left alone, and what stands past the limits, least recently
 // used first. It answers how much is left. A copy that nobody looks at is not
 // asked about again, and so is past use in its time.
-func tidyKeptPictures(dir string, now time.Time, except picfetch.Hosts, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
+func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
 	pictures, err := scanPictures(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, 0, nil

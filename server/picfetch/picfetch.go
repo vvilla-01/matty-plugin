@@ -35,6 +35,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,6 +176,9 @@ type Picture struct {
 	Via         []string
 	ViaFresh    time.Duration
 	HasViaFresh bool
+
+	// Reached is the addresses that were connected to.
+	Reached []netip.Addr
 }
 
 // New makes a Client.
@@ -226,6 +230,7 @@ func New(options Options) *Client {
 				if err != nil || !known {
 					return conn, err
 				}
+				on.arrived(conn.RemoteAddr())
 
 				return &meteredConn{Conn: conn, on: on, most: options.MaxBytes + options.MaxBytes/4 + wrapping}, nil
 			},
@@ -254,9 +259,11 @@ type tripKey struct{}
 type trip struct {
 	own *ownNow
 
-	// Two connections can be tried at once, one of each family.
+	// Two connections can be tried at once, one of each family, and one can
+	// still come to be after its request was given up.
 	lock           sync.Mutex
 	dials4, dials6 int
+	reached        []netip.Addr
 
 	// read is what came over the network, on every connection.
 	read atomic.Int64
@@ -298,6 +305,28 @@ func (t *trip) mayDial(addr netip.Addr) bool {
 	*dials++
 
 	return *dials <= maxDials
+}
+
+// arrived notes where a connection went.
+func (t *trip) arrived(remote net.Addr) {
+	at, ok := remote.(*net.TCPAddr)
+	if !ok {
+		return
+	}
+	addr := at.AddrPort().Addr().WithZone("").Unmap()
+
+	t.lock.Lock()
+	defer t.lock.Unlock()
+	if !slices.Contains(t.reached, addr) {
+		t.reached = append(t.reached, addr)
+	}
+}
+
+func (t *trip) arrivals() []netip.Addr {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	return slices.Clone(t.reached)
 }
 
 // sentOn notes a redirect to host, and what the answer that sent it there says
@@ -435,6 +464,7 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 		ETag:     validator(response.Header.Get("ETag")),
 		Modified: validator(response.Header.Get("Last-Modified")),
 		Via:      on.via, ViaFresh: on.fresh, HasViaFresh: on.hasFresh,
+		Reached: on.arrivals(),
 	}
 	var refused bool
 	refused, picture.Fresh, picture.HasFresh = keeping(response.Header.Values("Cache-Control"))

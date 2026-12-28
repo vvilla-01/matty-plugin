@@ -200,6 +200,11 @@ func ParseExcept(typed string) (except Except, bad int) {
 	return except, bad + badNames
 }
 
+// At is whether addr is in one of the networks.
+func (e Except) At(addr netip.Addr) bool {
+	return slices.ContainsFunc(e.Networks, func(network netip.Prefix) bool { return network.Contains(addr) })
+}
+
 // String is the list as it is saved, one to a line.
 func (e Except) String() string {
 	lines := append([]string{}, e.Sites...)
