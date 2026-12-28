@@ -42,6 +42,7 @@ import sampleClipData from '../media/sample-clip.mp4';
 import {CLIP_POST_TYPE, MIN_CLIP_MS} from '../../src/clipLogic';
 import {channelOf, mattermostStore} from '../../src/mattermost';
 import type {HistoryStatus} from '../../src/historyAdmin';
+import type {InactiveStatus} from '../../src/inactiveAdmin';
 import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
@@ -3694,6 +3695,34 @@ export const pauseHistory = (paused: boolean): Promise<HistoryStatus> => answer(
 });
 
 export const downloadHistoryRuns = (): Promise<void> => answer(() => undefined);
+
+// Inactive accounts' card: a server where it has been on for a while, with a
+// name on the list nobody has and one account that would not go.
+const labInactive: InactiveStatus = {
+    on: true,
+    days: 30,
+    accounts: 14,
+    admins: 1,
+    kept: 2,
+    ldap: 0,
+    renamed: [{from: 'dana', to: 'dana.w'}],
+    unknown: ['bobb'],
+    programs: 1,
+    programNames: ['deploy'],
+    due: 1,
+    atOnce: 200,
+    next: [
+        {userId: 'uid-gone', username: 'gone', last: Date.UTC(2026, 10, 20, 18, 0), at: Date.UTC(2026, 11, 21, 12, 5)},
+        {userId: 'uid-rare', username: 'rare', last: Date.UTC(2026, 10, 28, 9, 0), at: Date.UTC(2026, 11, 28, 9, 0)},
+    ],
+    log: [
+        {at: Date.UTC(2026, 11, 19, 4, 0), userId: 'uid-old', username: 'old', last: Date.UTC(2026, 10, 19, 4, 0), days: 30, password: true},
+        {at: Date.UTC(2026, 11, 18, 4, 0), userId: 'uid-stuck', username: 'stuck', last: Date.UTC(2026, 10, 1, 4, 0), days: 30, password: true, error: 'The database is busy.'},
+    ],
+    now: Date.UTC(2026, 11, 21, 12, 5),
+};
+
+export const fetchInactive = (): Promise<InactiveStatus> => answer(() => labInactive);
 
 // Profile looks: the reader's own, kept in memory. The lab's snapshot says
 // nothing of looks, so the panel reads none until a story gives it a word.

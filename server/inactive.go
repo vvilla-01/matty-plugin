@@ -1,0 +1,441 @@
+package main
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/mattermost/mattermost/server/public/model"
+)
+
+// Inactive accounts (docs/inactive.md): an account nobody has used for a
+// number of days has its password erased and is deactivated. Off until an
+// admin switches it on.
+//
+// This file holds the settings as the feature reads them, what counts as
+// using an account, and how long it has been. All of it is pure: the database
+// reads are in inactive_store.go, the job in inactive_run.go and the System
+// Console's route in inactive_api.go.
+
+const (
+	inactiveDefaultDays = 30
+	inactiveMinDays     = 7
+	inactiveMaxDays     = 36500
+
+	// inactiveWait is how long after it is switched on, the days are lowered
+	// or somebody is taken off the list the first account may go: time to
+	// read the card, and to put somebody on the list.
+	inactiveWait = 24 * time.Hour
+
+	// inactiveAway is how long the job may go without a look before the
+	// time between is one the plugin, or the server, was not running.
+	inactiveAway = 2 * time.Hour
+
+	// inactiveMostGaps is how many of those are kept.
+	inactiveMostGaps = 100
+
+	// inactiveRetry is how long an account that could not be deactivated is
+	// left before it is tried again.
+	inactiveRetry = 24 * time.Hour
+
+	// inactiveMargin is how long after an attempt begins a change of the
+	// account is still taken to be the attempt's own.
+	inactiveMargin = time.Minute
+)
+
+// inactiveDays is how many days without activity an account is kept: at
+// least seven, so that a slip of the keyboard cannot lock out everybody who
+// had the weekend off.
+func (c *configuration) inactiveDays() int {
+	switch {
+	case c.InactiveDays <= 0:
+		return inactiveDefaultDays
+	case c.InactiveDays < inactiveMinDays:
+		return inactiveMinDays
+	case c.InactiveDays > inactiveMaxDays:
+		return inactiveMaxDays
+	default:
+		return c.InactiveDays
+	}
+}
+
+func (c *configuration) inactiveLimit() int64 {
+	return (time.Duration(c.inactiveDays()) * 24 * time.Hour).Milliseconds()
+}
+
+// notesLastSeen is whether this server notes when people were last on
+// (lastseen.go): to show it, or to know who has not been.
+func (c *configuration) notesLastSeen() bool {
+	return c.LastSeen || c.EnableInactiveAccounts
+}
+
+// inactiveKept are the usernames on the list of accounts never deactivated,
+// as Mattermost writes them: one a line, or with commas or spaces between,
+// with or without the @. A line starting with # is a comment.
+func inactiveKept(setting string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(setting, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		for _, name := range strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' }) {
+			name = strings.ToLower(strings.TrimPrefix(name, "@"))
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
+
+// inactiveAccount is an active account of this server, with every time that
+// Mattermost keeps on it and that says it was used. All are in milliseconds, 0
+// for never.
+type inactiveAccount struct {
+	ID          string
+	Username    string
+	Roles       string
+	AuthService string
+
+	Bot bool
+
+	// Token and App are whether a program may be using it: it has a personal
+	// access token that is good, or an app is connected to it (OAuth).
+	Token bool
+	App   bool
+
+	// AppAt is until when the sign-in of an app connected to it was good, now
+	// at the latest. It is good for a month or so at a time, and the app may
+	// sign in again only when it next has something to do.
+	AppAt int64
+
+	CreateAt int64
+	UpdateAt int64 // its profile, password, or being active or not, was last changed
+	LoginAt  int64
+	StatusAt int64 // the last activity its status knows of
+
+	// SessionAt is the last time any session it still has connected, opened a
+	// channel, wrote, or read who is who. Mattermost notes no other request.
+	SessionAt int64
+}
+
+// systemAdmin is an account that is always left alone, so that nobody is
+// locked out of their own server.
+func (a inactiveAccount) systemAdmin() bool {
+	return model.IsInRole(a.Roles, model.SystemAdminRoleId)
+}
+
+// ownPassword is whether the account signs in with a password Mattermost
+// keeps, rather than through GitLab, LDAP, SAML or the like.
+func (a inactiveAccount) ownPassword() bool {
+	return a.AuthService == ""
+}
+
+// fromLDAP is an account the company's directory decides over. Mattermost lets
+// no admin activate one, so this deactivates none.
+func (a inactiveAccount) fromLDAP() bool {
+	return a.AuthService == model.UserAuthServiceLdap
+}
+
+// usedByProgram is an account that may be in daily use without a sign of it:
+// Mattermost keeps no time for most of what a token or a connected app does.
+func (a inactiveAccount) usedByProgram() bool {
+	return a.Token || a.App
+}
+
+// lastUsed is the newest sign that the account was used. A change of the
+// account counts, so that one an admin has just activated again, or given a
+// new password, starts afresh; except the change this feature made itself by
+// erasing the password, when the deactivation after it did not go through.
+// What the account was last used by then is remembered with that attempt.
+func (a inactiveAccount) lastUsed(tried inactiveAttempt) int64 {
+	last := max(a.CreateAt, a.LoginAt, a.StatusAt, a.SessionAt, tried.Last)
+	if a.UpdateAt > tried.At {
+		last = max(last, a.UpdateAt)
+	}
+
+	return last
+}
+
+// inactiveAttempt is a deactivation that has not gone through: until when a
+// change of the account is taken to be its own, and when the account had last
+// been used.
+type inactiveAttempt struct {
+	At   int64 `json:"at"`
+	Last int64 `json:"last"`
+}
+
+// inactiveGap is a time the plugin was not running, which counts against
+// nobody: they may have been unable to come.
+type inactiveGap struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
+// inactiveIdle is how long an account last used then has gone unused, without
+// the times the plugin was not running.
+func inactiveIdle(last, now int64, gaps []inactiveGap) int64 {
+	idle := now - last
+	for _, gap := range gaps {
+		if from, to := max(gap.From, last), min(gap.To, now); to > from {
+			idle -= to - from
+		}
+	}
+
+	return idle
+}
+
+// inactiveState is what the feature remembers between looks, one document
+// for the whole server.
+type inactiveState struct {
+	// Since is when the wait before the first deactivation began, 0 while
+	// switched off, and Days what the days were at the last look.
+	Since int64 `json:"since,omitempty"`
+	Days  int   `json:"days,omitempty"`
+
+	// Looked is when the last look was, and Gaps the times without one.
+	Looked int64         `json:"looked,omitempty"`
+	Gaps   []inactiveGap `json:"gaps,omitempty"`
+
+	// Tried is the last attempt on each account whose deactivation has not
+	// gone through.
+	Tried map[string]inactiveAttempt `json:"tried,omitempty"`
+
+	// Kept is the accounts the list protects, by id, with the name each has
+	// on it. So one that changes its username stays protected, and one taken
+	// off the list is noticed.
+	Kept map[string]string `json:"kept,omitempty"`
+
+	// Programs is when a look last found that a program may be using an
+	// account. One whose token is replaced or runs out has its days from
+	// then: until that moment nobody could tell whether it was in use.
+	Programs map[string]int64 `json:"programs,omitempty"`
+}
+
+// lastUsed is the newest sign that an account was used, and of one that a
+// program may have been using, until when.
+func (s *inactiveState) lastUsed(account inactiveAccount) int64 {
+	last := account.lastUsed(s.Tried[account.ID])
+	if !account.usedByProgram() {
+		last = max(last, account.AppAt, s.Programs[account.ID])
+	}
+
+	return last
+}
+
+// leavesAlone is whether an account is never deactivated as it is now.
+func (s *inactiveState) leavesAlone(account inactiveAccount) bool {
+	return account.Bot || account.systemAdmin() || account.fromLDAP() || account.usedByProgram() || s.Kept[account.ID] != ""
+}
+
+// look brings the state up to now.
+func (s *inactiveState) look(on bool, days int, now int64) {
+	if !on {
+		s.Since, s.Days, s.Looked = 0, 0, 0
+		return
+	}
+
+	// The clock was ahead, and has been set back: a time that is not over
+	// yet ends here.
+	gaps := s.Gaps[:0]
+	for _, gap := range s.Gaps {
+		gap.To = min(gap.To, now)
+		if gap.To > gap.From {
+			gaps = append(gaps, gap)
+		}
+	}
+	s.Gaps = gaps
+
+	if s.Since == 0 || s.Since > now || days < s.Days {
+		s.Since = now
+	}
+	s.Days = days
+
+	if s.Looked != 0 && now-s.Looked > inactiveAway.Milliseconds() {
+		s.Gaps = append(s.Gaps, inactiveGap{From: s.Looked, To: now})
+		if len(s.Gaps) > inactiveMostGaps {
+			s.Gaps = s.Gaps[len(s.Gaps)-inactiveMostGaps:]
+		}
+	}
+	s.Looked = now
+}
+
+// inactiveRename is somebody on the list whose username is another by now.
+type inactiveRename struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// keep brings what is remembered of single accounts up to now. Kept is the
+// accounts the list names. One whose username has changed since stays under
+// the name it has on the list, also while it is deactivated, and is returned.
+// The names no active account has are returned too. When somebody is taken off
+// the list, the wait starts again.
+func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int64) (renamed []inactiveRename, unknown []string) {
+	byID, byName := make(map[string]inactiveAccount, len(accounts)), make(map[string]inactiveAccount, len(accounts))
+	for _, account := range accounts {
+		byID[account.ID] = account
+		byName[strings.ToLower(account.Username)] = account
+	}
+
+	kept, listed := map[string]string{}, map[string]bool{}
+	for _, name := range names {
+		listed[name] = true
+		if account, ok := byName[name]; ok && !account.Bot {
+			kept[account.ID] = name
+		}
+	}
+
+	moved := map[string]bool{}
+	for id, name := range s.Kept {
+		account, active := byID[id]
+		switch {
+		case kept[id] != "":
+		case listed[name]:
+			kept[id] = name
+			if active {
+				moved[name] = true
+				renamed = append(renamed, inactiveRename{From: name, To: account.Username})
+			}
+		case !active:
+		case !account.systemAdmin() && !account.fromLDAP():
+			s.Since = now
+		}
+	}
+	sort.Slice(renamed, func(i, j int) bool { return renamed[i].From < renamed[j].From })
+
+	for _, name := range names {
+		if _, ok := byName[name]; !ok && !moved[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	s.Kept = kept
+	s.remember(byID, now)
+
+	return renamed, unknown
+}
+
+// remember brings Programs and Tried up to now. An attempt is forgotten when
+// the account is not active any more, is left alone by now, or has been used
+// since, so that a failure long after is a new one.
+func (s *inactiveState) remember(accounts map[string]inactiveAccount, now int64) {
+	for id, tried := range s.Tried {
+		account, active := accounts[id]
+		tried.At = min(tried.At, now+inactiveMargin.Milliseconds())
+		if !active || s.leavesAlone(account) || s.lastUsed(account) > tried.At {
+			delete(s.Tried, id)
+		} else {
+			s.Tried[id] = tried
+		}
+	}
+
+	programs := map[string]int64{}
+	for id, account := range accounts {
+		at := min(s.Programs[id], now)
+		if account.usedByProgram() && !account.Bot {
+			at = now
+		}
+		if at > account.lastUsed(s.Tried[id]) {
+			programs[id] = at
+		}
+	}
+	s.Programs = programs
+}
+
+// starts is when the first account may go: a day of running after Since.
+func (s *inactiveState) starts() int64 {
+	starts := s.Since + inactiveWait.Milliseconds()
+	for _, gap := range s.Gaps {
+		if gap.From < starts && gap.To > s.Since {
+			starts += gap.To - max(gap.From, s.Since)
+		}
+	}
+
+	return starts
+}
+
+// away is the time without a look, all together.
+func (s *inactiveState) away() int64 {
+	total := int64(0)
+	for _, gap := range s.Gaps {
+		total += gap.To - gap.From
+	}
+
+	return total
+}
+
+// inactiveRow is an account the feature may deactivate, with when it was last
+// used and when it goes if it is not used again.
+type inactiveRow struct {
+	inactiveAccount
+	Last int64
+	Due  int64
+}
+
+func inactiveRowOf(account inactiveAccount, last int64, limit int64, state *inactiveState, now int64) inactiveRow {
+	due := max(now, now+limit-inactiveIdle(last, now, state.Gaps))
+	if tried, ok := state.Tried[account.ID]; ok {
+		due = max(due, tried.At+inactiveRetry.Milliseconds())
+	}
+
+	return inactiveRow{inactiveAccount: account, Last: last, Due: due}
+}
+
+// inactiveCensus is every account looked at, and what became of it.
+type inactiveCensus struct {
+	// Rows may be deactivated, the ones that go first first. Programs would
+	// be among them, and are left alone because a program may be using them.
+	Rows     []inactiveRow
+	Programs []inactiveRow
+
+	// Admins, Kept and LDAP are how many are left alone as system admins, as
+	// named on the list and because the directory decides over them.
+	Admins int
+	Kept   int
+	LDAP   int
+}
+
+// inactiveCensusOf goes by a state brought up to now, Kept included.
+func inactiveCensusOf(accounts []inactiveAccount, limit int64, state *inactiveState, now int64) inactiveCensus {
+	var census inactiveCensus
+	for _, account := range accounts {
+		row := inactiveRowOf(account, state.lastUsed(account), limit, state, now)
+		switch {
+		case account.Bot:
+		case account.systemAdmin():
+			census.Admins++
+		case state.Kept[account.ID] != "":
+			census.Kept++
+		case account.fromLDAP():
+			census.LDAP++
+		case account.usedByProgram():
+			census.Programs = append(census.Programs, row)
+		default:
+			census.Rows = append(census.Rows, row)
+		}
+	}
+	sortInactive(census.Rows)
+	sortInactive(census.Programs)
+
+	return census
+}
+
+// sortInactive puts the accounts that go first first, and of those the ones
+// longest unused.
+func sortInactive(rows []inactiveRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Due != rows[j].Due {
+			return rows[i].Due < rows[j].Due
+		}
+		if rows[i].Last != rows[j].Last {
+			return rows[i].Last < rows[j].Last
+		}
+
+		return rows[i].Username < rows[j].Username
+	})
+}

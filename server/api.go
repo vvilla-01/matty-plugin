@@ -890,6 +890,10 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/admin/history/runs":
 		p.handleHistoryRuns(w, r, userID)
 
+	// Inactive accounts in the System Console: see inactive_api.go.
+	case "/api/v1/admin/inactive":
+		p.handleInactive(w, r, userID)
+
 	case "/api/v1/admin/airtime":
 		p.handleAirtime(w, r, userID)
 

@@ -15,11 +15,15 @@ import (
 // this server notes when each person was last connected to Mattermost, from
 // any app, and Matty shows it on their profile as "Last online", also for
 // people who set themselves to appear offline, whose own status Mattermost
-// stops updating. Off until an admin turns it on; while it is off nothing is
-// noted, nothing is written and GET /api/v1/people/seen refuses. Turning it
-// off forgets nothing the store kept, and stops answering.
+// stops updating. Off until an admin turns it on; while it is off
+// GET /api/v1/people/seen refuses. Turning it off forgets nothing the store
+// kept, and stops answering.
 //
-// What counts, only while it is on: a WebSocket connection signing in,
+// The same is noted while Deactivate inactive accounts is on (inactive.go),
+// which has to know who has been here, and shown to nobody unless this
+// setting is on too. With both off nothing is noted and nothing is written.
+//
+// What counts, only while either is on: a WebSocket connection signing in,
 // as it opens or just after on its socket, or closing when this node saw it
 // signed in, a post or a reaction made with a session (never one from a
 // webhook or marked as a bot's), signing in, and a request to this plugin
@@ -126,9 +130,9 @@ func (s *seenStore) noteLocked(userID string, now time.Time) {
 	}
 }
 
-// noteSeen notes that somebody was here now, while the setting is on.
+// noteSeen notes that somebody was here now, while either setting is on.
 func (p *Plugin) noteSeen(userID string) {
-	if userID == "" || !p.getConfiguration().LastSeen {
+	if userID == "" || !p.getConfiguration().notesLastSeen() {
 		return
 	}
 
@@ -164,7 +168,7 @@ func (p *Plugin) WebSocketMessageHasBeenPosted(connID, userID string, req *model
 // countConnection notes somebody's connection as open on this node, once
 // whatever the number of times it is reported.
 func (p *Plugin) countConnection(connID, userID string) {
-	if userID == "" || !p.getConfiguration().LastSeen {
+	if userID == "" || !p.getConfiguration().notesLastSeen() {
 		return
 	}
 
@@ -188,7 +192,7 @@ func (p *Plugin) countConnection(connID, userID string) {
 // OnWebSocketDisconnect counts a connection that closed, and notes its time,
 // when it is one this node saw signed in.
 func (p *Plugin) OnWebSocketDisconnect(connID, userID string) {
-	if userID == "" || !p.getConfiguration().LastSeen {
+	if userID == "" || !p.getConfiguration().notesLastSeen() {
 		return
 	}
 
@@ -243,9 +247,9 @@ func propSaysTrue(value any) bool {
 
 // noteSeenRequest notes somebody who asked this plugin something from their
 // own interactive session. Whether a session is one is asked of Mattermost
-// once per session, and only while the setting is on.
+// once per session, and only while either setting is on.
 func (p *Plugin) noteSeenRequest(c *plugin.Context, userID string) {
-	if c == nil || c.SessionId == "" || userID == "" || !p.getConfiguration().LastSeen {
+	if c == nil || c.SessionId == "" || userID == "" || !p.getConfiguration().notesLastSeen() {
 		return
 	}
 
@@ -306,7 +310,7 @@ func (p *Plugin) forgetSeen(userID string) {
 }
 
 // letGoOfLastSeen drops what this node holds in memory, written or not,
-// connections included: the setting is off. The store keeps what it has.
+// connections included: both settings are off. The store keeps what it has.
 func (p *Plugin) letGoOfLastSeen() {
 	s := p.lastSeen()
 	s.lock.Lock()
@@ -332,12 +336,12 @@ type seenDue struct {
 // again, and a time written for an account deactivated in between is
 // deleted. When that second answer does not come, the account is asked about
 // again at the next poll, without writing. Somebody written, closed and quiet
-// for five minutes is let go after one more check. With the setting off this
-// node's memory is let go and nothing is written.
+// for five minutes is let go after one more check. With both settings off
+// this node's memory is let go and nothing is written.
 func (p *Plugin) flushLastSeen(all bool) {
 	s := p.lastSeen()
 
-	if !p.getConfiguration().LastSeen {
+	if !p.getConfiguration().notesLastSeen() {
 		p.letGoOfLastSeen()
 
 		return
@@ -605,22 +609,31 @@ func (p *Plugin) handlePeopleSeen(w http.ResponseWriter, r *http.Request, caller
 		return
 	}
 
-	stored, _, appErr := p.storedSeen(id)
-	if appErr != nil {
+	if answer.Seen, appErr = p.newestSeen(id); appErr != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, seenStoreText, accessCodeStore)
 		return
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// newestSeen is when somebody was last seen, as far as the store and this
+// node know: now while a connection of theirs is open here, 0 for never.
+func (p *Plugin) newestSeen(userID string) (int64, *model.AppError) {
+	seen, _, appErr := p.storedSeen(userID)
+	if appErr != nil {
+		return 0, appErr
 	}
 
 	s := p.lastSeen()
 	s.lock.Lock()
-	if entry := s.people[id]; entry != nil {
-		answer.Seen = entry.at
+	defer s.lock.Unlock()
+
+	if entry := s.people[userID]; entry != nil {
+		seen = max(seen, entry.at)
 		if len(entry.conns) > 0 {
-			answer.Seen = max(answer.Seen, seenMinute(s.now()))
+			seen = max(seen, seenMinute(s.now()))
 		}
 	}
-	s.lock.Unlock()
 
-	answer.Seen = max(answer.Seen, stored)
-	writeJSON(w, http.StatusOK, answer)
+	return seen, nil
 }
