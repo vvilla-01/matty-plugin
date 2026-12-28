@@ -461,11 +461,11 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   runtime beyond Broadcast Box and, when voice is on, Mumble; the optional exceptions are
   [Movies and games][movies-and-games-optional], [Twitch][twitch-optional],
   [Steam][steam-optional], [Hytale][hytale-optional], GitHub for [Plugin
-  updates][updates-optional] and for **Minimum Matty version** set to the latest release, and
-  [UnifiedPush push notifications](push.md), all off by default. **Browsers
+  updates][updates-optional] and for **Minimum Matty version** set to the latest release,
+  [notices to ntfy][ntfy-optional] and [UnifiedPush push notifications](push.md), all off by default. **Browsers
   contact somebody other than this server in exactly four cases, all off by default: two for Twitch,
-  one for Steam and one for Hytale; the UnifiedPush push servers are reached by the server and by
-  phones, and GitHub, for the plugin's updates and for **Minimum Matty version** at the latest
+  one for Steam and one for Hytale; the UnifiedPush push servers and the ntfy server for the admins'
+  notices are reached by the server and by phones, and GitHub, for the plugin's updates and for **Minimum Matty version** at the latest
   release, by the server, never by a browser.** (1) The person who presses Connect Twitch and then Continue on Twitch,
   in the window that opens, reaches `id.twitch.tv` and Twitch's sign-in pages; (2) a viewer who
   presses play on a Twitch stream while **Play Twitch streams inside Matty** is on loads Twitch's
@@ -736,3 +736,4 @@ when somebody looks at a board or a profile (`contract/README.md`, "Awards and t
 [steam-optional]: up-next.md#steam-optional
 [hytale-optional]: up-next.md#hytale-optional
 [updates-optional]: updates.md
+[ntfy-optional]: ntfy.md

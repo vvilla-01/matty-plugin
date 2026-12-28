@@ -9,8 +9,8 @@ switches them on, who is live on Twitch, people's Steam status and Hytale names,
 whoever is in Mumble, push notifications for Matty, the oldest Matty the server answers,
 word of a newer release of the plugin, which a system admin installs from the System Console or from Matty,
 announcements by the bot, copies of the pictures people post from other sites, levels for chatting, colours and a picture behind people's names, letting
-everybody in without a token, a nightly cleanup of old messages, and deactivating accounts nobody uses
-any more. Click its icon in the App Bar, unlock it once with your bearer token, and
+everybody in without a token, a nightly cleanup of old messages, deactivating accounts nobody uses
+any more, and notices about the server to an ntfy server of the admin's choice. Click its icon in the App Bar, unlock it once with your bearer token, and
 everyone who is live is there; when a streamer is live, a red dot appears next to their name
 everywhere in Mattermost.
 
@@ -37,6 +37,7 @@ with a name of its own, that name stands there instead.
 13. [History cleanup](history.md): Deleting messages older than a number of days every night, pinned messages kept: what is and is not deleted, threads, counting and confirming, the nightly run and its log.
 14. [Inactive accounts](inactive.md): Deactivating accounts nobody has used for a number of days, their passwords erased: what counts as using one, who is never deactivated, and letting somebody back in.
 15. [Pictures from other sites](pictures.md): Keeping copies of the GIFs and pictures people post from other sites and of link previews: switching it on, browsers and the reverse proxy, GIPHY, what is kept and for how long, and what is sent where.
+16. [Notices to ntfy](ntfy.md): Telling the admins of new versions, trouble and nightly cleanups on their phones through an ntfy server, sending announcements there too, writing a notice, and replacing the access token from a script.
 
 Also in this repository: [LOCKDOWN.md](../LOCKDOWN.md), on putting Broadcast Box behind a reverse
 proxy and a firewall, and [contract/README.md](../contract/README.md), the API both clients, the web

@@ -103,7 +103,7 @@ It changes nothing by itself.
 
 After each look that deactivated somebody, the plugin's bot sends every system admin a direct message
 with the names. An account that could not be deactivated is named once, until somebody has used it
-again. The last 500 are kept in the plugin's store. Each one is also in the server log ("Deactivated an inactive account") and, where that
+again. With [notices to ntfy](ntfy.md) on, how many it was goes there too, with no names. The last 500 are kept in the plugin's store. Each one is also in the server log ("Deactivated an inactive account") and, where that
 is set up, in Mattermost's audit log as `mattyDeactivateInactive`.
 
 ## The route

@@ -159,6 +159,9 @@ use the default; on a server with a name of its own, that name stands where they
 - **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
   (30 by default) has its password erased and is deactivated; never a system admin's or a bot's. Off
   by default; see [Inactive accounts](inactive.md).
+- **Notices to ntfy.** If an admin switches it on, the server tells its admins of new versions, trouble and
+  nightly cleanups through the ntfy server they enter, and announcements can go there too. Off by default;
+  see [Notices to ntfy](ntfy.md).
 - **Levels.** If an admin switches them on, messages people type in channels earn XP, and "Lv N"
   shows beside their names, with a rank card on each profile and a Chat board. Off by default; see
   [Levels](awards.md#levels).
@@ -300,7 +303,7 @@ The System Console page is grouped into **sections**, in the order an admin sets
 Broadcast Box, Access, App check, Updates, Push notifications, Panel, Streams, Name and artwork, Live badge,
 Airtime and awards, Clips, Picture format, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
 Soundboard, Mumble chat bridge, Bot account, Backup, Troubleshooting, Announcements, History cleanup,
-Inactive accounts, Levels, Profile looks, Pictures from other sites. Sections are
+Inactive accounts, Levels, Profile looks, Pictures from other sites, ntfy. Sections are
 what Mattermost's plugin schema offers; there is no tab mechanism in it, and faking one would mean
 taking over the rendering of every control on the page and slicing an array of pre-built elements by
 position. Each setting's help text is short and says what it promises; the longer story is here, and
@@ -524,9 +527,20 @@ not mark `secret`.
 | Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
 | Sites to leave alone | *(blank)* | One a line, each with everything under it, or an IP address or network. Never fetched or kept here. GIPHY's rules are a reason to list it: see [GIPHY](pictures.md#giphy). |
+| **ntfy** | | |
+| Send notices to ntfy | off | What the server has to tell its admins goes to a topic of the ntfy server below, and system admins can write notices of their own. See [Notices to ntfy](ntfy.md). |
+| ntfy server | *(blank)* | Its address and nothing after it, such as `https://ntfy.example.com`. It may be on your own network, over `http://` too, but then the token travels unencrypted. |
+| Topic | *(blank)* | For the admins' notices. Pick one only admins may read. |
+| Topic for announcements | *(blank)* | For the announcements marked to go to ntfy too. Blank is the topic above. |
+| Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
+| User name | *(blank)* | Only for signing in with a password, which then goes above. |
+| File with the access token | *(blank)* | A file on the server the token is read from for every notice, for scripts that replace it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
+| Tell of new versions, of trouble, of the nightly cleanups, of deactivated accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
+| Tell of every start | off | Each time the plugin starts. |
+| Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
 
-**The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
-Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in
+**The seven secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
+Web API key, Hytale's Client Secret, the Mumble server password and the ntfy access token — are kept as plain text in
 Mattermost's configuration, like every plugin
 setting, so protect configuration backups accordingly. Mattermost masks them on this page. The
 plugin never sends them to a browser, and a [settings backup](#backing-the-settings-up) leaves them out
@@ -595,9 +609,9 @@ Mattermost API will reassign to a plugin. It has no effect on anything the plugi
 
 **Backup** saves every setting on the page as one JSON file, and puts them back.
 
-**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the six secrets above: Basic
-Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret and
-Mumble) are left out unless you tick **Include the passwords and keys**, which names the file
+**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the seven secrets above: Basic
+Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble
+and ntfy) are left out unless you tick **Include the passwords and keys**, which names the file
 `matty-settings-with-passwords.json`, and a file without them
 says so in its own `omitted` list — which is not the same as a file that carries an empty password.
 **Anything a backup does not mention is left exactly as it is on import**, so restoring a
@@ -655,6 +669,8 @@ pressing **Save** on that stale form would put every one of them straight back.
   delete no more. See [History cleanup](history.md#count-and-confirm).
 - **Which inactive accounts were deactivated.** The list lives in the plugin's store. A server set up from
   the backup deactivates nobody for a day.
+- **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
+  the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.
 - **Name colours and pictures behind names**, which each person chooses. They live in the plugin's
   store and on the server's disk.
