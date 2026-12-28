@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,7 +71,7 @@ type pictureShrinker struct {
 	known   map[string]bool // by mark, waiting or under way
 	people  map[string]int
 	busy    bool
-	none    bool // this machine can't confine it, until the settings change
+	none    bool // no more until the settings change: stop
 
 	made, left int // since the log was last told, and what came of them
 	from, into int64
@@ -231,8 +233,8 @@ func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 		return
 	}
 	defer file.Close()
-	if header.Sum != wanted.header.Sum || header.Type != pictureGIF || !header.fresh(k.now()) {
-		// Another by now, or about to be asked for again.
+	if header.Sum != wanted.header.Sum || header.Type != pictureGIF || !header.usable(k.now()) {
+		// Another by now, or about to go.
 		return
 	}
 
@@ -251,17 +253,17 @@ func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 		return
 	case errors.Is(err, gifwebp.ErrNoLock):
 		s.stop()
-		p.warnMediaOnce("kept-pictures-smaller-lock",
-			"GIFs from other sites are kept as they are: this machine can't confine the process that would make them smaller",
+		p.API.LogWarn("GIFs from other sites are kept as they are: this machine can't confine the process that would make them smaller",
 			"reason", err.Error())
 
 		return
 	case errors.Is(err, gifwebp.ErrStopped):
-		// It should never be. Not one more is read until an admin says so.
+		// It should never be. This one isn't read again, and no other before an
+		// admin has been here.
+		s.tried.put(wanted.mark(), true, smallerAgain)
 		s.stop()
-		p.warnMediaOnce("kept-pictures-smaller-stopped",
-			"The process that reads GIFs was ended because one made it try something it may not. Nothing came of it, and "+
-				"no more GIFs are made smaller until that is switched off and on again. Please report this",
+		p.API.LogWarn("The process that reads GIFs was ended because one made it try something it may not. Nothing came of it, and "+
+			"no more GIFs are made smaller until the settings for these pictures change or the plugin starts again. Please report this",
 			"site", header.Site, "sha256", header.Sum)
 
 		return
@@ -287,6 +289,9 @@ func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 	}
 
 	s.tried.put(wanted.mark(), true, again)
+	if again != smallerAgain {
+		return
+	}
 	s.lock.Lock()
 	s.left++
 	s.lock.Unlock()
@@ -309,7 +314,10 @@ func (s *pictureShrinker) stopped() bool {
 
 // sweepSmaller puts large GIFs in the queue that missed their turn, or were
 // there before this was switched on. In the order of their names, which are
-// hashes, and not of when anybody looked at them.
+// hashes, and not of when anybody looked at them, and from anywhere on, so that
+// two servers on one disk don't do the same ones. A copy past its time has its
+// turn too: that it is asked for again only when somebody looks at it must not
+// show.
 func (p *Plugin) sweepSmaller() {
 	k := p.pictureKeeper()
 
@@ -324,14 +332,15 @@ func (p *Plugin) sweepSmaller() {
 	if err != nil {
 		return
 	}
-	for _, picture := range pictures {
+	begin := rand.IntN(len(pictures) + 1)
+	for _, picture := range slices.Concat(pictures[begin:], pictures[:begin]) {
 		if !k.smaller.hasShare("", k.now()) {
 			return
 		}
 		if picture.size < keptPictureHead+minGIFMadeSmaller {
 			continue
 		}
-		if header, err := keptHeaderAt(filepath.Join(dir, picture.name), picture.name); err == nil && header.fresh(k.now()) {
+		if header, err := keptHeaderAt(filepath.Join(dir, picture.name), picture.name); err == nil && header.usable(k.now()) {
 			p.wantSmaller(client, dir, "", *header)
 		}
 	}

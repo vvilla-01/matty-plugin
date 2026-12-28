@@ -50,10 +50,10 @@ func memoryFree(proc, groups string) int64 {
 		switch {
 		case len(of) != 3:
 		case of[1] == "":
-			free = min(free, groupFree(groups, of[2], "memory.max", "memory.current", "inactive_file"))
+			free = min(free, groupFree(groups, of[2], "memory.max", "memory.current", ""))
 		case of[1] == "memory":
 			free = min(free, groupFree(filepath.Join(groups, "memory"), of[2],
-				"memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file"))
+				"memory.limit_in_bytes", "memory.usage_in_bytes", "total_"))
 		}
 	}
 
@@ -61,8 +61,9 @@ func memoryFree(proc, groups string) int64 {
 }
 
 // groupFree is the least there is under root in the group at path and those it is in. A container sees its
-// own as the root, whatever path says, so that is always looked at.
-func groupFree(root, path, most, used, files string) int64 {
+// own as the root, whatever path says, so that is always looked at. All is what the kernel puts before the
+// name of a number that is to have the groups below in it.
+func groupFree(root, path, most, used, all string) int64 {
 	free := int64(math.MaxInt64)
 	for path = filepath.Clean("/" + path); ; path = filepath.Dir(path) {
 		group := filepath.Join(root, path)
@@ -70,7 +71,8 @@ func groupFree(root, path, most, used, files string) int64 {
 			if now, ok := number(filepath.Join(group, used)); ok {
 				// Files the kernel holds in memory only because there is room count as used, and go first.
 				for _, line := range lines(filepath.Join(group, "memory.stat")) {
-					if of, found := strings.CutPrefix(line, files+" "); found {
+					what, of, _ := strings.Cut(line, " ")
+					if what == all+"inactive_file" || what == all+"active_file" {
 						held, _ := strconv.ParseInt(of, 10, 64)
 						now -= held
 					}

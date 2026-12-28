@@ -201,6 +201,16 @@ func TestNothingMoreIsReadWhereItIsNotConfined(t *testing.T) {
 			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
 			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
 			require.Equal(t, 2, s.worked())
+			told := 0
+			for _, call := range s.api.Calls {
+				if call.Method == "LogWarn" {
+					told++
+				}
+			}
+			require.Equal(t, 2, told)
+			if errors.Is(err, gifwebp.ErrStopped) {
+				require.NotEqual(t, s.given[0], s.given[1], "that one isn't read again")
+			}
 		})
 	}
 }
@@ -258,26 +268,41 @@ func TestCopiesFromBeforeAreMadeSmaller(t *testing.T) {
 	require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String())
 }
 
-// A copy past its time is about to be asked for again: what was made of it would
-// find another in its place.
-func TestACopyPastItsTimeWaitsForItsSite(t *testing.T) {
-	s := newShrinkScene(t)
-	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
-	s.web.set(somePic, outsideAnswer{body: aLargeGIF("one"), picture: picfetch.Picture{ETag: `"theirs"`}})
-	s.ask(somePic, nil)
-	s.settle()
-	s.clock.advance(8 * 24 * time.Hour)
+// Nor does a copy past its time, whose site is asked again only when somebody
+// looks at it.
+func TestACopyPastItsTimeHasItsTurnByTheClock(t *testing.T) {
+	for what, etag := range map[string]string{"the site knows it": `"theirs"`, "the site sends it again": ""} {
+		t.Run(what, func(t *testing.T) {
+			s := newShrinkScene(t)
+			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
+			looked, left := "https://media.example.com/looked", "https://media.example.com/left"
+			for _, address := range []string{looked, left} {
+				s.web.set(address, outsideAnswer{body: aLargeGIF(address), picture: picfetch.Picture{ETag: etag}})
+				s.ask(address, nil)
+				s.settle()
+			}
+			s.clock.advance(8 * 24 * time.Hour)
 
-	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
-	require.Zero(t, s.worked())
-	s.ask(somePic, nil)
-	s.settle()
-	require.Equal(t, 2, s.web.count())
-	require.Zero(t, s.worked(), "not because somebody looked")
-	s.tidy()
-	s.settle()
-	require.Equal(t, 1, s.worked())
-	require.Equal(t, madeWebP, s.ask(somePic, nil).Body.String())
+			s.p.pictureKeeper().smaller.spent.spend("", 10*smallerSecondsAnHour, s.clock.now())
+			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
+			s.p.pictureKeeper().smaller.spent = newRateLimiter(smallerSecondsAnHour/2, time.Hour)
+			s.ask(looked, nil)
+			s.settle()
+			require.Equal(t, 3, s.web.count())
+			require.Zero(t, s.worked(), "not because somebody looked")
+
+			s.tidy()
+			s.settle()
+			require.ElementsMatch(t, []string{aLargeGIF(looked), aLargeGIF(left)}, s.given)
+			for _, address := range []string{looked, left} {
+				require.Equal(t, madeWebP, s.ask(address, nil).Body.String())
+				s.settle()
+				require.Equal(t, madeWebP, s.ask(address, nil).Body.String())
+			}
+			require.Equal(t, 2, s.worked())
+			require.Equal(t, 4, s.web.count())
+		})
+	}
 }
 
 func TestSwitchedOffNoneComesBackByWayOfItsSite(t *testing.T) {
@@ -490,6 +515,12 @@ func TestTheLogSaysWhatCameOfIt(t *testing.T) {
 	}
 	s.web.set(somePic+"2", outsideAnswer{body: aLargeGIF("two")})
 	s.ask(somePic+"2", nil)
+	s.settle()
+
+	// No memory for it now says nothing about the GIF.
+	s.make = func(context.Context, string) (gifwebp.Made, error) { return gifwebp.Made{}, gifwebp.ErrNotNow }
+	s.web.set(somePic+"3", outsideAnswer{body: aLargeGIF("three")})
+	s.ask(somePic+"3", nil)
 	s.settle()
 
 	told := func() (said []mock.Arguments) {

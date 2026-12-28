@@ -923,8 +923,8 @@ What remains, and is so by design:
   server makes none for that site: when the disk is nearly full, or when the site has been asked for its
   300 pictures that minute, which two people together can see to. In the same way some of the names this
   server keeps away from can be guessed: they are refused at once. With **Make large GIFs smaller** on, a
-  copy that is a WebP already says besides that it was fetched longer than some seconds or minutes ago.
-  When that changes goes by the fetch and by the clock, never by who looks at the copy.
+  copy that is a WebP already says besides that it was first fetched longer than some seconds or minutes ago.
+  When that changes goes by the first fetch and by the clock, never by who looks at the copy.
 - Two people together can have so much fetched, and look at each other's, that everybody's copies make
   room for theirs. The pictures then load as they did before, or are fetched again.
 - A public address of yours that none of the names above lead to **as seen from this server** is
@@ -986,9 +986,10 @@ it, with three walls that don't lean on each other:
 
 So somebody who takes that process over can choose what that one picture looks like, which they could
 before, and use up the minute. Work is bounded as well: one GIF at a time, a quarter of one processor in
-an hour, a third of that for one person, 20 MB and four million pixels a GIF. When a GIF makes the
-process try something it may not, no more are read until you switch the setting off and on again, and the
-server log has its site and its hash. Please report that.
+an hour, a third of that for the GIFs one person was the first to look at and a third for what was left
+over, whoever's it is, 20 MB and four million pixels a GIF. When a GIF makes the process try something it
+may not, the server log has its site and its hash, and no more are read until you change a setting for these
+pictures or the plugin starts again. Please report that.
 
 What remains: a fault in the kernel itself, in the few calls that are left; and what a busy processor or
 its caches tell a program about others on the same machine, which no lock of this kind hides.

@@ -3,6 +3,7 @@ package gifwebp
 import (
 	"encoding/binary"
 	"errors"
+	"image"
 	"io"
 	"math"
 
@@ -76,28 +77,54 @@ var unseen = func() int {
 	return int(31*(1-good) + good + 0.5)
 }()
 
-// takeOver brings shown, the picture that the encoder was given last, up to now, but for the squares that
-// it would leave as they were anyway.
+// takeOver brings shown, the picture that the encoder was given last, up to now, but for what it would
+// leave as it was anyway: everything outside the box around all changes, and in there the squares without
+// any.
 //
 // It compares a frame with the one it was given before, and not with what its WebP shows by then. In a
 // slow fade every step is too small for it, so all of them would be left out, and bright squares stand in
 // a picture that has long gone dark. Like this the steps add up until they are large enough.
 func takeOver(shown, now []byte, width, height int) {
-	for top := 0; top < height; top += blockSide {
-		for left := 0; left < width; left += blockSide {
-			rows, bytes := min(blockSide, height-top), min(blockSide, width-left)*4
-			for y := range rows {
-				at := ((top+y)*width + left) * 4
-				if !alike(shown[at:at+bytes], now[at:at+bytes]) {
-					for y := range rows {
-						at := ((top+y)*width + left) * 4
-						copy(shown[at:at+bytes], now[at:at+bytes])
+	box := changes(shown, now, width, height)
+	for top := box.Min.Y / blockSide * blockSide; top < box.Max.Y; top += blockSide {
+		for left := box.Min.X / blockSide * blockSide; left < box.Max.X; left += blockSide {
+			square := image.Rect(left, top, left+blockSide, top+blockSide).Intersect(box)
+			for y := square.Min.Y; y < square.Max.Y; y++ {
+				from, to := (y*width+square.Min.X)*4, (y*width+square.Max.X)*4
+				if !alike(shown[from:to], now[from:to]) {
+					for y := square.Min.Y; y < square.Max.Y; y++ {
+						from, to := (y*width+square.Min.X)*4, (y*width+square.Max.X)*4
+						copy(shown[from:to], now[from:to])
 					}
 					break
 				}
 			}
 		}
 	}
+}
+
+// changes is the box around every pixel that isn't alike, which begins at an even place, as a frame of a
+// WebP has to.
+func changes(shown, now []byte, width, height int) image.Rectangle {
+	var box image.Rectangle
+	for y := range height {
+		shown, now := shown[y*width*4:(y+1)*width*4], now[y*width*4:(y+1)*width*4]
+		if alike(shown, now) {
+			continue
+		}
+		left, right := 0, width
+		for alike(shown[left*4:left*4+4], now[left*4:left*4+4]) {
+			left++
+		}
+		for alike(shown[right*4-4:right*4], now[right*4-4:right*4]) {
+			right--
+		}
+		box = box.Union(image.Rect(left, y, right, y+1))
+	}
+	box.Min.X &^= 1
+	box.Min.Y &^= 1
+
+	return box
 }
 
 func alike(a, b []byte) bool {

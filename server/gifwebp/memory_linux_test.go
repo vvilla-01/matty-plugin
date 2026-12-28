@@ -26,7 +26,7 @@ func TestHowMuchMemoryIsFree(t *testing.T) {
 		"a container": {map[string]string{
 			"proc/meminfo": "MemAvailable: 204800 kB\n", "proc/self/cgroup": "0::/\n",
 			"groups/memory.max": "104857600\n", "groups/memory.current": "94371840\n",
-			"groups/memory.stat": "anon 1\ninactive_file 41943040\nactive_file 7\n",
+			"groups/memory.stat": "anon 1\ninactive_file 20971520\nactive_file 20971520\n",
 		}, 50 * mega},
 		"a container without a limit": {map[string]string{
 			"proc/meminfo": "MemAvailable: 204800 kB\n", "proc/self/cgroup": "0::/\n",
@@ -42,7 +42,7 @@ func TestHowMuchMemoryIsFree(t *testing.T) {
 		"the older kind, seen from inside": {map[string]string{
 			"proc/meminfo": "MemAvailable: 204800 kB\n", "proc/self/cgroup": "5:cpu:/x\n4:memory:/docker/abc\n",
 			"groups/memory/memory.limit_in_bytes": "10485760\n", "groups/memory/memory.usage_in_bytes": "9437184\n",
-			"groups/memory/memory.stat": "inactive_file 5\ntotal_inactive_file 1048576\n",
+			"groups/memory/memory.stat": "inactive_file 5\ntotal_inactive_file 524288\ntotal_active_file 524288\n",
 		}, 2 * mega},
 		"over the limit": {map[string]string{
 			"proc/self/cgroup": "0::/\n", "groups/memory.max": "5\n", "groups/memory.current": "6\n",

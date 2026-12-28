@@ -111,9 +111,9 @@ they were, and what processor time all of them took (`Kept GIFs were made smalle
   became smaller, most to between a fifth and three fifths. Scenes from films as GIF sites make them became
   a tenth to a third. A GIF whose WebP would save less than a quarter stays as it is.
 - **What it costs in time.** One GIF at a time, on one processor: a second or a few for most, half a
-  minute for the largest, and never more than a minute. In an hour about 15 minutes at most in all, and
-  five for the GIFs that one person was the first to look at; what is left over has its turn in a later
-  hour. It has the lowest priority, but that counts only against what runs in the same container as
+  minute for the largest, and never more than a minute. In an hour about 15 minutes at most in all, five
+  of them for the GIFs that one person was the first to look at, and five for what was left over, which has
+  its turn in a later hour. It has the lowest priority, but that counts only against what runs in the same container as
   Mattermost, and the time comes off that container's processor limit if it has one. On a busy server one
   GIF can take up to ten minutes by the clock.
 - **What it costs in memory.** 40 to 150 MB while it works on an ordinary GIF, some 400 MB for one as large

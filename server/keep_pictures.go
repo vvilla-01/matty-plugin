@@ -896,7 +896,8 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return errKeepingBusy
 	}
 	landed = true
-	if !picture.Same {
+	if !picture.Same && (known == nil || known.Sum != header.Sum) {
+		// The same as before has its turn by the clock (sweepSmaller).
 		p.wantSmaller(client, dir, person, header)
 	}
 

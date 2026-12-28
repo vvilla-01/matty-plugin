@@ -110,7 +110,7 @@ func TestSmallStepsAddUp(t *testing.T) {
 	}
 	require.Equal(t, 100/(unseen+1), changes)
 
-	// One pixel takes its square along, and nothing else.
+	// One pixel takes along what is in its square, but no more than the box around all changes.
 	takeOver(shown, now, width, height)
 	before := bytes.Clone(shown)
 	for i := range now {
@@ -122,10 +122,41 @@ func TestSmallStepsAddUp(t *testing.T) {
 	for y := range height {
 		for x := range width {
 			i, want := (y*width+x)*4, before
-			if y >= 8 && x >= 16 {
+			if (y == 8 || y == 9) && (x == 16 || x == 17) {
 				want = now
 			}
 			require.Equal(t, want[i:i+4], shown[i:i+4], "%d,%d", x, y)
+		}
+	}
+}
+
+// The encoder takes only the box around all changes. What is outside has to add up too, also in a square
+// that is partly inside.
+func TestAMarginFadesWithThePicture(t *testing.T) {
+	const side, margin = 64, 4
+	shown, now, kept := make([]byte, side*side*4), make([]byte, side*side*4), make([]byte, side*side*4)
+	for frame := range 80 {
+		for i := range now {
+			x, y := i/4%side, i/4/side
+			switch inside := min(x, y) >= margin && max(x, y) < side-margin; {
+			case i%4 == 3:
+				now[i] = 255
+			case inside:
+				now[i] = byte(40 + (x/3+y/3+frame)%2*160)
+			default:
+				now[i] = byte(250 - 3*frame)
+			}
+		}
+
+		before := bytes.Clone(shown)
+		takeOver(shown, now, side, side)
+		box := changes(before, shown, side, side)
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			from, to := (y*side+box.Min.X)*4, (y*side+box.Max.X)*4
+			copy(kept[from:to], shown[from:to])
+		}
+		for i := range now {
+			require.InDelta(t, now[i], kept[i], float64(unseen))
 		}
 	}
 }
