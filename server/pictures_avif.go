@@ -30,11 +30,12 @@ import (
 const (
 	pictureAVIF = "image/avif"
 
-	// What looks like our WebP does, made from the same original (SSIMULACRA 2),
-	// in a tenth (stills) to a quarter (clip pictures) fewer bytes. The copies
-	// here are made from the picture as it was sent, which is no original any
-	// more, so they look a little softer than that; their size is what counts.
-	// A speed of 6 saves 7% more and takes four times as long.
+	// About as good as our WebP looks, made from the same original (SSIMULACRA
+	// 2): for that a live still needs 60 or so and a clip picture 66, and comes
+	// out a tenth and a quarter smaller. The copies here are made from the
+	// picture as it was sent, which is no original any more, so they look a
+	// little softer than that; their size is what counts. A speed of 6 saves 7%
+	// more and takes four times as long.
 	avifQuality = 63
 	avifSpeed   = 8
 
