@@ -201,3 +201,31 @@ func TestTheGIFIsNotAskedForUnderSettingsThatHaveChanged(t *testing.T) {
 		})
 	}
 }
+
+// The address in the message is the GIF's, and that is what the copy is known by.
+func TestGIPHYsWebPStaysWhileAMessageShowsTheGIF(t *testing.T) {
+	for name, text := range map[string]string{
+		"its address": "![cat](" + giphyGIF + ")",
+		"its page":    "https://giphy.com/gifs/cat-3o7TKSjRrfIPjeiVyM",
+	} {
+		t.Run(name, func(t *testing.T) {
+			gif := giphyGIF
+			if name == "its page" {
+				gif = "https://media4.giphy.com/media/v1.Y2lk/3o7TKSjRrfIPjeiVyM/200.gif?cid=1&rid=200.gif"
+			}
+			s := newShownScene(t)
+			s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "" })
+			s.web.set(strings.Replace(gif, "200.gif", "200.webp", 1), outsideAnswer{body: giphyMoving})
+			require.Equal(t, giphyMoving, s.ask(gif, nil).Body.String())
+			s.clock.advance(7 * time.Hour)
+
+			s.shown.standing = []string{text}
+			require.Zero(t, s.drop())
+			require.Len(t, filesIn(t, s.dir), 1)
+
+			s.shown.standing = []string{"nothing"}
+			require.Equal(t, 1, s.drop().Pictures)
+			require.Empty(t, filesIn(t, s.dir))
+		})
+	}
+}
