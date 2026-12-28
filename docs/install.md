@@ -253,7 +253,7 @@ names of their own, under **Bot account** and **Mumble > Connect as**; both are 
 change them.
 
 **The pictures.** **Name and artwork > Emblem, icon and ghost** is a card of three rows, each with
-**Choose a file**: an SVG, PNG, JPEG, GIF or WebP of up to 512 KB, saved at once with no Save
+**Choose a file**: an SVG, PNG, JPEG, GIF, WebP or AVIF of up to 512 KB, saved at once with no Save
 needed (a picture added or removed shows for everybody at once; one that replaces another, on
 their next page load). Out of the box its line reads "Nothing
 uploaded: Matty’s own icon, and no emblem or ghost."

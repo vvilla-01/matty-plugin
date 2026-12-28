@@ -407,7 +407,7 @@
                         "key": "Artwork",
                         "display_name": "Emblem, icon and ghost",
                         "type": "custom",
-                        "help_text": "SVG, PNG, JPEG, GIF or WebP, up to 512 KB. A picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
+                        "help_text": "SVG, PNG, JPEG, GIF, WebP or AVIF, up to 512 KB. A picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
                     },
                     {
                         "key": "NoSignalGhost",
@@ -1098,7 +1098,7 @@
                         "key": "BotAvatar",
                         "display_name": "Picture",
                         "type": "custom",
-                        "help_text": "Any PNG, JPEG, GIF or WebP; choose the part of it to use. It shows on everything the bot posts."
+                        "help_text": "Any PNG, JPEG, GIF, WebP or AVIF; choose the part of it to use. It shows on everything the bot posts."
                     }
                 ]
             },

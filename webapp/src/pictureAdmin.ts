@@ -62,7 +62,12 @@ export function pictureLines(view: AdminPictures): PictureLine[] {
     const {made = 0, kept = 0, failed = 0, waiting = 0, beforeBytes = 0, avifBytes = 0, millis = 0, served = 0} = view;
     const lines: PictureLine[] = [];
     if (made <= 0) {
-        lines.push({text: 'No copy made yet: the next live still or clip picture shown gets the first.', tone: 'plain'});
+        lines.push({
+            text: failed > 0 ?
+                'No copy could be made so far. If this server cannot make AVIF at all, its log says so.' :
+                'No copy made yet: the next live still or clip picture shown gets the first.',
+            tone: 'plain',
+        });
     } else {
         const compared = kept > 0 && beforeBytes > 0 ?
             `${plural(kept, 'picture', 'pictures')}: ${pictureSize(beforeBytes)} as WebP or JPEG, ${pictureSize(avifBytes)} as AVIF, ${smaller(beforeBytes, avifBytes)}.` :

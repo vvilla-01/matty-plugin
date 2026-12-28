@@ -15,6 +15,9 @@ export const PNG = 'image/png';
 export const JPEG = 'image/jpeg';
 const AVIF = 'image/avif';
 
+// What a file of each type made here is called.
+export const ENDINGS: {[type: string]: string} = {[WEBP]: 'webp', [PNG]: 'png', [JPEG]: 'jpg'};
+
 // The most a WebP is on a side.
 export const WEBP_MAX_SIDE = 16383;
 
@@ -267,7 +270,7 @@ function givesBack(): boolean {
 
 // The file as a picture the server takes, or null for a PNG or a JPEG that is
 // better sent as it is. Throws a sentence when there is none to be had.
-async function redrawn(file: File, head: Head): Promise<Blob | null> {
+async function redrawn(file: File, head: Head, maxBytes: number): Promise<Blob | null> {
     const address = URL.createObjectURL(file);
     try {
         const image = new Image();
@@ -292,24 +295,39 @@ async function redrawn(file: File, head: Head): Promise<Blob | null> {
             return null;
         }
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const context = canvas.getContext('2d');
-        if (!context || !givesBack()) {
+        if (!givesBack()) {
             throw new Error(PICKED_NOT_MADE);
         }
-        context.drawImage(image, 0, 0, width, height);
+        const draw = (ground?: string): HTMLCanvasElement => {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext('2d');
+            if (!context) {
+                throw new Error(PICKED_NOT_MADE);
+            }
+            if (ground) {
+                context.fillStyle = ground;
+                context.fillRect(0, 0, width, height);
+            }
+            context.drawImage(image, 0, 0, width, height);
 
-        const webp = Math.max(width, height) > WEBP_MAX_SIDE ? null : await encodeAs(canvas, WEBP, head.type === PNG ? 1 : PICKED_QUALITY);
+            return canvas;
+        };
+
+        const takes = Math.max(width, height) > WEBP_MAX_SIDE ? [] : [WEBP];
         if (avif) {
-            const made = webp || await encodeAs(canvas, PNG);
+            // As the cropper makes a channel's picture: a JPEG on black only
+            // for one that is over the limit any other way.
+            const made = await makePicture(draw, {takes, seeThrough: true, webp: PICKED_QUALITY, jpeg: PICKED_QUALITY, maxBytes, ground: '#000000'});
             if (!made) {
                 throw new Error(PICKED_NOT_MADE);
             }
 
             return made;
         }
+
+        const webp = takes.length > 0 ? await encodeAs(draw(), WEBP, head.type === PNG ? 1 : PICKED_QUALITY) : null;
         if (!webp || webp.size > file.size * CLEARLY_SMALLER || (head.type === PNG && !(await lossless(webp)))) {
             return null;
         }
@@ -321,10 +339,11 @@ async function redrawn(file: File, head: Head): Promise<Blob | null> {
 }
 
 // The file to send for one that was picked: a WebP of it, or the file itself.
-// Throws a sentence for an AVIF this browser cannot open or turn into
+// maxBytes is the server's limit, which an AVIF is made to fit where it can
+// be. Throws a sentence for an AVIF this browser cannot open or turn into
 // anything the server takes; whatever goes wrong with any other, it is sent
 // as picked.
-export async function pickedToSend(file: File): Promise<File> {
+export async function pickedToSend(file: File, maxBytes: number): Promise<File> {
     const head = file.size > PICKED_MAX_BYTES ? null : headOf(new Uint8Array(await file.arrayBuffer()));
     const avif = head?.type === AVIF;
     if (!head || !head.plain || (!avif && cannot.has(WEBP))) {
@@ -333,7 +352,7 @@ export async function pickedToSend(file: File): Promise<File> {
 
     let made: Blob | null = null;
     try {
-        made = await redrawn(file, head);
+        made = await redrawn(file, head, maxBytes);
     } catch (reason) {
         if (avif) {
             throw reason;
@@ -345,5 +364,5 @@ export async function pickedToSend(file: File): Promise<File> {
 
     const base = file.name.replace(/\.[^.]*$/, '') || 'picture';
 
-    return new File([made], `${base}.${made.type === WEBP ? 'webp' : 'png'}`, {type: made.type});
+    return new File([made], `${base}.${ENDINGS[made.type]}`, {type: made.type});
 }

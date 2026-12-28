@@ -1336,10 +1336,11 @@ and + / − from the keyboard; the photo always covers the square, so no edge ca
 saves what is inside the circle; **Cancel** leaves the old picture alone.
 
 The crop is made in the browser, on a canvas, and only the result is sent: a **512 × 512** square,
-a JPEG for a photo and a PNG for anything that might be see-through. That is also what lets a big
-photo straight off a phone be used at all — the size limit applies to the square, not to the
-original. The **bot's picture** uses the same cropper, for the same reason: it is shown in a circle
-too.
+a WebP or, for something in a few flat colours that is smaller that way, a PNG. A browser that makes
+no WebP (Safari) sends a JPEG for a photo and a PNG for anything that might be see-through. That is
+also what lets a big photo straight off a phone be used at all — the size limit applies to the square,
+not to the original. The **bot's picture** uses the same cropper, for the same reason: it is shown in
+a circle too. It goes to Mattermost, so it is always a JPEG or a PNG.
 
 The stream key still never reaches the browser. The panel asks for a channel's picture by the
 stream's **opaque handle**, exactly as it asks for its video, and only a system admin's settings page
@@ -1371,7 +1372,8 @@ others on the server see a new picture on their next page load, though open pane
 once when an emblem or a ghost comes or goes. The icon has **Use Matty's icon**, which puts
 Matty's icon back; the emblem and the ghost show "None" until one is uploaded, and have **Remove**,
 which leaves the server without one again. Both take a second click, since they delete the
-upload. SVG, PNG, JPEG, GIF or WebP, up to 512 KB.
+upload. SVG, PNG, JPEG, GIF, WebP or AVIF, up to 512 KB as it is sent: the browser makes an AVIF into
+a WebP, and a PNG or a JPEG too where that is clearly smaller.
 
 They are kept in the plugin's KV store rather than in the configuration, for the same reason as the
 bot's picture: a few hundred kilobytes of base64 in a config value is written to disk, held in

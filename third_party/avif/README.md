@@ -20,8 +20,10 @@ form, 16 MB of Go, is left out.
   to say how. Its SHA-256 is `92ffd604d276359c2df829effc615cd9f286c36ece5761644929e4396eb97360`, and unpacked
   `52181752f8d92a43dfd0ca33179d32fdf7452a669cc1e260f37fabb8319de6bf`.
 - `make.go` takes the place of the rest. It makes one still picture and hands back its bytes, in memory that is
-  given back afterwards and is at most 512 MB, for no longer than its caller waits. An encoder that cannot start,
-  or a picture it fails at, is an error.
+  given back afterwards and is at most 512 MB, for no longer than its caller waits. A picture it fails at is an
+  error, and so is an encoder that cannot run at full speed: on a machine that lets no program run code of its own,
+  or a processor without SSE4.1 (x86) or the ARMv8.1 atomics, wazero would otherwise read it step by step, about
+  fifteen times slower.
 - Left out: loading an installed library, reading AVIF, animations, orientation.
 
 If AVIF turns out not to be worth it, this folder, `server/pictures_avif.go` and the setting go together.

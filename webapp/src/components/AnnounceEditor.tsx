@@ -25,6 +25,9 @@ type Props = {
     onClose: (saved?: AnnounceSaved) => void;
 };
 
+// The server's limit for an uploaded picture (maxAnnounceImageBytes).
+const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
+
 type PictureKey = 'authorIcon' | 'thumb' | 'image' | 'footerIcon';
 
 const PICTURES: Array<{key: PictureKey; label: string}> = [
@@ -213,7 +216,7 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
         setError('');
 
         // As a WebP where that is clearly smaller (pictureMake.ts).
-        pickedToSend(file).then(uploadAnnouncementImage).then((answer) => changeCard({[key]: answer.url})).catch((reason: unknown) => {
+        pickedToSend(file, MAX_PICTURE_BYTES).then(uploadAnnouncementImage).then((answer) => changeCard({[key]: answer.url})).catch((reason: unknown) => {
             setError(reason instanceof Error ? reason.message : String(reason));
         }).finally(() => setBusy(''));
     };

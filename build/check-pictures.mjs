@@ -291,9 +291,10 @@ await check('a file is told by its bytes: what of it a canvas would keep, and no
 // A browser to pick a file in: what it makes a canvas into, the size it opens
 // the file at (or null for one it cannot open), and whether its canvases give
 // back what was drawn. drawn is what was drawn on a canvas as big as the file.
-async function pick(bytes, {name = 'art.png', type = 'image/png', size, makes, opens = {width: 40, height: 30}, honest = true, lossless = true, make = page()} = {}) {
+async function pick(bytes, {name = 'art.png', type = 'image/png', size, makes, opens = {width: 40, height: 30}, honest = true, lossless = true, maxBytes = 512 * 1024, make = page()} = {}) {
     const asked = [];
     const drawn = [];
+    const grounds = [];
     let openings = 0;
     const file = new File([bytes, new Uint8Array(Math.max(0, size - bytes.length))], name, {type});
     const revoked = [];
@@ -313,7 +314,12 @@ async function pick(bytes, {name = 'art.png', type = 'image/png', size, makes, o
 
         return {
             getContext: () => ({
-                fillRect(x) {
+                fillRect(x, y, width) {
+                    if (width > 1) {
+                        grounds.push(this.fillStyle);
+
+                        return;
+                    }
                     pixels[x] = this.fillStyle.match(/\d+/g).map(Number);
                 },
                 getImageData: () => ({data: pixels.flatMap((pixel) => [...(honest ? pixel : [255, 255, 255]), 255])}),
@@ -324,9 +330,9 @@ async function pick(bytes, {name = 'art.png', type = 'image/png', size, makes, o
     }};
     try {
         const {pickedToSend} = await make;
-        const sent = await pickedToSend(file);
+        const sent = await pickedToSend(file, maxBytes);
 
-        return {sent, same: sent === file, asked, drawn, openings};
+        return {sent, same: sent === file, asked, drawn, grounds, openings};
     } finally {
         assert.equal(revoked.length, openings, 'the file is let go of');
         Object.assign(URL, real);
@@ -373,12 +379,22 @@ await check('in Safari a PNG or a JPEG goes as picked, and after the first is no
     assert.equal(second.openings, 0);
 });
 
-await check('an AVIF is made something the server takes, whatever it weighs: a WebP, or a PNG in Safari; or a sentence says why not', async () => {
+await check('an AVIF is made something the server takes, whatever it weighs: a WebP, or in Safari a PNG, or a JPEG where that is over the limit; or a sentence says why not', async () => {
     const file = {name: 'art.avif', type: 'image/avif', size: 500};
-    const chrome = await pick(AVIF, {...file, makes: {'image/webp': 900}});
+    const chrome = await pick(AVIF, {...file, makes: CHROME});
     assert.deepEqual([chrome.sent.type, chrome.sent.name], ['image/webp', 'art.webp']);
     const safari = await pick(AVIF, {...file, makes: SAFARI});
     assert.deepEqual([safari.sent.type, safari.sent.name], ['image/png', 'art.png']);
+
+    // A photo is far over the route's limit as a PNG, and goes as a JPEG.
+    const photo = await pick(AVIF, {...file, makes: SAFARI, maxBytes: 4000});
+    assert.deepEqual([photo.sent.type, photo.sent.name, photo.sent.size], ['image/jpeg', 'art.jpg', 1000]);
+    assert.deepEqual(photo.asked, [
+        {type: 'image/webp', quality: 0.9, ground: undefined},
+        {type: 'image/png', quality: 0.9, ground: undefined},
+        {type: 'image/jpeg', quality: 0.9, ground: undefined},
+    ]);
+    assert.deepEqual(photo.grounds, ['#000000'], 'on black, since a JPEG has nothing see-through');
 
     const {PICKED_NOT_OPENED, PICKED_TOO_BIG, PICKED_NOT_MADE} = await page();
     await assert.rejects(pick(AVIF, {...file, makes: CHROME, opens: null}), {message: PICKED_NOT_OPENED});
@@ -396,10 +412,10 @@ await check('an SVG, a GIF and a WebP go as picked, unopened', async () => {
 
 await check('the artwork and an announcement’s pictures go by pickedToSend, and take an AVIF', () => {
     const brand = read('webapp/src/components/AdminBrand.tsx');
-    assert.match(brand, /pickedToSend\(file\)\.then\(\(picture\) => uploadBrand\(which, picture\)\)/);
+    assert.match(brand, /pickedToSend\(file, MAX_BYTES\)\.then\(\(picture\) => uploadBrand\(which, picture\)\)/);
     assert.match(brand, /accept='image\/svg\+xml,image\/png,image\/jpeg,image\/gif,image\/webp,image\/avif'/);
     const announce = read('webapp/src/components/AnnounceEditor.tsx');
-    assert.match(announce, /pickedToSend\(file\)\.then\(uploadAnnouncementImage\)/);
+    assert.match(announce, /pickedToSend\(file, MAX_PICTURE_BYTES\)\.then\(uploadAnnouncementImage\)/);
     assert.match(announce, /accept='image\/png,image\/jpeg,image\/gif,image\/webp,image\/avif'/);
 });
 
@@ -433,6 +449,7 @@ await check('the card while it is on: how much smaller, how long one takes, what
 await check('the card with nothing made, nothing smaller, or some that failed', () => {
     const none = {...GOING, made: 0, kept: 0, waiting: 2, beforeBytes: 0, avifBytes: 0, millis: 0, served: 0};
     assert.deepEqual(said(none).slice(0, 2), ['No copy made yet: the next live still or clip picture shown gets the first.', '2 pictures are waiting for a copy.']);
+    assert.equal(said({...none, failed: 5})[0], 'No copy could be made so far. If this server cannot make AVIF at all, its log says so.');
     assert.equal(said({...none, made: 3, millis: 36000})[0], 'No picture came out smaller as AVIF. Making one took the server 12 seconds on average.');
     const failed = words.pictureLines({...GOING, failed: 2}).find((line) => line.tone === 'error');
     assert.equal(failed.text, '2 pictures could not be made into AVIF, and are sent as before.');

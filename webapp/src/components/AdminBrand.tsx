@@ -8,6 +8,9 @@ import {pickedToSend} from '../pictureMake';
 import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardConfirm, useCardFocus} from './adminParts';
 import type {AdminCardProps} from './adminParts';
 
+// The server's limit for a piece of artwork (maxBrandBytes).
+const MAX_BYTES = 512 * 1024;
+
 // The artwork, changed from System Console.
 //
 // Three pieces, because they are three different jobs: the LOGO is the emblem
@@ -107,7 +110,7 @@ export const AdminBrand: React.FC<AdminCardProps> = ({id, label, disabled}) => {
         setError('');
 
         // As a WebP where that is clearly smaller (pictureMake.ts).
-        pickedToSend(file).then((picture) => uploadBrand(which, picture)).then(() => {
+        pickedToSend(file, MAX_BYTES).then((picture) => uploadBrand(which, picture)).then(() => {
             setNote(`${nameOf(which)} saved.`);
             refresh();
         }).catch((reason: unknown) => {

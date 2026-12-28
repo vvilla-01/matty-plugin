@@ -400,7 +400,8 @@ What that produced, beyond the fixes themselves:
   no network, no clock, at most 512 MB of memory and 30 seconds. Neither reads a picture anybody sent:
   the server decodes it first. Neither is loaded from the machine; both are copies kept with the source
   (`third_party/webp`, `third_party/avif`). A machine that lets no program run code it wrote itself
-  (systemd's `MemoryDenyWriteExecute`) makes no AVIF, and nothing else changes.
+  (systemd's `MemoryDenyWriteExecute`), or whose processor is too old for it (a Raspberry Pi 4, say),
+  makes no AVIF; the server's log says so once, and nothing else changes.
 - **The pictures anybody may ask for are answered from memory.** The artwork (`/static/brand/...`)
   and announcements' pictures (`/static/announce/<id>`) are served with no session. A picture is
   read whole from the store once and kept, the artwork for a minute and an announcement's picture for a

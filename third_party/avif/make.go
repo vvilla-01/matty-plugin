@@ -19,6 +19,7 @@ import (
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+	"golang.org/x/sys/cpu"
 )
 
 //go:embed lib/avif.wasm.gz
@@ -47,13 +48,20 @@ type Maker struct {
 }
 
 // New is an encoder, which takes a few seconds of work. Where the machine does not let a program write
-// code of its own and run it, there is none, and that is an error.
+// code of its own and run it, or its processor lacks what that code is made with, there is none, and
+// that is an error: read step by step instead, which is what wazero does there unless told not to, the
+// encoder keeps a processor busy for half a minute with one small picture.
 func New(ctx context.Context) (maker *Maker, err error) {
 	defer func() {
 		if fault := recover(); fault != nil {
 			maker, err = nil, fmt.Errorf("avif: %v", fault)
 		}
 	}()
+
+	// What wazero looks for itself, but not when it is told to compile.
+	if !cpu.X86.HasSSE41 && !cpu.ARM64.HasATOMICS {
+		return nil, errors.New("avif: not on this processor")
+	}
 
 	unpacked, err := gzip.NewReader(bytes.NewReader(compressed))
 	if err != nil {
@@ -65,7 +73,7 @@ func New(ctx context.Context) (maker *Maker, err error) {
 	}
 
 	// A call ends when its context does, so that no picture can take for ever.
-	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().
+	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().
 		WithCoreFeatures(api.CoreFeaturesV2|experimental.CoreFeaturesThreads).
 		WithMemoryLimitPages(maxPages).
 		WithCloseOnContextDone(true))

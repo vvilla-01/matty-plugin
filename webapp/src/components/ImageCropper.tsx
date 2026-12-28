@@ -2,7 +2,7 @@ import React from 'react';
 
 import {BANNER_GIF_TOO_TALL, bannerOut, cropperStart, gifMaxZoom, gifTooTall, regionOf} from '../bannerLogic';
 import {LOOK_PICTURE_TOO_TALL, rowOut} from '../lookLogic';
-import {makePicture} from '../pictureMake';
+import {ENDINGS, makePicture} from '../pictureMake';
 
 import {AdminPill} from './adminParts';
 
@@ -81,7 +81,6 @@ const MAX_ZOOM = 4;
 
 const WEBP_QUALITY = 0.9;
 const JPEG_QUALITY = 0.9;
-const ENDINGS: Record<string, string> = {'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg'};
 
 // Arrow keys move this far, and ten times this with Shift.
 const NUDGE = 6;
