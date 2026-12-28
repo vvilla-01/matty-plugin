@@ -1118,7 +1118,9 @@ snapshot says about clips, a clip's fields, and making one.
 
 - `clips.enabled`: clips can be made now. `lengthSeconds` is the most one draft takes, 30 to 300.
   `retentionDays` is how long a clip is kept, `newest` when the newest was made, left out when there
-  is none.
+  is none. `shareNew`, an addition, is `true` while the server shares each clip in the main chat as it
+  is published, wherever its clipper may post there, and absent otherwise: an editor can say so before
+  Publish is pressed.
 - `streams[].clip` is how the recording of that stream is doing: `ready` (it can be clipped),
   `starting` (in a few seconds), `failed`, `full` (no room on the disk for it), `queued` (as many
   streams are recorded as may be at once), `unsupported` (its video cannot be clipped) or `off` (its
@@ -1175,10 +1177,10 @@ system admins:
 | Read | Notes |
 | --- | --- |
 | `POST /clips/drafts` `{"handle", "source"}` | Takes a draft: `live` ends at the moment of the request, `tail` where the stream stopped. `201` with the draft. For the stream's own streamer, or for somebody watching it, or watching when it stopped. 5 in 10 minutes, and 3 drafts a person at once. |
-| `GET /clips/drafts` | `{drafts}`, the reader's own, newest first. One that was published stays on the list for ten minutes more, so that a client that missed the answer finds its clip. |
+| `GET /clips/drafts` | `{drafts}`, the reader's own, newest first. One that was published stays on the list for ten minutes more, so that a client that missed the answer finds its clip, and, as soon as the server knows, the answer's `sharedTo` or `notShared`. |
 | `GET /clips/draft/video?id=` | The draft's video, loaded as video (`HEAD` and ranges too). For its owner alone. |
 | `PUT /clips/draft/thumb?id=` | A picture for it, chosen from its video: a JPEG of at most 200 KB that is not all black. `{ok: true}`. |
-| `POST /clips/draft/publish?id=` `{"title", "inMs", "outMs"}` | Publishes the part from `inMs` to `outMs` of the draft, at least 5 seconds. The title may be empty, is cut to 80 characters, and loses the reader's own token and keys if they are in it. `201` with the clip. Asked again for a draft already published, `200` with the same clip, or `410 clip_gone` once that has gone. 10 an hour. |
+| `POST /clips/draft/publish?id=` `{"title", "inMs", "outMs"}` | Publishes the part from `inMs` to `outMs` of the draft, at least 5 seconds. The title may be empty, is cut to 80 characters, and loses the reader's own token and keys if they are in it. `201` with the clip. While `clips.shareNew` is `true` the server then shares it in the main chat itself, as the reader, as `POST /clips/share` would, so a client need not. The answer then carries `sharedTo`, `{postId, channelId, channelName}` and, for somebody in several teams, `teamName`; or `notShared`, `true`, when it could not be posted (the reader may not post there, say), which never fails the publish. A clip has neither anywhere else. Asked again for a draft already published, `200` with the same clip, or `410 clip_gone` once that has gone. 10 an hour. |
 | `DELETE /clips/draft?id=` | Throws a draft away. `{ok: true}`, also a second time. |
 | `DELETE /clips/clip?id=` | Takes a clip down: its clipper, a linked system admin, or the streamer of that stream. `{ok: true}`, also when it had gone. |
 | `POST /clips/report?id=` | Reports a clip to the admins. `{ok: true}`, also a second time, which changes nothing. Not for one's own clip. |

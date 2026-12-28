@@ -131,8 +131,17 @@ type draftsWorld struct {
 func newDraftsWorld(t *testing.T) *draftsWorld {
 	t.Helper()
 
+	return newDraftsWorldOn(t, func(*clipsWorld) {})
+}
+
+// newDraftsWorldOn is newDraftsWorld on a server that answers more, which
+// before sets up while Clips has not started.
+func newDraftsWorldOn(t *testing.T, before func(w *clipsWorld)) *draftsWorld {
+	t.Helper()
+
 	w := newClipsWorld(t, "uid-bob", "uid-dave", "uid-dan", "uid-boss")
 	clipsAdmins(w.api, "uid-boss")
+	before(w)
 
 	cfg := w.p.getConfiguration().Clone()
 	cfg.ClipLengthSeconds = "30"

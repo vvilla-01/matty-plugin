@@ -528,6 +528,21 @@
                         "default": true
                     },
                     {
+                        "key": "ShareNewClips",
+                        "display_name": "Share new clips in the main chat",
+                        "type": "bool",
+                        "help_text": "Posts each clip as a card the moment it is published, whichever app it was made in, as the person who made it. Drafts are never posted. Everybody in the channel sees the clip's title and whose stream it is of; only people who can watch clips can play it. A clip by somebody who can't post in that channel is published as usual and not posted.",
+                        "default": true
+                    },
+                    {
+                        "key": "ClipShareChannel",
+                        "display_name": "Channel for new clips",
+                        "type": "text",
+                        "help_text": "As `team/channel`, using the names in the URL. Leave blank for the main channel every team starts with, **Town Square** unless you renamed it: that of the team of whoever made the clip, or of the oldest of their teams.",
+                        "placeholder": "myteam/town-square",
+                        "default": ""
+                    },
+                    {
                         "key": "ClipLengthSeconds",
                         "display_name": "Clip length",
                         "type": "dropdown",

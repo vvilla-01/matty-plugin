@@ -174,6 +174,8 @@ func TestABackupSaysItCarriesNoClips(t *testing.T) {
 	require.Contains(t, file.Settings, "EnableClips", "the Clips settings themselves are in the file")
 	require.Contains(t, file.Settings, "AllowClipDownloads", "downloads' switch is a setting like any other")
 	require.NotContains(t, settingsSecrets, "AllowClipDownloads", "and no secret")
+	require.Contains(t, file.Settings, "ShareNewClips", "and so is sharing new clips by themselves")
+	require.Contains(t, file.Settings, "ClipShareChannel")
 }
 
 // A backup taken without passwords must be safe to restore onto a server that

@@ -653,6 +653,27 @@ says so once.
   team while messages are kept within teams. The server log names any post it
   could not mark.
 
+### New clips in the main chat
+
+While **Share new clips in the main chat** is on, as it ships, a clip is posted by itself the moment it is
+**published**, whichever app it was made in: the server does it. A draft never is; it stays private to
+whoever made it.
+
+- **Where:** the channel an admin named under **Channel for new clips**, or else the main channel
+  every team starts with, Town Square unless it was renamed. For somebody in several teams that is the
+  oldest team's, always the same one. A named channel that cannot be found, or whose team is archived,
+  gets nothing, and neither does any other: the server log says so.
+- **It is an ordinary share**, as if whoever made the clip had pressed **Share** there: posted as
+  them, with the same card and the same checks, and one of the clip's ten posts. They can delete the
+  post and keep the clip; deleting the clip empties the card. Pressing **Share** for the same channel
+  within a minute does not post it twice.
+- **The panel's editor says so first**, under the title, and once published it says where the clip
+  went, with the team's name for somebody in several. Matty up to 0.1.43 shares its clips there too, but
+  does not say so.
+- **When it cannot be posted**, because whoever made it is not in that channel or may not post there,
+  the clip is published all the same, the editor says that it could not be shared, the server log says
+  why, and **Share** is still there.
+
 ### Clip tags
 
 A clip carries **what its stream was tagged with** when it was cut: the streamer's
