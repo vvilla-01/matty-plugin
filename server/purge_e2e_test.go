@@ -307,6 +307,29 @@ func TestPurgeE2ETheSQLLeavesWhatTheRulesLeave(t *testing.T) {
 	}
 }
 
+// With the files left where they are, their records stay to say so, marked
+// deleted from then on, and what was marked before keeps its own time.
+func TestPurgeE2EFilesThatStayHaveTheirRecordsMarked(t *testing.T) {
+	store, db := purgeE2E(t)
+	for id, at := range map[string]int{"m1": 10, "m2": 0} {
+		putPurgeRow(t, db, "posts", map[string]any{"id": id, "deleteat": at})
+	}
+	for id, post := range map[string]string{"f1": "m1", "f2": "m2"} {
+		putPurgeRow(t, db, "fileinfo", map[string]any{"id": id, "postid": post, "deleteat": 0, "path": id})
+	}
+	putPurgeRow(t, db, "fileinfo", map[string]any{"id": "f3", "postid": "m1", "deleteat": 9, "path": "f3"})
+
+	batch, err := store.remove(context.Background(), purgeRoots, 100, []string{"m1", "m2"}, nil)
+	require.NoError(t, err)
+	require.Equal(t, purgeBatch{Messages: 1}, batch)
+
+	for id, want := range map[string]int64{"f1": 100, "f2": 0, "f3": 9} {
+		var at int64
+		require.NoError(t, db.QueryRow(`SELECT DeleteAt FROM FileInfo WHERE Id = $1`, id).Scan(&at))
+		require.Equal(t, want, at, id)
+	}
+}
+
 // Tables that only some versions of Mattermost have are left out when they are
 // not there.
 func TestPurgeE2EWorksWithoutTheNewerTables(t *testing.T) {

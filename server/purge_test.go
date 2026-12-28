@@ -170,7 +170,7 @@ func TestNothingIsRemovedWhileItIsOff(t *testing.T) {
 	require.Empty(t, s.sent)
 
 	require.False(t, (&configuration{}).EnableDatabaseCleanup)
-	require.Equal(t, false, sectionDefaults["EnableDatabaseCleanup"])
+	require.Equal(t, false, manifestDefaults(t)["EnableDatabaseCleanup"])
 }
 
 func TestAChangeThatRemovesMoreStartsTheDayAgain(t *testing.T) {
@@ -283,7 +283,7 @@ func TestTheDaysCountFromTheDelete(t *testing.T) {
 	for typed, days := range map[int]int{-3: 7, 0: 7, 1: 1, 2: 2, 40000: 36500} {
 		require.Equal(t, days, (&configuration{DatabaseCleanupDays: typed}).purgeDays())
 	}
-	require.Equal(t, purgeDefaultDays, sectionDefaults["DatabaseCleanupDays"])
+	require.EqualValues(t, purgeDefaultDays, manifestDefaults(t)["DatabaseCleanupDays"])
 }
 
 func TestAMessageThatStandsNeverGoes(t *testing.T) {

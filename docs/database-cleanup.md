@@ -61,7 +61,7 @@ files stay, and the card says so.
 
 ## The settings
 
-In **System Console > Plugins > Matty**, section **Database cleanup**:
+In **System Console > Plugins > Matty**, on the **Chat** tab, section **Database cleanup**:
 
 | Setting | Default | What it does |
 |---|---|---|

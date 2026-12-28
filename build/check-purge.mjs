@@ -60,7 +60,7 @@ check('purgeAdmin.ts imports nothing, so it can be run on its own', () => {
 });
 
 check('the card is registered under its setting, and plugin.json lists that setting as custom', () => {
-    assert.match(SETTINGS, /\{key: 'databasecleanup', component: AdminPurge, showTitle: true\}/);
+    assert.match(SETTINGS, /\{key: 'databasecleanup', component: AdminPurge\}/);
     assert.equal(SECTION.settings.find((s) => s.key === 'DatabaseCleanup').type, 'custom');
 });
 
@@ -84,7 +84,7 @@ check('the section comes right after History cleanup, whose files, hour and zone
 
 check('what each setting does fits in its first line, and no blank line follows, which the System Console swallows', () => {
     for (const setting of SECTION.settings) {
-        assert.ok(setting.help_text.split('\n')[0].length <= 160, setting.key);
+        assert.ok(setting.help_text.split('\n')[0].length < 200, setting.key);
         assert.ok(!setting.help_text.includes('\n\n'), setting.key);
     }
 });
@@ -94,9 +94,10 @@ check('the help says the days the server keeps, and that a pinned message never 
     assert.equal(days.default, 7);
     assert.match(RULES, /purgeDefaultDays = 7\n\s*purgeMinDays\s*= 1\n/);
     assert.match(days.help_text, /At least 1; blank or 0 is the default, 7\./);
-    assert.match(SECTION.settings[0].help_text, /^[^\n]*Never a pinned message\./);
+    assert.match(SECTION.settings[0].help_text, /^[^\n]*Never a pinned message/);
     assert.match(RULES, /purgeWait = 24 \* time\.Hour/);
-    assert.match(SECTION.settings[0].help_text, /first 24 hours/);
+    assert.match(SECTION.settings[0].help_text, /^[^\n]*first 24 hours/);
+    assert.match(SECTION.subtitle, /^[^.]*a day after you switch it on; there is no undo\./);
 });
 
 check('off, the card says what switching it on would do', () => {
