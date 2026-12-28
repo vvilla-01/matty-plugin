@@ -296,7 +296,7 @@ The System Console page is grouped into **sections**, in the order an admin sets
 Broadcast Box, Access, App check, Updates, Push notifications, Panel, Streams, Name and artwork, Live badge,
 Airtime and awards, Clips, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
 Soundboard, Mumble chat bridge, Bot account, Backup, Troubleshooting, Announcements, History cleanup,
-Levels, Profile looks. Sections are
+Levels, Profile looks, Pictures from other sites. Sections are
 what Mattermost's plugin schema offers; there is no tab mechanism in it, and faking one would mean
 taking over the rendering of every control on the page and slicing an array of pre-built elements by
 position. Each setting's help text is short and says what it promises; the longer story is here, and
@@ -506,6 +506,10 @@ not mark `secret`.
 | **Profile looks** | | |
 | Let people choose their colours | off | Every regular member can choose the colour of their name, a background behind it in Matty's member list, and an accent for their profile, in Matty and in the panel. The server lightens or darkens a name or an accent until it reads on dark and light themes, and a background until text can be read on it. The name colour shows only to people with colorful names on; backgrounds and pictures show to everybody. Turning it off hides every look and forgets none. See [Profile looks](panel.md#profile-looks). |
 | Let people put a picture behind their name | off | Needs the setting above. A JPEG cut to the row (at most 600 by 100 pixels) or a GIF (at most 1 MB, 640 by 640 pixels and 150 frames) behind a person's name in Matty's member list, slightly softened and under a scrim of their background colour. Files on the server's own disk, beside the banners, so File Storage must be Local file system. A system admin can take anybody's away with `DELETE /api/v1/admin/look?user=`. |
+| **Pictures from other sites** | | |
+| Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
+| Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
+| Sites to leave alone | giphy.com | One a line, each with everything under it. Never fetched or kept here. See [GIPHY](pictures.md#giphy). |
 
 **The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
 Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in

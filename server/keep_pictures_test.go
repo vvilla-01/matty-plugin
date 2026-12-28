@@ -1,0 +1,844 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"github.com/vvilla-01/matty-plugin/server/picfetch"
+)
+
+const (
+	keptGIF  = "GIF89a one picture"
+	keptGIF2 = "GIF89a another picture, longer"
+	keptPNG  = "\x89PNG\r\n\x1a\n a picture"
+	somePic  = "https://media.example.com/a.gif"
+)
+
+// outsideWeb stands in for picfetch, whose own tests hold it to its rules:
+// what each address answers, how often it was asked, and with what.
+type outsideWeb struct {
+	lock    sync.Mutex
+	pages   map[string]outsideAnswer
+	asked   []string
+	asking  []picfetch.Asking
+	options []picfetch.Options
+
+	// hold, when set, is waited for by every fetch.
+	hold chan struct{}
+}
+
+type outsideAnswer struct {
+	body    string
+	picture picfetch.Picture
+	err     error
+}
+
+type outsideClient struct {
+	web     *outsideWeb
+	options picfetch.Options
+}
+
+func (c *outsideClient) Asks(address picfetch.Address) bool {
+	return !c.options.Except.Has(address.Host())
+}
+
+func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, held picfetch.Asking, into io.Writer) (picfetch.Picture, error) {
+	w := c.web
+
+	w.lock.Lock()
+	hold := w.hold
+	w.asked = append(w.asked, address.Host())
+	w.asking = append(w.asking, held)
+	answer, known := outsideAnswer{}, false
+	for raw, page := range w.pages {
+		if parsed, _ := picfetch.ParseAddress(raw); parsed == address {
+			answer, known = page, true
+		}
+	}
+	w.lock.Unlock()
+
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return picfetch.Picture{}, picfetch.ErrUnavailable
+		}
+	}
+	if !known {
+		return picfetch.Picture{}, picfetch.ErrGone
+	}
+	if answer.err == nil && answer.picture.ETag != "" && answer.picture.ETag == held.ETag {
+		same := answer.picture
+		same.Same = true
+
+		return same, nil
+	}
+	if _, err := io.WriteString(into, answer.body); err != nil {
+		return picfetch.Picture{}, picfetch.ErrUnavailable
+	}
+	if answer.err != nil {
+		return picfetch.Picture{}, answer.err
+	}
+	answer.picture.Type, _ = picfetch.TypeOf([]byte(answer.body))
+	answer.picture.Bytes = int64(len(answer.body))
+	answer.picture.Sum = sha256.Sum256([]byte(answer.body))
+
+	return answer.picture, nil
+}
+
+func (w *outsideWeb) set(address string, answer outsideAnswer) {
+	w.lock.Lock()
+	defer w.lock.Unlock()
+
+	w.pages[address] = answer
+}
+
+func (w *outsideWeb) count() int {
+	w.lock.Lock()
+	defer w.lock.Unlock()
+
+	return len(w.asked)
+}
+
+// keeperScene is the access scene with copies on, over an outside of its own.
+type keeperScene struct {
+	*accessScene
+
+	t     *testing.T
+	web   *outsideWeb
+	dir   string
+	clock *fakeClock
+	tidy  func()
+}
+
+func newKeeperScene(t *testing.T) *keeperScene {
+	t.Helper()
+
+	s := &keeperScene{
+		accessScene: newAccessScene(t), t: t,
+		web:   &outsideWeb{pages: map[string]outsideAnswer{}},
+		clock: &fakeClock{at: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)},
+	}
+	files := t.TempDir()
+	s.dir = filepath.Join(files, manifestID, keptPicturesDir)
+
+	server := clipsStorageConfig(files, model.ImageDriverLocal)
+	server.ServiceSettings.SiteURL = model.NewPointer("https://chat.example.com/mm")
+	configuredAs(s.accessScene, server)
+
+	s.start(s.p)
+	s.change(func(cfg *configuration) {
+		cfg.KeepPictures, cfg.KeepPicturesGB, cfg.KeepPicturesExcept = true, 1, "giphy.com"
+	})
+
+	return s
+}
+
+// configuredAs is Mattermost with server as its settings.
+func configuredAs(s *accessScene, server *model.Config) {
+	s.api.ExpectedCalls = slices.DeleteFunc(s.api.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "GetConfig" })
+	s.api.On("GetConfig").Return(server)
+}
+
+// start wires p's keeper to the scene and activates it.
+func (s *keeperScene) start(p *Plugin) {
+	k := p.pictureKeeper()
+	k.now = s.clock.now
+	k.freeSpace = plentyOfRoom
+	k.every = func(_ time.Duration, run func()) clipsJob {
+		s.tidy = run
+		return &fakeClipsJob{run: run}
+	}
+	k.newClient = func(options picfetch.Options) pictureFetcher {
+		s.web.lock.Lock()
+		defer s.web.lock.Unlock()
+		s.web.options = append(s.web.options, options)
+
+		return &outsideClient{web: s.web, options: options}
+	}
+	p.startKeptPictures()
+	k.pending.Wait()
+	s.t.Cleanup(p.stopKeptPictures)
+}
+
+func (s *keeperScene) change(set func(cfg *configuration)) {
+	cfg := s.p.getConfiguration().Clone()
+	set(cfg)
+	s.p.setConfiguration(cfg)
+	s.p.keptPicturesConfigured(cfg, 0)
+	s.p.pictureKeeper().pending.Wait()
+}
+
+func (s *keeperScene) ask(address string, headers map[string]string) *httptest.ResponseRecorder {
+	return s.askAs(sceneLocked, address, headers)
+}
+
+func (s *keeperScene) askAs(userID, address string, headers map[string]string) *httptest.ResponseRecorder {
+	return s.serve(http.MethodGet, "/api/v1/picture?url="+url.QueryEscape(address), userID, "", headers)
+}
+
+func (s *keeperScene) requireNone(response *httptest.ResponseRecorder, why ...any) {
+	s.t.Helper()
+	require.Equal(s.t, http.StatusNotFound, response.Code, why...)
+	require.Equal(s.t, "no-store", response.Header().Get("Cache-Control"))
+	require.JSONEq(s.t, `{"error":"There is no copy of that picture here.","code":"not_found"}`, response.Body.String(), "never why")
+}
+
+// settle waits for what goes on behind an answer.
+func (s *keeperScene) settle() { s.p.pictureKeeper().pending.Wait() }
+
+func TestAPictureIsFetchedOnceForEverybody(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+
+	for _, userID := range sceneCallers {
+		response := s.askAs(userID, somePic, nil)
+		require.Equal(t, http.StatusOK, response.Code, userID)
+		require.Equal(t, keptGIF, response.Body.String())
+	}
+	require.Equal(t, 1, s.web.count())
+
+	// Spelled another way, it is the same picture.
+	require.Equal(t, http.StatusOK, s.ask("HTTPS://MEDIA.example.com:443/a.gif#x", nil).Code)
+	require.Equal(t, 1, s.web.count())
+
+	// And it outlives a restart.
+	s.p.stopKeptPictures()
+	s.start(s.p)
+	require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String())
+	require.Equal(t, 1, s.web.count())
+}
+
+func TestACopyCanBeNothingButAPicture(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptPNG})
+
+	response := s.ask(somePic, nil)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	h := response.Header()
+	require.Equal(t, "image/png", h.Get("Content-Type"), "what it is, whatever its address says")
+	require.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
+	require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; sandbox", h.Get("Content-Security-Policy"))
+	require.Equal(t, "same-origin", h.Get("Cross-Origin-Resource-Policy"))
+	require.Equal(t, "private, max-age=86400", h.Get("Cache-Control"))
+	require.Equal(t, "copy", h.Get("X-Matty-Picture"))
+	require.Len(t, h, 8, "with its length and its name, nothing else: %v", h)
+
+	again := s.ask(somePic, map[string]string{"If-None-Match": h.Get("ETag")})
+	require.Equal(t, http.StatusNotModified, again.Code)
+	require.Empty(t, again.Body.String())
+}
+
+func TestOnlyMattermostsOwnPagesAreAnswered(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+
+	for _, from := range []string{"cross-site", "same-site", "anything"} {
+		s.requireNone(s.ask(somePic, map[string]string{"Sec-Fetch-Site": from}), from)
+	}
+	require.Zero(t, s.web.count())
+	for _, from := range []string{"same-origin", "none"} {
+		require.Equal(t, http.StatusOK, s.ask(somePic, map[string]string{"Sec-Fetch-Site": from}).Code, from)
+	}
+
+	require.Equal(t, http.StatusUnauthorized, s.askAs("", somePic, nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodPost, "/api/v1/picture?url="+url.QueryEscape(somePic), sceneLinked, "", nil).Code)
+}
+
+func TestARefusalSaysNothingOfItsReason(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set("https://media.giphy.com/a.gif", outsideAnswer{body: keptGIF})
+	s.web.set("https://media.example.com/page", outsideAnswer{err: picfetch.ErrNotPicture})
+	s.web.set("https://media.example.com/large", outsideAnswer{err: picfetch.ErrTooLarge, body: keptGIF})
+	s.web.set("https://media.example.com/down", outsideAnswer{err: picfetch.ErrUnavailable, body: keptGIF})
+	s.web.set("https://media.example.com/mine", outsideAnswer{err: picfetch.ErrNotForKeeping})
+
+	for _, address := range []string{"", "nonsense", "http://127.0.0.1/a.gif", "http://router/a.gif", "https://media.example.com:8080/a.gif", "https://media.giphy.com/a.gif"} {
+		s.requireNone(s.ask(address, nil), address)
+	}
+	require.Zero(t, s.web.count(), "not even asked")
+
+	for _, address := range []string{"page", "large", "down", "mine", "missing"} {
+		s.requireNone(s.ask("https://media.example.com/"+address, nil), address)
+	}
+	require.Empty(t, filesIn(t, s.dir), "and nothing is left of them")
+}
+
+func TestAFailureIsNotTriedAgainAtOnce(t *testing.T) {
+	s := newKeeperScene(t)
+	misses := s.p.pictureKeeper().misses
+
+	for err, life := range map[error]time.Duration{
+		picfetch.ErrUnavailable: keptPictureRetry, picfetch.ErrGone: keptPictureMissing,
+		picfetch.ErrNotPicture: keptPictureUnfit, picfetch.ErrTooLarge: keptPictureUnfit, picfetch.ErrNotForKeeping: keptPictureUnfit,
+	} {
+		misses.clear()
+		s.web.set(somePic, outsideAnswer{err: err})
+		before := s.web.count()
+		for range 3 {
+			s.requireNone(s.ask(somePic, nil), err)
+		}
+		require.Equal(t, before+1, s.web.count(), err)
+
+		require.Len(t, misses.entries, 1)
+		for _, entry := range misses.entries {
+			require.WithinDuration(t, time.Now().Add(life), entry.expires, time.Minute, err)
+		}
+	}
+}
+
+func TestHowLongACopyIsBelieved(t *testing.T) {
+	for _, c := range []struct {
+		picture picfetch.Picture
+		want    time.Duration
+	}{
+		{picfetch.Picture{}, keptPictureUnsaid},
+		{picfetch.Picture{HasFresh: true}, time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: time.Minute}, time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour}, 48 * time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: 366 * 24 * time.Hour}, 30 * 24 * time.Hour},
+	} {
+		require.Equal(t, c.want, keptPictureFresh(c.picture))
+	}
+}
+
+func TestAnOldCopyIsServedWhileItsSiteIsAsked(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF, picture: picfetch.Picture{ETag: `"one"`, Modified: "then"}})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	// Still the same: believed again for as long as at first.
+	s.clock.advance(keptPictureUnsaid + time.Minute)
+	response := s.ask(somePic, nil)
+	require.Equal(t, keptGIF, response.Body.String())
+	require.Equal(t, "private, max-age=300", response.Header().Get("Cache-Control"))
+	s.settle()
+	require.Equal(t, 2, s.web.count())
+	require.Equal(t, picfetch.Asking{ETag: `"one"`, Modified: "then"}, s.web.asking[1])
+
+	response = s.ask(somePic, nil)
+	require.Equal(t, keptGIF, response.Body.String())
+	require.Equal(t, "private, max-age=86400", response.Header().Get("Cache-Control"))
+	require.Equal(t, 2, s.web.count())
+	require.Len(t, filesIn(t, s.dir), 1)
+
+	// Another by now: the old one once more, then the new one.
+	s.p.pictureKeeper().misses.clear()
+	s.web.set(somePic, outsideAnswer{body: keptGIF2, picture: picfetch.Picture{ETag: `"two"`}})
+	s.clock.advance(keptPictureUnsaid + time.Minute)
+	require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String())
+	s.settle()
+	require.Equal(t, keptGIF2, s.ask(somePic, nil).Body.String())
+	require.Equal(t, 3, s.web.count())
+	require.Len(t, filesIn(t, s.dir), 1)
+}
+
+func TestACopyOutlivesItsSiteForAWhile(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	s.web.set(somePic, outsideAnswer{err: picfetch.ErrUnavailable})
+	s.clock.advance(keptPictureUnsaid + time.Hour)
+	for range 5 {
+		require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String())
+		s.settle()
+	}
+	require.Equal(t, 2, s.web.count(), "asked once in a while, not every time")
+
+	s.clock.advance(keptPictureStale)
+	s.requireNone(s.ask(somePic, nil))
+	s.tidy()
+	require.Empty(t, filesIn(t, s.dir))
+}
+
+func TestACopyGoesWithThePicture(t *testing.T) {
+	for _, gone := range []error{picfetch.ErrGone, picfetch.ErrNotForKeeping} {
+		s := newKeeperScene(t)
+		s.web.set(somePic, outsideAnswer{body: keptGIF})
+		require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+		s.web.set(somePic, outsideAnswer{err: gone})
+		s.clock.advance(keptPictureUnsaid + time.Hour)
+		require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+		s.settle()
+		s.requireNone(s.ask(somePic, nil), gone)
+		require.Empty(t, filesIn(t, s.dir))
+	}
+}
+
+func TestEverybodyAskingAtOnceIsOneFetch(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.web.hold = make(chan struct{})
+
+	var group sync.WaitGroup
+	codes := make(chan int, 40)
+	for range 40 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			codes <- s.ask(somePic, nil).Code
+		}()
+	}
+	require.Eventually(t, func() bool { return s.web.count() == 1 }, 5*time.Second, time.Millisecond)
+	close(s.web.hold)
+	group.Wait()
+	close(codes)
+
+	for code := range codes {
+		require.Equal(t, http.StatusOK, code)
+	}
+	require.Equal(t, 1, s.web.count())
+}
+
+func TestOnePersonCannotFetchWithoutEnd(t *testing.T) {
+	s := newKeeperScene(t)
+	s.p.pictureKeeper().sites = newRateLimiter(1e6, time.Minute)
+
+	address := func(i int) string { return somePic + "?" + strings.Repeat("x", i) }
+	for i := range keptPicturesPerPerson {
+		s.requireNone(s.ask(address(i), nil))
+	}
+	require.Equal(t, keptPicturesPerPerson, s.web.count())
+
+	busy := s.ask(address(keptPicturesPerPerson), nil)
+	require.Equal(t, http.StatusServiceUnavailable, busy.Code)
+	require.Equal(t, "no-store", busy.Header().Get("Cache-Control"))
+	require.Equal(t, keptPicturesPerPerson, s.web.count())
+
+	// Nobody else is held up, and being told so is not a failure of the
+	// picture's.
+	s.web.set(address(keptPicturesPerPerson), outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, address(keptPicturesPerPerson), nil).Code)
+
+	// Which the first may see too: a copy is not metered.
+	for range 3 * keptPicturesPerPerson {
+		require.Equal(t, http.StatusOK, s.ask(address(keptPicturesPerPerson), nil).Code)
+	}
+
+	s.clock.advance(time.Minute)
+	s.requireNone(s.ask(address(keptPicturesPerPerson+1), nil))
+}
+
+func TestBytesCountWhetherOrNotAPictureCameOfThem(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	k.hourly = newRateLimiter(3, time.Hour)
+
+	s.web.set(somePic, outsideAnswer{body: keptGIF + strings.Repeat("x", 2<<20), err: picfetch.ErrTooLarge})
+	s.requireNone(s.ask(somePic, nil))
+
+	s.web.set(somePic+"?2", outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusServiceUnavailable, s.ask(somePic+"?2", nil).Code)
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, somePic+"?2", nil).Code)
+}
+
+func TestOneSiteIsNotAskedWithoutEnd(t *testing.T) {
+	s := newKeeperScene(t)
+	s.p.pictureKeeper().sites = newRateLimiter(2, time.Minute)
+
+	s.requireNone(s.ask(somePic+"?1", nil))
+	s.requireNone(s.askAs(sceneLinked, somePic+"?2", nil))
+	require.Equal(t, http.StatusServiceUnavailable, s.askAs(sceneLetIn, somePic+"?3", nil).Code)
+	s.requireNone(s.askAs(sceneLetIn, "https://other.example.com/a.gif", nil))
+	require.Equal(t, 3, s.web.count())
+}
+
+func TestTheGateSharesOutItsPlaces(t *testing.T) {
+	g := newPictureGate(4, 2, 3, 1)
+	ctx := context.Background()
+
+	require.True(t, g.enter(ctx, "ann", "a.example", 0))
+	require.True(t, g.enter(ctx, "ann", "b.example", 0))
+	require.False(t, g.enter(ctx, "ann", "c.example", 0), "her share")
+	require.True(t, g.enter(ctx, "ben", "a.example", 0))
+	require.True(t, g.enter(ctx, "cat", "a.example", 0))
+	require.Equal(t, 4, g.inside())
+	g.leave("ann", "b.example")
+	require.False(t, g.enter(ctx, "dan", "a.example", 0), "the site's share")
+	require.True(t, g.enter(ctx, "dan", "c.example", 0))
+	require.False(t, g.enter(ctx, "eve", "d.example", 0), "all there is")
+
+	// One waits, and is let in when somebody leaves; a second is turned
+	// away at once, since only one may wait.
+	let := make(chan bool)
+	go func() { let <- g.enter(ctx, "eve", "d.example", 10*time.Second) }()
+	require.Eventually(t, func() bool {
+		g.lock.Lock()
+		defer g.lock.Unlock()
+
+		return g.waiting == 1
+	}, 5*time.Second, time.Millisecond)
+	require.False(t, g.enter(ctx, "fay", "d.example", 10*time.Second))
+	g.leave("dan", "c.example")
+	require.True(t, <-let)
+
+	// Nobody waits for ever.
+	require.False(t, g.enter(ctx, "fay", "d.example", 10*time.Millisecond))
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	require.False(t, g.enter(ended, "fay", "d.example", time.Minute))
+
+	g.leave("ann", "a.example")
+	g.leave("ben", "a.example")
+	g.leave("cat", "a.example")
+	g.leave("eve", "d.example")
+	require.Zero(t, g.inside())
+	require.Empty(t, g.people)
+	require.Empty(t, g.sites)
+	require.Zero(t, g.waiting)
+}
+
+func TestADiskThatIsNearlyFullTakesNoMore(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	s.p.pictureKeeper().freeSpace = func(string) (uint64, uint64, bool) { return freeFloorBytes + 1<<20, 10 << 30, true }
+	s.web.set(somePic+"?2", outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusServiceUnavailable, s.ask(somePic+"?2", nil).Code)
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code, "what is there is still served")
+	require.Equal(t, 1, s.web.count())
+}
+
+func TestTheLeastLookedAtMakeRoom(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	k.maxEntries = 3
+
+	address := func(i int) string { return somePic + "?" + strings.Repeat("x", i) }
+	for i := range 3 {
+		s.web.set(address(i), outsideAnswer{body: keptGIF})
+		require.Equal(t, http.StatusOK, s.ask(address(i), nil).Code)
+		s.clock.advance(2 * time.Hour)
+	}
+	require.Equal(t, http.StatusOK, s.ask(address(0), nil).Code, "looked at again")
+	s.clock.advance(2 * time.Hour)
+
+	s.web.set(address(3), outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(address(3), nil).Code)
+	require.Len(t, filesIn(t, s.dir), 3)
+
+	before := s.web.count()
+	require.Equal(t, http.StatusOK, s.ask(address(0), nil).Code)
+	require.Equal(t, before, s.web.count(), "kept, since it was looked at")
+	require.Equal(t, http.StatusOK, s.ask(address(1), nil).Code)
+	require.Equal(t, before+1, s.web.count(), "this one had made room")
+}
+
+func TestTheRoomIsKeptToInBytes(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	k.lock.Lock()
+	k.maxBytes = 5 * (keptPictureHead + 1000)
+	k.lock.Unlock()
+
+	for i := range 12 {
+		address := somePic + "?" + strings.Repeat("x", i)
+		s.web.set(address, outsideAnswer{body: keptGIF + strings.Repeat("x", 1000-len(keptGIF))})
+		require.Equal(t, http.StatusOK, s.ask(address, nil).Code)
+		s.clock.advance(time.Second)
+
+		pictures, err := scanPictures(s.dir)
+		require.NoError(t, err)
+		total := int64(0)
+		for _, picture := range pictures {
+			total += picture.size
+		}
+		require.LessOrEqual(t, total, k.maxBytes)
+		require.Equal(t, total, k.bytes, "and what is counted is what is there")
+		require.Equal(t, len(pictures), k.entries)
+	}
+}
+
+func TestTheHoursTidy(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF, picture: picfetch.Picture{HasFresh: true, Fresh: 30 * 24 * time.Hour}})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	whole := filesIn(t, s.dir)
+	require.Len(t, whole, 1)
+	raw, err := os.ReadFile(filepath.Join(s.dir, whole[0]))
+	require.NoError(t, err)
+
+	broken := strings.Repeat("a", 32) + mediaDiskExt
+	require.NoError(t, os.WriteFile(filepath.Join(s.dir, broken), raw, 0o600), "whole, but another's name")
+	short := strings.Repeat("b", 32) + mediaDiskExt
+	require.NoError(t, os.WriteFile(filepath.Join(s.dir, short), raw[:100], 0o600))
+	left := filepath.Join(s.dir, clipTempPrefix+"kept-00000000"+mediaDiskExt)
+	require.NoError(t, os.WriteFile(left, raw, 0o600))
+	require.NoError(t, os.Chtimes(left, s.clock.now().Add(-2*time.Hour), s.clock.now().Add(-2*time.Hour)))
+	require.NoError(t, os.WriteFile(filepath.Join(s.dir, "somebody-elses.txt"), raw, 0o600))
+
+	s.tidy()
+	require.ElementsMatch(t, []string{whole[0], "somebody-elses.txt"}, filesIn(t, s.dir))
+
+	s.clock.advance(keptPictureUnused)
+	s.tidy()
+	require.Equal(t, []string{"somebody-elses.txt"}, filesIn(t, s.dir))
+}
+
+func TestASiteThatIsLeftAloneLosesItsCopies(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.web.set("https://other.example.org/a.gif", outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+	require.Equal(t, http.StatusOK, s.ask("https://other.example.org/a.gif", nil).Code)
+
+	s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "giphy.com\nexample.com" })
+	require.Len(t, filesIn(t, s.dir), 1)
+	s.requireNone(s.ask(somePic, nil))
+	require.Equal(t, http.StatusOK, s.ask("https://other.example.org/a.gif", nil).Code)
+	require.Equal(t, 2, s.web.count())
+}
+
+func TestSwitchedOffEveryCopyGoes(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	s.change(func(cfg *configuration) { cfg.KeepPictures = false })
+	_, err := os.Stat(s.dir)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	s.requireNone(s.ask(somePic, nil))
+	require.Nil(t, s.p.picturesWordNow())
+	s.tidy()
+	_, err = os.Stat(s.dir)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	s.change(func(cfg *configuration) { cfg.KeepPictures = true })
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+	require.Equal(t, 2, s.web.count())
+}
+
+func TestWhatWasFetchedUnderOtherSettingsIsNotKept(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.web.hold = make(chan struct{})
+
+	got := make(chan int)
+	go func() { got <- s.ask(somePic, nil).Code }()
+	require.Eventually(t, func() bool { return s.web.count() == 1 }, 5*time.Second, time.Millisecond)
+
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPicturesExcept = "example.com"
+	s.p.setConfiguration(cfg)
+	s.p.keptPicturesConfigured(cfg, 0)
+	close(s.web.hold)
+
+	require.Equal(t, http.StatusServiceUnavailable, <-got)
+	s.p.pictureKeeper().pending.Wait()
+	require.Empty(t, filesIn(t, s.dir))
+}
+
+func TestStoppingEndsTheFetches(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.web.hold = make(chan struct{})
+
+	got := make(chan int)
+	go func() { got <- s.ask(somePic, nil).Code }()
+	require.Eventually(t, func() bool { return s.web.count() == 1 }, 5*time.Second, time.Millisecond)
+
+	began := time.Now()
+	s.p.stopKeptPictures()
+	require.Less(t, time.Since(began), keptPicturesStopWait)
+	require.NotEqual(t, http.StatusOK, <-got)
+	require.Empty(t, filesIn(t, s.dir))
+	s.requireNone(s.ask(somePic, nil))
+}
+
+func TestWhatIsAskedOfPicfetch(t *testing.T) {
+	s := newKeeperScene(t)
+	s.change(func(cfg *configuration) {
+		cfg.BroadcastBoxURL, cfg.PublicSiteURL, cfg.WhipURL = "http://box.internal:8080", "https://Watch.example.com/", "https://whip.example.com/api/whip"
+	})
+
+	options := s.web.options[len(s.web.options)-1]
+	require.Equal(t, []string{"box.internal", "chat.example.com", "watch.example.com", "whip.example.com"}, options.Own)
+	require.Equal(t, picfetch.Hosts{"giphy.com"}, options.Except)
+	require.EqualValues(t, maxKeptPictureBytes, options.MaxBytes)
+
+	// A change of something else makes no new one.
+	made := len(s.web.options)
+	s.change(func(cfg *configuration) { cfg.BannerText = "hello" })
+	require.Len(t, s.web.options, made)
+}
+
+func TestNothingIsKeptWithoutLocalStorage(t *testing.T) {
+	s := newAccessScene(t)
+	configuredAs(s, clipsStorageConfig("bucket", model.ImageDriverS3))
+
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPictures = true
+	s.p.setConfiguration(cfg)
+	s.p.startKeptPictures()
+	t.Cleanup(s.p.stopKeptPictures)
+
+	for range 3 {
+		require.Nil(t, s.p.picturesWordNow())
+		require.Equal(t, http.StatusNotFound, s.serve(http.MethodGet, "/api/v1/picture?url="+url.QueryEscape(somePic), sceneLinked, "", nil).Code)
+	}
+	require.Equal(t, 1, warningsAbout(s.p, "can't be kept"), "said once")
+}
+
+func TestABrokenCopyIsFetchedAgain(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+	path := filepath.Join(s.dir, filesIn(t, s.dir)[0])
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	page := append([]byte{}, raw...)
+	copy(page[keptPictureHead:], "<html><script>")
+
+	asked := 1
+	for name, content := range map[string][]byte{
+		"empty": {}, "cut": raw[:len(raw)-1], "longer": append(append([]byte{}, raw...), 'x'), "no header": raw[keptPictureHead:], "a page": page,
+	} {
+		require.NoError(t, os.WriteFile(path, content, 0o600))
+		require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String(), name)
+		asked++
+		require.Equal(t, asked, s.web.count(), name)
+	}
+
+	// Nor is a link followed, wherever it leads.
+	secret := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(secret, raw, 0o600))
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.Symlink(secret, path))
+	file, _ := openKeptPicture(s.dir, func() string { a, _ := picfetch.ParseAddress(somePic); return a.Key() }())
+	require.Nil(t, file)
+}
+
+func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
+	good := keptPictureHeader{
+		Key: strings.Repeat("ab", 32), Site: "example.com", Type: "image/gif", At: 1000, Until: 2000, Bytes: 10,
+		Sum: strings.Repeat("cd", 32), ETag: `"one"`,
+	}
+	name := keptPictureName(good.Key)
+
+	block, err := encodeKeptHeader(good)
+	require.NoError(t, err)
+	require.Len(t, block, keptPictureHead)
+	read, err := decodeKeptHeader(block, name, keptPictureHead+10)
+	require.NoError(t, err)
+	require.Equal(t, good, *read)
+
+	for why, spoil := range map[string]func(h *keptPictureHeader){
+		"another's key":     func(h *keptPictureHeader) { h.Key = strings.Repeat("ef", 32) },
+		"a key that is not": func(h *keptPictureHeader) { h.Key = "../../../../etc/passwd" },
+		"a sum that is not": func(h *keptPictureHeader) { h.Sum = "x" },
+		"too many bytes":    func(h *keptPictureHeader) { h.Bytes = maxKeptPictureBytes + 1 },
+		"no bytes":          func(h *keptPictureHeader) { h.Bytes = 0 },
+		"other bytes":       func(h *keptPictureHeader) { h.Bytes = 11 },
+		"no date":           func(h *keptPictureHeader) { h.At = 0 },
+		"before it began":   func(h *keptPictureHeader) { h.Until = 1 },
+	} {
+		bad := good
+		spoil(&bad)
+		block, err := encodeKeptHeader(bad)
+		require.NoError(t, err)
+		_, err = decodeKeptHeader(block, name, keptPictureHead+10)
+		require.ErrorIs(t, err, errKeptPictureTorn, why)
+	}
+
+	forever := good
+	forever.Until = 1 << 60
+	block, err = encodeKeptHeader(forever)
+	require.NoError(t, err)
+	read, err = decodeKeptHeader(block, name, keptPictureHead+10)
+	require.NoError(t, err)
+	require.Equal(t, good.At+keptPictureLongest.Milliseconds(), read.Until)
+
+	// What a site calls its picture can be long, and in characters JSON
+	// spells out: it is let go of rather than the picture.
+	long := good
+	long.Site = strings.Repeat("a", 253)
+	long.ETag, long.Modified = strings.Repeat("<", 256), strings.Repeat(">", 256)
+	block, err = encodeKeptHeader(long)
+	require.NoError(t, err)
+	require.Len(t, block, keptPictureHead)
+	_, err = decodeKeptHeader(block, name, keptPictureHead+10)
+	require.NoError(t, err)
+}
+
+func TestTheAddressIsNotWrittenDown(t *testing.T) {
+	s := newKeeperScene(t)
+	address := "https://media.example.com/private/a.gif?token=secret"
+	s.web.set(address, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(address, nil).Code)
+
+	names := filesIn(t, s.dir)
+	require.Len(t, names, 1)
+	require.Regexp(t, mediaDiskNamePattern, names[0])
+	raw, err := os.ReadFile(filepath.Join(s.dir, names[0]))
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "secret")
+	require.NotContains(t, string(raw), "private/a.gif")
+
+	info, err := os.Stat(filepath.Join(s.dir, names[0]))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	for _, call := range s.api.Calls {
+		if strings.HasPrefix(call.Method, "Log") {
+			encoded, _ := json.Marshal(call.Arguments)
+			require.NotContains(t, string(encoded), "secret")
+		}
+	}
+}
+
+func TestThePictureSettings(t *testing.T) {
+	for typed, want := range map[int]int{-1: 2, 0: 2, 1: 1, 40: 40, 9999: keptPicturesMaxGB} {
+		cfg := &configuration{KeepPicturesGB: typed, KeepPicturesExcept: "https://Media.Giphy.com/x, nonsense"}
+		cfg.normalize()
+		require.Equal(t, want, cfg.KeepPicturesGB)
+		require.Equal(t, "media.giphy.com", cfg.KeepPicturesExcept)
+	}
+	require.EqualValues(t, 2<<30, (&configuration{}).keptPicturesBytes())
+	require.False(t, sectionDefaults["KeepPictures"].(bool))
+}
+
+func TestAFetchThatPanicsHoldsNobodyUp(t *testing.T) {
+	s := newKeeperScene(t)
+	s.api.On("LogError", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return()
+	k := s.p.pictureKeeper()
+	k.lock.Lock()
+	k.client = panickyFetcher{}
+	k.lock.Unlock()
+
+	for range keptPicturesAtOncePerson + 2 {
+		s.requireNone(s.ask(somePic, nil))
+	}
+	require.Zero(t, k.gate.inside())
+	require.Empty(t, filesIn(t, s.dir))
+}
+
+type panickyFetcher struct{}
+
+func (panickyFetcher) Asks(picfetch.Address) bool { return true }
+
+func (panickyFetcher) Fetch(context.Context, picfetch.Address, picfetch.Asking, io.Writer) (picfetch.Picture, error) {
+	panic(errors.New("nobody saw this coming"))
+}

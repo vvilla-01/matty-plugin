@@ -803,6 +803,65 @@ yourself.
   forgets nothing already kept, and each node lets go at once of what it held in memory; switching
   it on again goes on from there.
 
+## Pictures from other sites
+
+With **Keep copies of pictures from other sites** on (off by default), what somebody posts decides
+which address this server asks. That is worth attacking, since a server can often reach what an
+outsider can't, so this is what stands in the way. [Pictures from other sites](pictures.md) says how
+it is used.
+
+**Where a request can go.**
+
+- Only `http` on port 80 and `https` on port 443, to a host given by name. No other port, no IP
+  address in place of a name however it is written, no user name in the address, no name without a
+  dot, no `localhost`.
+- The connection is checked, not the name: once a name has become an address, and again for every
+  connection, the address has to be one of the public internet's. Loopback, private and link-local
+  networks, a cloud's metadata service, carrier networks, and the IPv6 forms that hide such an address
+  are refused as the connection is made, so a name server that answers differently the second time
+  changes nothing.
+- Nor is it asked for anything of this server's own that is public: the hosts of Mattermost's Site URL,
+  the Broadcast Box URL, the public watch URL and the WHIP address, whatever public address those
+  names lead to (for IPv6, the whole /48), and the networks this server is on. If one of those names
+  can't be looked up just then, nothing is fetched.
+- A redirect is held to all of this again, never goes from https to http, and five are the most. No
+  proxy from the environment is used.
+
+**What a request carries.** A `GET` with a fixed `User-Agent` and the kinds of picture that are taken.
+No cookie, no session, no referrer, nothing about the reader. Each connection is used once.
+Certificates are checked, from TLS 1.2 on.
+
+**What an answer can be.** A GIF, PNG, JPEG or WebP by its first bytes, whatever it says it is; never an
+SVG, a page or anything packed. At most 20 MB and 30 seconds. It is never decoded here, only copied, so
+a picture made to break a decoder has none to break on the server. Everybody's app decodes it, as it
+would have without this.
+
+**What a reader gets.** The bytes, with the type they have, `nosniff`, a `Content-Security-Policy`
+that lets nothing run, and `Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in,
+and not for a request made by another site's page. Every refusal is the same sentence, whether an
+address is not allowed, didn't answer or is no picture, so it can't be used to find out what is where.
+
+**How much.** One person can start 120 fetches a minute and 512 MB an hour, six at a time; one site is
+asked at most 300 times a minute and by eight at a time; the server makes 32 at a time. A picture that
+failed is not tried again for between two minutes and an hour. Past any of these the app loads the
+picture as it did before. The copies stay within **Space for copies (GB)**, and none is made while the
+disk is nearly full.
+
+**What is written down.** Copies are named by a hash of the address, and the file says the site's name
+and not the address, which can hold a token. The log never has an address.
+
+What remains, and is so by design:
+
+- Somebody signed in can make this server ask any public web site for something, within the limits
+  above. The site sees this server's address.
+- Asking for a picture tells, by how quickly the answer comes, whether somebody here has looked at the
+  same address before.
+- A public address of yours that none of the names above lead to is somebody else's as far as this
+  server can tell. If such an address, asked from the inside, answers pictures on port 80 or 443
+  that people here should not see, add its host to **Sites to leave alone**, or keep the Mattermost
+  server from reaching it in the firewall. This is so, for example, when all of those names lead to a
+  service such as Cloudflare in front of you.
+
 ## Notes and limitations
 
 - **Coming back after a reply leans on Mattermost's own internals**: the shape of its side-panel

@@ -70,7 +70,9 @@ pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET
 `GET /me?key=no`, the reader's own document without their stream key, in
 [the reader's own document](#the-readers-own-document). `POST /twitch/app-connect` and
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
-[connecting Twitch](#connecting-twitch).
+[connecting Twitch](#connecting-twitch). From 4.12.0, copies of the pictures people post from other
+sites: `pictures` in `GET /access` and `GET /picture`, in
+[pictures from other sites](#pictures-from-other-sites).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -118,7 +120,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 
 | Read | For | Notes |
 | --- | --- | --- |
-| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
+| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
 | `GET /release` | anybody signed in | `{state, version, reason?, manifest?, rsa?, mldsa87?}`: whether this plugin is a signed release, and the release's manifest and both signatures for a client to verify for itself. See "A signed release". |
 | `POST /app/challenge` | anybody signed in, 10 a minute | `{challenge, expires}`: a challenge for this session's app check, good for five minutes and for one answer. See "The app check". |
 | `POST /app/attest` `{challenge, origin, chain, claims}` | anybody signed in, 10 a minute | `{state, reason?, development?, versionCode?, expires}`: the verdict for this session. See "The app check". |
@@ -190,6 +192,7 @@ clip (its picture's) or from `GET /banners`, there only to tell a cached copy fr
 | `GET /media/image?ref=&size=` | anybody signed in | A title's art (`size` is `thumb`, `cover` or `backdrop`). |
 | `GET /banner?user=&v=` | anybody signed in | Somebody's profile banner, `v` from `GET /banners`. Kept for a year: another picture is another `v`. |
 | `GET /look/picture?user=&v=` | anybody signed in, from 4.8.0 | The picture behind somebody's name, `v` from `GET /looks`, as `GET /banner` is. `409 conflict` while pictures behind names are off. |
+| `GET /picture?url=` | anybody signed in, from 4.12.0 | The server's copy of a picture from another site, fetched now if there is none yet: see [pictures from other sites](#pictures-from-other-sites). |
 | `<plugin>/static/brand/icon`, `<plugin>/static/brand/logo`, `<plugin>/static/brand/ghost` | anybody, no session needed | The icon (always there: Matty's own unless an admin uploaded another), and the emblem and the No Signal ghost, which exist only when `artwork.emblem` and `artwork.ghost` say so and answer `404` otherwise. |
 
 ## A signed release
@@ -1059,6 +1062,39 @@ Dave a GIF behind his name, with the part of it that shows:
 - **When to read it.** When the member list or a profile is shown and `snapshot.looks.version` is
   not the `version` of the copy in hand; with the tag of the copy in hand. A client stops drawing
   looks when `snapshot.looks` goes.
+
+## Pictures from other sites
+
+An addition to revision 4, from 4.12.0, while **Keep copies of pictures from other sites**
+(`KeepPictures`) is on: the server fetches a picture that somebody posted from another site once,
+keeps it, and gives everybody the copy.
+
+**In `GET /access`** (`fixtures/access-pictures.json`), only while there are copies to be had:
+
+```jsonc
+"pictures": { "except": ["giphy.com"] }  // sites left alone, each with everything under it; may be []
+```
+
+**`GET /picture?url=<address>`**, for anybody signed in, answers with the picture. `url` is the
+picture's own http or https address, as it stands in the message, percent-encoded once.
+
+- **What to ask for.** Every picture a client would otherwise load from another site, or through
+  Mattermost's `/api/v4/image`: pictures in messages, GIFs, the pictures of link previews and of
+  attachments. Not one whose host is in `except` or under a host in it, and not one on Mattermost's
+  own server.
+- **Any answer but `200` and `304` means "load it the way you did before"**: through Mattermost's own
+  proxy if that is on, or from the site if the client does that. It is never a reason to show
+  nothing. `404 not_found` is there is no copy and will be none for now (whatever the reason, which
+  is not said); `503` is that the server is busy with others. A client remembers neither: the server
+  does, and answers the next time without asking the site.
+- **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, exactly as the site sent it, so a
+  GIF stays animated, with an `ETag` and a `Cache-Control: private, max-age=` of a day at most.
+  `X-Matty-Picture: copy` marks it. The first answer for a picture comes when it has been fetched,
+  within 20 seconds; the ones after it at once.
+- **Only from Mattermost's own pages.** A browser's request that another site's page makes
+  (`Sec-Fetch-Site`) is a `404`.
+- Like any picture on this server, it is asked for with the session alone (see
+  [what a client must do](#what-a-client-must-do)), and only from the signed-in server.
 
 ## Clips
 

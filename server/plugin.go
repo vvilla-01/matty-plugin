@@ -13,6 +13,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/plugin"
 	"layeh.com/gumble/gumble"
 
+	"github.com/vvilla-01/matty-plugin/server/picfetch"
 	"github.com/vvilla-01/matty-plugin/server/release"
 )
 
@@ -517,6 +518,11 @@ type Plugin struct {
 	// activation, used only while lookups are on. See mediaDisk.
 	mediaDiskOnce  sync.Once
 	mediaDiskState *mediaDisk
+
+	// Copies of pictures from other sites, made on first use. See
+	// pictureKeeper.
+	keeperOnce  sync.Once
+	keeperState *pictureKeeper
 
 	// The admin's Twitch application and the one app access token held for
 	// it, made on first use. See twitchApp.
@@ -1029,6 +1035,11 @@ func (p *Plugin) usualStarters() []starter {
 		// outside is asked, until lookups are on and a picture is wanted.
 		{"the title pictures", func() { p.startMediaDisk(time.Now()) }},
 
+		// Where copies of pictures from other sites are kept, in the same
+		// directory, and what may fetch them. While the setting is off, only
+		// what an earlier start left there is removed.
+		{"the kept pictures", p.startKeptPictures},
+
 		// Where the profile banners are kept, in the same directory. Nothing
 		// is made until somebody sets one.
 		{"the banners", p.startBanners},
@@ -1178,6 +1189,10 @@ func (p *Plugin) stopUsual() {
 	// land rather than be cut off half way.
 	p.stopMediaDisk()
 
+	// Fetches of pictures from other sites ended, and what they were writing
+	// put away.
+	p.stopKeptPictures()
+
 	// Every phone told voice is restarting here (it joins again by itself)
 	// and let go, and the voice port closed, before the roster connection
 	// goes.
@@ -1226,6 +1241,7 @@ func (p *Plugin) OnConfigurationChange() error {
 	// Before normalize leaves them out: which lines of the list of push
 	// servers are not one.
 	pushHostsTrouble := pushHostsProblem(cfg.PushAllowedHosts)
+	_, badSites := picfetch.ParseHosts(cfg.KeepPicturesExcept)
 	rawWhip := cfg.WhipURL
 	cfg.normalize()
 
@@ -1300,6 +1316,10 @@ func (p *Plugin) OnConfigurationChange() error {
 		p.API.LogWarn(pushHostsTrouble)
 	}
 	p.pushes().setHostsProblem(pushHostsTrouble)
+
+	// Pictures from other sites are fetched under the settings as saved from
+	// now on, and the copies go when they are switched off.
+	p.keptPicturesConfigured(&cfg, badSites)
 
 	// Before the poller restarts below, so its first poll reads the 24/7
 	// pictures afresh. See forgetAllChannelImageVersions.
