@@ -814,9 +814,12 @@ it is used.
 
 **Where a request can go.**
 
-- Only `http` on port 80 and `https` on port 443, to a host given by name. No other port, no IP
-  address in place of a name however it is written, no user name in the address, no name without a
-  dot, no `localhost`.
+- Only `https`, on port 443, to a host given by name; an address posted as `http` is asked over
+  `https`. So whoever answers has to have a certificate for the name before they are asked for
+  anything, and a stranger's name that leads to a machine of yours gets nothing from it. No other
+  port, no IP address in place of a name however it is written, no user name in the address, no name
+  that can't be public (one without a dot, `localhost`, `.local`, `.lan`, `.internal`, `.home.arpa` and
+  every other ending that no public site has).
 - The connection is checked, not the name: once a name has become an address, and again for every
   connection, the address has to be one of the public internet's. Loopback, private and link-local
   networks, a cloud's metadata service, carrier networks, and the IPv6 forms that hide such an address
@@ -824,76 +827,108 @@ it is used.
   changes nothing. Of a name with many addresses, four of each family are tried.
 - Nor is it asked for anything of this server's own that is public: the hosts of Mattermost's Site URL,
   the Broadcast Box URL, the public watch URL, the WHIP address, the voice server and **Address for
-  phones**, whatever public address those names lead to (for IPv6, the whole /48), the networks this
-  server is on, and the addresses you list in **Sites to leave alone**. If one of those names can't be
-  looked up just then, nothing is fetched.
+  phones**, whatever public address those names lead to (for IPv6, the whole /48) or led to within a
+  day, the networks this server is on, and the addresses you list in **Sites to leave alone**. The
+  names are looked up again every minute. If one of them can't be, nothing is fetched until it can,
+  and the server log says which it is.
 - Nothing is asked over IPv6 unless this server has a public IPv6 address itself. In a container
   without one, the way out is the host's, and so are the neighbours it leads to.
-- A redirect is held to all of this again, never goes from https to http, and five are the most. No
+- A redirect is held to all of this again, leads to `https` or nowhere, and five are the most. No
   proxy from the environment is used.
 
-**What a request carries.** A `GET` with a fixed `User-Agent` and the kinds of picture that are taken.
-No cookie, no session, no referrer, nothing about the reader. Each connection is used once.
-Certificates are checked, from TLS 1.2 on.
+**What a request carries.** A `GET` with a fixed `User-Agent` and the kinds of picture that are taken,
+and, about a copy that is past its time, the `ETag` and the date its site gave with it. No cookie, no
+session, no referrer, nothing about the reader. Each connection is used once. Certificates are
+checked, from TLS 1.2 on.
 
 **What an answer can be.** A GIF, PNG, JPEG or WebP by its first bytes, whatever it says it is; never an
-SVG, a page or anything packed. At most 20 MB, 26 on the way with all it is wrapped in, and 30 seconds;
-one that brings less than 64 KB in eight seconds is given up. A site that marks the picture, or a
-redirect that leads to it, as private or not to be stored is not copied. It is never decoded here, only copied, so
-a picture made to break a decoder has none to break on the server. Everybody's app decodes it, as it
-would have without this.
+SVG, a page or anything packed. At most 20 MB and 30 seconds; one that brings less than 64 KB in eight
+seconds is given up, and so is one that takes 1 MB more on the way than the picture and a quarter of it.
+A picture that its site, or a redirect that leads to it, marks as private or not to be stored is not
+copied. One whose end can't be told from a connection that broke off is asked for again after an hour.
+It is never decoded here, only copied, so a picture made to break a decoder has none to break on the
+server. Everybody's app decodes it, as it would have without this.
 
 **What a reader gets.** The bytes, with the type they have, `nosniff`, a `Content-Security-Policy`
 that lets nothing run, and `Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in,
-and not for a request made by another site's page. Every refusal is the same sentence, whether an
-address is not allowed, didn't answer or is no picture, so it can't be used to find out what is where.
-How long the answer may be held is the same for every copy, so it doesn't say when somebody first
-looked at the picture.
+and, where Mattermost is served over https, not for a request made by another site's page: only then
+does a browser say whose page it is. Whether an address is not allowed, has nothing or is no picture,
+the refusal is the same sentence; a site that is too slow gives another, and how long an answer takes
+says something too (below). How long the answer may be held is the same for every copy, so it doesn't
+say when somebody first looked at the picture.
 
 **How much.** One person can ask for 240 pictures a minute that they were not given before, with 24
-unanswered at a time, of which six are being fetched. They can have 512 MB an hour fetched: what
-goes over, since a size is known only at the end, comes off the next hours. Asking a site again
-about a copy that is past its time is on the account of whoever looks. Sites under one registered
-name (all of `example.com`) are together asked at most 300 times a minute and for eight pictures at
-a time; the server fetches 32 at a time. A picture many people want at once is one of those, not
-many. A picture that failed is not tried again for between two minutes and an hour. Past any of
-these the app loads the picture as it did before. The copies stay within **Space for copies (GB)**,
-and none is made while the disk is nearly full. What one person has fetched, and nobody else looked
-at, makes room first.
+unanswered at a time, of which six are being fetched. They can have 512 MB an hour fetched, counted by
+what came over the network, whether or not a picture came of it. That is on average: a first hour can
+take twice as much, and what goes over, since a size is known only at the end, comes off the next
+hours. It is always whoever looks who pays, not who posted: also for asking a site again about a copy
+that is past its time. Sites under one registered name (all of `example.com`) are together asked at
+most 300 times a minute and for eight pictures at a time; where a provider gives everybody a name under
+its own, as `github.io` and `duckdns.org` do, each of those is a site of its own. The server fetches 32
+at a time, and the fuller that is the fewer one person may hold, so a few with slow pictures don't take
+it all. A picture many people want at once is one of those, not many. A picture that failed is not
+tried again for between two minutes and an hour. Past any of these the app loads the picture as it did
+before. The copies stay within **Space for copies (GB)**, and none is made while the disk is nearly
+full. What one person has fetched, and nobody else looked at, makes room first.
 
 **What is written down.** Copies are named by a hash of the address. The file says the site's name and
 the IP address it was at, so that a copy can be told when either comes on the list, and not the
-picture's address, which can hold a token. The log never has an address.
+picture's address, which can hold a token. The plugin's log never has an address. Mattermost's has:
+its own image proxy writes down each picture it could not fetch.
 
 What remains, and is so by design:
 
 - Somebody signed in can make this server ask any public web site for something, within the limits
   above. The site sees this server's address. The limits go by the name in the posted address, so a
   site that other names or redirects lead to can be asked more often, up to what the server does in all.
+- Whoever posts the address of a picture on a site of their own learns when somebody here first looked
+  at it, though not who. Without the copies they would learn it of everybody, with their address.
+- A site of yours elsewhere that lets this server's address in without signing in answers it for
+  everybody here. List such a site.
 - Asking for a picture tells, by how quickly the answer comes, whether somebody here has looked at the
   same address before, though not who or when. Each such question takes from what the person may ask
-  for, and where nobody had looked it is a fetch, after which there is a copy. Without a fetch it can
-  be asked only while the server makes none at all, as when the disk is nearly full.
+  for, and where nobody had looked it is a fetch, after which there is a copy. It is no fetch while the
+  server makes none for that site: when the disk is nearly full, or when the site has been asked for its
+  300 pictures that minute, which two people together can see to. In the same way some of the names this
+  server keeps away from can be guessed: they are refused at once.
+- Two people together can have so much fetched, and look at each other's, that everybody's copies make
+  room for theirs. The pictures then load as they did before, or are fetched again.
 - A public address of yours that none of the names above lead to **as seen from this server** is
   somebody else's as far as it can tell. This is so when your names lead to an address of your own
   network, with a name server of your own or an entry in a container's hosts, and when they lead to a
   service such as Cloudflare in front of you, unless **Address for phones** has the address, as it does
-  where people talk from Matty. Anybody who can post can then have this server send a
-  `GET` of their choosing to port 80 of that address from the inside, where a router or a proxy may
-  trust it more than a stranger. Only a picture would come back, but the request arrives. **Add your
-  public address to Sites to leave alone** (the address itself: a name there stops only that name), or
-  keep the Mattermost server from reaching it in the firewall. The server log says so once when no
-  name leads to a public address; it can't tell when one leads to such a service.
+  where people talk from Matty. Anybody who can post can then have this server open a connection to port
+  443 of that address from the inside, where a router or a proxy may trust it more than a stranger. It
+  is sent a request only if what answers there has a certificate for the name that was posted: for
+  another name of yours, but not for a stranger's. **Add your public address to Sites to leave alone**
+  (the address itself: a name there stops only that name), or keep the Mattermost server from reaching
+  it in the firewall.
+  - With an address that changes, only the firewall rule covers the first minutes after a change, and an
+    address on the list is out of date from then on.
+  - A server with IPv6 doesn't know its router's own outside IPv6 address, and one in a container
+    doesn't know the network its host is on: list those too.
+  - The server log says so once when no name leads to a public address. That is a hint, not a check: it
+    can't tell that a name leads to such a service, or to a voice server that is somebody else's.
 
 **Mattermost's own image proxy is not held to any of this.** Browsers need it on to use the copies
 ([how](pictures.md#switching-it-on)), and it is then asked for everything the plugin refuses, from the
 same machine and under Mattermost's rules. It refuses private addresses, but not this server's own
-public one, it asks any port and addresses given as numbers, it has no limits, and it knows nothing of
-**Sites to leave alone**. Its answer to a picture it could not fetch says why, which names what a name
-on your network leads to and whether a port is open; the lines in
-[`examples/npm-picture-copies.conf`](../examples/npm-picture-copies.conf) keep that answer from
-browsers. Link previews, which are on in Mattermost by default, already ask in the same way. Only a
-firewall rule for the Mattermost server keeps an address safe from all three.
+public one, it asks over http, on any port and at addresses given as numbers, it has no limits, and it
+knows nothing of **Sites to leave alone**.
+
+- **It hands back what it finds, not only asks for it.** Whatever your reverse proxy or router shows at
+  your public address to a request from the inside and not to one from outside, any member can read
+  through it, if it is labelled as a picture. The ways to be sure are a reverse proxy that trusts the
+  Mattermost server's address no more than any other (no allow line for it or for the network it is on),
+  a firewall rule that keeps the Mattermost server from your public address, or `@mattermost_image` in
+  the lines below answering `return 404;`: browsers then show the pictures there are copies of, and no
+  others.
+- Its answer to a picture it could not fetch says why, which names what a name on your network leads to
+  and whether a port is open. The lines in
+  [`examples/npm-picture-copies.conf`](../examples/npm-picture-copies.conf) keep that answer from
+  browsers.
+- Link previews, which are on in Mattermost by default, already ask in the same way. Only a firewall
+  rule for the Mattermost server keeps an address safe from all three.
 
 ## Notes and limitations
 

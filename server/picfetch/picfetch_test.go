@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
 	"errors"
@@ -148,8 +149,9 @@ func TestAPictureIsCopiedAsItIs(t *testing.T) {
 		require.Equal(t, Picture{
 			Type: "image/gif", Bytes: int64(len(gifBytes)), Sum: sha256.Sum256([]byte(gifBytes)),
 			ETag: `"one"`, Modified: "Mon, 28 Dec 2026 12:00:00 GMT", Fresh: 10 * time.Minute, HasFresh: true,
-			Reached: []netip.Addr{netip.MustParseAddr("127.0.0.1")},
+			Reached: []netip.Addr{netip.MustParseAddr("127.0.0.1")}, Read: picture.Read,
 		}, picture)
+		require.Greater(t, picture.Read, int64(len(gifBytes)), "with all that was around it")
 	}
 }
 
@@ -259,12 +261,14 @@ func TestAPicturePastTheLimitIsLeft(t *testing.T) {
 	require.LessOrEqual(t, len(got), 1001)
 }
 
-// A picture of a million bytes sent a byte at a time, each with a long note
-// beside it, is hundreds of times that on the way.
+// A picture sent a byte at a time, each byte in a wrapping of its own, is many
+// times its size on the way.
 func TestWhatComesOverTheNetworkIsBoundedToo(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer listener.Close()
+	w := newWeb(t)
+	site := w.https.TLS
 	var sent atomic.Int64
 	go func() {
 		conn, err := listener.Accept()
@@ -272,37 +276,56 @@ func TestWhatComesOverTheNetworkIsBoundedToo(t *testing.T) {
 			return
 		}
 		defer conn.Close()
+		conn = tls.Server(conn, site)
 		_, _ = conn.Read(make([]byte, 4096))
 		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
-		pieces := ""
-		for i := range len(gifBytes) {
-			pieces += "1;" + strings.Repeat("x", 1000) + "\r\n" + gifBytes[i:i+1] + "\r\n"
-		}
-		for range 5000 {
-			n, err := io.WriteString(conn, pieces)
-			sent.Add(int64(n))
-			if err != nil {
+		for i := range 1 << 20 {
+			if _, err := io.WriteString(conn, "1\r\n"+gifBytes[i%len(gifBytes):][:1]+"\r\n"); err != nil {
 				return
 			}
+			sent.Add(1)
 		}
 	}()
 
-	c := newWeb(t).client(Options{MaxBytes: 1 << 20, dial: nil})
+	c := w.client(Options{MaxBytes: 20 << 20})
 	c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, network, listener.Addr().String())
-		return &meteredConn{Conn: conn, on: ctx.Value(tripKey{}).(*trip), most: 2 << 20}, err
+		return &meteredConn{Conn: conn, on: ctx.Value(tripKey{}).(*trip)}, err
 	}
-	_, _, err = fetch(t, c, "http://example.com/a.gif")
-	require.Error(t, err)
-	require.Less(t, sent.Load(), int64(16<<20), "with what was still on its way")
+	picture, _, err := fetch(t, c, "https://example.com/a.gif")
+	require.ErrorIs(t, err, ErrTooLarge)
+	require.Less(t, sent.Load(), int64(512<<10), "with what was still on its way")
+
+	// Stopped once it has run a mebibyte ahead of the picture, and told.
+	require.Greater(t, picture.Read, int64(wrapping))
+	require.Less(t, picture.Read, int64(wrapping+wrapping/4))
 
 	// And it is there without a test's help.
 	ctx := context.WithValue(context.Background(), tripKey{}, &trip{own: &ownNow{}})
-	w := newWeb(t)
-	conn, err := w.client(Options{MaxBytes: 100}).http.Transport.(*http.Transport).DialContext(ctx, "tcp", "example.com:80")
+	conn, err := w.client(Options{}).http.Transport.(*http.Transport).DialContext(ctx, "tcp", "example.com:443")
 	require.NoError(t, err)
 	defer conn.Close()
-	require.EqualValues(t, 125+wrapping, conn.(*meteredConn).most)
+	require.IsType(t, &meteredConn{}, conn)
+}
+
+// What a fetch cost is told whatever came of it.
+func TestWhatComesOverTheNetworkIsTold(t *testing.T) {
+	w := newWeb(t)
+	large := strings.Repeat("x", 300<<10)
+	w.pages["example.com/page"] = body("text/html", large)
+	w.pages["example.com/large"] = body("image/gif", gifBytes+large)
+	w.pages["example.com/there"] = to("https://example.com/large", http.StatusFound)
+	c := w.client(Options{MaxBytes: 1 << 20})
+
+	for address, least := range map[string]int{
+		"https://example.com/large": len(large), "https://example.com/there": len(large) + 1000, "https://example.com/page": 1000, "https://example.com/none": 1000,
+	} {
+		picture, _, _ := fetch(t, c, address)
+		require.Greater(t, picture.Read, int64(least), address)
+	}
+	picture, _, err := fetch(t, w.client(Options{MaxBytes: 1 << 20, Except: Hosts{"example.com"}}), "https://example.com/large")
+	require.ErrorIs(t, err, ErrAddress)
+	require.Zero(t, picture)
 }
 
 func TestAnAnswerCutShortIsNoPicture(t *testing.T) {
@@ -314,6 +337,37 @@ func TestAnAnswerCutShortIsNoPicture(t *testing.T) {
 
 	_, _, err := fetch(t, w.client(Options{}), "https://example.com/cut")
 	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+// An answer that ends with its connection could have been cut off there, by
+// anybody on the way.
+func TestAnAnswerWithoutAnEndIsNotTrustedLong(t *testing.T) {
+	w := newWeb(t)
+	w.pages["example.com/open"] = func(out http.ResponseWriter, _ *http.Request) {
+		conn, _, err := out.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nETag: \"one\"\r\nLast-Modified: Mon, 28 Dec 2026 12:00:00 GMT\r\n\r\n"+gifBytes)
+	}
+	w.pages["example.com/said"] = body("image/gif", gifBytes)
+	w.pages["example.com/pieces"] = func(out http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(out, gifBytes[:20])
+		out.(http.Flusher).Flush()
+		_, _ = io.WriteString(out, gifBytes[20:])
+	}
+	c := w.client(Options{})
+
+	for address, open := range map[string]bool{"open": true, "said": false, "pieces": false} {
+		picture, got, err := fetch(t, c, "https://example.com/"+address)
+		require.NoError(t, err)
+		require.Equal(t, gifBytes, got)
+		require.Equal(t, open, picture.NoEnd, address)
+		if open {
+			require.Empty(t, picture.ETag+picture.Modified, "or the site could say that it is still the same")
+		}
+	}
 }
 
 func TestASlowAnswerIsGivenUp(t *testing.T) {
@@ -378,7 +432,7 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 
 	// Nothing an error says could tell anybody what was asked or found.
 	w.pages["example.com/x"] = nil
-	_, _, err := fetch(t, c, "https://unknown.test/x?token=secret")
+	_, _, err := fetch(t, c, "https://unknown.example.net/x?token=secret")
 	require.Equal(t, ErrUnavailable, err)
 }
 
@@ -428,6 +482,14 @@ func TestASiteThatWantsNoCopyIsNotCopied(t *testing.T) {
 
 		_, err = c.Fetch(context.Background(), parsed(t, "https://example.com/x"), Asking{ETag: `"one"`}, io.Discard)
 		require.ErrorIs(t, err, ErrNotForKeeping, header)
+
+		// A page that stands there for the moment says it of itself.
+		w.pages["example.com/x"] = func(out http.ResponseWriter, _ *http.Request) {
+			out.Header().Set("Cache-Control", header)
+			_, _ = io.WriteString(out, "<html>Are you a person?")
+		}
+		_, _, err = fetch(t, c, "https://example.com/x")
+		require.ErrorIs(t, err, ErrNotPicture, header)
 	}
 }
 
@@ -477,10 +539,6 @@ func TestARedirectKeepsToTheRules(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, gifBytes, got)
 	}
-
-	// From http to https is a step up, and followed.
-	_, _, err := fetch(t, c, "http://example.com/x")
-	require.NoError(t, err)
 
 	for _, address := range []string{
 		"http://b.example.com/a.gif", // down from https
@@ -543,9 +601,9 @@ func TestSitesLeftAloneAndItsOwnNamesAreNeverAsked(t *testing.T) {
 
 func TestACertificateHasToBeTheSites(t *testing.T) {
 	w := newWeb(t)
-	w.pages["elsewhere.test/a.gif"] = body("image/gif", gifBytes)
+	w.pages["elsewhere.example.net/a.gif"] = body("image/gif", gifBytes)
 
-	_, _, err := fetch(t, w.client(Options{}), "https://elsewhere.test/a.gif")
+	_, _, err := fetch(t, w.client(Options{}), "https://elsewhere.example.net/a.gif")
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.Zero(t, w.count())
 }
@@ -554,6 +612,18 @@ func TestACertificateHasToBeTheSites(t *testing.T) {
 // the time, as a hostile name server would. None is a name that doesn't
 // exist.
 func names(answer func(name string) []string) *net.Resolver {
+	return nameServer(func(name string, _ dnsmessage.Type) (dnsmessage.RCode, []string) {
+		addrs := answer(name)
+		if len(addrs) == 0 {
+			return dnsmessage.RCodeNameError, nil
+		}
+
+		return dnsmessage.RCodeSuccess, addrs
+	})
+}
+
+// nameServer is names, with a say of its own for each family.
+func nameServer(answer func(name string, family dnsmessage.Type) (dnsmessage.RCode, []string)) *net.Resolver {
 	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		client, server := net.Pipe()
 		go func() {
@@ -577,11 +647,8 @@ func names(answer func(name string) []string) *net.Resolver {
 					return
 				}
 
-				addrs := answer(strings.TrimSuffix(question.Name.String(), "."))
-				reply := dnsmessage.Header{ID: header.ID, Response: true, Authoritative: true}
-				if len(addrs) == 0 {
-					reply.RCode = dnsmessage.RCodeNameError
-				}
+				code, addrs := answer(strings.TrimSuffix(question.Name.String(), "."), question.Type)
+				reply := dnsmessage.Header{ID: header.ID, Response: true, Authoritative: true, RCode: code}
 				builder := dnsmessage.NewBuilder(nil, reply)
 				_ = builder.StartQuestions()
 				_ = builder.Question(question)
@@ -679,16 +746,16 @@ func TestEveryConnectionIsChecked(t *testing.T) {
 
 	for address, allowed := range map[string]bool{
 		"93.184.216.35:443":      true,
-		"93.184.216.35:80":       true,
+		"93.184.216.35:80":       false,
 		"[2606:4700:2::1]:443":   true,
 		"93.184.216.35:22":       false,
 		"93.184.216.35:8080":     false,
 		"93.184.216.34:443":      false, // one of its own
 		"[2606:4700:1::1]:443":   false,
-		"127.0.0.1:80":           false,
-		"[::ffff:10.0.0.1]:80":   false,
-		"[fe80::1%eth0]:80":      false,
-		"169.254.169.254:80":     false,
+		"127.0.0.1:443":          false,
+		"[::ffff:10.0.0.1]:443":  false,
+		"[fe80::1%eth0]:443":     false,
+		"169.254.169.254:443":    false,
 		"[2606:4700:1::1%x]:443": false,
 		"nonsense":               false,
 	} {
@@ -736,13 +803,13 @@ func TestWhereItsOwnNamesLeadIsNeverAsked(t *testing.T) {
 		netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2a01:db8:1::/48"),
 		netip.MustParsePrefix("93.184.216.34/32"), netip.MustParsePrefix("2606:4700:1::/48"),
 	}, found.places)
-	require.EqualValues(t, 2, lookups.Load())
+	require.EqualValues(t, 4, lookups.Load(), "each family by itself")
 
 	// Remembered for a while, then asked again, and never guessed: a name
 	// server that can't answer stops every fetch.
 	_, err = own.list(context.Background())
 	require.NoError(t, err)
-	require.EqualValues(t, 2, lookups.Load())
+	require.EqualValues(t, 4, lookups.Load())
 
 	failing = true
 	now = now.Add(ownFor)
@@ -755,9 +822,139 @@ func TestWhereItsOwnNamesLeadIsNeverAsked(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.Zero(t, w.count())
 
+	// Nobody waits for it again for a moment, nor for longer.
 	failing = false
+	asked := lookups.Load()
+	_, _, err = fetch(t, w.client(Options{own: own}), "https://example.com/a.gif")
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.Equal(t, asked, lookups.Load())
+	now = now.Add(ownStuck)
 	_, _, err = fetch(t, w.client(Options{own: own}), "https://example.com/a.gif")
 	require.NoError(t, err)
+}
+
+// What a name server says of one family must not hide that it could not say of
+// the other: the address left out would be this server's own.
+func TestAnOwnNameHalfLookedUpIsNotLookedUp(t *testing.T) {
+	six := &net.IPNet{IP: net.ParseIP("2a01:db8:1:2::3"), Mask: net.CIDRMask(64, 128)}
+	const (
+		ok      = dnsmessage.RCodeSuccess
+		missing = dnsmessage.RCodeNameError
+		failing = dnsmessage.RCodeServerFailure
+		refused = dnsmessage.RCodeRefused
+	)
+
+	for name, c := range map[string]struct {
+		a, aaaa   dnsmessage.RCode
+		addrs     []string
+		withSix   bool
+		stuck     bool
+		has, hasn string
+	}{
+		"both":                           {a: ok, aaaa: ok, addrs: []string{"81.2.69.142", "2a01:4b00:1::1"}, withSix: true, has: "81.2.69.142"},
+		"no such name":                   {a: missing, aaaa: missing, withSix: true, hasn: "81.2.69.142"},
+		"no IPv6":                        {a: ok, aaaa: ok, addrs: []string{"81.2.69.142"}, withSix: true, has: "81.2.69.142"},
+		"IPv4 fails, there is an IPv6":   {a: failing, aaaa: ok, addrs: []string{"2a01:4b00:1::1"}, withSix: true, stuck: true},
+		"IPv4 fails, there is no IPv6":   {a: failing, aaaa: ok, withSix: true, stuck: true},
+		"IPv4 refused, there is no IPv6": {a: refused, aaaa: ok, withSix: true, stuck: true},
+		"IPv4 fails, asked for alone":    {a: failing, aaaa: ok, addrs: []string{"2a01:4b00:1::1"}, stuck: true},
+		"IPv6 fails":                     {a: ok, aaaa: failing, addrs: []string{"81.2.69.142"}, withSix: true, stuck: true},
+		"IPv6 fails where nobody asks":   {a: ok, aaaa: failing, addrs: []string{"81.2.69.142"}, has: "81.2.69.142"},
+	} {
+		told := []string{}
+		client := New(Options{
+			Own: []string{"chat.example.com"}, Stuck: func(name string) { told = append(told, name) },
+			resolver: nameServer(func(name string, family dnsmessage.Type) (dnsmessage.RCode, []string) {
+				switch {
+				case name != "chat.example.com":
+					return missing, nil
+				case family == dnsmessage.TypeA:
+					return c.a, c.addrs
+				}
+
+				return c.aaaa, c.addrs
+			}),
+		})
+		client.places.ifaces = func() ([]net.Addr, error) {
+			if c.withSix {
+				return []net.Addr{six}, nil
+			}
+
+			return nil, nil
+		}
+
+		for range 5 {
+			client.places.known, client.places.failed, told = nil, time.Time{}, nil
+			found, err := client.places.list(context.Background())
+			if c.stuck {
+				require.Error(t, err, name)
+				require.Equal(t, []string{"chat.example.com"}, told, name)
+				continue
+			}
+			require.NoError(t, err, name)
+			require.Empty(t, told, name)
+			if c.has != "" {
+				require.True(t, found.has(netip.MustParseAddr(c.has)), name)
+			}
+			if c.hasn != "" {
+				require.False(t, found.has(netip.MustParseAddr(c.hasn)), name)
+			}
+		}
+	}
+}
+
+// Names that no name server is asked for: one this machine knows by itself, and
+// an address.
+func TestOwnNamesThisMachineKnows(t *testing.T) {
+	six := &net.IPNet{IP: net.ParseIP("2a01:db8:1:2::3"), Mask: net.CIDRMask(64, 128)}
+	c := New(Options{Own: []string{"81.2.69.142", "2a01:4b00:1::1", "localhost"}, resolver: names(func(string) []string { return nil })})
+	c.places.ifaces = func() ([]net.Addr, error) { return []net.Addr{six}, nil }
+
+	found, err := c.places.list(context.Background())
+	require.NoError(t, err)
+	for _, addr := range []string{"81.2.69.142", "2a01:4b00:1:9::1", "127.0.0.1"} {
+		require.True(t, found.has(netip.MustParseAddr(addr)), addr)
+	}
+
+	// Of the other family only, as a name in the hosts file can be.
+	require.True(t, noneThere(&net.AddrError{Err: "no suitable address found"}))
+	require.False(t, noneThere(context.DeadlineExceeded))
+	require.False(t, noneThere(&net.DNSError{IsTimeout: true}))
+}
+
+// An address of the house that was given up, or is on its way to being known,
+// stays the house's for a day.
+func TestAnOwnAddressIsNotForgottenAtOnce(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	leads := "81.2.69.142"
+	c := New(Options{Own: []string{"chat.example.com"}, resolver: names(func(string) []string {
+		if leads == "" {
+			return nil
+		}
+
+		return []string{leads}
+	})})
+	c.places.ifaces = func() ([]net.Addr, error) { return nil, nil }
+	c.places.now = func() time.Time { return now }
+	has := func(addr string) bool {
+		found, err := c.places.list(context.Background())
+		require.NoError(t, err)
+
+		return found.has(netip.MustParseAddr(addr))
+	}
+	require.True(t, has("81.2.69.142"))
+
+	leads = "81.2.69.143"
+	now = now.Add(ownFor)
+	require.True(t, has("81.2.69.143"), "known within a minute")
+	require.True(t, has("81.2.69.142"))
+
+	leads = ""
+	now = now.Add(ownKept - ownFor)
+	require.False(t, has("81.2.69.142"), "a day later")
+	require.True(t, has("81.2.69.143"))
+	now = now.Add(ownKept)
+	require.False(t, has("81.2.69.143"))
 }
 
 // At home the names may lead to the house's own network as seen from here, and
@@ -792,18 +989,21 @@ func TestWhenItsOwnAddressIsNotToBeSeen(t *testing.T) {
 		return New(Options{}).control(context.WithValue(context.Background(), tripKey{}, &trip{own: found}), network, address, nil) != nil
 	}
 
-	require.False(t, refused(place(), "81.2.69.142:80"), "nothing says that it is this house's")
+	require.False(t, refused(place(), "81.2.69.142:443"), "nothing says that it is this house's")
 	require.Equal(t, 1, told, "which is told")
 	listed, bad := ParseExcept("81.2.69.142")
 	require.Zero(t, bad)
-	require.True(t, refused(place(listed.Networks...), "81.2.69.142:80"))
-	require.False(t, refused(place(listed.Networks...), "81.2.69.143:80"))
+	require.True(t, refused(place(listed.Networks...), "81.2.69.142:443"))
+	require.False(t, refused(place(listed.Networks...), "81.2.69.143:443"))
 	require.Equal(t, 1, told, "and no longer once it is listed")
+	require.False(t, refused(place(netip.MustParsePrefix("203.0.113.0/24")), "81.2.69.142:443"))
+	require.Equal(t, 2, told, "though a whole network is not this server")
+	told = 1
 
 	// Nor does a name that leads to somebody in front of it say that this
 	// machine is on the IPv6 internet itself.
 	seen = []string{"104.21.3.4", "2606:4700:1:2::3"}
-	require.True(t, refused(place(), "[2a01:4b00:8d1:7700::1]:80"))
+	require.True(t, refused(place(), "[2a01:4b00:8d1:7700::1]:443"))
 	require.Equal(t, 1, told)
 
 	// An address among the names, as the one for voice often is, is itself.
@@ -821,7 +1021,7 @@ func TestANameWithManyAddressesIsNotAWayToKnockOnAll(t *testing.T) {
 	tried := 0
 	for i := range 400 {
 		for network, address := range map[string]string{
-			"tcp4": netip.AddrPortFrom(netip.AddrFrom4([4]byte{93, 184, byte(i / 200), byte(i%200 + 1)}), 80).String(),
+			"tcp4": netip.AddrPortFrom(netip.AddrFrom4([4]byte{93, 184, byte(i / 200), byte(i%200 + 1)}), 443).String(),
 			"tcp6": netip.AddrPortFrom(netip.MustParseAddr("2606:4700:1::1").Next(), 443).String(),
 		} {
 			if c.control(ctx, network, address, nil) == nil {
@@ -838,7 +1038,7 @@ func TestANameWithManyAddressesIsNotAWayToKnockOnAll(t *testing.T) {
 	}
 	require.False(t, on.mayDial(netip.MustParseAddr("93.184.216.35")))
 	require.True(t, on.mayDial(netip.MustParseAddr("2606:4700:1::1")), "counted apart")
-	require.True(t, on.sentOn("b.example.com", nil))
+	on.sentOn("b.example.com", nil)
 	require.True(t, on.mayDial(netip.MustParseAddr("93.184.216.35")))
 }
 
@@ -858,13 +1058,17 @@ func TestWhatARedirectSaysOfKeeping(t *testing.T) {
 		}
 	}
 
-	// An address given out for the moment only: not asked any further.
+	// An address given out for the moment only, if there is a picture at it.
+	w.pages["b.example.com/check"] = body("text/html", "<html>Are you a person?")
 	for _, says := range []string{"no-store", "private", "private, max-age=600"} {
 		w.pages["example.com/share"] = on("https://b.example.com/a.gif", says)
-		before := w.count()
-		_, _, err := fetch(t, c, "https://example.com/share")
+		_, got, err := fetch(t, c, "https://example.com/share")
 		require.ErrorIs(t, err, ErrNotForKeeping, says)
-		require.Equal(t, before+1, w.count())
+		require.Empty(t, got)
+
+		w.pages["example.com/share"] = on("https://b.example.com/check", says)
+		_, _, err = fetch(t, c, "https://example.com/share")
+		require.ErrorIs(t, err, ErrNotPicture, says)
 	}
 
 	// Two on the way: the shorter holds, and both are told.

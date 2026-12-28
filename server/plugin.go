@@ -1241,7 +1241,8 @@ func (p *Plugin) OnConfigurationChange() error {
 	// Before normalize leaves them out: which lines of the list of push
 	// servers are not one.
 	pushHostsTrouble := pushHostsProblem(cfg.PushAllowedHosts)
-	_, badSites := picfetch.ParseExcept(cfg.KeepPicturesExcept)
+	// And what of the list of sites pictures are not copied from.
+	_, unreadSites := picfetch.ParseExcept(cfg.KeepPicturesExcept)
 	rawWhip := cfg.WhipURL
 	cfg.normalize()
 
@@ -1319,7 +1320,8 @@ func (p *Plugin) OnConfigurationChange() error {
 
 	// Pictures from other sites are fetched under the settings as saved from
 	// now on, and the copies go when they are switched off.
-	p.keptPicturesConfigured(&cfg, badSites)
+	p.pictureKeeper().noteUnread(unreadSites)
+	p.keptPicturesConfigured(&cfg)
 
 	// Before the poller restarts below, so its first poll reads the 24/7
 	// pictures afresh. See forgetAllChannelImageVersions.

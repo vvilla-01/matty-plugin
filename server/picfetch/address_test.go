@@ -13,7 +13,8 @@ func TestAnAddressIsSpelledOneWay(t *testing.T) {
 		"https://media.example.com/a.gif":            "https://media.example.com/a.gif",
 		"HTTPS://Media.Example.COM/A.gif":            "https://media.example.com/A.gif",
 		"https://media.example.com:443/a.gif":        "https://media.example.com/a.gif",
-		"http://media.example.com:80/a.gif":          "http://media.example.com/a.gif",
+		"http://media.example.com:80/a.gif":          "https://media.example.com/a.gif",
+		"http://media.example.com/a.gif":             "https://media.example.com/a.gif",
 		"https://media.example.com":                  "https://media.example.com/",
 		"https://media.example.com/a.gif#part":       "https://media.example.com/a.gif",
 		"https://media.example.com/a%2Fb.gif?x=%26":  "https://media.example.com/a%2Fb.gif?x=%26",
@@ -73,6 +74,13 @@ func TestAnAddressThatIsNeverAsked(t *testing.T) {
 		"http://localhost./a.gif",
 		"http://a.localhost/a.gif",
 		"http://router/a.gif",
+		"https://nas.lan/a.gif",
+		"https://nas.local/a.gif",
+		"https://db.internal/a.gif",
+		"https://box.home/a.gif",
+		"https://vault.home.arpa/a.gif",
+		"https://7.113.0.203.in-addr.arpa/a.gif",
+		"https://chat.example/a.gif",
 
 		// What two readers might read differently.
 		"https://media.example.com\\@evil.example/a.gif",
@@ -117,7 +125,7 @@ func TestWhoseASiteIs(t *testing.T) {
 func TestAListOfSitesAsAnAdminTypesIt(t *testing.T) {
 	hosts, bad := ParseHosts("giphy.com, *.tenor.com\n https://i.imgur.com/some/page?x \n.example.org\ngiphy.com\nnot a site\nCAPITALS.example:443")
 	require.Equal(t, Hosts{"giphy.com", "tenor.com", "i.imgur.com", "example.org", "capitals.example"}, hosts)
-	require.Equal(t, 3, bad)
+	require.Equal(t, []string{"not", "a", "site"}, bad)
 	require.Equal(t, "giphy.com\ntenor.com\ni.imgur.com\nexample.org\ncapitals.example", hosts.String())
 
 	again, bad := ParseHosts(hosts.String())
@@ -137,12 +145,48 @@ func TestAListCanHoldAddressesToo(t *testing.T) {
 		netip.MustParsePrefix("203.0.113.7/32"), netip.MustParsePrefix("198.51.100.0/24"),
 		netip.MustParsePrefix("2a01:4b00:8d1::/48"), netip.MustParsePrefix("81.2.69.142/32"),
 	}, except.Networks)
-	require.Equal(t, 3, bad, "a name of this network, a network of the other spelling, and one that is none")
+	require.Equal(t, []string{"::ffff:81.2.69.0/120", "81.2.69.142/33", "router"}, bad,
+		"a network of the other spelling, one that is none, and a name of this network")
 	require.Equal(t, "giphy.com\ntenor.com\n203.0.113.7\n198.51.100.0/24\n2a01:4b00:8d1::/48\n81.2.69.142", except.String())
 
 	again, bad := ParseExcept(except.String())
 	require.Equal(t, except, again)
 	require.Zero(t, bad)
+}
+
+// The address of this server is what an admin most needs to be able to list, and
+// it is copied from wherever they find it.
+func TestAnAddressOnTheListHoweverItIsTyped(t *testing.T) {
+	for typed, want := range map[string]string{
+		"203.0.113.7":                    "203.0.113.7/32",
+		"203.0.113.7:443":                "203.0.113.7/32",
+		"203.0.113.7/":                   "203.0.113.7/32",
+		"https://203.0.113.7":            "203.0.113.7/32",
+		"https://203.0.113.7:8443/a?b#c": "203.0.113.7/32",
+		"2a01:4b00:8d1:7700::1":          "2a01:4b00:8d1::/48",
+		"[2a01:4b00:8d1:7700::1]:443":    "2a01:4b00:8d1::/48",
+		"http://[2a01:4b00:8d1::1]/":     "2a01:4b00:8d1::/48",
+		"203.0.113.9/24":                 "203.0.113.0/24",
+		"2a01:4b00::/32":                 "2a01:4b00::/32",
+		"[2a01:4b00::]/32":               "2a01:4b00::/32",
+	} {
+		except, bad := ParseExcept(typed)
+		require.Empty(t, bad, typed)
+		require.Empty(t, except.Sites, typed)
+		require.Equal(t, []netip.Prefix{netip.MustParsePrefix(want)}, except.Networks, typed)
+	}
+
+	// Neither a site, which every Matty would be told, nor half a network.
+	for _, typed := range []string{"203.0.113.7-9", "203.0.113.x9-", "203.0.113.0_24", "203.0.113.*", "203.0.113", "203.0.113.0/33", "0x7f.0.0.1"} {
+		except, bad := ParseExcept(typed)
+		require.Equal(t, []string{typed}, bad)
+		require.Empty(t, except.Sites, typed)
+		require.Empty(t, except.Networks, typed)
+	}
+
+	except, bad := ParseExcept("1.2.3.example.com")
+	require.Empty(t, bad)
+	require.Equal(t, Hosts{"1.2.3.example.com"}, except.Sites)
 }
 
 func TestASiteIsEverythingUnderItAndNothingBesideIt(t *testing.T) {

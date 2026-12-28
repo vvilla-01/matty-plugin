@@ -169,8 +169,8 @@ Switching Clips off stops every recorder at once, closing their sessions, withou
 poll. Saving a new **Broadcast Box URL** stops them too, and drops what they had recorded.
 
 **On the internet**, with **Keep copies of pictures from other sites** on (off by default), the
-Mattermost server fetches pictures from whatever public web site they were posted from, over ports 80
-and 443, so anybody signed in decides which sites it asks. It never asks an address on your network, or
+Mattermost server fetches pictures from whatever public web site they were posted from, over https
+(port 443), so anybody signed in decides which sites it asks. It never asks an address on your network, or
 one of this server's own that it can tell. A firewall that lets the Mattermost server out only to
 named hosts stops this; leave the setting off behind one, since every new picture would otherwise come
 some seconds later than without it. See [Pictures from other sites](docs/pictures.md).

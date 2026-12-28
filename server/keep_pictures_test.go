@@ -86,18 +86,23 @@ func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, hel
 	if !known {
 		return picfetch.Picture{}, picfetch.ErrGone
 	}
+	read := answer.picture.Read
 	if answer.err == nil && answer.picture.ETag != "" && answer.picture.ETag == held.ETag {
 		same := answer.picture
 		same.Same = true
 
 		return same, nil
 	}
+	if read == 0 {
+		read = int64(len(answer.body))
+	}
 	if _, err := io.WriteString(into, answer.body); err != nil {
-		return picfetch.Picture{}, picfetch.ErrUnavailable
+		return picfetch.Picture{Read: read}, picfetch.ErrUnavailable
 	}
 	if answer.err != nil {
-		return picfetch.Picture{}, answer.err
+		return picfetch.Picture{Read: read}, answer.err
 	}
+	answer.picture.Read = read
 	answer.picture.Type, _ = picfetch.TypeOf([]byte(answer.body))
 	answer.picture.Bytes = int64(len(answer.body))
 	answer.picture.Sum = sha256.Sum256([]byte(answer.body))
@@ -143,6 +148,7 @@ func newKeeperScene(t *testing.T) *keeperScene {
 
 	server := clipsStorageConfig(files, model.ImageDriverLocal)
 	server.ServiceSettings.SiteURL = model.NewPointer("https://chat.example.com/mm")
+	server.ServiceSettings.WebsocketURL = model.NewPointer("wss://Socket.example.com:8443")
 	configuredAs(s.accessScene, server)
 
 	s.start(s.p)
@@ -184,7 +190,7 @@ func (s *keeperScene) change(set func(cfg *configuration)) {
 	cfg := s.p.getConfiguration().Clone()
 	set(cfg)
 	s.p.setConfiguration(cfg)
-	s.p.keptPicturesConfigured(cfg, 0)
+	s.p.keptPicturesConfigured(cfg)
 	s.p.pictureKeeper().pending.Wait()
 }
 
@@ -321,6 +327,7 @@ func TestHowLongACopyIsBelieved(t *testing.T) {
 		{picfetch.Picture{HasFresh: true, Fresh: time.Minute}, time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour}, 48 * time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 366 * 24 * time.Hour}, 30 * 24 * time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour, NoEnd: true}, time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour, HasViaFresh: true, ViaFresh: 24 * time.Hour}, 24 * time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour, HasViaFresh: true, ViaFresh: 72 * time.Hour}, 48 * time.Hour},
 		{picfetch.Picture{HasViaFresh: true}, time.Hour},
@@ -612,6 +619,28 @@ func TestBytesCountWhetherOrNotAPictureCameOfThem(t *testing.T) {
 	s.web.set(somePic+"?2", outsideAnswer{body: keptGIF})
 	require.Equal(t, http.StatusServiceUnavailable, s.ask(somePic+"?2", nil).Code)
 	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, somePic+"?2", nil).Code)
+
+	// It is what came over the network that counts, with all around it.
+	k.hourly = newRateLimiter(3, time.Hour)
+	s.web.set(somePic+"?3", outsideAnswer{err: picfetch.ErrNotPicture, picture: picfetch.Picture{Read: 2<<20 + 1}})
+	s.requireNone(s.ask(somePic+"?3", nil))
+	s.requireBusy(s.ask(somePic+"?4", nil))
+}
+
+// A site that says "still the same" in two words has the whole copy written
+// again, which is what it costs.
+func TestACopyThatStillStandsCostsWhatIsWritten(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	s.web.set(somePic, outsideAnswer{body: keptGIF + strings.Repeat("x", 2<<20), picture: picfetch.Picture{ETag: `"one"`}})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	s.clock.advance(keptPictureUnsaid + time.Minute)
+	k.hourly = newRateLimiter(3, time.Hour)
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+	s.settle()
+	require.Equal(t, 2, s.web.count())
+	s.requireBusy(s.ask(somePic+"?2", nil))
 }
 
 func TestOneSiteIsNotAskedWithoutEnd(t *testing.T) {
@@ -704,6 +733,31 @@ func TestTheGateSharesOutItsPlaces(t *testing.T) {
 
 // One place a picture, or a few slow ones with everybody looking at them would
 // hold them all.
+func TestAFewWithSlowPicturesLeaveRoomForWhoeverHasNone(t *testing.T) {
+	g := newPictureGate(keptPicturesAtOnce, keptPicturesAtOncePerson, keptPicturesAtOncePerSite, 0, 1)
+	pictures := 0
+	enter := func(person string) *pictureFetch {
+		pictures++
+		fetch, _ := g.enter(context.Background(), person, strconv.Itoa(pictures)+".example", strconv.Itoa(pictures), 0)
+
+		return fetch
+	}
+	require.NotNil(t, enter("ann"))
+	require.NotNil(t, enter("ann"))
+
+	few := []string{"ben", "cat", "dan"}
+	for range keptPicturesAtOnce {
+		for _, person := range few {
+			enter(person)
+		}
+	}
+	require.Less(t, g.inside(), keptPicturesAtOnce)
+	for i := g.inside(); i < keptPicturesAtOnce; i++ {
+		require.NotNil(t, enter("somebody else "+strconv.Itoa(i)))
+	}
+	require.Nil(t, enter("one too many"))
+}
+
 func TestAPictureTakesOnePlaceHoweverManyWantIt(t *testing.T) {
 	g := newPictureGate(3, 1, 3, 5, 2)
 	ctx := context.Background()
@@ -829,6 +883,26 @@ func TestOnePersonCannotTurnTheCopiesOver(t *testing.T) {
 		require.Equal(t, http.StatusOK, s.askAs(sceneLockedAdmin, others(i), nil).Code)
 	}
 	require.Equal(t, before, s.web.count())
+
+	// Nor does theirs last by their looking alone, but by anybody else's,
+	// also of somebody who has looked at it before.
+	mine := numbered(50)
+	info := func() os.FileInfo {
+		address, err := picfetch.ParseAddress(mine)
+		require.NoError(t, err)
+		found, err := os.Stat(filepath.Join(s.dir, keptPictureName(address.Key())))
+		require.NoError(t, err)
+
+		return found
+	}
+	s.clock.advance(24 * time.Hour)
+	require.Equal(t, http.StatusOK, s.ask(mine, nil).Code)
+	require.True(t, info().ModTime().Before(s.clock.now().Add(-24*time.Hour)))
+	for range 2 {
+		require.Equal(t, http.StatusOK, s.askAs(sceneLinked, mine, nil).Code)
+		require.True(t, info().ModTime().Equal(s.clock.now()))
+		s.clock.advance(24 * time.Hour)
+	}
 }
 
 func TestACopyThatGrowsNeedsRoomToo(t *testing.T) {
@@ -1049,12 +1123,96 @@ func TestWhatWasFetchedUnderOtherSettingsIsNotKept(t *testing.T) {
 	cfg := s.p.getConfiguration().Clone()
 	cfg.KeepPicturesExcept = "example.com"
 	s.p.setConfiguration(cfg)
-	s.p.keptPicturesConfigured(cfg, 0)
+	s.p.keptPicturesConfigured(cfg)
 	close(s.web.hold)
 
 	require.Equal(t, http.StatusServiceUnavailable, <-got)
 	s.p.pictureKeeper().pending.Wait()
 	require.Empty(t, filesIn(t, s.dir))
+}
+
+// A fetch that waited for its turn while the settings changed does not begin
+// under the old ones.
+func TestAFetchThatWaitedGoesByTheSettingsAsTheyAre(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	for i := range keptPicturesAtOncePerson + 1 {
+		s.web.set(numbered(i), outsideAnswer{body: keptGIF})
+	}
+	hold := make(chan struct{})
+	s.web.hold = hold
+	codes := make(chan int, keptPicturesAtOncePerson+1)
+	for i := range keptPicturesAtOncePerson + 1 {
+		go func() { codes <- s.ask(numbered(i), nil).Code }()
+	}
+	require.Eventually(t, func() bool {
+		k.gate.lock.Lock()
+		defer k.gate.lock.Unlock()
+
+		return k.gate.waiting == 1 && s.web.count() == keptPicturesAtOncePerson
+	}, 5*time.Second, time.Millisecond)
+
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPicturesExcept = "example.com"
+	s.p.setConfiguration(cfg)
+	s.p.keptPicturesConfigured(cfg)
+	close(hold)
+	for range keptPicturesAtOncePerson + 1 {
+		require.Equal(t, http.StatusServiceUnavailable, <-codes)
+	}
+	require.Equal(t, keptPicturesAtOncePerson, s.web.count())
+}
+
+// The names of this server are nobody's to ask for without end.
+func TestAskingForItsOwnNamesCounts(t *testing.T) {
+	s := newKeeperScene(t)
+	s.p.pictureKeeper().client = &ownNameFetcher{outsideClient{web: s.web}}
+
+	for i := range keptPicturesPerPerson {
+		s.requireNone(s.ask("https://name"+strconv.Itoa(i)+".house.example.com/a.gif", nil))
+	}
+	s.requireBusy(s.ask("https://name.house.example.com/a.gif", nil))
+	s.requireNone(s.ask("https://media.giphy.com/a.gif", nil), "this one is told to everybody")
+	require.Zero(t, s.web.count())
+	require.Empty(t, s.p.pictureKeeper().gate.asking)
+
+	// Also what somebody was given before it was one.
+	address, err := picfetch.ParseAddress("https://chat.house.example.com/a.gif")
+	require.NoError(t, err)
+	s.p.pictureKeeper().given.put(sceneLinked, address.Key())
+	s.requireNone(s.askAs(sceneLinked, "https://chat.house.example.com/a.gif", nil))
+}
+
+type ownNameFetcher struct{ outsideClient }
+
+func (*ownNameFetcher) Asks(address picfetch.Address) bool {
+	return !strings.HasSuffix(address.Host(), ".house.example.com")
+}
+
+// Everybody who gave up has given their place back, whether or not their fetch
+// had begun.
+func TestAPlaceIsGivenBackOnce(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	client, dir := s.p.keptPicturesInUse()
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	address, err := picfetch.ParseAddress(somePic)
+	require.NoError(t, err)
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 200 {
+		place := k.gate.knock(sceneLocked)
+		require.NotNil(t, place)
+		_ = s.p.fetchFor(gone, client, dir, address, sceneLocked, place)
+	}
+	s.settle()
+	require.Eventually(t, func() bool {
+		k.gate.lock.Lock()
+		defer k.gate.lock.Unlock()
+
+		return len(k.gate.asking) == 0 && k.gate.all == 0
+	}, 5*time.Second, time.Millisecond)
 }
 
 func TestStoppingEndsTheFetches(t *testing.T) {
@@ -1081,7 +1239,7 @@ func TestWhatIsAskedOfPicfetch(t *testing.T) {
 	})
 
 	options := s.web.options[len(s.web.options)-1]
-	require.Equal(t, []string{"box.internal", "chat.example.com", "watch.example.com", "whip.example.com"}, options.Own)
+	require.Equal(t, []string{"box.internal", "chat.example.com", "socket.example.com", "watch.example.com", "whip.example.com"}, options.Own)
 	require.Equal(t, picfetch.Hosts{"giphy.com"}, options.Except)
 	require.Empty(t, options.Networks)
 	require.EqualValues(t, maxKeptPictureBytes, options.MaxBytes)
@@ -1089,10 +1247,10 @@ func TestWhatIsAskedOfPicfetch(t *testing.T) {
 	// Where voice goes is this server's too, whatever stands in front of the
 	// rest.
 	s.change(func(cfg *configuration) {
-		cfg.VoiceTalkAddress, cfg.MumbleServer = "81.2.69.142\nvoice.example.com", "Mumble.example.com:64739"
+		cfg.VoiceTalkAddress, cfg.MumbleServer = "81.2.69.142:64738\nvoice.example.com", "Mumble.example.com:64739"
 	})
 	require.Equal(t, []string{
-		"81.2.69.142", "box.internal", "chat.example.com", "mumble.example.com", "voice.example.com", "watch.example.com", "whip.example.com",
+		"81.2.69.142", "box.internal", "chat.example.com", "mumble.example.com", "socket.example.com", "voice.example.com", "watch.example.com", "whip.example.com",
 	}, s.web.options[len(s.web.options)-1].Own)
 
 	// That nothing says which address is this server's is told once.
@@ -1100,6 +1258,13 @@ func TestWhatIsAskedOfPicfetch(t *testing.T) {
 		options.Unsure()
 	}
 	require.Equal(t, 1, warningsAbout(s.p, "add that address to Sites to leave alone"))
+
+	// And so is each of its names that can't be looked up.
+	for range 3 {
+		options.Stuck("watch.example.com")
+		options.Stuck("whip.example.com")
+	}
+	require.Equal(t, 2, warningsAbout(s.p, "can't be looked up"))
 
 	// A change of something else makes no new one.
 	made := len(s.web.options)
@@ -1249,6 +1414,54 @@ func TestThePictureSettings(t *testing.T) {
 	}
 	require.EqualValues(t, 2<<30, (&configuration{}).keptPicturesBytes())
 	require.False(t, sectionDefaults["KeepPictures"].(bool))
+}
+
+// What of the list can't be read is a place that is not kept away from, so an
+// admin is told which it is: at every start, and when it changes.
+func TestWhatOfTheListIsNotUsedIsTold(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	told := func() (texts []string) {
+		for _, call := range s.api.Calls {
+			if call.Method == "LogWarn" && call.Arguments[0] == keptPicturesBadText {
+				texts = append(texts, call.Arguments[2].(string))
+			}
+		}
+
+		return texts
+	}
+	note := func(typed string) {
+		_, unread := picfetch.ParseExcept(typed)
+		k.noteUnread(unread)
+		s.change(func(cfg *configuration) { cfg.BannerText += "x" })
+	}
+
+	note("giphy.com 203.0.113.7")
+	require.Empty(t, told())
+	for range 3 {
+		note("203.0.113.7-9 giphy.com nonsense")
+	}
+	require.Equal(t, []string{`"203.0.113.7-9", "nonsense"`}, told())
+	note("203.0.113.7-8 giphy.com nonsense")
+	require.Len(t, told(), 2, "as many as before, and others")
+
+	// A start of the plugin.
+	s.p.stopKeptPictures()
+	s.p.keeperOnce = sync.Once{}
+	k = s.p.pictureKeeper()
+	k.noteUnread([]string{"nonsense\nand more", strings.Repeat("é", 100)})
+	s.p.keptPicturesConfigured(s.p.getConfiguration())
+	require.Len(t, told(), 2, "not before it runs")
+	s.start(s.p)
+	require.Equal(t, `"nonsense\nand more", "`+strings.Repeat("é", 60)+`…"`, told()[2])
+
+	k.noteUnread(strings.Fields(strings.Repeat("x ", 200)))
+	s.p.keptPicturesConfigured(s.p.getConfiguration())
+	require.Equal(t, strings.Repeat(`"x", `, 10)+"and 190 more", told()[3])
+
+	s.change(func(cfg *configuration) { cfg.KeepPictures = false })
+	note("other nonsense")
+	require.Len(t, told(), 4, "nor while there are no copies")
 }
 
 func TestAFetchThatPanicsHoldsNobodyUp(t *testing.T) {

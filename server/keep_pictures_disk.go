@@ -42,7 +42,7 @@ const (
 	maxKeptPictures = 20000
 
 	// keptPictureProbation is how long ago a new copy counts as looked at,
-	// until somebody else looks at it.
+	// until somebody looks at it for whom it was not fetched.
 	keptPictureProbation = 7 * 24 * time.Hour
 )
 

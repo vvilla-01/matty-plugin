@@ -17,17 +17,18 @@ import (
 // maxAddress is the longest address taken, in bytes.
 const maxAddress = 4096
 
-// Address is a picture's address that has passed ParseAddress: http or https
-// on that scheme's own port, a host given by name, no user name, no fragment.
+// Address is a picture's address that has passed ParseAddress: https on its own
+// port, a host given by a name that can be public, no user name, no fragment.
 type Address struct {
-	scheme string
-	host   string
-	text   string
+	host string
+	text string
 }
 
 // ParseAddress reads a picture's address as somebody posted it, and answers
 // ErrAddress for one that is never asked. What it answers is spelled one way,
-// so that two spellings of a host or of a default port are one address.
+// so that two spellings of a host or of a default port are one address. An http
+// address is asked for over https, as a browser asks for the pictures of an
+// https page: see Client.control for why.
 //
 // An address by IP is refused even when the IP is public: hardly any picture
 // is at one, and every way of dressing up an address of this network is
@@ -58,8 +59,8 @@ func addressOf(parsed *url.URL) (Address, error) {
 		return Address{}, ErrAddress
 	}
 
-	// Only the two ports the web is served on, each with its own scheme, so
-	// that this server can't be made to knock on any other.
+	// Only the port the web is served on, so that this server can't be made to
+	// knock on any other.
 	switch port := parsed.Port(); {
 	case port == "" && !strings.HasSuffix(parsed.Host, ":"):
 	case port == "80" && scheme == "http", port == "443" && scheme == "https":
@@ -71,7 +72,7 @@ func addressOf(parsed *url.URL) (Address, error) {
 	if err != nil || !strings.Contains(host, ".") || host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return Address{}, ErrAddress
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	if _, err := netip.ParseAddr(host); err == nil || !canBePublic(host) {
 		return Address{}, ErrAddress
 	}
 
@@ -83,7 +84,7 @@ func addressOf(parsed *url.URL) (Address, error) {
 		return Address{}, ErrAddress
 	}
 
-	text := scheme + "://" + host + path
+	text := "https://" + host + path
 	if parsed.RawQuery != "" {
 		text += "?" + parsed.RawQuery
 	}
@@ -91,7 +92,19 @@ func addressOf(parsed *url.URL) (Address, error) {
 		return Address{}, ErrAddress
 	}
 
-	return Address{scheme: scheme, host: host, text: text}, nil
+	return Address{host: host, text: text}, nil
+}
+
+// canBePublic is whether a name ends in something that names on the internet
+// end in. One that doesn't (.lan, .local, .internal) is a house's own, and is
+// not looked up: how fast the answer comes would say whether there is one.
+func canBePublic(host string) bool {
+	suffix, official := publicsuffix.PublicSuffix(host)
+	if suffix == "arpa" || strings.HasSuffix(suffix, ".arpa") {
+		return false
+	}
+
+	return official || strings.Contains(suffix, ".")
 }
 
 // Host is the site's name, which is all of an address that is ever logged.
@@ -122,26 +135,16 @@ type Hosts []string
 
 // ParseHosts reads a list an admin typed, one site to a line or parted by
 // commas or spaces. A whole address stands for its host, and "*." and "." in
-// front change nothing. What is no name of a site is left out, and counted in
-// bad.
-func ParseHosts(typed string) (hosts Hosts, bad int) {
+// front change nothing. What is no name of a site is left out, and is in bad as
+// it was typed.
+func ParseHosts(typed string) (hosts Hosts, bad []string) {
 	hosts = Hosts{}
 	seen := map[string]bool{}
 
 	for _, field := range listed(typed) {
-		if _, rest, found := strings.Cut(field, "://"); found {
-			field = rest
-		}
-		if end := strings.IndexAny(field, "/?#"); end >= 0 {
-			field = field[:end]
-		}
-		if name, port, found := strings.Cut(field, ":"); found && !strings.Contains(port, ":") {
-			field = name
-		}
-
-		host, err := pushsend.CanonicalHost(strings.TrimPrefix(strings.TrimPrefix(field, "*"), "."))
-		if _, notIP := netip.ParseAddr(host); err != nil || notIP == nil || !strings.Contains(host, ".") {
-			bad++
+		host, err := pushsend.CanonicalHost(strings.TrimPrefix(strings.TrimPrefix(hostIn(field), "*"), "."))
+		if err != nil || !isName(host) {
+			bad = append(bad, field)
 			continue
 		}
 		if !seen[host] {
@@ -151,6 +154,47 @@ func ParseHosts(typed string) (hosts Hosts, bad int) {
 	}
 
 	return hosts, bad
+}
+
+// isName is whether host is the name of a site: of two parts or more, the last
+// of which begins with a letter, as in no way of writing down an IP address or
+// a range of them.
+func isName(host string) bool {
+	dot := strings.LastIndexByte(host, '.')
+
+	return dot > 0 && dot+1 < len(host) && host[dot+1] >= 'a' && host[dot+1] <= 'z'
+}
+
+// hostIn is the host in what somebody typed for one: a whole address, a host
+// with its port, or the host alone.
+func hostIn(typed string) string {
+	if _, rest, found := strings.Cut(typed, "://"); found {
+		typed = rest
+	}
+	if end := strings.IndexAny(typed, "/?#"); end >= 0 {
+		typed = typed[:end]
+	}
+	if inside, bracket := strings.CutPrefix(typed, "["); bracket {
+		typed, _, _ = strings.Cut(inside, "]")
+		return typed
+	}
+	if name, port, found := strings.Cut(typed, ":"); found && !strings.Contains(port, ":") {
+		return name
+	}
+
+	return typed
+}
+
+// networkIn is the network somebody typed, and whether it was one they meant:
+// "203.0.113.0/24", but not an address with a path behind it.
+func networkIn(typed string) (network netip.Prefix, meant bool, err error) {
+	host, bits, found := strings.Cut(typed, "/")
+	if !found || bits == "" || strings.Trim(bits, "0123456789") != "" {
+		return netip.Prefix{}, false, nil
+	}
+	network, err = netip.ParsePrefix(strings.Trim(host, "[]") + "/" + bits)
+
+	return network, true, err
 }
 
 // listed is what stands in a list an admin typed.
@@ -170,23 +214,24 @@ type Except struct {
 }
 
 // ParseExcept reads the list an admin typed of what is left alone: names as in
-// ParseHosts, IP addresses, and networks as 203.0.113.0/24. One IPv6 address
-// stands for the whole network a provider hands out. What is none of these is
-// left out, and counted in bad.
-func ParseExcept(typed string) (except Except, bad int) {
+// ParseHosts, IP addresses, and networks as 203.0.113.0/24. An IP address may
+// stand in a whole address too, and an IPv6 one stands for the whole network a
+// provider hands out. What is none of these is left out, and is in bad as it
+// was typed.
+func ParseExcept(typed string) (except Except, bad []string) {
 	names := []string{}
 	for _, field := range listed(typed) {
-		network, err := netip.ParsePrefix(field)
-		if err != nil {
-			addr, notOne := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(field, "["), "]"))
+		network, meant, err := networkIn(field)
+		if !meant {
+			addr, notOne := netip.ParseAddr(hostIn(field))
 			if notOne != nil {
 				names = append(names, field)
 				continue
 			}
 			network = placeOf(addr.Unmap(), 32)
 		}
-		if network = network.Masked(); !network.IsValid() || network.Addr().Is4In6() {
-			bad++
+		if network = network.Masked(); err != nil || !network.IsValid() || network.Addr().Is4In6() {
+			bad = append(bad, field)
 			continue
 		}
 		if !slices.Contains(except.Networks, network) {
@@ -197,7 +242,7 @@ func ParseExcept(typed string) (except Except, bad int) {
 	sites, badNames := ParseHosts(strings.Join(names, "\n"))
 	except.Sites = sites
 
-	return except, bad + badNames
+	return except, append(bad, badNames...)
 }
 
 // At is whether addr is in one of the networks.

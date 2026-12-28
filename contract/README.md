@@ -1076,12 +1076,13 @@ keeps it, and gives everybody the copy.
 ```
 
 **`GET /picture?url=<address>`**, for anybody signed in, answers with the picture. `url` is the
-picture's own http or https address, as it stands in the message, percent-encoded once.
+picture's own http or https address, as it stands in the message, percent-encoded once. The server asks
+its site over https either way.
 
 - **What to ask for.** Every picture a client would otherwise load from another site, or through
   Mattermost's `/api/v4/image`: pictures in messages, GIFs, the pictures of link previews and of
   attachments. Not one whose host is in `except` or under a host in it, and not one on Mattermost's
-  own server.
+  own server, this route included. An address of more than 4,096 bytes has no copy.
 - **Any answer but `200` and `304` means "load it the way you did before"**: through Mattermost's own
   proxy if that is on, or from the site if the client does that. It is never a reason to show
   nothing. `404 not_found` is there is no copy and will be none for now (whatever the reason, which

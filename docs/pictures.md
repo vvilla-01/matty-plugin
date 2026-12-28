@@ -12,8 +12,8 @@ With **Keep copies of pictures from other sites** on, this server fetches a pict
 somebody looks at it and keeps the copy. Everybody after that gets the copy. The site is asked once
 and sees this server.
 
-Where there is no copy, because the site is left alone or refuses, or the picture is too large or of
-another kind, it loads as it did before: through Mattermost's own image proxy when that is on, and
+Where there is no copy, because the site is left alone, refuses or has no https, or the picture is too
+large or of another kind, it loads as it did before: through Mattermost's own image proxy when that is on, and
 otherwise from the site itself, which then sees the address of whoever looks. If hiding people's
 addresses matters to you, switch Mattermost's image proxy on as well, as in step 3 below, also when
 everybody uses the apps.
@@ -37,8 +37,11 @@ nothing and asks the site every time; the two work together, as below.
      there is no copy of.
 
    Mattermost's image proxy asks sites under its own rules, which are looser than the plugin's:
-   any port, an address given as a number, no limits, no list of sites to leave alone. See
-   [Security posture](security.md#pictures-from-other-sites) before you switch it on.
+   any port, an address given as a number, no limits, no list of sites to leave alone. **It also hands
+   any member whatever your public address shows to a request from the inside**, if that is labelled as a
+   picture. If your reverse proxy lets the Mattermost server, or the network it is on, see something
+   that others can't, change that first, or have `@mattermost_image` in the lines above answer
+   `return 404;`. More is in [Security posture](security.md#pictures-from-other-sites).
 
    Without the second, browsers still see every picture, through Mattermost, and nothing is kept for
    them.
@@ -84,7 +87,8 @@ says: it has none of its own.
   [History cleanup](history.md) does: the same picture can be in other messages. Nobody finds it
   without its address, and it goes like any that nobody looks at.
 - **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
-  plugin older than 4.12.0, switch this off first, or delete the folder yourself.
+  plugin older than 4.12.0, or have Mattermost keep its files somewhere else, switch this off first, or
+  delete the folder yourself.
 
 A picture deleted at its site can therefore still be seen here until the copy is checked again. To be
 rid of the server's copy at once, add its site to the list and save. Whoever has seen the picture may
@@ -93,10 +97,12 @@ pictures.
 
 ## What is sent where
 
-The server asks whatever public web site a posted picture is on. So anybody who can post, or is signed
-in, decides which sites it asks. The request carries `MattyPlugin (pictures; …)` and the address of
-this project as its `User-Agent`, and nothing about who is looking, which server it is, or which message
-the picture is in. The site sees this server's public address.
+The server asks whatever public web site a posted picture is on, always over https. So anybody who can
+post, or is signed in, decides which sites it asks. The request carries `MattyPlugin (pictures; …)` and
+the address of this project as its `User-Agent`, and nothing about who is looking, which server it is, or
+which message the picture is in; about a copy that is past its time, it also has the `ETag` and the date the site
+gave with the picture. The site sees this server's public address, and when the picture was first
+looked at.
 
 Matty and Mattermost ask your server for a picture with its address in the query
 (`…/picture?url=…`), so your reverse proxy's access log has the addresses of the pictures people look
