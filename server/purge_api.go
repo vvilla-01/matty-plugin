@@ -31,9 +31,11 @@ type purgeStatus struct {
 
 	// Files is what History cleanup's Files of deleted messages says, "remove"
 	// or "keep", and FilesLocal whether Mattermost's storage is the Local file
-	// system, the only one files are removed from.
-	Files      string `json:"files"`
-	FilesLocal bool   `json:"filesLocal"`
+	// system, the only one files are removed from. FilesRefused is that it is,
+	// but the plugin could not write to it when it last looked.
+	Files        string `json:"files"`
+	FilesLocal   bool   `json:"filesLocal"`
+	FilesRefused bool   `json:"filesRefused,omitempty"`
 
 	// NextRun is when the next run may start, or would if it were switched on
 	// now. FirstWait is whether it is, or would be, the first after the day's
@@ -43,8 +45,9 @@ type purgeStatus struct {
 	Running   int64 `json:"running,omitempty"`
 
 	// Deleted are all messages marked deleted in the database, and Due the
-	// ones that go in the next run. Kept stay for a pinned message, Pinned of
-	// which are pinned themselves, or for one under review.
+	// ones that go in the next run. Kept stay: for a pinned message, Pinned of
+	// which are pinned themselves, for one under review, or for a reply under
+	// them that still stands.
 	Deleted int `json:"deleted"`
 	Due     int `json:"due"`
 	Kept    int `json:"kept"`
@@ -101,11 +104,21 @@ func (p *Plugin) purgeStatusNow(ctx context.Context) purgeStatus {
 		status.Unread = purgeRefuseDatabase
 		return status
 	}
-	settings.On = true
-	state.look(settings, now.UnixMilli())
+	sight, err := p.purgeSightNow(cfg, true)
+	if err != nil {
+		p.API.LogWarn("Could not read since when deleted messages are removed", "error", err.Error())
+		status.Unread = purgeRefuseDatabase
+		return status
+	}
+	if run := state.Run; run != nil && now.UnixMilli()-run.Start < historyWindowLength.Milliseconds() {
+		status.Running = run.Start
+	}
+	status.FilesRefused = sight.Files == purgeFilesRefused
+	sight.On = true
+	state.look(sight, now.UnixMilli())
 	loc, _ := cfg.historyZone()
-	next := purgeNext(&state, now, loc, cfg.historyHour()).Start
-	status.NextRun, status.FirstWait, status.Running = next.UnixMilli(), state.starts() > now.UnixMilli(), state.Running
+	next := purgeNext(&state, now.Add(max(0, purgeSettle-r.up())), loc, cfg.historyHour()).Start
+	status.NextRun, status.FirstWait = next.UnixMilli(), state.starts() > now.UnixMilli()
 
 	store, err := r.store(p)
 	var outlook purgeOutlook

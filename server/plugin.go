@@ -1205,7 +1205,7 @@ func (p *Plugin) stopUsual() {
 	p.activatedLock.Unlock()
 
 	// Database cleanup's job ended, and a run under way stopped after its
-	// batch and waited for.
+	// batch and waited for, a few seconds at most.
 	p.stopPurge()
 
 	// Inactive accounts' job ended, and a look under way stopped before its
@@ -1491,6 +1491,7 @@ func (p *Plugin) OnConfigurationChange() error {
 
 		// Database cleanup: switched on, or changed to remove more, nothing
 		// goes for a day from now.
+		p.purgeSwitchedOn(previous, &cfg)
 		if cfg.EnableDatabaseCleanup || (previous != nil && previous.EnableDatabaseCleanup) {
 			p.goSafely("noting since when deleted messages are removed", p.purgeConfigured)
 		}

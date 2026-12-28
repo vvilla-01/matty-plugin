@@ -10,7 +10,9 @@ of your own that deletes such rows with SQL.
 **It is off by default**, and nothing is removed in the first 24 hours after you switch it on. Its card
 says what would go before you do.
 
-**There is no undo**, other than a backup of the database, and of the file storage for the files.
+**There is no undo**, other than a backup of the database, and of the file storage for the files. If you
+restore one, switch this off as soon as Mattermost is up again: the backup brings the setting back too, and
+the messages it brings back are still marked deleted, so the next run would remove them again.
 
 ## What is removed, and what never is
 
@@ -22,9 +24,10 @@ Never removed:
 
 - **A message that still stands.** Nor its edit history, nor a file that was taken off it in an edit:
   Mattermost keeps both marked deleted while the message is there. They go with the message.
-- **A pinned message**, also when it is marked deleted. Everything in its thread that is marked deleted
-  stays with it. The card says how many there are. To let such a message go one day, unpin it before you
-  delete it.
+- **A pinned message**, also when it is marked deleted. Then everything else in its thread that is marked
+  deleted stays with it. The card says how many there are. To let such a message go one day, unpin it before
+  you delete it. (A pinned message that still stands does not keep a deleted reply beside it: somebody
+  deleted that one, and it goes like any other.)
 - **The first message of a thread** while any reply under it is still in the database.
 - **A message under review** (content flagging, in some editions of Mattermost), and its thread. Mattermost
   marks a reported message deleted while it is looked at, and may bring it back.
@@ -34,7 +37,7 @@ follows it, acknowledgements, priority, reminders, "saved" marks, translations a
 own way to remove a message for good leaves the last three behind.
 
 Each night it also removes what earlier removals left in the database: older versions, deleted file
-records and the rows above, when their message is gone.
+records and the rows above (all but the properties), when their message is gone.
 
 ## Files
 
@@ -42,12 +45,19 @@ Files go from the disk when **Files of deleted messages**, under History cleanup
 (the default) and Mattermost keeps files on the **Local file system**. A file that any other message's
 record names stays until the last of them goes. Only a plain file under Mattermost's storage directory is
 ever removed, never a link or a folder. The folders of an upload go once they are empty and their day is over.
+The file of a channel bookmark that was removed goes too, after the same number of days.
 
 With **Leave on disk**, or with other storage (Amazon S3 and the like), the files stay where they are, and
 so do their records in the database, because nothing else says which file is whose. The messages go all the
 same.
 
 If a file cannot be removed, its message stays in the database too, and both are tried again the next night.
+
+A file that is not where Mattermost's record says counts as gone. So that a disk that is not mounted, or a
+storage directory you have only just changed to, is not taken for one whose files are all gone, the plugin
+leaves a small file there, `ceo.villa.matty/database-cleanup-storage`. Where that is missing or another one,
+the first 24 hours start again. A run under way stops. If the plugin cannot write to the storage directory,
+files stay, and the card says so.
 
 ## The settings
 
@@ -72,13 +82,16 @@ It needs Mattermost on **PostgreSQL**. On any other database nothing is removed,
 ## The nightly run
 
 - It starts at the hour, on one server of a cluster, and lasts at most two hours. Where it stops, the next
-  night finds what is left.
+  night finds what is left. It starts no sooner than 15 minutes after the plugin does, by when a server that
+  has just started has set its clock right.
 - It works in batches of 200, each one transaction. In each it locks the messages, holds them to every rule
-  above again, and removes all that hangs on them, or nothing at all.
-- A message that cannot be removed is left whole, and the others go on without it. After 20 failures in a row
-  the run stops.
+  above again, and removes all that hangs on them from the database, or nothing at all. The files go last,
+  when the database has agreed to the rest.
+- A message that cannot be removed, or that somebody is changing at that moment, is left for the next night,
+  and the others go on without it. After 20 failures of the database in a row the run stops.
 - If the job has not looked for more than a day, the first 24 hours start again. The server was off, or its
   clock has jumped ahead, and then a message deleted yesterday looks long gone.
+- A run that was cut off, by a crash or a restart, is in the log all the same, with how far it had come.
 
 The space in the database is used again for new messages. The database's files do not get smaller by
 themselves: PostgreSQL gives space back to the disk only with `VACUUM FULL`, which locks each table while it
@@ -114,8 +127,8 @@ with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 The plugin API has no call that removes a message for good, so this is the one part of the plugin that
 changes Mattermost's tables with SQL, through Mattermost's own connection to the database. It writes only
 while it is switched on. Every value is a parameter. Every statement is given up after a minute, and after
-five seconds of waiting for somebody else's lock, so that it holds nobody up. It reads ids, times and file
-paths, never the text of a message.
+five seconds of waiting for somebody else's lock, so that it holds nobody up; a message that somebody else
+has locked it does not wait for at all. It reads ids, times and file paths, never the text of a message.
 
 The tables: Posts, FileInfo, Threads, ThreadMemberships, Reactions, PostAcknowledgements, PostsPriority,
 PersistentNotifications, PostReminders, Preferences (only the "saved" marks), Translations, PropertyValues,

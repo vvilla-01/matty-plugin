@@ -78,21 +78,26 @@ func (p *Plugin) reportCleanups() {
 	var purges []purgeRecord
 	var cleanups []historyRunRecord
 	until := state.Reported
-	if runs, err := p.purgeRuns(); err == nil {
-		for _, run := range runs {
-			if run.End > state.Reported && run.End <= now.UnixMilli() {
-				purges = append(purges, run)
-				until = max(until, run.End)
-			}
+	// A log that cannot be read just now holds up the report. The next look is
+	// ten minutes away.
+	purged, err := p.purgeRuns()
+	if err != nil {
+		return
+	}
+	for _, run := range purged {
+		if run.End > state.Reported && run.End <= now.UnixMilli() {
+			purges = append(purges, run)
+			until = max(until, run.End)
 		}
 	}
-	var runs []historyRunRecord
-	if _, err := p.readHistoryJSON(kvHistoryRuns, &runs); err == nil {
-		for _, run := range runs {
-			if run.End > state.Reported && run.End <= now.UnixMilli() {
-				cleanups = append(cleanups, run)
-				until = max(until, run.End)
-			}
+	var cleaned []historyRunRecord
+	if _, err := p.readHistoryJSON(kvHistoryRuns, &cleaned); err != nil {
+		return
+	}
+	for _, run := range cleaned {
+		if run.End > state.Reported && run.End <= now.UnixMilli() {
+			cleanups = append(cleanups, run)
+			until = max(until, run.End)
 		}
 	}
 	if len(purges)+len(cleanups) == 0 || p.historyRunToCome(now) {
@@ -108,6 +113,19 @@ func (p *Plugin) reportCleanups() {
 		return
 	}
 	p.purges().send(p, cleanupNotice(purges, cleanups))
+}
+
+// cleanupStopped is why a run stopped, and whether the next night goes on with
+// it. After a change of the settings that depends on the change.
+func cleanupStopped(what, why string) string {
+	switch text := what + " stopped because " + why + "."; why {
+	case historyStopSettings, historyStopPaused:
+		return text
+	case purgeStopCut:
+		return text + " The numbers may be too low. The next night carries on."
+	default:
+		return text + " The next night carries on."
+	}
 }
 
 // cleanupNotice is the notice of these runs, usually one of either.
@@ -126,21 +144,21 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 		case run.NotStarted != "":
 			notes = append(notes, "The nightly delete of old messages did not start.")
 		case !run.Finished:
-			notes = append(notes, "The nightly delete of old messages stopped because "+run.Stopped+". The next night carries on.")
+			notes = append(notes, cleanupStopped("The nightly delete of old messages", run.Stopped))
 		}
 		if len(run.Errors) > 0 {
-			notes = append(notes, historyPlural(len(run.Errors), "old message", "old messages")+" could not be deleted.")
+			notes = append(notes, "The nightly delete of old messages ran into problems.")
 		}
 		trouble = trouble || run.NotStarted != "" || len(run.Errors) > 0
 	}
 	for i, run := range purges {
-		gone.add(purgeBatch{Messages: run.Messages, Records: run.Records, Files: run.Files, Bytes: run.Bytes})
+		gone.add(purgeBatch{Messages: run.Messages, Versions: run.Versions, Records: run.Records, Files: run.Files, Bytes: run.Bytes})
 		gone.Leftovers += run.Leftovers
 		if i == 0 {
 			pinned = run.Pinned
 		}
 		if !run.Finished {
-			notes = append(notes, "The removal from the database stopped because "+run.Stopped+". The next night carries on.")
+			notes = append(notes, cleanupStopped("The removal from the database", run.Stopped))
 		}
 		if run.Failed > 0 {
 			notes = append(notes, historyPlural(run.Failed, "removal", "removals")+" from the database failed.")
@@ -156,6 +174,9 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 	}
 	if len(purges) > 0 {
 		lines = append(lines, "**Deleted messages removed from the database:** "+fmt.Sprint(gone.Messages))
+		if gone.Versions > 0 {
+			lines = append(lines, "**Older versions of edited messages removed:** "+fmt.Sprint(gone.Versions))
+		}
 		if gone.Records > 0 {
 			lines = append(lines, "**File records removed:** "+fmt.Sprint(gone.Records))
 		}
@@ -170,7 +191,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 		lines = append(lines, "**Pinned messages left alone:** "+fmt.Sprint(pinned))
 	}
 
-	total := deleted + gone.Messages + gone.Records + gone.Leftovers + files
+	total := deleted + gone.Messages + gone.Versions + gone.Records + gone.Leftovers + files
 	notice := ntfyNotice{Kind: ntfyKindCleanup}
 	switch {
 	case trouble:

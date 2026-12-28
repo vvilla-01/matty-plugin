@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -17,13 +18,16 @@ import (
 // marks, translations and properties. Some of those tables came with one
 // version of Mattermost or another, so only the ones that are there are
 // touched. Each batch is one transaction: its messages are locked and held to
-// every rule again, and either all of a message goes or nothing.
+// every rule again, and either all of a message goes or nothing. The files go
+// off the disk at the very end of it, when the database has agreed to all the
+// rest.
 //
 // The rules, purgeMayGo: a message goes only when it is marked deleted, was
 // deleted before the cutoff, is not pinned, and no message of its thread that
 // is marked deleted is pinned or under review (Mattermost Enterprise's content
 // flagging hides a reported message by deleting it, and may bring it back). A
-// thread's first message goes only when nothing is left under it. The older
+// pinned message that still stands keeps itself, not what was deleted beside
+// it. A thread's first message goes only when nothing is left under it. The older
 // versions of an edited message are rows of their own, marked deleted while the
 // message stands: they go with their message, never before.
 
@@ -80,15 +84,16 @@ type purgeBatch struct {
 	Bytes   int64
 
 	// Stuck are the reasons why messages or file records stayed because a file
-	// of theirs could not be removed.
+	// of theirs could not be removed, one for each.
 	Stuck []string
 }
 
 // purgeOutlook is what waits.
 type purgeOutlook struct {
 	// Deleted are all messages marked deleted, Due the ones a run now would
-	// remove, and Kept the ones that stay for a pinned message, Pinned of
-	// which are pinned themselves, or for one under review.
+	// remove, and Kept the ones that stay: for a pinned message, Pinned of
+	// which are pinned themselves, for one under review, or for a reply under
+	// them that still stands.
 	Deleted int
 	Due     int
 	Kept    int
@@ -105,9 +110,9 @@ type purgeStore interface {
 	// deletion first, after the given one, whether or not they may go.
 	page(ctx context.Context, kind purgeKind, cutoff int64, after purgeRow, limit int) ([]purgeRow, error)
 
-	// remove removes those of the rows that may go, with everything that
-	// hangs on them, or nothing at all. A nil drop leaves the files where they
-	// are, and their records.
+	// remove removes those of the rows that may go and that nobody else is
+	// changing, with everything that hangs on them, or no row at all. A nil
+	// drop leaves the files where they are, and their records.
 	remove(ctx context.Context, kind purgeKind, cutoff int64, ids []string, drop purgeDrop) (purgeBatch, error)
 
 	// leftovers removes some of the rows of a table (one of purgeByPost, by
@@ -176,9 +181,10 @@ func (p *Plugin) purgeSQLStore() (purgeStore, error) {
 }
 
 // do runs f in a transaction with the time limits on it, and commits when f
-// says so.
+// says so. The end of ctx ends no transaction by itself: the next statement
+// under it fails, and one that is past them all is carried through.
 func (s *purgeSQL) do(ctx context.Context, readOnly bool, f func(tx *sql.Tx) (bool, error)) error {
-	tx, err := s.begin(ctx, readOnly)
+	tx, err := s.begin(context.WithoutCancel(ctx), readOnly)
 	if err != nil {
 		return err
 	}
@@ -274,16 +280,19 @@ func (s *purgeSQL) mayGo(kind purgeKind) string {
 
 // purgePageSQL reads by the index on DeleteAt alone, and leaves the rules to
 // remove: over a large backlog the database may answer them for every deleted
-// message at once, for each page.
+// message at once, for each page. The columns stand bare in it, without
+// COALESCE, of which the database expects next to no row and then reads and
+// sorts the whole backlog for each page as well.
 func purgePageSQL(kind purgeKind) string {
+	const message = " AND (OriginalId = '' OR OriginalId IS NULL)"
 	from, only := "Posts", ""
 	switch kind {
 	case purgeReplies:
-		only = " AND COALESCE(OriginalId, '') = '' AND COALESCE(RootId, '') <> ''"
+		only = message + " AND RootId <> ''"
 	case purgeRoots:
-		only = " AND COALESCE(OriginalId, '') = '' AND COALESCE(RootId, '') = ''"
+		only = message + " AND (RootId = '' OR RootId IS NULL)"
 	case purgeVersions:
-		only = " AND COALESCE(OriginalId, '') <> ''"
+		only = " AND OriginalId <> ''"
 	case purgeFiles:
 		from = "FileInfo"
 	}
@@ -362,83 +371,124 @@ func purgeExec(ctx context.Context, tx *sql.Tx, statement string, ids []string, 
 var errPurgeChanged = errors.New("not every message was removed, so nothing of them was")
 
 func (s *purgeSQL) remove(ctx context.Context, kind purgeKind, cutoff int64, ids []string, drop purgeDrop) (purgeBatch, error) {
-	var batch purgeBatch
-	if len(ids) == 0 || (kind == purgeFiles && drop == nil) {
-		return batch, nil
+	if kind == purgeFiles && drop == nil {
+		return purgeBatch{}, nil
 	}
 
+	// A file is taken off the disk once, however many records name it and
+	// however often the rows are tried.
+	var gone purgeBatch
+	tried := map[string]error{}
+	once := func(path string) (bool, error) {
+		if err, before := tried[path]; before {
+			return false, err
+		}
+		freed, there, err := drop(path)
+		tried[path] = err
+		gone.Bytes += freed
+
+		return there, err
+	}
+	if drop == nil {
+		once = nil
+	}
+
+	// One that has a file that will not go stays in the database, or nothing
+	// would know of the file any more: then all is taken back, and the others
+	// go without it.
+	for len(ids) > 0 {
+		batch, stuck, err := s.removeOnce(ctx, kind, cutoff, ids, once)
+		gone.Files += batch.Files
+		if err != nil {
+			return purgeBatch{Files: gone.Files, Bytes: gone.Bytes}, err
+		}
+		if len(stuck) == 0 {
+			batch.Files, batch.Bytes, batch.Stuck = gone.Files, gone.Bytes, gone.Stuck
+			return batch, nil
+		}
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+			reason, is := stuck[id]
+			if is {
+				gone.Stuck = append(gone.Stuck, reason)
+			}
+
+			return is
+		})
+	}
+
+	return gone, nil
+}
+
+// removeOnce is one transaction. When it answers that rows are stuck, with the
+// reason for each, it has changed nothing in the database.
+func (s *purgeSQL) removeOnce(ctx context.Context, kind purgeKind, cutoff int64, ids []string, drop func(path string) (bool, error)) (purgeBatch, map[string]string, error) {
+	var batch purgeBatch
+	var stuck map[string]string
 	err := s.do(ctx, false, func(tx *sql.Tx) (bool, error) {
 		from, alias := "Posts", "p"
 		if kind == purgeFiles {
 			from, alias = "FileInfo", "f"
 		}
+		// A row that somebody else is changing is left for another night.
+		// Waiting for it while holding others is how two transactions come to
+		// wait for each other, and the one that fails may be Mattermost's.
 		may, err := purgeIDs(ctx, tx, `SELECT `+alias+`.Id FROM `+from+` `+alias+`
 WHERE `+alias+`.Id IN (`+placeholders(2, len(ids))+`) AND `+s.mayGo(kind)+`
-ORDER BY `+alias+`.Id
-FOR UPDATE OF `+alias, append([]any{cutoff}, stringArgs(ids)...)...)
+FOR UPDATE OF `+alias+` SKIP LOCKED`, append([]any{cutoff}, stringArgs(ids)...)...)
 		if err != nil || len(may) == 0 {
 			return false, err
 		}
 
+		var files []historyFile
+		if drop != nil {
+			column := "PostId"
+			if kind == purgeFiles {
+				column = "Id"
+			}
+			if files, err = purgeFilesOf(ctx, tx, column, may); err != nil {
+				return false, err
+			}
+		}
 		if kind == purgeFiles {
-			return s.removeRecords(ctx, tx, may, drop, &batch)
+			batch.Records, err = purgeExec(ctx, tx, `DELETE FROM FileInfo WHERE DeleteAt > 0 AND DeleteAt < $1 AND Id IN (%s)`, may, cutoff)
+			if err == nil && batch.Records != len(may) {
+				err = errPurgeChanged
+			}
+		} else {
+			err = s.removePosts(ctx, tx, kind, cutoff, may, drop != nil, &batch)
+		}
+		if err != nil {
+			return false, err
 		}
 
-		return s.removePosts(ctx, tx, kind, cutoff, may, drop, &batch)
+		stuck, err = dropPurged(ctx, tx, files, drop, &batch, func(f historyFile) string {
+			if kind == purgeFiles {
+				return f.ID
+			}
+
+			return f.PostID
+		})
+
+		return len(stuck) == 0, err
 	})
-	if err != nil {
-		return purgeBatch{Files: batch.Files, Bytes: batch.Bytes, Stuck: batch.Stuck}, err
-	}
 
-	return batch, nil
+	return batch, stuck, err
 }
 
-// removeRecords removes file records that belong to no message, and their
-// files. The records are locked, and may go.
-func (s *purgeSQL) removeRecords(ctx context.Context, tx *sql.Tx, ids []string, drop purgeDrop, batch *purgeBatch) (bool, error) {
-	files, err := purgeFilesOf(ctx, tx, "Id", ids)
-	if err != nil {
-		return false, err
-	}
-	stuck, err := dropPurged(ctx, tx, files, drop, batch, func(f historyFile) string { return f.ID })
-	if err != nil {
-		return false, err
-	}
-	batch.Records, err = purgeExec(ctx, tx, `DELETE FROM FileInfo WHERE DeleteAt > 0 AND Id IN (%s)`, purgeWithout(ids, stuck))
-
-	return true, err
-}
-
-// removePosts removes messages with all that hangs on them. They are locked,
-// and may go.
-func (s *purgeSQL) removePosts(ctx context.Context, tx *sql.Tx, kind purgeKind, cutoff int64, ids []string, drop purgeDrop, batch *purgeBatch) (bool, error) {
-	// The files first. One that stays on the disk keeps its message in the
-	// database, or nothing would know of it any more.
-	if drop != nil {
-		files, err := purgeFilesOf(ctx, tx, "PostId", ids)
-		if err != nil {
-			return false, err
-		}
-		stuck, err := dropPurged(ctx, tx, files, drop, batch, func(f historyFile) string { return f.PostID })
-		if err != nil {
-			return false, err
-		}
-		if ids = purgeWithout(ids, stuck); len(ids) == 0 {
-			return false, nil
-		}
-	}
-
+// removePosts removes messages with all that hangs on them from the database.
+// They are locked, and may go.
+func (s *purgeSQL) removePosts(ctx context.Context, tx *sql.Tx, kind purgeKind, cutoff int64, ids []string, filesToo bool, batch *purgeBatch) error {
 	// The older versions of these messages, and what is left of those of their
 	// replies.
 	var versions []string
 	if kind != purgeVersions {
 		in := placeholders(1, len(ids))
 		var err error
-		versions, err = purgeIDs(ctx, tx, `SELECT Id FROM Posts WHERE DeleteAt > 0 AND OriginalId IN (`+in+`)
-UNION
-SELECT Id FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND RootId IN (`+in+`)`, stringArgs(ids)...)
+		versions, err = purgeIDs(ctx, tx, `SELECT Id FROM Posts
+WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND (OriginalId IN (`+in+`) OR RootId IN (`+in+`))
+FOR UPDATE SKIP LOCKED`, stringArgs(ids)...)
 		if err != nil {
-			return false, err
+			return err
 		}
 	}
 	all := append(append([]string{}, ids...), versions...)
@@ -448,12 +498,12 @@ SELECT Id FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND R
 			continue
 		}
 		if _, err := purgeExec(ctx, tx, `DELETE FROM `+table.Name+` WHERE `+table.Column+` IN (%s)`+table.and(), all); err != nil {
-			return false, fmt.Errorf("%s: %w", table.Name, err)
+			return fmt.Errorf("%s: %w", table.Name, err)
 		}
 	}
 
 	var err error
-	if drop != nil {
+	if filesToo {
 		batch.Records, err = purgeExec(ctx, tx, `DELETE FROM FileInfo WHERE PostId IN (%s)`, ids)
 	} else {
 		// The files stay, and their records say where they are: marked
@@ -461,13 +511,13 @@ SELECT Id FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND R
 		_, err = purgeExec(ctx, tx, `UPDATE FileInfo SET DeleteAt = $1, UpdateAt = $1 WHERE DeleteAt = 0 AND PostId IN (%s)`, ids, cutoff)
 	}
 	if err != nil {
-		return false, fmt.Errorf("FileInfo: %w", err)
+		return fmt.Errorf("FileInfo: %w", err)
 	}
 
 	// The rules once more, in the words that delete.
 	gone, err := purgeExec(ctx, tx, `DELETE FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND Id IN (%s)`, versions)
 	if err != nil {
-		return false, err
+		return err
 	}
 	batch.Versions = gone
 	statement := `DELETE FROM Posts WHERE DeleteAt > 0 AND DeleteAt < $1 AND COALESCE(OriginalId, '') = '' AND NOT COALESCE(IsPinned, false) AND Id IN (%s)`
@@ -475,10 +525,10 @@ SELECT Id FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND R
 		statement = `DELETE FROM Posts WHERE DeleteAt > 0 AND DeleteAt < $1 AND COALESCE(OriginalId, '') <> '' AND Id IN (%s)`
 	}
 	if gone, err = purgeExec(ctx, tx, statement, ids, cutoff); err != nil {
-		return false, err
+		return err
 	}
 	if gone != len(ids) || batch.Versions != len(versions) {
-		return false, errPurgeChanged
+		return errPurgeChanged
 	}
 
 	switch kind {
@@ -490,7 +540,7 @@ SELECT Id FROM Posts WHERE DeleteAt > 0 AND COALESCE(OriginalId, '') <> '' AND R
 		batch.Messages = gone
 	}
 
-	return true, nil
+	return nil
 }
 
 // purgeFilesOf are the file records with these values in a column.
@@ -514,49 +564,51 @@ FROM FileInfo WHERE `+column+` IN (`+placeholders(1, len(ids))+`) ORDER BY Id`, 
 	return files, rows.Err()
 }
 
-// dropPurged takes the files of these records off the disk, but not one that
-// any other record names, whatever becomes of that: it goes with the last. It
-// is whose files could not be removed.
-func dropPurged(ctx context.Context, tx *sql.Tx, files []historyFile, drop purgeDrop, batch *purgeBatch, whose func(historyFile) string) (map[string]bool, error) {
-	stuck := map[string]bool{}
-	for len(files) > 0 {
-		some := files[:min(len(files), purgeInAtOnce)]
-		files = files[len(some):]
-
-		var paths, own []string
-		asked := map[string]bool{}
-		for _, f := range some {
-			own = append(own, f.ID)
-			for _, path := range f.paths() {
-				if !asked[path] {
-					asked[path] = true
-					paths = append(paths, path)
-				}
+// dropPurged takes the files of records that this transaction has deleted off
+// the disk, but not one that a record still in the database names, whatever
+// becomes of that: it goes with the last. It answers whose files could not be
+// removed, and why.
+//
+// The disk knows no way back, so it comes last: all that is left to do is to
+// commit, and nothing stops it once the first file is gone.
+func dropPurged(ctx context.Context, tx *sql.Tx, files []historyFile, drop func(path string) (bool, error), batch *purgeBatch, whose func(historyFile) string) (map[string]string, error) {
+	var paths []string
+	asked := map[string]bool{}
+	for _, f := range files {
+		for _, path := range f.paths() {
+			if !asked[path] {
+				asked[path] = true
+				paths = append(paths, path)
 			}
 		}
-		if len(paths) == 0 {
-			continue
-		}
-
-		used, err := purgePathsNamed(ctx, tx, paths, own)
-		if err != nil {
+	}
+	used := map[string]bool{}
+	for len(paths) > 0 {
+		some := paths[:min(len(paths), purgeInAtOnce)]
+		paths = paths[len(some):]
+		if err := purgePathsNamed(ctx, tx, some, used); err != nil {
 			return nil, err
 		}
-		for _, f := range some {
-			for i, path := range f.paths() {
-				if used[path] {
-					continue
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	stuck := map[string]string{}
+	for _, f := range files {
+		for i, path := range f.paths() {
+			if used[path] {
+				continue
+			}
+			there, err := drop(path)
+			if err != nil {
+				if _, is := stuck[whose(f)]; !is {
+					stuck[whose(f)] = fmt.Sprintf("The file %s could not be removed: %s", f.ID, purgeReason(err))
 				}
-				freed, there, err := drop(path)
-				if err != nil {
-					stuck[whose(f)] = true
-					batch.Stuck = append(batch.Stuck, fmt.Sprintf("The file %s could not be removed: %s", f.ID, purgeReason(err)))
-					break
-				}
-				batch.Bytes += freed
-				if there && i == 0 && f.Path != "" {
-					batch.Files++
-				}
+				break
+			}
+			if there && i == 0 && f.Path != "" {
+				batch.Files++
 			}
 		}
 	}
@@ -576,42 +628,29 @@ func (f historyFile) paths() []string {
 	return paths
 }
 
-// purgePathsNamed is which of the paths a file record other than those names.
+// purgePathsNamed notes which of the paths a file record in the database names.
 // Mattermost has no index on them, so this reads the whole table.
-func purgePathsNamed(ctx context.Context, tx *sql.Tx, paths, own []string) (map[string]bool, error) {
+func purgePathsNamed(ctx context.Context, tx *sql.Tx, paths []string, named map[string]bool) error {
 	in := placeholders(1, len(paths))
 	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(Path, ''), COALESCE(ThumbnailPath, ''), COALESCE(PreviewPath, '')
 FROM FileInfo
-WHERE (Path IN (`+in+`) OR ThumbnailPath IN (`+in+`) OR PreviewPath IN (`+in+`)) AND Id NOT IN (`+placeholders(len(paths)+1, len(own))+`)`,
-		append(stringArgs(paths), stringArgs(own)...)...)
+WHERE Path IN (`+in+`) OR ThumbnailPath IN (`+in+`) OR PreviewPath IN (`+in+`)`, stringArgs(paths)...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 
-	named := map[string]bool{}
 	for rows.Next() {
 		var f historyFile
 		if err := rows.Scan(&f.Path, &f.Thumbnail, &f.Preview); err != nil {
-			return nil, err
+			return err
 		}
 		for _, path := range f.paths() {
 			named[path] = true
 		}
 	}
 
-	return named, rows.Err()
-}
-
-func purgeWithout(ids []string, out map[string]bool) []string {
-	var left []string
-	for _, id := range ids {
-		if !out[id] {
-			left = append(left, id)
-		}
-	}
-
-	return left
+	return rows.Err()
 }
 
 func (s *purgeSQL) leftovers(ctx context.Context, at int) (int, error) {
@@ -647,13 +686,21 @@ func (s *purgeSQL) outlook(ctx context.Context, cutoff int64) (purgeOutlook, err
 	SELECT DISTINCT `+purgeThread("q")+` AS Id
 	FROM Posts q
 	WHERE q.DeleteAt > 0 AND COALESCE(q.OriginalId, '') = '' AND `+s.held("q")+`
+), under AS (
+	SELECT r.RootId AS Id, BOOL_OR(r.DeleteAt = 0) AS Stands
+	FROM Posts p
+	JOIN Posts r ON r.RootId = p.Id
+	WHERE p.DeleteAt > 0 AND (p.RootId = '' OR p.RootId IS NULL) AND (p.OriginalId = '' OR p.OriginalId IS NULL)
+	AND (r.OriginalId = '' OR r.OriginalId IS NULL) AND (r.DeleteAt = 0 OR r.DeleteAt >= $1)
+	GROUP BY r.RootId
 )
 SELECT COUNT(*),
-	COUNT(*) FILTER (WHERE h.Id IS NULL AND p.DeleteAt < $1),
-	COUNT(*) FILTER (WHERE h.Id IS NOT NULL),
+	COUNT(*) FILTER (WHERE h.Id IS NULL AND u.Id IS NULL AND p.DeleteAt < $1),
+	COUNT(*) FILTER (WHERE h.Id IS NOT NULL OR COALESCE(u.Stands, false)),
 	COUNT(*) FILTER (WHERE COALESCE(p.IsPinned, false))
 FROM Posts p
 LEFT JOIN held h ON h.Id = `+purgeThread("p")+`
+LEFT JOIN under u ON u.Id = p.Id
 WHERE p.DeleteAt > 0 AND COALESCE(p.OriginalId, '') = ''`, cutoff).Scan(&out.Deleted, &out.Due, &out.Kept, &out.Pinned)
 	})
 

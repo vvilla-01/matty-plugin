@@ -118,6 +118,11 @@ check('while a run is under way the card says so, and not when the next one is',
     const going = status({running: NOW, due: 5, deleted: 5});
     assert.equal(purge.purgeHead(going), 'Deleted messages are being removed.');
     assert.ok(!texts(going).some((text) => text.includes('next run')));
+
+    // Switched off, it is at its last batch, and what counts is that it is off.
+    const off = status({on: false, running: NOW, due: 5, deleted: 5});
+    assert.equal(purge.purgeHead(off), 'Nothing is removed.');
+    assert.match(texts(off)[0], /^This is off\./);
 });
 
 check('a database it cannot work with, or that could not be read, is an error, and nothing else is claimed', () => {
@@ -133,11 +138,12 @@ check('files that stay are said to stay, and why', () => {
     assert.ok(!texts(status({})).some((text) => text.startsWith('Files stay')));
     assert.match(texts(status({files: 'keep'})).find((text) => text.startsWith('Files stay')), /Leave on disk/);
     assert.match(texts(status({filesLocal: false})).find((text) => text.startsWith('Files stay')), /local file system/);
+    assert.match(texts(status({filesRefused: true})).find((text) => text.startsWith('Files stay')), /cannot write/);
 });
 
 check('pinned messages marked deleted are named, and the counts add up', () => {
-    assert.ok(texts(status({deleted: 3, kept: 3, pinned: 1})).includes('1 pinned message is marked deleted. It stays in the database, with its thread.'));
-    assert.ok(texts(status({deleted: 5, kept: 5, pinned: 2})).includes('2 pinned messages are marked deleted. They stay in the database, with their threads.'));
+    assert.ok(texts(status({deleted: 3, kept: 3, pinned: 1})).includes('1 pinned message is marked deleted. It stays in the database, with what is marked deleted in its thread.'));
+    assert.ok(texts(status({deleted: 5, kept: 5, pinned: 2})).includes('2 pinned messages are marked deleted. They stay in the database, with what is marked deleted in their threads.'));
     assert.ok(texts(status({deleted: 20, due: 12, kept: 3, pinned: 1})).includes('20 deleted messages in the database now, 5 not deleted for long enough yet, 3 left alone.'));
     assert.equal(tone(status({deleted: 20, due: 20}), '20 deleted'), 'quiet');
 });
@@ -145,7 +151,7 @@ check('pinned messages marked deleted are named, and the counts add up', () => {
 check('a run says what went, what was freed, why it stopped and what failed', () => {
     assert.equal(line({}), 'nothing to remove.');
     assert.equal(line({messages: 1, versions: 2, records: 3, leftovers: 1, files: 3, bytes: 2_345_678}), '1 message, 2 older versions, 3 file records, 1 leftover removed. 3 files taken off the disk, 2.3 MB freed.');
-    assert.equal(line({messages: 2, finished: false, stopped: 'the two hours were up'}), '2 messages removed. It stopped because the two hours were up; the next night carries on.');
+    assert.equal(line({messages: 2, finished: false, stopped: 'the two hours were up'}), '2 messages removed. It stopped because the two hours were up.');
     assert.equal(line({failed: 2}), 'nothing to remove. 2 removals failed.');
     assert.ok(purge.purgeRunFailed(run({errors: ['x']})) && !purge.purgeRunFailed(run({finished: false, stopped: 'x'})));
 });

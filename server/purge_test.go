@@ -33,6 +33,9 @@ type purgeScene struct {
 	purge *fakePurgeTable
 	sent  []ntfyNotice
 	waits int
+
+	// up is how long the plugin has been running.
+	up time.Duration
 }
 
 func newPurgeScene(t *testing.T) *purgeScene {
@@ -45,7 +48,7 @@ func newPurgeScene(t *testing.T) *purgeScene {
 func newPurgeSceneOn(t *testing.T, table *fakePurgeTable, kv map[string][]byte, faults *kvFaults, root string) *purgeScene {
 	t.Helper()
 
-	s := &purgeScene{historyScene: newHistorySceneShared(t, &fakeHistoryTable{}, kv, faults, root), purge: table}
+	s := &purgeScene{historyScene: newHistorySceneShared(t, &fakeHistoryTable{}, kv, faults, root), purge: table, up: time.Hour}
 	s.api.On("GetUsers", mock.Anything).Return([]*model.User{{Id: historyAdmin, Username: "victor", Roles: "system_user system_admin"}}, (*model.AppError)(nil)).Maybe()
 	for pairs := range 5 {
 		args := []any{mock.Anything}
@@ -68,6 +71,7 @@ func newPurgeSceneOn(t *testing.T, table *fakePurgeTable, kv map[string][]byte, 
 		return ctx.Err() == nil
 	}
 	r.pause = func(time.Duration) {}
+	r.up = func() time.Duration { return s.up }
 	r.store = func(*Plugin) (purgeStore, error) { return s.purge, nil }
 	r.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
 	r.send = func(_ *Plugin, notice ntfyNotice) { s.sent = append(s.sent, notice) }
@@ -111,6 +115,21 @@ func (s *purgeScene) log() []purgeRecord {
 func (s *purgeScene) resave(edit func(*configuration)) {
 	s.configure(edit)
 	s.p.purgeConfigured()
+}
+
+// save is a save of the settings, as OnConfigurationChange takes it, with the
+// state not told yet.
+func (s *purgeScene) save(edit func(*configuration)) {
+	previous := *s.p.getConfiguration()
+	cfg := previous
+	edit(&cfg)
+	s.p.purgeSwitchedOn(&previous, &cfg)
+	s.configure(edit)
+}
+
+func (s *purgeScene) offAndOn() {
+	s.save(func(c *configuration) { c.EnableDatabaseCleanup = false })
+	s.save(func(c *configuration) { c.EnableDatabaseCleanup = true })
 }
 
 func (s *purgeScene) store(path, content string) {
@@ -207,6 +226,50 @@ func TestAClockThatJumpsAheadRemovesNothingForADay(t *testing.T) {
 	require.Empty(t, s.purge.ids())
 }
 
+// A server that starts with its clock behind, or a little ahead, has it set
+// right soon after. Neither brings a run forward, nor gives a night two of
+// them, nor two reports.
+func TestAClockThatIsWrongAtTheStart(t *testing.T) {
+	s := newPurgeScene(t)
+	s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(30)})
+	s.at(purgeStart.Add(-10 * time.Hour))
+	s.p.purgeTick(context.Background())
+	s.at(purgeStart.Add(time.Hour))
+	s.p.purgeTick(context.Background())
+	s.look(night(1))
+	require.Equal(t, "old", s.purge.ids(), "fifteen hours after it was switched on")
+	s.look(night(2))
+	require.Empty(t, s.purge.ids())
+	require.Len(t, s.sent, 1)
+
+	s.at(night(2).Add(-9 * time.Hour))
+	s.p.purgeTick(context.Background())
+	s.at(night(2).Add(30 * time.Minute))
+	s.p.purgeTick(context.Background())
+	require.Len(t, s.log(), 1)
+	require.Len(t, s.sent, 1)
+
+	// Eighteen hours ahead it is 03:00, and a message deleted this morning
+	// looks a day old.
+	s = newPurgeScene(t)
+	s.resave(func(c *configuration) { c.DatabaseCleanupDays = 1 })
+	s.look(night(3).Add(6 * time.Hour))
+	runs := len(s.log())
+	s.purge.post(fakePurgePost{ID: "recent", DeleteAt: night(3).UnixMilli()})
+	s.up = time.Minute
+	s.at(night(4).Add(time.Minute))
+	s.p.purgeTick(context.Background())
+	require.Equal(t, "recent", s.purge.ids())
+	_, status := s.status(historyAdmin)
+	require.Equal(t, night(4).Add(15*time.Minute).UnixMilli(), status.NextRun, "the card knows")
+
+	s.up = purgeSettle
+	s.at(night(4).Add(15 * time.Minute))
+	s.p.purgeTick(context.Background())
+	require.Empty(t, s.purge.ids(), "the clock was right after all")
+	require.Len(t, s.log(), runs+1)
+}
+
 func TestTheDaysCountFromTheDelete(t *testing.T) {
 	s := newPurgeScene(t)
 	s.purge.
@@ -270,7 +333,7 @@ func TestAPinnedMessageNeverGoesAndNorDoesItsThread(t *testing.T) {
 	require.Equal(t, "f-pin", s.purge.fileIDs())
 	require.True(t, s.stored("20260101/pin.png"), "another message's file, but the pinned one's too")
 	require.Equal(t, 2, s.log()[0].Pinned)
-	require.Equal(t, 5, s.log()[0].Kept)
+	require.Equal(t, 6, s.log()[0].Kept, "the torn thread's first message, too")
 }
 
 func TestAMessageUnderReviewStays(t *testing.T) {
@@ -357,6 +420,87 @@ func TestAFileThatWillNotGoKeepsItsMessage(t *testing.T) {
 	require.Equal(t, []string{"The file f-bad could not be removed: the file is not under the storage directory"}, run.Errors)
 }
 
+// Files that will not go hold up no message without one, and nobody else's work.
+func TestARunGoesOnPastFilesThatWillNotGo(t *testing.T) {
+	s := newPurgeScene(t)
+	for i := range 450 {
+		id := fmt.Sprintf("m%03d", i)
+		s.purge.post(fakePurgePost{ID: id, DeleteAt: s.ago(30)}).file("f"+id, id, "../"+id, 0)
+	}
+	s.purge.post(fakePurgePost{ID: "without", DeleteAt: s.ago(20)})
+	s.look(night(2))
+	run := s.log()[0]
+	require.True(t, run.Finished)
+	require.Equal(t, 450, run.Failed)
+	require.Len(t, run.Errors, purgeMostErrors)
+	require.Equal(t, 1, run.Messages)
+	require.Equal(t, 3, s.waits, "after every batch, whatever came of it")
+}
+
+// In a file storage that is not the one Mattermost has been using, every file
+// looks gone. That may be a disk that is not mounted.
+func TestAnotherFileStorageStartsTheDayAgain(t *testing.T) {
+	scene := func() *purgeScene {
+		s := newPurgeScene(t)
+		s.look(night(3).Add(-time.Hour))
+		s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(30)}).file("f", "old", "20260101/a.png", s.ago(30))
+		s.store("20260101/a.png", "a")
+
+		return s
+	}
+
+	s := scene()
+	disk := s.root + "-disk"
+	require.NoError(t, os.Rename(s.root, disk))
+	require.NoError(t, os.Mkdir(s.root, 0o750))
+	_, status := s.status(historyAdmin)
+	require.True(t, status.FirstWait, "the card sees it before the next look does")
+	s.look(night(3))
+	require.Equal(t, "old", s.purge.ids())
+	_, status = s.status(historyAdmin)
+	require.True(t, status.FirstWait)
+
+	// Mounted again, it is another change, and the file goes with its message.
+	require.NoError(t, os.RemoveAll(s.root))
+	require.NoError(t, os.Rename(disk, s.root))
+	s.look(night(4))
+	require.Equal(t, "old", s.purge.ids())
+	s.look(night(5))
+	require.Empty(t, s.purge.ids())
+	require.False(t, s.stored("20260101/a.png"))
+
+	// Files that were elsewhere until now have been told to stay so far.
+	s = scene()
+	s.driver = model.ImageDriverS3
+	s.look(night(3).Add(-30 * time.Minute))
+	s.driver = model.ImageDriverLocal
+	s.look(night(3))
+	require.Equal(t, "old", s.purge.ids())
+
+	// One that cannot be written to keeps its files, and says so.
+	s = scene()
+	require.NoError(t, os.RemoveAll(filepath.Join(s.root, manifestID)))
+	require.NoError(t, os.WriteFile(filepath.Join(s.root, manifestID), nil, 0o600))
+	s.look(night(3))
+	require.Empty(t, s.purge.ids())
+	require.Equal(t, "f", s.purge.fileIDs())
+	require.True(t, s.stored("20260101/a.png"))
+	require.Equal(t, []string{purgeStorageRefuses}, s.log()[0].Errors)
+	require.False(t, s.log()[0].FilesToo)
+	_, status = s.status(historyAdmin)
+	require.True(t, status.FilesRefused)
+	require.False(t, status.FirstWait)
+
+	// Set right, the file is removed after a day like any other.
+	require.NoError(t, os.Remove(filepath.Join(s.root, manifestID)))
+	s.look(night(4))
+	s.look(night(5))
+	require.Empty(t, s.purge.fileIDs())
+	require.False(t, s.stored("20260101/a.png"))
+	_, status = s.status(historyAdmin)
+	require.False(t, status.FilesRefused)
+}
+
 func TestFoldersGoOnlyWhenEmptyAndOfADayThatIsOver(t *testing.T) {
 	s := newPurgeScene(t)
 	now := purgeStart
@@ -401,6 +545,24 @@ func TestFoldersGoOnlyWhenEmptyAndOfADayThatIsOver(t *testing.T) {
 	_, _, err = removePurgedFile(s.root, "../../etc/passwd", now)
 	require.ErrorIs(t, err, errHistoryOutside)
 	require.True(t, s.stored("."))
+
+	// One that leads out of the storage is not followed, whether or not there
+	// is a file at its end, and one that leads nowhere is no proof that a file
+	// is gone.
+	outside := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(outside, "a/b"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.txt"), []byte("stays"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(s.root, "20261205")))
+	for _, path := range []string{"20261205/x.txt", "20261205/a/b/gone.txt", "20261205/gone/gone.txt"} {
+		_, _, err = removePurgedFile(s.root, path, now)
+		require.ErrorIs(t, err, errHistoryOutside, path)
+	}
+	require.DirExists(t, filepath.Join(outside, "a/b"))
+	require.FileExists(t, filepath.Join(outside, "x.txt"))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "not mounted"), filepath.Join(s.root, "20261206")))
+	_, _, err = removePurgedFile(s.root, "20261206/a.txt", now)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.True(t, s.stored("20261206"))
 }
 
 func TestOneRowThatCannotGoHoldsUpNoOther(t *testing.T) {
@@ -448,8 +610,19 @@ func TestAPurgeStopsBetweenTwoBatches(t *testing.T) {
 		historyStopSettings: func(s *purgeScene, _ context.CancelFunc) {
 			s.configure(func(c *configuration) { c.DatabaseCleanupDays = 8 })
 		},
+		historyStopSettings + ": off": func(s *purgeScene, _ context.CancelFunc) {
+			s.configure(func(c *configuration) { c.EnableDatabaseCleanup = false })
+		},
+		historyStopSettings + ": files stay": func(s *purgeScene, _ context.CancelFunc) {
+			s.configure(func(c *configuration) { c.HistoryFiles = historyFilesKeep })
+		},
+		historyStopSettings + ": off and on again": func(s *purgeScene, _ context.CancelFunc) { s.offAndOn() },
+		purgeStopStorage: func(s *purgeScene, _ context.CancelFunc) {
+			require.NoError(s.t, os.Remove(filepath.Join(s.root, manifestID, purgeMark)))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			name, _, _ = strings.Cut(name, ":")
 			s := newPurgeScene(t)
 			for i := range 450 {
 				s.purge.post(fakePurgePost{ID: fmt.Sprintf("m%03d", i), DeleteAt: s.ago(30)})
@@ -465,14 +638,16 @@ func TestAPurgeStopsBetweenTwoBatches(t *testing.T) {
 			require.False(t, run.Finished)
 			require.Equal(t, name, run.Stopped)
 			require.Equal(t, 200, run.Messages)
-			require.Empty(t, run.Errors)
+			require.Equal(t, name == purgeStopStorage, run.failing())
 			state, err := s.p.purgeStateNow()
 			require.NoError(t, err)
-			require.Zero(t, state.Running)
+			require.Nil(t, state.Run)
 
-			// The next night finds what is left.
+			// Another night finds what is left.
 			s.purge.onRemove = nil
+			s.resave(func(c *configuration) { c.EnableDatabaseCleanup = true })
 			s.look(night(3))
+			s.look(night(4))
 			require.Empty(t, s.purge.ids())
 		})
 	}
@@ -520,6 +695,104 @@ func TestWithoutItsStateNothingIsRemoved(t *testing.T) {
 	s.database = "mysql"
 	s.p.purgeTick(context.Background())
 	require.Equal(t, "old", s.purge.ids())
+}
+
+// Switched off and on again starts the day anew, also when the state never
+// heard of it.
+func TestASwitchThatCouldNotBeNotedIsNotForgotten(t *testing.T) {
+	s := newPurgeScene(t)
+	s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(3)})
+	s.look(night(9).Add(-time.Hour))
+	s.faults.writeFails[kvPurgeState] = true
+	s.save(func(c *configuration) { c.EnableDatabaseCleanup = false })
+	s.p.purgeConfigured()
+	s.save(func(c *configuration) { c.EnableDatabaseCleanup = true })
+	s.p.purgeConfigured()
+	s.faults.writeFails[kvPurgeState] = false
+	s.look(night(9))
+	require.Equal(t, "old", s.purge.ids())
+	s.look(night(10))
+	require.Empty(t, s.purge.ids())
+}
+
+// A run that was cut off has removed things all the same.
+func TestARunThatWasCutOffIsInTheLog(t *testing.T) {
+	s := newPurgeScene(t)
+	for i := range 450 {
+		s.purge.post(fakePurgePost{ID: fmt.Sprintf("m%03d", i), DeleteAt: s.ago(30)})
+	}
+	s.look(night(2).Add(-time.Hour))
+	s.purge.onRemove = func([]string) {
+		if s.at(s.now().Add(purgeNoteEvery)); s.purge.batches == 2 {
+			panic("killed")
+		}
+	}
+	s.at(night(2))
+	require.Panics(t, func() { s.p.purgeTick(context.Background()) })
+	require.Empty(t, s.log())
+	_, status := s.status(historyAdmin)
+	require.Equal(t, night(2).UnixMilli(), status.Running)
+	s.purge.onRemove = nil
+
+	s.at(night(2).Add(5 * time.Minute))
+	s.p.purgeTick(context.Background())
+	require.Len(t, s.log(), 1)
+	run := s.log()[0]
+	require.Equal(t, purgeRecord{Start: night(2).UnixMilli(), End: s.now().UnixMilli(), Days: 7, FilesToo: true, purgeTally: purgeTally{Messages: 400}, purgeEnd: purgeEnd{Stopped: purgeStopCut}}, run)
+	require.Len(t, s.sent, 1)
+	require.Equal(t, "**Deleted messages removed from the database:** 400\n\nThe removal from the database stopped because the server or the plugin was stopped in the middle of it. The numbers may be too low. The next night carries on.", s.sent[0].Message)
+	require.Len(t, strings.Fields(s.purge.ids()), 50, "one run a night")
+
+	s.at(night(2).Add(15 * time.Minute))
+	s.p.purgeTick(context.Background())
+	require.Len(t, s.log(), 1)
+	require.Len(t, s.sent, 1)
+	s.look(night(3))
+	require.Empty(t, s.purge.ids())
+	require.Len(t, s.log(), 2)
+}
+
+// The end of a run that could not be noted is no second run.
+func TestTheEndOfARunIsLoggedOnce(t *testing.T) {
+	s := newPurgeScene(t)
+	s.look(night(2))
+	_, err := s.p.changePurgeState(func(state *purgeState) { state.Run = &purgeRecord{Start: s.log()[0].Start} })
+	require.NoError(t, err)
+	s.look(night(2).Add(10 * time.Minute))
+	require.Len(t, s.log(), 1)
+	require.True(t, s.log()[0].Finished)
+	state, err := s.p.purgeStateNow()
+	require.NoError(t, err)
+	require.Nil(t, state.Run)
+}
+
+// A log that cannot be read for a moment is not begun anew, and holds up the
+// report.
+func TestALogThatCannotBeReadIsNotLost(t *testing.T) {
+	s := newPurgeScene(t)
+	for n := 2; n < 5; n++ {
+		s.look(night(n))
+	}
+	require.Len(t, s.log(), 3)
+	s.purge.onRemove = func([]string) { s.faults.readFails[kvPurgeRuns] = true }
+	s.purge.post(fakePurgePost{ID: "old", DeleteAt: s.ago(30)})
+	s.look(night(5))
+	require.Len(t, s.sent, 3)
+	s.faults.readFails[kvPurgeRuns] = false
+	require.Len(t, s.log(), 3)
+	require.Empty(t, s.purge.ids())
+
+	s.purge.onRemove = nil
+	s.look(night(6))
+	require.Len(t, s.log(), 4)
+	require.Len(t, s.sent, 4)
+	s.look(night(7))
+	s.faults.readFails[kvHistoryRuns] = true
+	s.look(night(8))
+	require.Len(t, s.sent, 5)
+	s.faults.readFails[kvHistoryRuns] = false
+	s.look(night(8).Add(10 * time.Minute))
+	require.Len(t, s.sent, 6)
 }
 
 func TestTheAdminsAreToldOfTroubleOnce(t *testing.T) {
@@ -571,6 +844,24 @@ func TestTheReportOfANight(t *testing.T) {
 	require.Equal(t, "The message cleanup had problems", s.sent[2].Title)
 	require.Contains(t, s.sent[2].Message, "1 removal from the database failed.")
 	require.NotContains(t, s.sent[2].Message, "secret-name")
+}
+
+func TestWhatTheReportSaysOfARunThatStopped(t *testing.T) {
+	says := func(purge purgeRecord, cleanup *historyRunRecord) string {
+		var cleanups []historyRunRecord
+		if cleanup != nil {
+			cleanups = append(cleanups, *cleanup)
+		}
+		notice := cleanupNotice([]purgeRecord{purge}, cleanups)
+
+		return notice.Title + "\n" + notice.Message
+	}
+	require.Equal(t, "Message cleanup: all clean\n**Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
+		says(purgeRecord{purgeEnd: purgeEnd{Stopped: historyStopSettings}}, nil))
+	require.Equal(t, "Message cleanup: 3 items removed\n**Deleted messages removed from the database:** 0\n**Older versions of edited messages removed:** 3\n\nThe removal from the database stopped because the two hours were up. The next night carries on.",
+		says(purgeRecord{purgeTally: purgeTally{Versions: 3}, purgeEnd: purgeEnd{Stopped: historyStopWindow}}, nil))
+	require.Equal(t, "The message cleanup had problems\n**Old messages deleted:** 0\n**Deleted messages removed from the database:** 0\n\nThe nightly delete of old messages stopped because the database could not be read. The next night carries on.\nThe nightly delete of old messages ran into problems.\nThe cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.",
+		says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, &historyRunRecord{Stopped: historyStopDatabase, Errors: []string{"no connection"}}))
 }
 
 // One notice says what both cleanups of a night did, once both are done.
@@ -644,7 +935,13 @@ func TestTheCardOfDatabaseCleanup(t *testing.T) {
 		post(fakePurgePost{ID: "due by then", DeleteAt: s.ago(6)}).
 		post(fakePurgePost{ID: "young", DeleteAt: s.ago(1)}).
 		post(fakePurgePost{ID: "pin", DeleteAt: s.ago(30), Pinned: true}).
-		post(fakePurgePost{ID: "pin-reply", RootID: "pin", DeleteAt: s.ago(30)})
+		post(fakePurgePost{ID: "pin-reply", RootID: "pin", DeleteAt: s.ago(30)}).
+		// First messages with a reply that stands, and one that is to stay
+		// for some days yet.
+		post(fakePurgePost{ID: "torn", DeleteAt: s.ago(30)}).
+		post(fakePurgePost{ID: "torn-reply", RootID: "torn"}).
+		post(fakePurgePost{ID: "slow", DeleteAt: s.ago(30)}).
+		post(fakePurgePost{ID: "slow-reply", RootID: "slow", DeleteAt: s.ago(1)})
 
 	code, _ := s.status("uid-alice")
 	require.Equal(t, http.StatusForbidden, code)
@@ -653,7 +950,7 @@ func TestTheCardOfDatabaseCleanup(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.True(t, status.On && status.FirstWait && status.FilesLocal)
 	require.Equal(t, night(2).UnixMilli(), status.NextRun)
-	require.Equal(t, []int{5, 2, 2, 1}, []int{status.Deleted, status.Due, status.Kept, status.Pinned})
+	require.Equal(t, []int{8, 2, 3, 1}, []int{status.Deleted, status.Due, status.Kept, status.Pinned})
 	require.Empty(t, status.Runs)
 
 	// Off, it says what switching it on now would do, and keeps nothing.
@@ -722,18 +1019,35 @@ func TestStartingAndStoppingTheDatabaseCleanup(t *testing.T) {
 	p.startPurge()
 	p.startPurge()
 	require.Equal(t, 1, job.closed)
+	require.Less(t, p.purges().up(), purgeSettle)
 	p.stopPurge()
 	p.stopPurge()
 	require.Equal(t, 2, job.closed)
+
+	// A job that will not end is not waited for.
+	api.On("LogInfo", mock.Anything).Return()
+	job.hangs = make(chan struct{})
+	p.purges().stopWait = time.Millisecond
+	p.startPurge()
+	p.stopPurge()
+	close(job.hangs)
 
 	now := purgeStart
 	require.Zero(t, purgeNextLook(now, cluster.JobMetadata{LastFinished: now.Add(time.Hour)}))
 	require.Equal(t, 9*time.Minute, purgeNextLook(now, cluster.JobMetadata{LastFinished: now.Add(-time.Minute)}))
 }
 
-type fakePurgeJob struct{ closed int }
+type fakePurgeJob struct {
+	closed int
+	hangs  chan struct{}
+}
 
 func (j *fakePurgeJob) Close() error {
+	if j.hangs != nil {
+		<-j.hangs
+		return nil
+	}
 	j.closed++
+
 	return nil
 }

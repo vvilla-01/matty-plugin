@@ -12,8 +12,8 @@ import (
 //
 // It has nothing to do with how old a message is, or with who or what deleted
 // it, and it never touches a message that still stands. A pinned message is
-// never removed either: marked deleted as well, it stays, and its thread with
-// it.
+// never removed either: marked deleted as well, it stays, and what is marked
+// deleted in its thread with it.
 //
 // This file holds the settings, since when the feature is on and when it runs,
 // all of it pure. The database is in purge_store.go, the nightly run in
@@ -34,6 +34,17 @@ const (
 	// starts again. The server was off for that long, or its clock has jumped
 	// ahead, and then a message deleted yesterday looks long gone.
 	purgeAway = 24 * time.Hour
+
+	// purgeAhead is how far ahead of the clock a time in the state may lie and
+	// still be taken for true. A server often starts with its clock behind,
+	// until that is set right, and all that such a time does until then is
+	// make the next run wait. Further ahead, it was noted by a clock that has
+	// been set right since.
+	purgeAhead = 24 * time.Hour
+
+	// purgeSettle is how long after its start a plugin starts no run: a server
+	// that has just started may have its clock ahead as well.
+	purgeSettle = 15 * time.Minute
 
 	// purgeApart is the least time between the starts of two runs, so that a
 	// change of the hour or the zone does not give a night two.
@@ -79,34 +90,50 @@ func purgeCutoff(now time.Time, days int) int64 {
 // milliseconds.
 type purgeState struct {
 	// Since is when it was switched on, or last changed to remove more, 0
-	// while it is off; Days and Files are what it was then on with.
+	// while it is off; Days and Files are what it was then on with. Files is
+	// "keep" too while Mattermost keeps its files elsewhere, and
+	// purgeFilesRefused while the plugin cannot write to where they are.
 	Since int64  `json:"since,omitempty"`
 	Days  int    `json:"days,omitempty"`
 	Files string `json:"files,omitempty"`
 
+	// Storage is the mark in the file storage that files are removed from
+	// (purgeStorage).
+	Storage string `json:"storage,omitempty"`
+
 	// Looked is the last look of the job, give or take purgeLookNoted.
 	Looked int64 `json:"looked,omitempty"`
 
-	// RanAt is when the last run started, and Running the same while it goes
-	// on.
-	RanAt   int64 `json:"ranAt,omitempty"`
-	Running int64 `json:"running,omitempty"`
+	// RanAt is when the last run started, and Run the one under way, as far
+	// as it had come when it last said so. A look that finds one finds what is
+	// left of a run that was cut off: the look and the run are the same job's.
+	RanAt int64        `json:"ranAt,omitempty"`
+	Run   *purgeRecord `json:"run,omitempty"`
 
 	// Reported is until when runs have been reported through ntfy.
 	Reported int64 `json:"reported,omitempty"`
 }
 
-// look brings the state up to now under these settings.
-func (s *purgeState) look(settings purgeSettings, now int64) {
-	// A time that is still to come was noted by a clock that has been set
-	// right since.
-	if s.RanAt > now {
+const purgeFilesRefused = "refused"
+
+// purgeSight is what a look goes by, beside the time: the settings, with Files
+// as the state has them; the mark of the file storage, and
+// whether that has only just been put there; and when a save on this server
+// switched the feature on, while the state may not know of it.
+type purgeSight struct {
+	purgeSettings
+	Storage    string
+	Moved      bool
+	SwitchedOn int64
+}
+
+// look brings the state up to now.
+func (s *purgeState) look(sight purgeSight, now int64) {
+	ahead := now + purgeAhead.Milliseconds()
+	if s.RanAt > ahead {
 		s.RanAt = 0
 	}
-	if s.Running > now || now-s.Running >= historyWindowLength.Milliseconds() {
-		s.Running = 0
-	}
-	if s.Reported == 0 || s.Reported > now {
+	if s.Reported == 0 || s.Reported > ahead {
 		s.Reported = now
 	}
 
@@ -115,15 +142,22 @@ func (s *purgeState) look(settings purgeSettings, now int64) {
 		s.Looked = now
 	}
 
-	if !settings.On {
+	if !sight.On {
 		s.Since, s.Days, s.Files = 0, 0, ""
 		return
 	}
-	filesToo := s.Files != historyFilesRemove && settings.Files == historyFilesRemove
-	if s.Since == 0 || s.Since > now || settings.Days < s.Days || filesToo || away {
+	more := sight.Days < s.Days || sight.Moved || (s.Files != historyFilesRemove && sight.Files == historyFilesRemove)
+	switch {
+	case s.Since == 0, s.Since > ahead:
 		s.Since = now
+	case more, away:
+		s.Since = max(s.Since, now)
 	}
-	s.Days, s.Files = settings.Days, settings.Files
+	s.Since = max(s.Since, min(sight.SwitchedOn, now))
+	s.Days, s.Files = sight.Days, sight.Files
+	if sight.Storage != "" {
+		s.Storage = sight.Storage
+	}
 }
 
 // starts is when the first run may start, while it is on.

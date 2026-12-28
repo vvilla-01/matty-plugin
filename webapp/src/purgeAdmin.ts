@@ -40,9 +40,11 @@ export type PurgeStatus = {
     unread?: string;
     days: number;
 
-    // "remove" or "keep", and whether files can be removed here at all.
+    // "remove" or "keep", whether files can be removed here at all, and
+    // whether the plugin could not write to where they are.
     files: string;
     filesLocal: boolean;
+    filesRefused?: boolean;
 
     // When the next run may start, or would if it were switched on now;
     // whether that is after the first day's wait; and when the run under way
@@ -52,8 +54,8 @@ export type PurgeStatus = {
     running?: number;
 
     // Messages marked deleted, the ones that go in the next run, and the ones
-    // left alone: for a pinned message, so many of them pinned themselves, or
-    // for one under review.
+    // left alone: for a pinned message, so many of them pinned themselves, for
+    // one under review, or for a reply under them that still stands.
     deleted: number;
     due: number;
     kept: number;
@@ -90,11 +92,11 @@ export function purgeSize(bytes: number): string {
 }
 
 export function purgeHead(status: PurgeStatus): string {
-    if (status.running) {
-        return 'Deleted messages are being removed.';
-    }
     if (!status.on || status.problem) {
         return 'Nothing is removed.';
+    }
+    if (status.running) {
+        return 'Deleted messages are being removed.';
     }
 
     return status.firstWait ? 'Nothing is removed yet.' : 'Deleted messages are removed every night.';
@@ -129,16 +131,18 @@ export function purgeLines(status: PurgeStatus): PurgeLine[] {
         return lines;
     }
 
-    if (!status.running) {
+    if (!status.running || !status.on) {
         lines.push({text: purgeDueLine(status), tone: 'plain'});
     }
     if (status.files !== 'remove') {
         lines.push({text: 'Files stay on the disk, and their records in the database, because Files of deleted messages under History cleanup says Leave on disk.', tone: 'plain'});
     } else if (!status.filesLocal) {
         lines.push({text: 'Files stay where they are, and their records in the database, because Mattermost does not keep them on the local file system.', tone: 'plain'});
+    } else if (status.filesRefused) {
+        lines.push({text: 'Files stay on the disk, and their records in the database, because the plugin cannot write to the file storage directory.', tone: 'warning'});
     }
     if (status.pinned > 0) {
-        lines.push({text: `${plural(status.pinned, 'pinned message is', 'pinned messages are')} marked deleted. ${status.pinned === 1 ? 'It stays' : 'They stay'} in the database, with ${status.pinned === 1 ? 'its thread' : 'their threads'}.`, tone: 'plain'});
+        lines.push({text: `${plural(status.pinned, 'pinned message is', 'pinned messages are')} marked deleted. ${status.pinned === 1 ? 'It stays' : 'They stay'} in the database, with what is marked deleted in ${status.pinned === 1 ? 'its thread' : 'their threads'}.`, tone: 'plain'});
     }
 
     const waiting = status.deleted - status.due - status.kept;
@@ -181,7 +185,7 @@ export function purgeRunLine(run: PurgeRun): string {
         text += ` ${plural(run.files, 'file', 'files')} taken off the disk, ${purgeSize(run.bytes)} freed.`;
     }
     if (!run.finished && run.stopped) {
-        text += ` It stopped because ${run.stopped}; the next night carries on.`;
+        text += ` It stopped because ${run.stopped}.`;
     }
     if (run.failed) {
         text += ` ${plural(run.failed, 'removal', 'removals')} failed.`;

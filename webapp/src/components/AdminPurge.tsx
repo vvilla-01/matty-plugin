@@ -46,8 +46,10 @@ export const AdminPurge: React.FC<Props> = ({id, label, config}) => {
         });
     }, []);
 
+    // What was read under other settings says nothing of these.
     const saved = purgeSavedKey(config?.PluginSettings?.Plugins?.[PLUGIN_ID]);
     React.useEffect(() => {
+        setStatus(null);
         load();
 
         return () => {

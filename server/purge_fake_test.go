@@ -239,30 +239,45 @@ func (f *fakePurgeTable) remove(_ context.Context, kind purgeKind, cutoff int64,
 		return file.PostID
 	}
 	if drop != nil {
-		dropped := map[string]bool{}
+		used := map[string]bool{}
 		for _, file := range f.files {
-			if !goes[owner(file)] || dropped[owner(file)] {
+			if !goes[owner(file)] {
+				for _, path := range file.paths() {
+					used[path] = true
+				}
+			}
+		}
+		tried, stuck := map[string]error{}, map[string]bool{}
+		for _, file := range f.files {
+			if !goes[owner(file)] {
 				continue
 			}
 			for i, path := range file.paths() {
-				used := slices.ContainsFunc(f.files, func(other fakePurgeFile) bool {
-					return !goes[owner(other)] && !dropped[owner(other)] && slices.Contains(other.paths(), path)
-				})
-				if used {
+				if used[path] {
 					continue
 				}
-				freed, there, err := drop(path)
+				err, before := tried[path]
+				if !before {
+					var freed int64
+					var there bool
+					freed, there, err = drop(path)
+					tried[path] = err
+					batch.Bytes += freed
+					if there && i == 0 {
+						batch.Files++
+					}
+				}
 				if err != nil {
-					batch.Stuck = append(batch.Stuck, fmt.Sprintf("The file %s could not be removed: %s", file.ID, purgeReason(err)))
-					dropped[owner(file)] = true
-					delete(goes, owner(file))
+					if !stuck[owner(file)] {
+						batch.Stuck = append(batch.Stuck, fmt.Sprintf("The file %s could not be removed: %s", file.ID, purgeReason(err)))
+					}
+					stuck[owner(file)] = true
 					break
 				}
-				batch.Bytes += freed
-				if there && i == 0 {
-					batch.Files++
-				}
 			}
+		}
+		for id := range stuck {
+			delete(goes, id)
 		}
 	}
 
@@ -335,9 +350,17 @@ func (f *fakePurgeTable) outlook(_ context.Context, cutoff int64) (purgeOutlook,
 		if post.Pinned {
 			out.Pinned++
 		}
-		if f.held(post.thread()) {
+		// Under a first message, one that stands, or is to stay for now.
+		stands, stays := false, false
+		for _, reply := range f.posts {
+			if reply.RootID == post.ID && reply.OriginalID == "" {
+				stands = stands || reply.DeleteAt == 0
+				stays = stays || reply.DeleteAt == 0 || reply.DeleteAt >= cutoff
+			}
+		}
+		if f.held(post.thread()) || stands {
 			out.Kept++
-		} else if post.DeleteAt < cutoff {
+		} else if post.DeleteAt < cutoff && !stays {
 			out.Due++
 		}
 	}

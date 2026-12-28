@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +40,18 @@ const (
 	purgeAtOnce = 200
 	purgePace   = 200 * time.Millisecond
 
-	// purgeMostErrors is how many removals may fail in a row before a run
-	// stops, and how many reasons it keeps.
+	// purgeMostErrors is how many removals from the database may fail in a row
+	// before a run stops, and how many reasons it keeps. Files that will not
+	// go stop none: the messages without files are still worth the night.
 	purgeMostErrors = 20
+
+	// purgeNoteEvery is how often a run says how far it has come, for the case
+	// that it is cut off.
+	purgeNoteEvery = 10 * time.Second
+
+	// purgeStopWait is how long the plugin's end waits for the batch under way.
+	// Mattermost gives all of that end ten seconds.
+	purgeStopWait = 4 * time.Second
 
 	purgeKeptRuns = 100
 
@@ -51,7 +61,15 @@ const (
 
 const (
 	purgeStopErrors   = "too many removals failed in a row"
-	purgeStopDatabase = "the database could not be read"
+	purgeStopDatabase = historyStopDatabase
+	purgeStopStorage  = "the file storage directory is not the same any more"
+	purgeStopCut      = "the server or the plugin was stopped in the middle of it"
+
+	purgeStorageRefuses = "Files could not be removed, because the plugin cannot write to the file storage directory."
+
+	// purgeMark is the file in the plugin's own directory of the file storage
+	// that says which storage it is (purgeStorage).
+	purgeMark = "database-cleanup-storage"
 
 	purgeNotPostgres = "Deleted messages can be removed only from PostgreSQL, and this server's database is %s."
 )
@@ -128,9 +146,11 @@ type purgePass struct {
 	// drop takes a file off the disk; nil leaves files and their records.
 	drop purgeDrop
 
-	// stop is why to stop now, or "", and pace waits after a batch.
-	stop func() string
-	pace func()
+	// stop is why to stop now, or "", pace waits after a batch, and noted
+	// hears how far the run has come.
+	stop  func() string
+	pace  func()
+	noted func(purgeTally)
 
 	tally  purgeTally
 	end    purgeEnd
@@ -157,7 +177,9 @@ func (r *purgePass) run(ctx context.Context) {
 // stopped is whether the run is to stop.
 func (r *purgePass) stopped() bool {
 	if r.end.Stopped == "" {
-		r.end.Stopped = r.stop()
+		if r.end.Stopped = r.stop(); r.end.Stopped == purgeStopStorage {
+			r.end.note("The run stopped because " + purgeStopStorage + ".")
+		}
 	}
 
 	return r.end.Stopped != ""
@@ -185,6 +207,7 @@ func (r *purgePass) through(ctx context.Context, kind purgeKind) bool {
 			if !r.remove(ctx, kind, ids) {
 				return false
 			}
+			r.pace()
 		}
 		if len(page) < purgeAtOnce {
 			return true
@@ -233,7 +256,9 @@ func (r *purgePass) took(batch purgeBatch) {
 	}
 	if batch.Messages+batch.Versions+batch.Records > 0 {
 		r.inARow = 0
-		r.pace()
+	}
+	if r.noted != nil {
+		r.noted(r.tally)
 	}
 }
 
@@ -251,6 +276,9 @@ func (r *purgePass) sweep(ctx context.Context, table int) bool {
 			return true
 		}
 		r.tally.Leftovers += gone
+		if gone > 0 && r.noted != nil {
+			r.noted(r.tally)
+		}
 		if gone < purgeLeftoversAtOnce {
 			return true
 		}
@@ -271,50 +299,152 @@ func purgeReason(err error) string {
 	return err.Error()
 }
 
-// removePurgedFile removes a stored file under root (removeHistoryFile says
-// what it will not remove), and the folders that leaves empty. It is how many
-// bytes that freed, and whether the file was there.
-func removePurgedFile(root, path string, now time.Time) (int64, bool, error) {
-	full, ok := historyFilePath(root, path)
-	if !ok {
-		return 0, false, errHistoryOutside
-	}
-	info, missing := os.Lstat(full)
-	if err := removeHistoryFile(root, path); err != nil {
-		return 0, false, err
-	}
-	removeEmptyDays(root, path, now)
-	if missing != nil {
-		return 0, false, nil
+// purgeFolder is the folder a stored file under root is in, with every link on
+// the way followed, or "" when it is not there. A link that leads out of root
+// is an error, and so is one that leads nowhere: what it leads to may be a disk
+// that is not there just now, and then the file is not gone.
+func purgeFolder(root, path string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
 	}
 
-	return info.Size(), true, nil
+	folder := realRoot
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Dir(filepath.Clean(path))), "/") {
+		if part == "." {
+			continue
+		}
+		next := filepath.Join(folder, part)
+		info, err := os.Lstat(next)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			if next, err = filepath.EvalSymlinks(next); err == nil {
+				info, err = os.Stat(next)
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, inside := historyFilePath(realRoot, mustRel(realRoot, next)); !inside || !info.IsDir() {
+			return "", errHistoryOutside
+		}
+		folder = next
+	}
+
+	return folder, nil
+}
+
+// removePurgedFile removes a stored file under root, a plain file only, never a
+// link or a folder, and the folders that leaves empty. It is how many bytes
+// that freed, and whether the file was there: one already gone is no error.
+func removePurgedFile(root, path string, now time.Time) (int64, bool, error) {
+	if _, ok := historyFilePath(root, path); !ok {
+		return 0, false, errHistoryOutside
+	}
+	folder, err := purgeFolder(root, path)
+	if err != nil {
+		return 0, false, err
+	}
+
+	size, there := int64(0), false
+	if folder != "" {
+		full := filepath.Join(folder, filepath.Base(filepath.Clean(path)))
+		info, err := os.Lstat(full)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return 0, false, err
+		case !info.Mode().IsRegular():
+			return 0, false, errHistoryOutside
+		default:
+			if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return 0, false, err
+			}
+			size, there = info.Size(), true
+		}
+	}
+	removeEmptyDays(root, path, now)
+
+	return size, there, nil
 }
 
 // removeEmptyDays removes the folders a file was in, from the inside out, for
-// as long as they are empty and only when they are of a day that is over.
-// Mattermost keeps an upload under the date it came (20261228/teams/…), so
-// nothing new is put into them.
+// as long as they are empty, only when they are of a day that is over, and
+// never through a link. Mattermost keeps an upload under the date it came
+// (20261228/teams/…). Only an import of old messages puts something new into
+// one of those later: should it do so in the very moment between making a
+// folder and filling it, it says that this file could not be imported.
 func removeEmptyDays(root, path string, now time.Time) {
 	day, _, nested := strings.Cut(filepath.ToSlash(path), "/")
 	date, err := time.ParseInLocation("20060102", day, time.UTC)
 	if err != nil || !nested || len(day) != len("20060102") || now.Sub(date) < 48*time.Hour {
 		return
 	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return
+	}
 	for dir := filepath.Dir(filepath.Clean(path)); dir != "." && dir != string(filepath.Separator); dir = filepath.Dir(dir) {
-		full, ok := historyFilePath(root, dir)
+		full, ok := historyFilePath(realRoot, dir)
 		if !ok {
 			return
 		}
-		info, err := os.Lstat(full)
+		real, err := filepath.EvalSymlinks(full)
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			if _, err := os.Lstat(full); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+
+			return
 		}
 		// Remove takes a folder only when it is empty.
-		if err != nil || !info.IsDir() || os.Remove(full) != nil {
+		if err != nil || real != full || os.Remove(full) != nil {
 			return
 		}
 	}
+}
+
+// purgeMarked is the mark in the file storage, or "" when there is none that
+// can be read.
+func purgeMarked(root string) string {
+	raw, err := os.ReadFile(filepath.Join(root, manifestID, purgeMark))
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(raw))
+}
+
+// purgeStorage is the mark of the file storage, and whether it has only just
+// been put there, or an error when that cannot be written to.
+//
+// A file that is not where its record says is taken for gone, and its record
+// goes. That holds only in the storage Mattermost has been using. When the disk
+// is not mounted, or an admin has just saved another directory, every file
+// looks gone, and once the disk is back nothing would know of them any more. So
+// the storage is marked, and one without the mark in the state counts as new:
+// it is given one, and the first day's wait starts again.
+func purgeStorage(root, known string) (mark string, moved bool, err error) {
+	if mark = purgeMarked(root); mark != "" && mark == known {
+		return mark, false, nil
+	}
+
+	// A directory that is not there at all is not made.
+	if _, err = os.Stat(root); err != nil {
+		return "", false, err
+	}
+	folder := filepath.Join(root, manifestID)
+	if err = os.MkdirAll(folder, 0o750); err != nil {
+		return "", false, err
+	}
+	mark = model.NewId()
+	if err = os.WriteFile(filepath.Join(folder, purgeMark), []byte(mark+"\n"), 0o600); err != nil {
+		return "", false, err
+	}
+
+	return mark, true, nil
 }
 
 // purgeRuntime is this node's part.
@@ -323,10 +453,17 @@ type purgeRuntime struct {
 	job    clipsJob
 	cancel context.CancelFunc
 
+	// started is when the plugin did, and switchedOn when a save switched the
+	// feature on that the state may not know of yet.
+	started    time.Time
+	switchedOn int64
+
 	// What tests replace.
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
 	now      func() time.Time
+	up       func() time.Duration
 	wait     func(ctx context.Context, d time.Duration) bool
+	stopWait time.Duration
 	pause    func(d time.Duration)
 	store    func(p *Plugin) (purgeStore, error)
 	root     func(p *Plugin) (string, error)
@@ -335,7 +472,8 @@ type purgeRuntime struct {
 
 func (p *Plugin) purges() *purgeRuntime {
 	p.purgeOnce.Do(func() {
-		p.purgeRuntimeState = &purgeRuntime{
+		r := &purgeRuntime{
+			stopWait: purgeStopWait,
 			schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
 				job, err := cluster.Schedule(api, purgeJob, purgeNextLook, run)
 				if err != nil {
@@ -360,6 +498,14 @@ func (p *Plugin) purges() *purgeRuntime {
 			root:  func(p *Plugin) (string, error) { return p.historyFilesRoot() },
 			send:  func(p *Plugin, notice ntfyNotice) { p.ntfySend(notice) },
 		}
+		// By a clock that nobody sets.
+		r.up = func() time.Duration {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+
+			return time.Since(r.started)
+		}
+		p.purgeRuntimeState = r
 	})
 
 	return p.purgeRuntimeState
@@ -381,6 +527,9 @@ func (p *Plugin) startPurge() {
 	p.stopPurge()
 
 	r := p.purges()
+	r.mu.Lock()
+	r.started = time.Now()
+	r.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	job, err := r.schedule(p.API, func() { p.safely("removing deleted messages from the database", func() { p.purgeTick(ctx) }) })
 	if err != nil {
@@ -394,8 +543,11 @@ func (p *Plugin) startPurge() {
 	r.mu.Unlock()
 }
 
-// stopPurge is OnDeactivate's: a run under way stops after its batch and is
-// waited for.
+// stopPurge is OnDeactivate's: a run under way stops before the next step of its
+// batch, or after it when that has begun to remove files, and is waited for, but
+// not for long. There is more to end than this, and the job may be waiting for
+// another server's run, or for a slow statement; one that is cut off removes
+// nothing.
 func (p *Plugin) stopPurge() {
 	r := p.purges()
 	r.mu.Lock()
@@ -406,8 +558,20 @@ func (p *Plugin) stopPurge() {
 	if cancel != nil {
 		cancel()
 	}
-	if job != nil {
+	if job == nil {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
 		_ = job.Close()
+	}()
+	timer := time.NewTimer(r.stopWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		p.API.LogInfo("Not waiting any longer for the removal of deleted messages to stop")
 	}
 }
 
@@ -428,11 +592,79 @@ func (p *Plugin) changePurgeState(change func(*purgeState)) (purgeState, error) 
 	return changeStored(p, kvPurgeState, p.purges().pause, change)
 }
 
+// purgeSwitchedOn is a save, before purgeConfigured: one that switches the
+// feature on notes when here and now, so that no run starts too soon should the
+// state not hear of the switch, or never have heard that it was off.
+func (p *Plugin) purgeSwitchedOn(previous, cfg *configuration) {
+	if previous == nil || previous.EnableDatabaseCleanup || !cfg.EnableDatabaseCleanup {
+		return
+	}
+
+	r := p.purges()
+	r.mu.Lock()
+	r.switchedOn = r.now().UnixMilli()
+	r.mu.Unlock()
+}
+
+// purgeSightNow is what a look has to go by. Unless it is only to say what a
+// look would find, it marks the file storage.
+func (p *Plugin) purgeSightNow(cfg *configuration, only bool) (purgeSight, error) {
+	r := p.purges()
+	r.mu.Lock()
+	sight := purgeSight{purgeSettings: purgeSettingsOf(cfg), SwitchedOn: r.switchedOn}
+	r.mu.Unlock()
+	if !sight.On || sight.Files != historyFilesRemove {
+		return sight, nil
+	}
+	root, err := r.root(p)
+	if err != nil {
+		sight.Files = historyFilesKeep
+		return sight, nil
+	}
+	state, err := p.purgeStateNow()
+	if err != nil {
+		return sight, err
+	}
+	if only {
+		if sight.Moved = purgeMarked(root) != state.Storage; state.Files == purgeFilesRefused {
+			sight.Files, sight.Moved = purgeFilesRefused, false
+		}
+
+		return sight, nil
+	}
+
+	sight.Storage, sight.Moved, err = purgeStorage(root, state.Storage)
+	switch {
+	case err != nil:
+		sight.Files = purgeFilesRefused
+		if state.Files != purgeFilesRefused {
+			p.API.LogWarn("The file storage directory cannot be written to, so the files of deleted messages stay for now", "error", err.Error())
+		}
+	case sight.Moved && state.Storage != "":
+		p.API.LogInfo("The file storage directory is not the one that files of deleted messages were last removed from, so nothing is removed for a day", "directory", root)
+	}
+
+	return sight, nil
+}
+
 // purgeLooked brings the state up to now under the settings in force.
 func (p *Plugin) purgeLooked(cfg *configuration) (purgeState, error) {
-	now := p.purges().now().UnixMilli()
+	r := p.purges()
+	sight, err := p.purgeSightNow(cfg, false)
+	if err != nil {
+		return purgeState{}, err
+	}
+	now := r.now().UnixMilli()
+	state, err := p.changePurgeState(func(state *purgeState) { state.look(sight, now) })
+	if err == nil && sight.On {
+		r.mu.Lock()
+		if r.switchedOn == sight.SwitchedOn {
+			r.switchedOn = 0
+		}
+		r.mu.Unlock()
+	}
 
-	return p.changePurgeState(func(state *purgeState) { state.look(purgeSettingsOf(cfg), now) })
+	return state, err
 }
 
 // purgeConfigured is a save of the settings, so that switching it off and on
@@ -461,6 +693,11 @@ func (p *Plugin) purgeTick(ctx context.Context) {
 		p.API.LogWarn("Could not look whether deleted messages are to be removed; it is tried again later", "error", err.Error())
 		return
 	}
+	if state.Run != nil {
+		cut := *state.Run
+		cut.End, cut.Stopped = p.purges().now().UnixMilli(), purgeStopCut
+		p.purgeOver(cut)
+	}
 	if cfg.EnableDatabaseCleanup && p.purgeDatabaseProblem() == "" {
 		p.purgeNight(ctx, cfg, state)
 	}
@@ -473,7 +710,7 @@ func (p *Plugin) purgeNight(ctx context.Context, cfg *configuration, state purge
 	start := r.now()
 	loc, _ := cfg.historyZone()
 	window := purgeNext(&state, start, loc, cfg.historyHour())
-	if start.Before(window.Start) {
+	if start.Before(window.Start) || r.up() < purgeSettle {
 		return
 	}
 
@@ -483,48 +720,85 @@ func (p *Plugin) purgeNight(ctx context.Context, cfg *configuration, state purge
 		return
 	}
 
-	claimed := false
-	if _, err := p.changePurgeState(func(now *purgeState) {
-		if claimed = now.Since == state.Since && now.RanAt == state.RanAt; claimed {
-			now.RanAt, now.Running = start.UnixMilli(), start.UnixMilli()
-		}
-	}); err != nil || !claimed {
-		return
-	}
-
 	settings := purgeSettingsOf(cfg)
 	pass := &purgePass{
 		store:  store,
 		cutoff: purgeCutoff(start, settings.Days),
-		stop: func() string {
-			switch {
-			case ctx.Err() != nil:
-				return historyStopPlugin
-			case !r.now().Before(window.End):
-				return historyStopWindow
-			case purgeSettingsOf(p.getConfiguration()) != settings:
-				return historyStopSettings
-			}
-
-			return ""
-		},
-		pace: func() { r.wait(ctx, purgePace) },
+		pace:   func() { r.wait(ctx, purgePace) },
 	}
-	if root, err := r.root(p); err == nil && settings.Files == historyFilesRemove {
+	root, rootErr := r.root(p)
+	switch {
+	case state.Files == purgeFilesRefused:
+		pass.end.note(purgeStorageRefuses)
+	case state.Files == historyFilesRemove && rootErr == nil:
 		pass.drop = func(path string) (int64, bool, error) { return removePurgedFile(root, path, start) }
+	}
+	pass.stop = func() string {
+		switch {
+		case ctx.Err() != nil:
+			return historyStopPlugin
+		case !r.now().Before(window.End):
+			return historyStopWindow
+		case purgeSettingsOf(p.getConfiguration()) != settings || p.purgeSwitched(state.Since):
+			return historyStopSettings
+		case pass.drop != nil && purgeMarked(root) != state.Storage:
+			return purgeStopStorage
+		}
+
+		return ""
+	}
+
+	record := purgeRecord{Start: start.UnixMilli(), Days: settings.Days, FilesToo: pass.drop != nil}
+	claimed := false
+	if _, err := p.changePurgeState(func(now *purgeState) {
+		if claimed = now.Since == state.Since && now.RanAt == state.RanAt; claimed {
+			now.RanAt, now.Run = record.Start, &record
+		}
+	}); err != nil || !claimed {
+		return
+	}
+	last := start
+	pass.noted = func(tally purgeTally) {
+		if now := r.now(); now.Sub(last) >= purgeNoteEvery {
+			last = now
+			_, _ = p.changePurgeState(func(state *purgeState) {
+				if state.Run != nil && state.Run.Start == record.Start {
+					state.Run.purgeTally = tally
+				}
+			})
+		}
 	}
 	pass.run(ctx)
 
-	record := purgeRecord{Start: start.UnixMilli(), Days: settings.Days, FilesToo: pass.drop != nil, purgeTally: pass.tally, purgeEnd: pass.end}
+	record.purgeTally, record.purgeEnd = pass.tally, pass.end
 	if outlook, err := store.outlook(ctx, pass.cutoff); err == nil {
 		record.Kept, record.Pinned = outlook.Kept, outlook.Pinned
 	}
 	record.End = r.now().UnixMilli()
-	p.recordPurge(record)
+	p.purgeOver(record)
+}
 
-	if _, err := p.changePurgeState(func(now *purgeState) {
-		if now.Running == start.UnixMilli() {
-			now.Running = 0
+// purgeSwitched is whether the feature has been switched off and on again, or
+// changed to remove more, since a run began under a state of that time.
+func (p *Plugin) purgeSwitched(since int64) bool {
+	r := p.purges()
+	r.mu.Lock()
+	on := r.switchedOn != 0
+	r.mu.Unlock()
+	if on {
+		return true
+	}
+	state, err := p.purgeStateNow()
+
+	return err == nil && state.Since != since
+}
+
+// purgeOver is the end of a run.
+func (p *Plugin) purgeOver(record purgeRecord) {
+	p.recordPurge(record)
+	if _, err := p.changePurgeState(func(state *purgeState) {
+		if state.Run != nil && state.Run.Start == record.Start {
+			state.Run = nil
 		}
 	}); err != nil {
 		p.API.LogWarn("Could not note that the removal of deleted messages is over", "error", err.Error())
@@ -542,17 +816,22 @@ func (p *Plugin) purgeRuns() ([]purgeRecord, error) {
 // Mattermost's audit log, and tells the system admins when something went
 // wrong, once until a run goes well.
 func (p *Plugin) recordPurge(record purgeRecord) {
-	runs, err := p.purgeRuns()
-	if err != nil {
-		runs = nil
-	}
-	again := len(runs) > 0 && runs[0].failing()
-	runs = append([]purgeRecord{record}, runs...)
-	if len(runs) > purgeKeptRuns {
-		runs = runs[:purgeKeptRuns]
-	}
-	if err := p.writeHistoryJSON(kvPurgeRuns, runs); err != nil {
+	known, again := false, false
+	if _, err := changeStored(p, kvPurgeRuns, p.purges().pause, func(runs *[]purgeRecord) {
+		// The end of a run that could not be noted in the state looks like one
+		// that was cut off.
+		known = slices.ContainsFunc(*runs, func(run purgeRecord) bool { return run.Start == record.Start })
+		if known {
+			return
+		}
+		again = len(*runs) > 0 && (*runs)[0].failing()
+		*runs = append([]purgeRecord{record}, *runs...)
+		*runs = (*runs)[:min(len(*runs), purgeKeptRuns)]
+	}); err != nil {
 		p.API.LogWarn("Could not keep the removal of deleted messages in its log", "error", err.Error())
+	}
+	if known {
+		return
 	}
 
 	p.API.LogInfo("Deleted messages were removed from the database",
