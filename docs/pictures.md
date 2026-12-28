@@ -108,8 +108,8 @@ an hour the server log says how many GIFs were made smaller, from how much to ho
 they were, and what processor time all of them took (`Kept GIFs were made smaller`).
 
 - **What it saves.** Of 42 GIFs from the documentation of published programs, 300 KB to 10 MB, 41
-  became smaller, most to between a fifth and three fifths. Scenes from films as GIF sites make them became
-  a tenth to a third. A GIF whose WebP would save less than a quarter stays as it is.
+  became smaller, most to between a fifth and three fifths. Sixteen from GIPHY, in the size that is posted
+  from Mattermost's and Matty's GIF search, came to a quarter of their size together. A GIF whose WebP would save less than a quarter stays as it is.
 - **What it costs in time.** One GIF at a time, on one processor: a second or a few for most, half a
   minute for the largest, and never more than a minute. In an hour about 15 minutes at most in all, five
   of them for the GIFs that one person was the first to look at, and five for what was left over, which has
