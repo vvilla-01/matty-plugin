@@ -421,8 +421,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 	for status, want := range map[int]error{
 		404: ErrGone, 410: ErrGone, 451: ErrGone,
 		401: ErrGone, 403: ErrGone,
-		204: ErrUnavailable, 206: ErrUnavailable, 304: ErrUnavailable,
-		429: ErrUnavailable, 500: ErrUnavailable, 503: ErrUnavailable,
+		204: ErrOddAnswer, 206: ErrOddAnswer, 304: ErrOddAnswer,
+		429: ErrUnavailable, 500: ErrOddAnswer, 503: ErrUnavailable,
 	} {
 		w.pages["example.com/x"] = func(out http.ResponseWriter, _ *http.Request) {
 			out.WriteHeader(status)
@@ -431,7 +431,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 			}
 		}
 		_, got, err := fetch(t, c, "https://example.com/x")
-		require.ErrorIs(t, err, want, status)
+		require.Equal(t, want, err, status)
+		require.ErrorIs(t, ErrOddAnswer, ErrUnavailable)
 		require.Empty(t, got)
 	}
 

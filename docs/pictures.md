@@ -28,7 +28,7 @@ nothing and asks the site every time; the two work together, as below.
    system**; on any other nothing is kept, and the server log says so.
 2. **Matty for Android and Matty Plasma** use the copies from then on. There is nothing to set.
 3. **Browsers, and Mattermost's own apps**, load pictures the way Mattermost tells them to, so they need
-   two things more:
+   two things more. [Matty Plasma has to be newer than 0.41.0 first](#giphy).
    - **System Console > Environment > Image Proxy**: **Enable Image Proxy** on, and **Image Proxy Type**
      `local`. Mattermost then sends every picture from another site through its own server.
    - The lines of [`examples/npm-picture-copies.conf`](../examples/npm-picture-copies.conf) in the
@@ -62,8 +62,13 @@ GIPHY has its GIFs as animated WebP too, at the same address but for the ending.
 fetches, keeps and hands out for a GIF from GIPHY: the same clip in the same size, which plays about as
 long and as often, in about a third of the bytes. Of 21 well-known ones 19 were an eighth to a bit over
 half as large as the GIF, and two were larger. Where GIPHY has no WebP that moves, as for its "downsized"
-GIFs, the GIF is kept. Whoever saves such a picture from a message saves a WebP. This server converts
-nothing for it: it copies what GIPHY has.
+GIFs, the GIF is kept. This server converts nothing for it: it copies what GIPHY has.
+
+- **Update Matty Plasma before you put the lines of step 3 in place.** Up to 0.41.0 it takes nothing but a
+  GIF for a GIF, and with those lines it shows a link in place of GIPHY's GIFs. Until everybody has a newer
+  one, leave the lines out, or put `giphy.com` in Sites to leave alone.
+- Whoever saves such a picture from a message in a browser saves a WebP. Attached to a message as a file, it
+  stands still in Matty's apps, where a GIF plays.
 
 Copies save GIPHY's servers the loading, not searches: those still go to its API and count towards your
 key's limit. GIPHY's documentation does not say that loading a GIF counts. Only GIFs in messages are
@@ -75,8 +80,8 @@ says: it has none of its own.
 ## What is kept, and for how long
 
 - **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them, and
-  [GIPHY's GIFs](#giphy) as its own WebP. Not SVG, which can hold a script, and nothing else. A site that marks its pictures as private or not to be stored is
-  taken at its word.
+  [GIPHY's GIFs](#giphy) as its own WebP. Not SVG, which can hold a script, and nothing else. A site that
+  marks its pictures as private or not to be stored is taken at its word.
 - **In** `<FileSettings.Directory>/ceo.villa.matty/kept-pictures/`, up to **Space for copies (GB)** (2)
   and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one
   that only one person ever looked at counts as a week older than it is. New

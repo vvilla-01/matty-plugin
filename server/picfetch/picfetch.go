@@ -33,6 +33,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -110,6 +111,11 @@ var (
 	// ErrUnavailable is everything else: no answer, one that came too slowly,
 	// or an address the rules stop at the connection.
 	ErrUnavailable = errors.New("the picture could not be fetched")
+
+	// ErrOddAnswer is the ErrUnavailable of a site that did answer, with
+	// something else than a picture or that there is none. It may do better for
+	// another address, unlike one that is asked too much.
+	ErrOddAnswer = fmt.Errorf("%w: its site answered with an error", ErrUnavailable)
 )
 
 // Options are a Client's rules. The fields that are not exported are a test's.
@@ -533,7 +539,7 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	case http.StatusOK:
 	case http.StatusNotModified:
 		if held == (Asking{}) {
-			return Picture{}, ErrUnavailable
+			return Picture{}, ErrOddAnswer
 		}
 		if refused {
 			return Picture{}, ErrNotForKeeping
@@ -544,8 +550,10 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	case http.StatusNotFound, http.StatusGone, http.StatusUnavailableForLegalReasons,
 		http.StatusUnauthorized, http.StatusForbidden:
 		return Picture{}, ErrGone
-	default:
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return Picture{}, ErrUnavailable
+	default:
+		return Picture{}, ErrOddAnswer
 	}
 
 	if packed := response.Header.Get("Content-Encoding"); packed != "" && !strings.EqualFold(packed, "identity") {

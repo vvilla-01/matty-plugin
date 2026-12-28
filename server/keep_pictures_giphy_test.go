@@ -84,6 +84,7 @@ func TestGIPHYsGIFIsKeptWhereItsWebPWontDo(t *testing.T) {
 		"no picture":         {err: picfetch.ErrNotPicture},
 		"too large":          {err: picfetch.ErrTooLarge, body: giphyMoving + long},
 		"not to be kept":     {err: picfetch.ErrNotForKeeping},
+		"an odd answer":      {err: picfetch.ErrOddAnswer},
 		"one that is still":  {body: giphyStill + long},
 		"a GIF all the same": {body: keptGIF2 + long},
 	} {
@@ -137,4 +138,66 @@ func TestBothFetchesAreWhosePictureItIs(t *testing.T) {
 	k.hourly.lock.Lock()
 	defer k.hourly.lock.Unlock()
 	require.InDelta(t, 700, k.hourly.buckets[sceneLocked].tokens, 1)
+}
+
+// The copy that is held is the WebP, so what GIPHY says of that one counts.
+func TestAWebPThatGIPHYWithdrawsGoes(t *testing.T) {
+	for name, test := range map[string]struct {
+		webp, gif error
+		stays     bool
+	}{
+		"gone, and no answer for the GIF":           {picfetch.ErrGone, picfetch.ErrUnavailable, false},
+		"gone, and a GIF that is too large":         {picfetch.ErrGone, picfetch.ErrTooLarge, false},
+		"not to be kept, and no answer for the GIF": {picfetch.ErrNotForKeeping, picfetch.ErrUnavailable, false},
+		"not to be kept, and no GIF":                {picfetch.ErrNotForKeeping, picfetch.ErrNotPicture, false},
+		"an odd answer, and no GIF":                 {picfetch.ErrOddAnswer, picfetch.ErrGone, false},
+		"an odd answer for both":                    {picfetch.ErrOddAnswer, picfetch.ErrOddAnswer, true},
+		"no answer":                                 {picfetch.ErrUnavailable, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newGIPHYScene(t)
+			s.web.set(giphyWebP, outsideAnswer{body: giphyMoving})
+			require.Equal(t, http.StatusOK, s.ask(giphyGIF, nil).Code)
+
+			s.web.set(giphyWebP, outsideAnswer{err: test.webp})
+			s.web.set(giphyGIF, outsideAnswer{err: test.gif, body: keptGIF})
+			s.clock.advance(keptPictureUnsaid + time.Minute)
+			s.ask(giphyGIF, nil)
+			s.settle()
+			if test.stays {
+				require.Equal(t, giphyMoving, s.ask(giphyGIF, nil).Body.String())
+				return
+			}
+			s.requireNone(s.ask(giphyGIF, nil))
+			require.Empty(t, filesIn(t, s.dir))
+		})
+	}
+}
+
+func TestTheGIFIsNotAskedForUnderSettingsThatHaveChanged(t *testing.T) {
+	for name, change := range map[string]func(*configuration){
+		"left alone":   func(cfg *configuration) { cfg.KeepPicturesExcept = "giphy.com" },
+		"switched off": func(cfg *configuration) { cfg.KeepPictures = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newGIPHYScene(t)
+			s.web.set(giphyWebP, outsideAnswer{err: picfetch.ErrGone})
+			s.web.set(giphyGIF, outsideAnswer{body: keptGIF})
+			s.web.hold = make(chan struct{})
+
+			done := make(chan int)
+			go func() { done <- s.ask(giphyGIF, nil).Code }()
+			require.Eventually(t, func() bool { return s.web.count() == 1 }, time.Second, time.Millisecond)
+			cfg := s.p.getConfiguration().Clone()
+			change(cfg)
+			s.p.setConfiguration(cfg)
+			s.p.keptPicturesConfigured(cfg)
+			close(s.web.hold)
+
+			require.NotEqual(t, http.StatusOK, <-done)
+			s.settle()
+			require.Equal(t, 1, s.web.count())
+			require.Empty(t, filesIn(t, s.dir))
+		})
+	}
 }

@@ -1149,8 +1149,10 @@ its site over https either way.
   is GIPHY's own animated WebP of the same clip, where there is one.
   `X-Matty-Picture: copy` marks it, and a client takes nothing else for a copy. Its kind is what
   `Content-Type` and its bytes say, whatever the address ends in: for an address that ends in `.gif` it
-  can be a WebP, from GIPHY and from sites that send one there themselves. The first answer for a picture
-  comes when it has been fetched, within 10 seconds; the ones after it at once.
+  can be a WebP, from GIPHY and from sites that send one there themselves. A client takes a WebP that
+  moves wherever it takes a GIF, also from Mattermost's `/api/v4/image`, which a reverse proxy can answer
+  with these copies (`examples/npm-picture-copies.conf`). The first answer for a picture comes when it has
+  been fetched, within 10 seconds; the ones after it at once.
 - **Several at a time, on connections of their own** where a client's library allows only a few to one
   server, so that a slow site holds up no other request.
 - **Only from Mattermost's own pages.** A browser's request that another site's page makes

@@ -825,14 +825,14 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 
 	// What it costs is what came over the network, or, for one that is still
 	// the same, what is copied on the disk for its new dates.
-	picture, err := fetchSmallest(ctx, client, address, known, temp)
+	picture, err := k.fetchSmallest(ctx, client, address, known, temp)
 	cost := picture.Read
 	if picture.Same && known != nil {
 		cost = max(cost, known.Bytes)
 	}
 	k.hourly.spend(person, max(float64(cost)/(1<<20), keptPicturesMiBLeast), k.now())
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, errKeepingBusy) {
 			k.missed(dir, key, err, known != nil)
 		}
 
@@ -872,28 +872,39 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 // its header: from where its site has it as a WebP that moves, if that is known,
 // and from address itself when there is none after all. A site that can't be
 // reached is not asked twice.
-func fetchSmallest(ctx context.Context, client pictureFetcher, address picfetch.Address, known *keptPictureHeader, temp *os.File) (picfetch.Picture, error) {
+func (k *pictureKeeper) fetchSmallest(ctx context.Context, client pictureFetcher, address picfetch.Address, known *keptPictureHeader, temp *os.File) (picfetch.Picture, error) {
 	webp, has := address.WebP()
 	if !has {
 		return client.Fetch(ctx, address, askingFor(known, ""), temp)
 	}
 
 	picture, err := client.Fetch(ctx, webp, askingFor(known, "image/webp"), temp)
-	if errors.Is(err, picfetch.ErrUnavailable) || err == nil && (picture.Same || picture.Moves) {
+	if err == nil && (picture.Same || picture.Moves) {
+		return picture, nil
+	}
+	if errors.Is(err, picfetch.ErrUnavailable) && !errors.Is(err, picfetch.ErrOddAnswer) {
 		return picture, err
 	}
 
-	read := picture.Read
+	// The settings can have changed in the meantime.
+	read, withdrawn := picture.Read, errors.Is(err, picfetch.ErrGone) || errors.Is(err, picfetch.ErrNotForKeeping)
+	if !k.uses(client) {
+		return picfetch.Picture{Read: read}, errKeepingBusy
+	}
 	if err := temp.Truncate(keptPictureHead); err != nil {
-		return picfetch.Picture{Read: read}, picfetch.ErrUnavailable
+		return picfetch.Picture{Read: read}, errKeepingBusy
 	}
 	if _, err := temp.Seek(keptPictureHead, io.SeekStart); err != nil {
-		return picfetch.Picture{Read: read}, picfetch.ErrUnavailable
+		return picfetch.Picture{Read: read}, errKeepingBusy
 	}
-	picture, err = client.Fetch(ctx, address, askingFor(known, "image/gif"), temp)
-	picture.Read += read
+	second, secondErr := client.Fetch(ctx, address, askingFor(known, "image/gif"), temp)
+	second.Read += read
+	if secondErr != nil && withdrawn && known != nil && known.Type == "image/webp" {
+		// What its site says of the one that is held, which has to go.
+		return second, err
+	}
 
-	return picture, err
+	return second, secondErr
 }
 
 // askingFor is what is held of a picture, for its site to say "that one still",
