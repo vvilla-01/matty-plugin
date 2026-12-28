@@ -48,7 +48,10 @@ func (c *lentFakeConn) ExecContext(_ context.Context, query string, _ []driver.N
 	return driver.RowsAffected(1), nil
 }
 
-func (c *lentFakeConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+func (c *lentFakeConn) QueryContext(ctx context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	if ctx.Done() != nil {
+		return nil, errors.New("a step that has begun may be over before the database is")
+	}
 	c.f.mu.Lock()
 	if c.f.bad > 0 {
 		c.f.bad--

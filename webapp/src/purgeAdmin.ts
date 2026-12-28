@@ -180,7 +180,11 @@ export function purgeRunLine(run: PurgeRun): string {
     if (run.leftovers > 0) {
         parts.push(plural(run.leftovers, 'leftover', 'leftovers'));
     }
-    let text = `${purgeMoment(run.start)}: ${parts.length === 0 ? 'nothing to remove' : `${parts.join(', ')} removed`}.`;
+    let what = `${parts.join(', ')} removed`;
+    if (parts.length === 0) {
+        what = run.finished && !run.failed ? 'nothing to remove' : 'nothing removed';
+    }
+    let text = `${purgeMoment(run.start)}: ${what}.`;
     if (run.files > 0) {
         text += ` ${plural(run.files, 'file', 'files')} taken off the disk, ${purgeSize(run.bytes)} freed.`;
     }

@@ -153,7 +153,8 @@ check('a run says what went, what was freed, why it stopped and what failed', ()
     assert.equal(line({}), 'nothing to remove.');
     assert.equal(line({messages: 1, versions: 2, records: 3, leftovers: 1, files: 3, bytes: 2_345_678}), '1 message, 2 older versions, 3 file records, 1 leftover removed. 3 files taken off the disk, 2.3 MB freed.');
     assert.equal(line({messages: 2, finished: false, stopped: 'the two hours were up'}), '2 messages removed. It stopped because the two hours were up.');
-    assert.equal(line({failed: 2}), 'nothing to remove. 2 removals failed.');
+    assert.equal(line({finished: false, stopped: 'the plugin stopped'}), 'nothing removed. It stopped because the plugin stopped.');
+    assert.equal(line({failed: 2}), 'nothing removed. 2 removals failed.');
     assert.ok(purge.purgeRunFailed(run({errors: ['x']})) && !purge.purgeRunFailed(run({finished: false, stopped: 'x'})));
 });
 

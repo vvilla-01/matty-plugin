@@ -1046,13 +1046,15 @@ func TestARunDoesNotStartOnWhatAnotherServerHasChanged(t *testing.T) {
 	// Or it has had the night's run already.
 	one.look(night(4).Add(-time.Hour))
 	one.p.purges().store = func(*Plugin) (purgeStore, error) {
+		two.elapsed += 48 * time.Hour
 		two.at(night(4))
 		two.p.purgeTick(context.Background())
 
 		return table, nil
 	}
-	one.look(night(4))
+	one.look(night(4).Add(time.Minute))
 	require.Len(t, one.log(), 2)
+	require.Equal(t, night(4).UnixMilli(), one.log()[0].Start)
 }
 
 func TestAPurgeRunsOnlyInItsTwoHours(t *testing.T) {
