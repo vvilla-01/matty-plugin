@@ -188,6 +188,12 @@ var sectionDefaults = map[string]any{
 	"HistoryHour":              3,
 	"HistoryZone":              "",
 
+	// Inactive accounts. InactiveAccounts is a component with no value, so
+	// it has no default.
+	"EnableInactiveAccounts": false,
+	"InactiveDays":           30,
+	"InactiveKeep":           "",
+
 	// Levels. LevelsAdmin is a component with no value, so it has no
 	// default.
 	"EnableLevels":            false,

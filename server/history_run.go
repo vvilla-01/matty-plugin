@@ -711,18 +711,26 @@ func (p *Plugin) historyFilesRoot() (string, error) {
 	return filepath.Dir(own), nil
 }
 
-// historyDatabaseProblem is why the cleanup cannot read this database, or "".
-func (p *Plugin) historyDatabaseProblem() string {
+// databaseName is what Mattermost says its database is, and whether that is
+// PostgreSQL.
+func (p *Plugin) databaseName() (string, bool) {
 	cfg := p.API.GetConfig()
 	name := ""
 	if cfg != nil && cfg.SqlSettings.DriverName != nil {
 		name = strings.TrimSpace(*cfg.SqlSettings.DriverName)
 	}
-	if name == model.DatabaseDriverPostgres {
-		return ""
-	}
 	if name == "" {
-		name = "not known"
+		return "not known", false
+	}
+
+	return name, name == model.DatabaseDriverPostgres
+}
+
+// historyDatabaseProblem is why the cleanup cannot read this database, or "".
+func (p *Plugin) historyDatabaseProblem() string {
+	name, postgres := p.databaseName()
+	if postgres {
+		return ""
 	}
 
 	return fmt.Sprintf(historyNotPostgres, name)

@@ -10,6 +10,7 @@ import {AdminBrand} from './components/AdminBrand';
 import {AdminChannelPictures} from './components/AdminChannelPictures';
 import {AdminClips} from './components/AdminClips';
 import {AdminHistory} from './components/AdminHistory';
+import {AdminInactive} from './components/AdminInactive';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
 import {AdminPush} from './components/AdminPush';
@@ -132,6 +133,10 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // Confirm, without which no run starts; Pause, and the run log. Admin
     // routes only, and nothing here deletes anything: the nightly run does.
     {key: 'historycleanup', component: AdminHistory, showTitle: true},
+
+    // Inactive accounts: who goes next with the settings as saved, and who
+    // went. Read-only: the settings above it decide.
+    {key: 'inactiveaccounts', component: AdminInactive, showTitle: true},
 
     // XP on the server (levels.go): how many people have XP and the top ten,
     // setting or resetting somebody's XP or everybody's, and Export and

@@ -104,7 +104,7 @@
                         "key": "LastSeen",
                         "display_name": "Show when people were last on",
                         "type": "bool",
-                        "help_text": "While this is on, this server notes when each person was last connected to Mattermost (from any app: the web, the desktop, a phone, Matty) and Matty shows it on their profile as \"Last online\", also for people who set themselves to appear offline, whose own status Mattermost stops updating. A connection counts from when it is signed in, whether it signed in as it opened or just after. Everybody signed in who is not a guest can see it. It counts from when this is turned on, or the plugin starts: somebody already connected then is noted at their next connection, post, or use of the panel or Matty. It is kept to the minute, written at most every five minutes, and deleted when an account is deactivated. While it is off nothing is noted and Matty shows what Mattermost keeps. Turning it off forgets nothing already kept, but stops answering.",
+                        "help_text": "While this is on, this server notes when each person was last connected to Mattermost (from any app: the web, the desktop, a phone, Matty) and Matty shows it on their profile as \"Last online\", also for people who set themselves to appear offline, whose own status Mattermost stops updating. A connection counts from when it is signed in, whether it signed in as it opened or just after. Everybody signed in who is not a guest can see it. It counts from when this is turned on, or the plugin starts: somebody already connected then is noted at their next connection, post, or use of the panel or Matty. It is kept to the minute, written at most every five minutes, and deleted when an account is deactivated. While it is off nothing is noted, unless Deactivate inactive accounts is on, and Matty shows what Mattermost keeps. Turning it off forgets nothing already kept, but stops answering.",
                         "default": false
                     }
                 ]
@@ -1228,6 +1228,41 @@
                         "display_name": "Count and confirm",
                         "type": "custom",
                         "help_text": "Count shows what the next run would delete with the settings as saved. Confirm that count to let the nightly runs start, from the next night on. A change that would delete more voids the confirmation; one that deletes less keeps it. Pause stops a run at once and keeps the next ones from starting."
+                    }
+                ]
+            },
+            {
+                "key": "inactive",
+                "title": "Inactive accounts",
+                "subtitle": "Deactivate the accounts nobody has used for a number of days, and erase their passwords. Off until you switch it on, and then nobody is deactivated for a day.",
+                "settings": [
+                    {
+                        "key": "EnableInactiveAccounts",
+                        "display_name": "Deactivate inactive accounts",
+                        "type": "bool",
+                        "help_text": "An account that goes unused has its password erased, is signed out everywhere and is deactivated. System admins and bots are never deactivated. To let somebody back in, activate the account in System Console > Users: they choose a new password with \"Forgot your password?\", or you set one there. The first account goes a day after this is switched on, at the earliest. PostgreSQL only.",
+                        "default": false
+                    },
+                    {
+                        "key": "InactiveDays",
+                        "display_name": "After this many days without activity",
+                        "type": "number",
+                        "help_text": "Any app counts as activity: the web, the desktop, a phone, Matty. A new account counts from the day it was made, and one you activate again from that day. From 1 to 6 is taken as 7; blank or 0 is the default, 30.",
+                        "default": 30
+                    },
+                    {
+                        "key": "InactiveKeep",
+                        "display_name": "Never deactivate",
+                        "type": "longtext",
+                        "placeholder": "alice\nbob",
+                        "help_text": "Usernames, one a line. The owner of a bot belongs here: Mattermost switches a bot off with its owner, unless its own settings say otherwise.",
+                        "default": ""
+                    },
+                    {
+                        "key": "InactiveAccounts",
+                        "display_name": "Who goes next",
+                        "type": "custom",
+                        "help_text": "The accounts that go first with the settings as saved, also while this is switched off, and the ones that went. It changes nothing by itself."
                     }
                 ]
             },

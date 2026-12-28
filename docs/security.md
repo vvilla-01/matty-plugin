@@ -256,6 +256,12 @@ What that produced, beyond the fixes themselves:
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
+- **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
+  and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions
+  and Posts, in the same way: read-only, on the main database server, every value a parameter, and
+  never a password or a session's token. It erases an account's password, which signs it out
+  everywhere, and deactivates it, both only through the plugin API. System admins are never
+  deactivated, and they are told who was. See [Inactive accounts](inactive.md).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
   bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
   at `/static/announce/<id>` with no session, to anybody who has the address, so that every
@@ -799,7 +805,10 @@ yourself.
 - **Who sees it**: everybody signed in who is not a guest, through `GET /api/v1/people/seen?id=`.
   A guest account is refused, and so is everybody while the setting is off. A bot or a deactivated
   account answers no time.
-- **Off** notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
+- **While Deactivate inactive accounts is on**, the same is noted and kept, also with this setting off,
+  because the plugin has to know who has been here. It is then answered to nobody. See
+  [Inactive accounts](inactive.md).
+- **Off**, with that off too, notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
   forgets nothing already kept, and each node lets go at once of what it held in memory; switching
   it on again goes on from there.
 

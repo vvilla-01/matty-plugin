@@ -28,7 +28,8 @@
 #                      (build/check-top.mjs), members and the WHIP address
 #                      (build/check-people.mjs), the announcements
 #                      (build/check-announce.mjs), the History cleanup card
-#                      (build/check-history.mjs), levels
+#                      (build/check-history.mjs), the Inactive accounts card
+#                      (build/check-inactive.mjs), levels
 #                      (build/check-levels.mjs) and profile looks
 #                      (build/check-looks.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
@@ -182,6 +183,7 @@ check-webapp:
 	node build/check-people.mjs
 	node build/check-announce.mjs
 	node build/check-history.mjs
+	node build/check-inactive.mjs
 	node build/check-levels.mjs
 	node build/check-looks.mjs
 

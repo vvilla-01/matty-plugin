@@ -881,6 +881,11 @@ type Plugin struct {
 	// See history_run.go.
 	historyOnce         sync.Once
 	historyRuntimeState *historyRuntime
+
+	// Inactive accounts: the job that deactivates them, made on first use.
+	// See inactive_run.go.
+	inactiveOnce         sync.Once
+	inactiveRuntimeState *inactiveRuntime
 }
 
 // featureLimiters are 3.2.0's meters, per person unless said otherwise. Made
@@ -1079,6 +1084,10 @@ func (p *Plugin) usualStarters() []starter {
 		// History cleanup's nightly job (history_run.go), which deletes
 		// nothing until an admin has switched it on, counted and confirmed.
 		{"history cleanup", p.startHistory},
+
+		// Inactive accounts' job (inactive_run.go), which deactivates nobody
+		// until a day after an admin has switched it on.
+		{"inactive accounts", p.startInactive},
 	}
 }
 
@@ -1201,6 +1210,10 @@ func (p *Plugin) stopUsual() {
 	// where it is and waited for; a run carries on from there next night.
 	p.stopHistory()
 
+	// Inactive accounts' job ended, and a look under way stopped before its
+	// next account.
+	p.stopInactive()
+
 	// Leave nobody wearing a live badge we can no longer clear.
 	p.clearAllBadges()
 }
@@ -1277,10 +1290,10 @@ func (p *Plugin) OnConfigurationChange() error {
 
 	p.setConfiguration(&cfg)
 
-	// Last seen switched off lets go of this node's memory now, not at the
+	// Last seen no longer noted lets go of this node's memory now, not at the
 	// next poll, so that switching it on again before then never finds a
 	// connection still counted that closed while it was off.
-	if !cfg.LastSeen {
+	if !cfg.notesLastSeen() {
 		p.letGoOfLastSeen()
 	}
 
@@ -1419,6 +1432,12 @@ func (p *Plugin) OnConfigurationChange() error {
 		// hook holds up Save.
 		p.historySwitchedOn(previous, &cfg)
 		p.goSafely("checking history cleanup's confirmation", func() { p.historyConfigured(&cfg) })
+
+		// Inactive accounts: switched on, or with fewer days, nobody goes for
+		// a day from now.
+		if cfg.EnableInactiveAccounts || (previous != nil && previous.EnableInactiveAccounts) {
+			p.goSafely("noting since when inactive accounts go", p.inactiveConfigured)
+		}
 
 		// Renaming the bot is a write to Mattermost, so it only happens when
 		// the name has actually changed. On its own goroutine: this hook holds
