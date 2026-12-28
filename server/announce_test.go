@@ -136,7 +136,7 @@ func (w *announceWorld) node(t *testing.T, on bool) *Plugin {
 
 		return cfg
 	}).Maybe()
-	api.On("GetTeam", mock.Anything).Return(&model.Team{Id: "team-villa", DisplayName: "Villa"}, nil).Maybe()
+	api.On("GetTeam", mock.Anything).Return(&model.Team{Id: "team-villa", Name: "town", DisplayName: "Villa"}, nil).Maybe()
 	api.On("GetChannel", mock.Anything).Return(func(channelID string) (*model.Channel, *model.AppError) {
 		w.lock.Lock()
 		defer w.lock.Unlock()

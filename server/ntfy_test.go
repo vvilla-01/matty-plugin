@@ -927,7 +927,7 @@ func TestAnAnnouncementMarkedForItGoesToNtfyOnce(t *testing.T) {
 	require.True(t, *saved.Ntfy)
 	now(saved.ID)
 	require.Len(t, waiting(), 1, "once, not for each channel")
-	require.Equal(t, announceSiteURL+"/_redirect/pl/"+w.copiesIn(announceTown)[1].Id, waiting()[0].Click)
+	require.Equal(t, announceSiteURL+"/town/pl/"+w.copiesIn(announceTown)[1].Id, waiting()[0].Click)
 
 	require.Nil(t, p.API.KVSet(kvNtfyOutbox, []byte("{}")))
 	w.channels[announceTown].DeleteAt = 1
@@ -937,7 +937,7 @@ func TestAnAnnouncementMarkedForItGoesToNtfyOnce(t *testing.T) {
 	item := waiting()[0]
 	require.Equal(t, "Moving", item.Title)
 	require.Equal(t, "The **server** moves tonight.\n\nBack by noon.\n\n**When**\n22:00", item.Message, "and no @channel")
-	require.Equal(t, announceSiteURL+"/_redirect/pl/"+w.copiesIn(announceNews)[2].Id, item.Click, "the first that was posted")
+	require.Equal(t, announceSiteURL+"/town/pl/"+w.copiesIn(announceNews)[2].Id, item.Click, "the first that was posted")
 	require.Equal(t, "https://example.com/a.png", item.Attach)
 
 	// An editor from before says nothing of it, and one that knows can take

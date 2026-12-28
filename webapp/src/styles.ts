@@ -11174,7 +11174,7 @@ textarea.vntv-announce-input {
 
 /* ---- The System Console: a notice to ntfy ----
    Its fields, in the announcement editor's rows, between two rules; what few
-   notices need is folded away under one line. */
+   notices need is folded away behind one button. */
 .vntv-ntfy-form {
     margin: 12px 0 0;
     padding: 12px 0 2px;
@@ -11182,20 +11182,12 @@ textarea.vntv-announce-input {
     border-bottom: 1px solid var(--vntv-admin-rule);
 }
 
+.vntv-ntfy-hint {
+    margin: 4px 0 10px;
+}
+
 .vntv-ntfy-more {
-    margin: 0 0 10px;
-}
-
-.vntv-ntfy-more > summary {
-    display: list-item;
-    padding: 4px 0;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.vntv-ntfy-more[open] > summary {
-    margin-bottom: 8px;
+    margin: 12px 0 0;
 }
 
 .vntv-ntfy-more > .vntv-announce-group,

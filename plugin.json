@@ -1479,14 +1479,14 @@
                         "key": "EnableNtfy",
                         "display_name": "Send notices to ntfy",
                         "type": "bool",
-                        "help_text": "Sends what this server has to tell its admins to a topic of the ntfy server below, and lets system admins write notices of their own.\n\nEach kind of notice has its own switch below. The card at the end shows what was sent and what still waits, and sends a test.\n**Outside services:** the notices go to the ntfy server entered below, and to no other. Whoever runs it can read them, and so can everybody who may read the topic. The plugin's own notices hold no names and nothing that people wrote; announcements and what an admin writes go as they are. A phone gets them from ntfy itself, which may pass them on to Google or Apple.\n**Kept:** a notice until ntfy has taken it, for a day at most, and the titles of the last 30.\nOff: nothing is asked of any ntfy server, and what waits is thrown away.",
+                        "help_text": "Sends what this server has to tell its admins to a topic of the ntfy server below, and lets system admins write notices of their own.\nEach kind of notice has its own switch below. The card at the end shows what was sent and what still waits, and sends a test.\n**Outside services:** the notices go to the ntfy server entered below, and to no other. Whoever runs it can read them, and so can everybody who may read the topic. The plugin's own notices hold no names and nothing that people wrote; announcements and what an admin writes go as they are. A phone gets them from ntfy itself, which may pass them on to Google or Apple.\n**Kept:** a notice until ntfy has taken it, for a day at most, and the titles of the last 30.\nOff: nothing is asked of any ntfy server, and what waits is thrown away.",
                         "default": false
                     },
                     {
                         "key": "NtfyServer",
                         "display_name": "ntfy server",
                         "type": "text",
-                        "help_text": "The address of the ntfy server, such as https://ntfy.example.com or https://ntfy.sh.\n\nOnly the address: the topic goes below. It may be on your own network, and http:// works too, but then the access token and the notices travel there unencrypted.",
+                        "help_text": "The address of the ntfy server, such as https://ntfy.example.com or https://ntfy.sh.\nOnly the address: the topic goes below. It may be on your own network. Plain http works too, but then the access token and the notices travel there unencrypted.",
                         "placeholder": "https://ntfy.example.com",
                         "default": ""
                     },
@@ -1494,14 +1494,14 @@
                         "key": "NtfyTopic",
                         "display_name": "Topic",
                         "type": "text",
-                        "help_text": "The topic for the admins' notices.\n\nLetters, digits, dashes and underscores, 64 at most. Pick one that only admins may read. On a server that lets anybody read, such as ntfy.sh without an account, the topic's name is the only thing that keeps others out, so make it hard to guess.",
+                        "help_text": "The topic for the admins' notices.\nLetters, digits, dashes and underscores, 64 at most. Pick one that only admins may read. On a server that lets anybody read, such as ntfy.sh without an account, the topic's name is the only thing that keeps others out, so make it hard to guess.",
                         "default": ""
                     },
                     {
                         "key": "NtfyAnnounceTopic",
                         "display_name": "Topic for announcements",
                         "type": "text",
-                        "help_text": "Where announcements go that are marked to go to ntfy as well. Empty is the topic above.\n\nWith a topic of their own, everybody can subscribe to the announcements without seeing the admins' notices. Each announcement has its own switch, in the Announcements section.",
+                        "help_text": "Where announcements go that are marked to go to ntfy as well. Empty is the topic above.\nWith a topic of their own, everybody can subscribe to the announcements without seeing the admins' notices. Each announcement has its own switch, in the Announcements section.",
                         "default": ""
                     },
                     {
@@ -1509,7 +1509,7 @@
                         "display_name": "Access token",
                         "type": "text",
                         "secret": true,
-                        "help_text": "An access token of the ntfy account that publishes. Empty if the topic needs none.\n\nntfy's web app makes one under Account > Access tokens, or its server with \"ntfy token add\". It begins with tk_. Give the account only the right to write to the topics above. With a user name below, this is that account's password instead.",
+                        "help_text": "An access token of the ntfy account that publishes. Empty if the topic needs none.\nntfy's web app makes one under Account > Access tokens, or its server with \"ntfy token add\". It begins with tk_. Give the account only the right to write to the topics above. With a user name below, this is that account's password instead.",
                         "default": ""
                     },
                     {
@@ -1523,7 +1523,7 @@
                         "key": "NtfyTokenFile",
                         "display_name": "File with the access token",
                         "type": "text",
-                        "help_text": "A file on this server that the access token is read from, for scripts that replace the token. Empty if there is none.\n\nThe whole path, such as /etc/matty/ntfy-token. The file holds the token alone or a line NTFY_TOKEN=…, and Mattermost's own user account has to be allowed to read it. It is read again for every notice, so a new token counts from the moment it is written, with no save and no restart. While a file is set, the token and the user name above are not used. In a cluster, every server needs the file.",
+                        "help_text": "A file on this server that the access token is read from, for scripts that replace the token. Empty if there is none.\nThe whole path, such as /etc/matty/ntfy-token. The file holds the token alone or a line NTFY_TOKEN=…, and Mattermost's own user account has to be allowed to read it. It is read again for every notice, so a new token counts from the moment it is written, with no save and no restart. While a file is set, the token and the user name above are not used. In a cluster, every server needs the file.",
                         "placeholder": "/etc/matty/ntfy-token",
                         "default": ""
                     },
@@ -1531,21 +1531,21 @@
                         "key": "NtfyUpdates",
                         "display_name": "Tell of new versions",
                         "type": "bool",
-                        "help_text": "When a newer Matty Plugin is out, and when this server runs another version of the plugin or of Mattermost than before.\n\nThat one is out is only known while Look for updates is on, in the Updates section.",
+                        "help_text": "When a newer Matty Plugin is out, and when this server runs another version of the plugin or of Mattermost than before.\nThat one is out is only known while Look for updates is on, in the Updates section.",
                         "default": true
                     },
                     {
                         "key": "NtfyTrouble",
                         "display_name": "Tell of trouble",
                         "type": "bool",
-                        "help_text": "When something has been wrong for five minutes, and when it is right again.\n\nThat is: Broadcast Box does not answer, the connection to Mumble is lost, the disk with Mattermost's files is nearly full (less than 5 % or 10 GB left, whichever is less), or the plugin's files are not as released. These come with high priority. When this server is down it cannot say so itself: that takes something else that watches it.",
+                        "help_text": "When something has been wrong for five minutes, and when it is right again.\nThat is: Broadcast Box does not answer, the connection to Mumble is lost, the disk with Mattermost's files is nearly full (less than 5 % or 10 GB left, whichever is less), or the plugin's files are not as released. These come with high priority. When this server is down it cannot say so itself: that takes something else that watches it.",
                         "default": true
                     },
                     {
                         "key": "NtfyCleanup",
-                        "display_name": "Tell of the history cleanup",
+                        "display_name": "Tell of the nightly cleanups",
                         "type": "bool",
-                        "help_text": "After each night in which the history cleanup deleted something or failed: how many messages and files.\n\nThese come with low priority, without a sound.",
+                        "help_text": "After every night in which old messages were cleaned up: how many messages and files.\nThese make no sound, unless there were many or something went wrong.",
                         "default": true
                     },
                     {
@@ -1559,7 +1559,7 @@
                         "key": "NtfyStarts",
                         "display_name": "Tell of every start",
                         "type": "bool",
-                        "help_text": "Each time the plugin starts, which it does with Mattermost, after an update and after a crash.\n\nThese come with low priority, without a sound.",
+                        "help_text": "Each time the plugin starts, which it does with Mattermost, after an update and after a crash.\nThese come with low priority, without a sound.",
                         "default": false
                     },
                     {

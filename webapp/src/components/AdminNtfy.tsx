@@ -115,6 +115,7 @@ const ButtonFields: React.FC<{button: NtfyButton; at: number; change: (next: Par
 const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string; change: (next: Partial<NtfyDraft>) => void}> = ({draft, status, problem, change}) => {
     const topics = React.useMemo(() => Array.from(new Set([status.topic, status.announceTopic].filter((topic) => topic !== ''))), [status.topic, status.announceTopic]);
     const first = React.useRef<HTMLInputElement | null>(null);
+    const [more, setMore] = React.useState(false);
     React.useEffect(() => first.current?.focus(), []);
     const changeButton = (index: number, next: Partial<NtfyButton>) => change({buttons: draft.buttons.map((button, at) => (at === index ? {...button, ...next} : button))});
 
@@ -146,8 +147,17 @@ const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string;
                 hint={topics.length > 1 ? `Empty is ${status.topic}. Announcements go to ${status.announceTopic}.` : `Empty is ${status.topic}.`}
                 onChange={(topic) => change({topic})}
             />
-            <details className='vntv-ntfy-more'>
-                <summary>{'Tags, links, a picture, buttons, a time and more'}</summary>
+            <button
+                type='button'
+                className='vntv-pill'
+                aria-expanded={more}
+                onClick={() => setMore(!more)}
+            >{more ? 'Fewer options' : 'More options'}</button>
+            {more ? null : <p className='vntv-admin-line vntv-admin-quiet vntv-ntfy-hint'>{'Tags, a link, a picture, buttons, a time to send it at, and more.'}</p>}
+            <div
+                className='vntv-ntfy-more'
+                hidden={!more}
+            >
                 <TextBox
                     label='Tags'
                     value={draft.tags}
@@ -230,7 +240,7 @@ const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string;
                     hint='Phones that get their notices that way then see it only once their ntfy app looks.'
                     onChange={(noFirebase) => change({noFirebase})}
                 />
-            </details>
+            </div>
             {problem === '' ? null : <p className='vntv-admin-line vntv-admin-quiet'>{problem}</p>}
         </div>
     );

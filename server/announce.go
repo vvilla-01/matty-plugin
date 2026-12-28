@@ -771,12 +771,25 @@ func (p *Plugin) announceToNtfy(a *announcement, posted []announceCopy) {
 	site := strings.TrimRight(strings.TrimSpace(p.siteURL()), "/")
 	notice := ntfyNotice{Kind: ntfyKindAnnouncement, Title: a.Card.Title, Message: strings.Join(parts, "\n\n"), Attach: a.Card.Image}
 	if site != "" {
-		notice.Click = site + "/_redirect/pl/" + posted[i].Post
+		notice.Click = site + "/" + p.teamInLinks(posted[i].Channel) + "/pl/" + posted[i].Post
 	}
 	if a.RemovePrevious {
 		notice.Replaces = p.ntfyName(a.ID)
 	}
 	p.ntfySend(notice)
+}
+
+// teamInLinks is what a link to a message in the channel has before "/pl/": the
+// team's name, or _redirect where there is none, which leads to the team the
+// person looked at last.
+func (p *Plugin) teamInLinks(channelID string) string {
+	if channel, appErr := p.API.GetChannel(channelID); appErr == nil && channel != nil && channel.TeamId != "" {
+		if team, appErr := p.API.GetTeam(channel.TeamId); appErr == nil && team != nil && team.Name != "" {
+			return team.Name
+		}
+	}
+
+	return "_redirect"
 }
 
 // recordCopy fills in the copy's claimed line in the history, or puts the

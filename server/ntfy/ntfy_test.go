@@ -168,13 +168,16 @@ func TestWhatTheServerSaysIsCleaned(t *testing.T) {
 }
 
 func TestNoAnswer(t *testing.T) {
-	client := NewClient(Options{Timeout: 200 * time.Millisecond})
+	client := NewClient(Options{})
 	defer client.Close()
-	try := func(address string) Outcome {
+	hurried := NewClient(Options{Timeout: 200 * time.Millisecond})
+	defer hurried.Close()
+	tryWith := func(client *Client, address string) Outcome {
 		server, err := ParseServer(address)
 		require.NoError(t, err)
 		return client.Publish(context.Background(), server, Auth{Secret: testToken}, Message{Topic: "a"})
 	}
+	try := func(address string) Outcome { return tryWith(client, address) }
 
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
@@ -182,7 +185,7 @@ func TestNoAnswer(t *testing.T) {
 
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	require.Equal(t, Outcome{Result: Later, Words: wordsTimeout}, try(slow.URL))
+	require.Equal(t, Outcome{Result: Later, Words: wordsTimeout}, tryWith(hurried, slow.URL))
 	close(release)
 	slow.Close()
 
