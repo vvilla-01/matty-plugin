@@ -857,7 +857,8 @@ seconds is given up, and so is one that takes 1 MB more on the way than the pict
 A picture that its site, or a redirect that leads to it, marks as private or not to be stored is not
 copied. One whose end can't be told from a connection that broke off is asked for again after an hour.
 It is never decoded here, only copied, so a picture made to break a decoder has none to break on the
-server. Everybody's app decodes it, as it would have without this.
+server, unless you have [large GIFs made smaller](#reading-large-gifs). Everybody's app decodes it, as it
+would have without this.
 
 **What a reader gets.** The bytes, with the type they have, `nosniff`, a `Content-Security-Policy`
 that lets nothing run, and `Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in,
@@ -942,6 +943,33 @@ knows nothing of **Sites to leave alone**.
   browsers.
 - Link previews, which are on in Mattermost by default, already ask in the same way. Only a firewall
   rule for the Mattermost server keeps an address safe from all three.
+
+### Reading large GIFs
+
+**Make large GIFs smaller** (off by default, a test) has this server decode GIFs that anybody can choose,
+and a decoder is where such things usually go wrong. So it is made for the day somebody finds a fault in
+it, with three walls that don't lean on each other:
+
+- **Nothing in it is C.** The GIF is read by the plugin's own Go. The WebP is made by Google's encoder,
+  translated to Go in a way that checks every access to memory (`third_party/webpanim`), with 256 MB
+  that are all it knows of.
+- **It has a process of its own that can do nothing else.** The plugin starts itself anew with one
+  word, no environment, and nothing open but a pipe in and a pipe out. Before it reads the first byte that
+  process gives up, for good, every system call but those of a program that only computes: it can open no
+  file and no connection, start no program, look at no other process and make no memory into code, and
+  the kernel ends it if it tries. It has a minute of one processor at the lowest priority, 768 MB, and no
+  way to raise either. Where any of this can't be done, no GIF is read at all, and the server log says so.
+- **What comes back is a stranger's too.** It has to be a whole WebP that moves, as large as the GIF
+  said, with nothing in it but frames, and at most three quarters as many bytes. It is served as the GIF
+  was, with the same headers.
+
+So somebody who takes that process over can choose what that one picture looks like, which they could
+before, and use up the minute. Work is bounded as well: one GIF at a time, a quarter of one processor in
+an hour, a third of that for one person, 20 MB and four million pixels a GIF. A GIF that made the
+process try something it may not is in the server log with its site and its hash. Please report that.
+
+What remains: a fault in the kernel itself, in the few calls that are left; and what a busy processor or
+its caches tell a program about others on the same machine, which no lock of this kind hides.
 
 ## Notes and limitations
 

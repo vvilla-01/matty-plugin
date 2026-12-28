@@ -61,6 +61,20 @@ type keptPictureHeader struct {
 	Sum      string       `json:"sha256"`
 	ETag     string       `json:"etag,omitempty"`
 	Modified string       `json:"modified,omitempty"`
+
+	// Was is what the site sent, when what is here is that made smaller
+	// (keep_pictures_smaller.go). The ETag and the date are the site's for it.
+	Was *keptPictureWas `json:"was,omitempty"`
+}
+
+// keptRules is what may be kept, by the settings.
+type keptRules struct {
+	except  picfetch.Except // the places left alone
+	smaller bool            // whether a GIF may be here as what this server made of it
+}
+
+func (r keptRules) allow(header *keptPictureHeader) bool {
+	return !header.from(r.except) && (header.Was == nil || r.smaller)
 }
 
 // from is whether the picture came from, or by way of, somewhere in places.
@@ -82,6 +96,22 @@ func (h *keptPictureHeader) usable(now time.Time) bool {
 // etag names the copy by what is in it.
 func (h *keptPictureHeader) etag() string {
 	return `"` + h.Sum[:32] + `"`
+}
+
+// wasETag is what named it before it was made smaller, or "".
+func (h *keptPictureHeader) wasETag() string {
+	if h.Was == nil {
+		return ""
+	}
+
+	return `"` + h.Was.Sum[:32] + `"`
+}
+
+// was is whether picture is what the site sent of this copy before it was made
+// smaller.
+func (h *keptPictureHeader) was(picture picfetch.Picture) bool {
+	return h != nil && h.Was != nil && !picture.Same && picture.Bytes == h.Was.Bytes &&
+		hex.EncodeToString(picture.Sum[:]) == h.Was.Sum
 }
 
 func keptPictureName(key string) string {
@@ -123,7 +153,11 @@ func decodeKeptHeader(block []byte, name string, size int64) (*keptPictureHeader
 		return nil, errKeptPictureTorn
 	}
 
-	for _, sum := range []string{header.Key, header.Sum} {
+	sums := []string{header.Key, header.Sum}
+	if header.Was != nil {
+		sums = append(sums, header.Was.Sum)
+	}
+	for _, sum := range sums {
 		if raw, err := hex.DecodeString(sum); err != nil || len(raw) != 32 {
 			return nil, errKeptPictureTorn
 		}
@@ -226,10 +260,10 @@ func dropKeptPicture(dir, key string) {
 }
 
 // tidyKeptPictures removes the copies that are past use, broken, or from a
-// place that is now left alone, and what stands past the limits, least recently
-// used first. It answers how much is left. A copy that nobody looks at is not
+// place that is now left alone, or no longer allowed for another reason, and
+// what stands past the limits, least recently used first. It answers how much is left. A copy that nobody looks at is not
 // asked about again, and so is past use in its time.
-func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
+func tidyKeptPictures(dir string, now time.Time, rules keptRules, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
 	pictures, err := scanPictures(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, 0, nil
@@ -250,7 +284,7 @@ func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxByte
 		case err != nil:
 			// Gone meanwhile, or not to be read just now.
 		default:
-			stays = header.usable(now) && !header.from(except)
+			stays = header.usable(now) && rules.allow(header)
 		}
 
 		if !stays && removedOrGone(path) {

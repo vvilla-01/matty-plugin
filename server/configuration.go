@@ -250,10 +250,12 @@ type configuration struct {
 	// 4.12.0: copies of the pictures people post from other sites
 	// (keep_pictures.go). Whether they are kept, how much room they may take,
 	// and the sites that are left alone, one to a line. Off unless an admin
-	// switches it on.
-	KeepPictures       bool
-	KeepPicturesGB     int
-	KeepPicturesExcept string
+	// switches it on. KeepPicturesSmaller is a test, off as well: whether large
+	// GIFs among them are made smaller (keep_pictures_smaller.go).
+	KeepPictures        bool
+	KeepPicturesGB      int
+	KeepPicturesExcept  string
+	KeepPicturesSmaller bool
 
 	// No AccessContact any more. "Who to ask" fed only the lock screen's
 	// line telling people with no token whom to ask to be let in, and in

@@ -67,8 +67,9 @@ says: it has none of its own.
 
 ## What is kept, and for how long
 
-- **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them. Not SVG, which can
-  hold a script, and nothing else. A site that marks its pictures as private or not to be stored is
+- **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them, unless you have
+  [large GIFs made smaller](#making-large-gifs-smaller-a-test). Not SVG, which can hold a script, and
+  nothing else. A site that marks its pictures as private or not to be stored is
   taken at its word.
 - **In** `<FileSettings.Directory>/ceo.villa.matty/kept-pictures/`, up to **Space for copies (GB)** (2)
   and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one
@@ -94,6 +95,39 @@ A picture deleted at its site can therefore still be seen here until the copy is
 rid of the server's copy at once, add its site to the list and save. Whoever has seen the picture may
 go on seeing it from their own device: a browser for up to an hour, an app for as long as it keeps
 pictures.
+
+## Making large GIFs smaller (a test)
+
+GIF is an old format, and a short scene from a film takes several megabytes in it. With **Make large
+GIFs smaller** on, the copies of moving GIFs of 512 KB and more are made into an animated WebP, which
+every browser and app that shows Mattermost has shown for years. It plays as long and as often, and looks
+nearly the same.
+
+It is off by default, and a test: whether it is worth it depends on what people post on your server. Once
+an hour the server log says how many GIFs were made smaller, from how much to how much, and what
+processor time that took (`Kept GIFs were made smaller`).
+
+- **What it saves.** Of 42 GIFs that come with well known programs' documentation, 512 KB to 20 MB, 41
+  became smaller, most to between a fifth and three fifths. Scenes from films as GIF sites make them became
+  a tenth to a third. A GIF whose WebP would save less than a quarter stays as it is.
+- **What it costs.** One GIF at a time, on one processor, with the lowest priority: a second or a few
+  for most, half a minute for the largest, and never more than a minute. In an hour at most 15 minutes in
+  all, and five for the GIFs that one person was the first to look at. It takes 40 to 350 MB of memory
+  while it works. Past that, GIFs stay GIFs until somebody looks at them later.
+- **Nobody waits for it.** Whoever looks at a new GIF is given it as it is. A few seconds later there is a
+  WebP in its place, at the same address, and everybody after that is given that. Whoever has the GIF
+  already goes on using it.
+- **What is different.** A GIF somebody saves from a message is a `.webp`. A colour that was made of
+  dots of others comes out a little smoother. The site's own GIF is not kept beside it.
+- **Only on Linux**, on an ordinary 64-bit processor (amd64 or arm64), and only where the kernel lets a
+  program lock itself up, as it does under Docker's own rules. Anywhere else GIFs stay as they are, and
+  the server log says so once.
+- **Switching it off** deletes the copies that were made smaller. They are fetched again, as GIFs, when
+  somebody looks at them. Do that too before you go back to a version of the plugin without the setting.
+
+This is the one thing that makes the server read what is inside a picture that a stranger made. How
+that is kept from being worth anything to them is in
+[Security posture](security.md#reading-large-gifs).
 
 ## What is sent where
 

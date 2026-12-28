@@ -47,7 +47,9 @@ import (
 //     what a person has left is looked at before whether there is a copy, so
 //     that somebody with nothing left can't ask what others have looked at;
 //   - what is kept is bounded in bytes and number, is served with headers that
-//     let it be nothing but a picture, and is never decoded here;
+//     let it be nothing but a picture, and is never decoded here, unless an
+//     admin has large GIFs made smaller, which a process that can do nothing
+//     else does (keep_pictures_smaller.go);
 //   - a refusal says that there is no copy, and never why.
 
 const (
@@ -163,10 +165,10 @@ type pictureKeeper struct {
 	cancel  context.CancelFunc
 	job     clipsJob
 
-	// From the settings: what fetches, nil while the setting is off, the
-	// sites left alone, the room there is, and which settings that was for.
+	// From the settings: what fetches, nil while the setting is off, what may
+	// be kept, the room there is, and which settings that was for.
 	client   pictureFetcher
-	except   picfetch.Except
+	rulesNow keptRules
 	maxBytes int64
 	rules    string
 
@@ -192,6 +194,7 @@ type pictureKeeper struct {
 	people  *rateLimiter
 	hourly  *rateLimiter
 	sites   *rateLimiter
+	smaller *pictureShrinker
 
 	// A test's to replace.
 	maxEntries int
@@ -211,6 +214,7 @@ func (p *Plugin) pictureKeeper() *pictureKeeper {
 			people:     newRateLimiter(keptPicturesPerPerson, time.Minute),
 			hourly:     newRateLimiter(keptPicturesMiBAnHour, time.Hour),
 			sites:      newRateLimiter(keptPicturesFromOneSite, time.Minute),
+			smaller:    newPictureShrinker(),
 			maxEntries: maxKeptPictures,
 			now:        time.Now,
 			freeSpace:  freeBytes,
@@ -254,6 +258,7 @@ func (p *Plugin) startKeptPictures() {
 
 	job := k.every(keptPicturesTidyEvery, func() {
 		p.safely("tidying the kept pictures", func() { p.tidyPictureKeeper() })
+		p.tellSmaller()
 	})
 	k.lock.Lock()
 	k.job = job
@@ -314,7 +319,7 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration) {
 	own := p.ownHosts(cfg)
 	rules := strings.Join([]string{
 		strconv.FormatBool(cfg.KeepPictures), strconv.FormatInt(cfg.keptPicturesBytes(), 10),
-		except.String(), "", strings.Join(own, " "),
+		except.String(), "", strings.Join(own, " "), strconv.FormatBool(cfg.KeepPicturesSmaller),
 	}, "\n")
 
 	k.lock.Lock()
@@ -330,7 +335,8 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration) {
 	k.unreadTold = unread
 	changed := rules != k.rules
 	if changed {
-		k.rules, k.except, k.maxBytes, k.client = rules, except, cfg.keptPicturesBytes(), nil
+		k.rules, k.maxBytes, k.client = rules, cfg.keptPicturesBytes(), nil
+		k.rulesNow = keptRules{except: except, smaller: cfg.KeepPicturesSmaller}
 		if cfg.KeepPictures {
 			k.client = k.newClient(picfetch.Options{
 				Except: except.Sites, Networks: except.Networks, Own: own, MaxBytes: maxKeptPictureBytes,
@@ -348,6 +354,7 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration) {
 	if changed {
 		// What failed under the old rules may not under the new.
 		k.misses.clear()
+		k.smaller.configured()
 		go func() {
 			defer k.pending.Done()
 			p.safely("tidying the kept pictures", p.tidyPictureKeeper)
@@ -417,7 +424,7 @@ func (p *Plugin) tidyPictureKeeper() {
 	defer k.writes.Unlock()
 
 	k.lock.Lock()
-	dir, on, except, maxBytes := k.path, k.client != nil, k.except, k.maxBytes
+	dir, on, rules, maxBytes := k.path, k.client != nil, k.rulesNow, k.maxBytes
 	started := k.started
 	k.lock.Unlock()
 	if dir == "" || !started {
@@ -437,7 +444,7 @@ func (p *Plugin) tidyPictureKeeper() {
 
 	now := k.now()
 	sweepMediaTemps(dir, now)
-	entries, bytes, err := tidyKeptPictures(dir, now, except, maxBytes, k.maxEntries)
+	entries, bytes, err := tidyKeptPictures(dir, now, rules, maxBytes, k.maxEntries)
 	k.count(entries, bytes, err)
 }
 
@@ -506,7 +513,7 @@ func (p *Plugin) picturesWordNow() *picturesWord {
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
-	return &picturesWord{Except: append([]string{}, k.except.Sites...)}
+	return &picturesWord{Except: append([]string{}, k.rulesNow.except.Sites...)}
 }
 
 // handleKeptPicture answers GET /api/v1/picture?url=.
@@ -585,6 +592,7 @@ func (p *Plugin) handleKeptPicture(w http.ResponseWriter, r *http.Request, userI
 
 	place.leave()
 	k.given.put(userID, key)
+	p.wantSmaller(client, dir, userID, *header)
 	writeKeptPicture(w, r, file, header)
 }
 
@@ -632,7 +640,7 @@ func (k *pictureKeeper) leavesAlone(address picfetch.Address) bool {
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
-	return k.except.Sites.Has(address.Host())
+	return k.rulesNow.except.Sites.Has(address.Host())
 }
 
 // uses is whether client is still the one for the settings as they are.
@@ -720,6 +728,12 @@ func writeKeptPicture(w http.ResponseWriter, r *http.Request, file *os.File, hea
 	h.Set("X-Matty-Picture", "copy")
 
 	if r.Header.Get("If-None-Match") == header.etag() {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	// Whoever has it as its site sent it has no use for a smaller one.
+	if was := header.wasETag(); was != "" && r.Header.Get("If-None-Match") == was {
+		h.Set("ETag", was)
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -844,6 +858,18 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return err
 	}
 
+	// What the site sent before, all of it again, and this server has since made
+	// smaller: that stands.
+	if known.was(picture) {
+		if err := temp.Truncate(keptPictureHead); err != nil {
+			return errKeepingBusy
+		}
+		if _, err := temp.Seek(keptPictureHead, io.SeekStart); err != nil {
+			return errKeepingBusy
+		}
+		picture.Same = true
+	}
+
 	now := k.now()
 	header := keptPictureHeader{
 		Key: key, Site: address.Host(), Via: picture.Via, Reached: picture.Reached, Type: picture.Type,
@@ -861,7 +887,7 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 	if known == nil {
 		k.fetched.put(person, key)
 	}
-	if err := k.land(client, dir, temp, path, header); err != nil {
+	if err := k.land(client, dir, temp, path, header, nil); err != nil {
 		if !errors.Is(err, errKeepingBusy) {
 			p.warnKeptPicture(err)
 		}
@@ -939,7 +965,7 @@ func (k *pictureKeeper) sameAgain(dir string, temp *os.File, header, known *kept
 		err = errKeptPictureTorn
 	}
 
-	header.Type, header.Bytes, header.Sum = held.Type, held.Bytes, held.Sum
+	header.Type, header.Bytes, header.Sum, header.Was = held.Type, held.Bytes, held.Sum, held.Was
 	if header.ETag == "" {
 		header.ETag = held.ETag
 	}
@@ -964,8 +990,9 @@ func (k *pictureKeeper) roomToFetch(dir string) bool {
 }
 
 // land finishes the file and puts it in place, once there is room for it,
-// unless the settings it was fetched under have changed since.
-func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, path string, header keptPictureHeader) error {
+// unless the settings it was fetched under have changed since. With over, only
+// in the place of that very copy.
+func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, path string, header keptPictureHeader, over *keptPictureHeader) error {
 	block, err := encodeKeptHeader(header)
 	if err != nil {
 		return err
@@ -995,6 +1022,12 @@ func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, p
 	used := now.Add(-keptPictureProbation)
 
 	target := filepath.Join(dir, keptPictureName(header.Key))
+	if over != nil {
+		there, err := keptHeaderAt(target, keptPictureName(header.Key))
+		if err != nil || there.Sum != over.Sum || there.At != over.At {
+			return errKeepingBusy
+		}
+	}
 	size, replaced := keptPictureHead+header.Bytes, int64(-1)
 	if info, err := os.Lstat(target); err == nil {
 		replaced, used = info.Size(), info.ModTime()
@@ -1038,7 +1071,7 @@ func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, p
 func (k *pictureKeeper) makeRoom(dir string, size int64, now time.Time) bool {
 	k.lock.Lock()
 	counted, entries, bytes := k.counted, k.entries, k.bytes
-	except, maxBytes := k.except, k.maxBytes
+	rules, maxBytes := k.rulesNow, k.maxBytes
 	k.lock.Unlock()
 
 	fits := func() bool { return entries+1 <= k.maxEntries && bytes+size <= maxBytes }
@@ -1046,7 +1079,7 @@ func (k *pictureKeeper) makeRoom(dir string, size int64, now time.Time) bool {
 		return true
 	}
 
-	entries, bytes, err := tidyKeptPictures(dir, now, except,
+	entries, bytes, err := tidyKeptPictures(dir, now, rules,
 		max(maxBytes-maxBytes/20-size, 0), max(k.maxEntries-k.maxEntries/20-1, 0))
 	k.count(entries, bytes, err)
 

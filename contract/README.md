@@ -1089,11 +1089,12 @@ its site over https either way.
   is not said); `503 unavailable` is that the server is busy, or that this person has asked for as many
   pictures as one may for now, whether or not there is a copy of this one. A client remembers neither:
   the server does, and answers the next time without asking the site.
-- **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, exactly as the site sent it, so a
-  GIF stays animated, with an `ETag` and `Cache-Control: private, max-age=3600`.
+- **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, as the site sent it, so a
+  GIF stays animated, or, where an admin has large GIFs made smaller (`KeepPicturesSmaller`), an animated
+  WebP of the same size that plays as long and as often, with an `ETag` and `Cache-Control: private, max-age=3600`.
   `X-Matty-Picture: copy` marks it, and a client takes nothing else for a copy. Its kind is what
   `Content-Type` and its bytes say, whatever the address ends in: a site can give the server a WebP at
-  an address that ends in `.gif`. The first answer for a picture comes when it has been fetched,
+  an address that ends in `.gif`, and one that was a GIF the first time can be a WebP the next. The first answer for a picture comes when it has been fetched,
   within 10 seconds; the ones after it at once.
 - **Several at a time, on connections of their own** where a client's library allows only a few to one
   server, so that a slow site holds up no other request.

@@ -5,9 +5,14 @@ import (
 	"net/http"
 
 	"github.com/mattermost/mattermost/server/public/plugin"
+
+	"github.com/vvilla-01/matty-plugin/server/gifwebp"
 )
 
 func main() {
+	// The plugin starts itself once more to read a GIF, and that process is never the plugin.
+	gifwebp.Child()
+
 	plugin.ClientMain(&served{&Plugin{}})
 }
 

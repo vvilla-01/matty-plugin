@@ -213,9 +213,10 @@ var sectionDefaults = map[string]any{
 	"LookPictures":       false,
 
 	// Pictures from other sites
-	"KeepPictures":       false,
-	"KeepPicturesGB":     2,
-	"KeepPicturesExcept": "",
+	"KeepPictures":        false,
+	"KeepPicturesGB":      2,
+	"KeepPicturesExcept":  "",
+	"KeepPicturesSmaller": false,
 }
 
 // applySectionDefaults gives every setting that has never been saved the

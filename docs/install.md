@@ -521,6 +521,7 @@ not mark `secret`.
 | Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
 | Sites to leave alone | *(blank)* | One a line, each with everything under it, or an IP address or network. Never fetched or kept here. GIPHY's rules are a reason to list it: see [GIPHY](pictures.md#giphy). |
+| Make large GIFs smaller (a test) | off | Copies of moving GIFs of 512 KB and more become an animated WebP, most often less than half as large, in a locked-up process on this server. Linux only. See [Making large GIFs smaller](pictures.md#making-large-gifs-smaller-a-test). |
 
 **The six secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
 Web API key, Hytale's Client Secret and the Mumble server password — are kept as plain text in

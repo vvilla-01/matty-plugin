@@ -48,6 +48,9 @@ library, which nobody maintains any more, is a patched copy in `third_party/gumb
 licence, the Mozilla Public License 2.0. Its README says what is changed. The plugin people install has
 it built in, so each release's notes say so and where this source is.
 
+`third_party/webpanim/libwebp.go` is libwebp's encoder, translated from C to Go by a program and committed.
+Building the plugin needs none of the tools for that. Its README says how it is made again.
+
 `make check` is in two halves so that whoever is working on one can check it while the other is in
 the middle of a change. It passes in any time zone: the birthday tests pin their own zone to UTC.
 
