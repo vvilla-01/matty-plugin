@@ -562,9 +562,13 @@ func TestARedirectKeepsToTheRules(t *testing.T) {
 		w.pages["example.com/x"] = to(address, http.StatusFound)
 		before := w.count()
 		_, _, err := fetch(t, c, "https://example.com/x")
-		require.ErrorIs(t, err, ErrUnavailable, address)
+		require.Equal(t, ErrOddAnswer, err, "the first site did answer: %s", address)
 		require.Equal(t, before+1, w.count(), "nothing is asked there: %s", address)
 	}
+
+	w.pages["example.com/x"] = to("https://unknown.example.net/a.gif", http.StatusFound)
+	_, _, err := fetch(t, c, "https://example.com/x")
+	require.Equal(t, ErrUnavailable, err, "the second site did not")
 }
 
 func TestRedirectsEnd(t *testing.T) {
@@ -580,11 +584,11 @@ func TestRedirectsEnd(t *testing.T) {
 	_, _, err := fetch(t, c, "https://example.com/aaaaaa")
 	require.NoError(t, err, "five")
 	_, _, err = fetch(t, c, "https://example.com/aaaaaaa")
-	require.ErrorIs(t, err, ErrUnavailable, "six")
+	require.Equal(t, ErrOddAnswer, err, "six")
 
 	w.pages["example.com/round"] = to("https://example.com/round", http.StatusFound)
 	_, _, err = fetch(t, c, "https://example.com/round")
-	require.ErrorIs(t, err, ErrUnavailable)
+	require.Equal(t, ErrOddAnswer, err)
 }
 
 func TestSitesLeftAloneAndItsOwnNamesAreNeverAsked(t *testing.T) {

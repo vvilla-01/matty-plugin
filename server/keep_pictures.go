@@ -109,7 +109,8 @@ const (
 
 	// How many may wait for their turn, and how long one does: long enough
 	// that what one person asked for is fetched, however slow the others of
-	// theirs are. And how many one person may have asked for and not got.
+	// theirs are, but for GIFs of GIPHY's that take two requests each
+	// (fetchSmallest). And how many one person may have asked for and not got.
 	keptPicturesQueue         = 512
 	keptPicturesQueueWait     = 2 * time.Minute
 	keptPicturesPendingPerson = 24
@@ -884,18 +885,20 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 // fetchSmallest fetches the picture at address into temp, behind the room for
 // its header: from where its site has it as a WebP that moves, if that is known,
 // and from address itself when there is none after all. A site that can't be
-// reached is not asked twice.
+// reached is not asked twice, and a WebP that is held is not given up for the
+// GIF before its site says that it has to go.
 func (k *pictureKeeper) fetchSmallest(ctx context.Context, client pictureFetcher, address picfetch.Address, known *keptPictureHeader, temp *os.File) (picfetch.Picture, error) {
 	webp, has := address.WebP()
 	if !has {
 		return client.Fetch(ctx, address, askingFor(known, ""), temp)
 	}
 
+	held := known != nil && known.Type == "image/webp"
 	picture, err := client.Fetch(ctx, webp, askingFor(known, "image/webp"), temp)
 	if err == nil && (picture.Same || picture.Moves) {
 		return picture, nil
 	}
-	if errors.Is(err, picfetch.ErrUnavailable) && !errors.Is(err, picfetch.ErrOddAnswer) {
+	if errors.Is(err, picfetch.ErrUnavailable) && (held || !errors.Is(err, picfetch.ErrOddAnswer)) {
 		return picture, err
 	}
 
@@ -912,7 +915,7 @@ func (k *pictureKeeper) fetchSmallest(ctx context.Context, client pictureFetcher
 	}
 	second, secondErr := client.Fetch(ctx, address, askingFor(known, "image/gif"), temp)
 	second.Read += read
-	if secondErr != nil && withdrawn && known != nil && known.Type == "image/webp" {
+	if secondErr != nil && withdrawn && held {
 		// What its site says of the one that is held, which has to go.
 		return second, err
 	}

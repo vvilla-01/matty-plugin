@@ -518,7 +518,13 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	// The error spells out the address, and what stood there: neither goes on.
 	response, err := c.http.Do(request)
 	if err != nil {
-		return Picture{}, on.failed()
+		err = on.failed()
+		if response != nil && errors.Is(err, ErrUnavailable) {
+			// The site did answer: with a redirect that the rules refuse.
+			err = ErrOddAnswer
+		}
+
+		return Picture{}, err
 	}
 	defer response.Body.Close()
 

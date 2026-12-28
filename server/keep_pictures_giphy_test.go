@@ -150,8 +150,8 @@ func TestAWebPThatGIPHYWithdrawsGoes(t *testing.T) {
 		"gone, and a GIF that is too large":         {picfetch.ErrGone, picfetch.ErrTooLarge, false},
 		"not to be kept, and no answer for the GIF": {picfetch.ErrNotForKeeping, picfetch.ErrUnavailable, false},
 		"not to be kept, and no GIF":                {picfetch.ErrNotForKeeping, picfetch.ErrNotPicture, false},
-		"an odd answer, and no GIF":                 {picfetch.ErrOddAnswer, picfetch.ErrGone, false},
-		"an odd answer for both":                    {picfetch.ErrOddAnswer, picfetch.ErrOddAnswer, true},
+		"an odd answer, and no GIF":                 {picfetch.ErrOddAnswer, picfetch.ErrGone, true},
+		"an odd answer, and a GIF":                  {picfetch.ErrOddAnswer, nil, true},
 		"no answer":                                 {picfetch.ErrUnavailable, nil, true},
 	} {
 		t.Run(name, func(t *testing.T) {
