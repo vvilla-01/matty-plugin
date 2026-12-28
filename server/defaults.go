@@ -91,6 +91,8 @@ var sectionDefaults = map[string]any{
 
 	// Clips. ClipsAdmin is a component with no value, so it has no default.
 	"EnableClips":        true,
+	"ShareNewClips":      true,
+	"ClipShareChannel":   "",
 	"ClipLengthSeconds":  "120",
 	"ClipRetentionDays":  30,
 	"KeepTopClips":       false,

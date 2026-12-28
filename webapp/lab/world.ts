@@ -187,6 +187,9 @@ export type World = {
     // kept clips (clipsDoc.Top), best first, at most three; and when each
     // clip that left it did (clipEntry.TopLeft), which gives it a day more.
     keepTopClips: boolean;
+
+    // ShareNewClips, on as it ships, with no channel named: Town Square.
+    shareNewClips: boolean;
     clipTop: string[];
     clipTopLeft: Record<string, number>;
 
@@ -799,7 +802,7 @@ function startingBanked(): World['clipBanked'] {
     };
 }
 
-function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'clipLength' | 'retentionDays' | 'keepTopClips' | 'clipTop' | 'clipTopLeft' | 'bestClipper' |
+function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'clipLength' | 'retentionDays' | 'keepTopClips' | 'shareNewClips' | 'clipTop' | 'clipTopLeft' | 'bestClipper' |
     'clipsSeen' | 'tails' | 'restartedAt' | 'streamerAllowed' | 'downloadsAllowed' | 'streamerNoDownloads' | 'victorSource' | 'recording' | 'recordingFrom' | 'captureMode' |
     'publishMode' | 'noSound' | 'retentionPending' | 'clipFetch' | 'clipFile' | 'shareMode' | 'clipBanked' | 'clipResets' | 'clipBlocked'> {
     return {
@@ -809,6 +812,7 @@ function startingClips(): Pick<World, 'clips' | 'drafts' | 'clipsEnabled' | 'cli
         clipLength: 120,
         retentionDays: 30,
         keepTopClips: false,
+        shareNewClips: true,
         clipTop: [],
         clipTopLeft: {},
 
@@ -2490,6 +2494,7 @@ export function clipsInfoOf(current: World, now: number): ClipsInfo {
         ...(newest > 0 ? {newest} : {}),
         ...(version ? {version} : {}),
         ...(current.keepTopClips ? {keepTop: true} : {}),
+        ...(current.shareNewClips ? {shareNew: true} : {}),
     };
 }
 

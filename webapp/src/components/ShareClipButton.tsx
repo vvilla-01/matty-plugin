@@ -102,11 +102,13 @@ function planShareCopy(code: string, serverText: string): {text: string; retry: 
     return {text: copy.text.replace('The clip could not', 'The plan could not'), retry: copy.actions.includes('retry')};
 }
 
-export function useShareClip(clipId: string): ShareControl {
-    return useShare({kind: 'clip', id: clipId});
+// sharedInto is the channel the server shared the clip in by itself as it was
+// published, "" for none: there the button says "Shared" from the start.
+export function useShareClip(clipId: string, sharedInto = ''): ShareControl {
+    return useShare({kind: 'clip', id: clipId}, sharedInto);
 }
 
-export function useShare(what: Shared): ShareControl {
+export function useShare(what: Shared, sharedInto = ''): ShareControl {
     const target = useShareTarget();
     const twice = useTwoClicks();
     const button = React.useRef<HTMLButtonElement | null>(null);
@@ -134,6 +136,14 @@ export function useShare(what: Shared): ShareControl {
         setPhase((was) => (was === 'shared' ? 'idle' : was));
         setFailure((was) => (was && was.channelId !== target.channelId ? null : was));
     }, [target.channelId, disarm]);
+
+    // After the one above, which on the first render would undo it.
+    React.useEffect(() => {
+        if (sharedInto !== '') {
+            setPhase('shared');
+            setSharedIn(sharedInto);
+        }
+    }, [sharedInto]);
 
     const sharing = phase === 'sharing';
     const shared = phase === 'shared' && target.channelId === sharedIn;

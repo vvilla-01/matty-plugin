@@ -113,6 +113,12 @@ type configuration struct {
 	// downloads of their own stream's clips off (clips_download.go).
 	AllowClipDownloads bool
 
+	// Whether a clip is posted in the main chat as it is published, on unless
+	// an admin switches it off, and the channel that is, as team/channel:
+	// blank for Town Square (clips_autoshare.go).
+	ShareNewClips    bool
+	ClipShareChannel string
+
 	// 4.6.0: whether this server notes when each person was last on
 	// (lastseen.go). Off unless an admin switches it on.
 	LastSeen bool

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {windowKind} from './away';
-import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, pictureTimes, renewBeforeRefusing, votedNow} from './clipLogic';
+import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, pictureTimes, renewBeforeRefusing, shareOfPublished, votedNow} from './clipLogic';
 import type {CardEntry, CardFetch} from './clipLogic';
 import {
     ClipRequestError,
@@ -452,10 +452,11 @@ function lookForClip(ticket: number, id: string): void {
             return;
         }
 
-        fetchClip(id).then((clip) => {
+        // The lost answer also said where the server shared the clip, which
+        // its draft still does.
+        fetchClip(id).then((clip) => refreshDrafts().then(() => clip)).then((clip) => {
             if (ticket === editorTicket) {
-                published(ticket, clip);
-                refreshDrafts();
+                published(ticket, {...clip, ...shareOfPublished(drafts, id)});
             }
         }, (reason: unknown) => {
             if (ticket !== editorTicket) {

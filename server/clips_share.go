@@ -209,6 +209,9 @@ type clipShareResponse struct {
 //
 // It works while Clips is switched off, as watching and voting do, and for
 // somebody an admin has stopped making clips, who may vote too.
+//
+// A clip just published is shared in the main chat without this route
+// (clips_autoshare.go), by the same checks.
 func (p *Plugin) handleClipShare(w http.ResponseWriter, r *http.Request, userID, _ string) {
 	s := p.clips()
 	now := s.now()
@@ -264,7 +267,7 @@ func (p *Plugin) handleClipShare(w http.ResponseWriter, r *http.Request, userID,
 		return
 	}
 
-	created, err := p.postSharedClip(key, card, p.shareSiteURL(mmConfig))
+	postID, err = p.makeShare(key, card, gone, mmConfig, now)
 	if err != nil {
 		s.shareLimiter.refund(userID)
 		p.writeClipRefusal(w, err)
@@ -272,18 +275,26 @@ func (p *Plugin) handleClipShare(w http.ResponseWriter, r *http.Request, userID,
 		return
 	}
 
-	if err := p.trackShare(key, created, gone, now); err != nil {
-		p.withdrawShare(created)
-		s.shareLimiter.refund(userID)
-		p.writeClipRefusal(w, err)
+	writeJSON(w, http.StatusCreated, clipShareResponse{PostID: postID, ChannelID: channelID})
+}
 
-		return
+// makeShare posts a share that has passed every check and writes the post down
+// on its clip, or takes it down again when it cannot be written down. "" with
+// any error.
+func (p *Plugin) makeShare(key shareKey, card clipCardView, gone []string, mmConfig *model.Config, now time.Time) (string, error) {
+	created, err := p.postSharedClip(key, card, p.shareSiteURL(mmConfig))
+	if err != nil {
+		return "", err
 	}
 
-	postID = created
-	p.API.LogInfo("A clip was shared", "user_id", userID, "clip_id", clipID, "channel_id", channelID, "post_id", created)
+	if err := p.trackShare(key, created, gone, now); err != nil {
+		p.withdrawShare(created)
+		return "", err
+	}
 
-	writeJSON(w, http.StatusCreated, clipShareResponse{PostID: created, ChannelID: channelID})
+	p.API.LogInfo("A clip was shared", "user_id", key.userID, "clip_id", key.clipID, "channel_id", key.channelID, "post_id", created)
+
+	return created, nil
 }
 
 // mayShareAs refuses a bot, which can never have linked a stream, and so in

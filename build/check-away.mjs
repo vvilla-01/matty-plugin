@@ -1889,6 +1889,17 @@ check('editor: a not_watching refusal on a playing tile tunes in again once, and
 check('editor: published, without "for everybody" (addendum 3.10)', () => {
     assert.equal(clips.publishedSentence({title: 'that jump', streamer: dave}, '31 Oct'), '“that jump” is in Clips until 31 Oct.');
     assert.equal(clips.publishedSentence({title: '', streamer: dave}, '31 Oct'), 'Dave’s clip is in Clips until 31 Oct.');
+    const jump = {title: 'that jump', streamer: dave};
+    const sharedTo = {postId: 'p1', channelId: 'c1', channelName: 'Town Square'};
+    assert.equal(clips.publishedSentence({...jump, sharedTo}, '31 Oct'), '“that jump” is in Clips until 31 Oct, and shared in Town Square.');
+    assert.equal(clips.publishedSentence({...jump, sharedTo: {...sharedTo, teamName: 'Work'}}, '31 Oct'), '“that jump” is in Clips until 31 Oct, and shared in Town Square (Work).');
+    assert.equal(clips.publishedSentence({...jump, notShared: true}, '31 Oct'), '“that jump” is in Clips until 31 Oct. It could not be shared in the main chat.');
+
+    // The answer was lost, and the published draft says it.
+    const drafts = [{id: 'c1', state: 'ready'}, {id: 'c2', clipId: 'c2', state: 'published', sharedTo}, {id: 'c3', clipId: 'c3', state: 'published', notShared: true}];
+    assert.deepEqual(clips.shareOfPublished(drafts, 'c2'), {sharedTo, notShared: undefined});
+    assert.deepEqual(clips.shareOfPublished(drafts, 'c3'), {sharedTo: undefined, notShared: true});
+    assert.deepEqual(clips.shareOfPublished(drafts, 'c1'), {sharedTo: undefined, notShared: undefined});
     assert.equal(clips.publishedSentence({title: '', streamer: {name: 'Stream 3f9a0c'}}, '1 Nov'), 'This clip is in Clips until 1 Nov.');
 });
 

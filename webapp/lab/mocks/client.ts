@@ -14,6 +14,7 @@ import type {
     ClipCard,
     ClipDraft,
     ClipErrorCode,
+    ClipSharedTo,
     ClipSource,
     LetInList,
     LevelPerson,
@@ -2401,6 +2402,34 @@ const SHARE_REPEAT_MS = 60000;
 // Shares in the last minute, by clip and channel: a retry posts nothing new.
 const recentShares = new Map<string, {postId: string; at: number}>();
 
+// The post a share makes, as the server makes it, and what is kept of it.
+function postLabShare(entry: LabClip, channelId: string, now: number): string {
+    const post = {
+        id: freshId('post'),
+        channel_id: channelId,
+        user_id: ME_ID,
+        root_id: '',
+        message: labShareMessage(entry),
+        create_at: now,
+        delete_at: 0,
+        type: CLIP_POST_TYPE,
+        // The server blanks the one-time pass rather than taking it out
+        // (clips_share.go MessageWillBePosted), so every genuine post
+        // carries it, empty.
+        props: {...labShareProps(entry), villanet_share_nonce: ''},
+    };
+    mattermostStore()?.dispatch({type: 'RECEIVED_NEW_POST', data: post});
+
+    return post.id;
+}
+
+function keepLabShare(entry: LabClip, channelId: string, postId: string, now: number): void {
+    change(() => {
+        entry.shares = entry.shares.concat(postId);
+    });
+    recentShares.set(`${entry.id}|${channelId}`, {postId, at: now});
+}
+
 // Sharing, in the server's order (addendum 4.2), with the Share row's modes.
 // A new post arrives in the lab's Mattermost the way the server's would, over
 // the WebSocket, in the channel it was shared in.
@@ -2437,36 +2466,18 @@ export const shareClip = (id: string, channelId: string): Promise<{postId: strin
         throw refuse(429, 'rate_limited');
     }
 
-    const post = {
-        id: freshId('post'),
-        channel_id: channelId,
-        user_id: ME_ID,
-        root_id: '',
-        message: labShareMessage(entry),
-        create_at: now,
-        delete_at: 0,
-        type: CLIP_POST_TYPE,
-        // The server blanks the one-time pass rather than taking it out
-        // (clips_share.go MessageWillBePosted), so every genuine post
-        // carries it, empty.
-        props: {...labShareProps(entry), villanet_share_nonce: ''},
-    };
-    const store = mattermostStore();
-    store?.dispatch({type: 'RECEIVED_NEW_POST', data: post});
+    const postId = postLabShare(entry, channelId, now);
 
     // The clip went between the checks and the post: the server takes its
     // post back rather than leave one it cannot mark.
     if (world.shareMode === 'gone_on_arrival') {
-        store?.dispatch({type: 'POST_REMOVED', data: {id: post.id}});
+        mattermostStore()?.dispatch({type: 'POST_REMOVED', data: {id: postId}});
         throw refuse(410, 'clip_gone');
     }
 
-    change(() => {
-        entry.shares = entry.shares.concat(post.id);
-    });
-    recentShares.set(repeatKey, {postId: post.id, at: now});
+    keepLabShare(entry, channelId, postId, now);
 
-    return {postId: post.id, channelId};
+    return {postId, channelId};
 }, {write: true});
 
 // ---- Drafts ----
@@ -2493,7 +2504,7 @@ const draftShowing = (draft: LabDraft, now: number): boolean => draft.owner === 
 export const fetchDrafts = (): Promise<{drafts: ClipDraft[]}> => clipCall(linkGate, () => {
     const now = Date.now();
 
-    return {drafts: getWorld().drafts.filter((draft) => draftShowing(draft, now) && draft.state !== 'published').map(draftViewOf)};
+    return {drafts: getWorld().drafts.filter((draft) => draftShowing(draft, now)).map(draftViewOf)};
 });
 
 // One press of the scissors, in the server's order (spec 2.10.1 with the
@@ -2802,6 +2813,18 @@ export const publishDraft = (id: string, body: {title: string; inMs: number; out
         current.drafts = current.drafts.map((candidate) => (candidate.id === id ? {...candidate, state: 'published', clipId: id} : candidate));
     });
 
+    // Share new clips in the main chat, with no channel named: Town Square.
+    const town = LAB_CHANNELS[0];
+    let sharedTo: ClipSharedTo | undefined;
+    if (getWorld().shareNewClips) {
+        const postId = postLabShare(entry, town.id, now);
+        keepLabShare(entry, town.id, postId, now);
+        sharedTo = {postId, channelId: town.id, channelName: town.display_name || ''};
+        change((current) => {
+            current.drafts = current.drafts.map((candidate) => (candidate.id === id ? {...candidate, sharedTo} : candidate));
+        });
+    }
+
     // "network then ok": the clip is published, and the answer is lost on
     // the way back, once; looking for it with fetchClip finds it.
     if (world.publishMode === 'network_then_ok' && !answersLost.has(id)) {
@@ -2809,7 +2832,7 @@ export const publishDraft = (id: string, body: {title: string; inMs: number; out
         throw noAnswer();
     }
 
-    return clipViewOf(getWorld(), entry);
+    return {...clipViewOf(getWorld(), entry), ...(sharedTo ? {sharedTo} : {})};
 }, {write: true, latencyMs: getWorld().publishMode === 'slow' ? 12000 : Math.max(getWorld().latencyMs, 1200)});
 
 // ---- The streamer's own controls ----
