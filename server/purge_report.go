@@ -28,7 +28,7 @@ func purgeSize(bytes int64) string {
 }
 
 // purgeCard is where to look for more.
-const purgeCard = "System Console > Plugins > Matty > History cleanup"
+const purgeCard = "System Console > Plugins > Matty > Database cleanup"
 
 // purgeTrouble is what the system admins are told when something went wrong.
 func purgeTrouble(record purgeRecord) string {
@@ -174,7 +174,7 @@ func cleanupNotice(purges []purgeRecord, cleanups []historyRunRecord) ntfyNotice
 	notice := ntfyNotice{Kind: ntfyKindCleanup}
 	switch {
 	case trouble:
-		notes = append(notes, "The cards in "+purgeCard+" say more.")
+		notes = append(notes, "The cards of History cleanup and Database cleanup in System Console > Plugins > Matty say more.")
 		notice.Title, notice.Priority, notice.Tags = "The message cleanup had problems", 4, []string{"warning"}
 	case total == 0:
 		notice.Title, notice.Priority, notice.Tags = "Message cleanup: all clean", 1, []string{"white_check_mark"}
