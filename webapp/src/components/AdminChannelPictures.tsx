@@ -10,6 +10,10 @@ import {ImageCropper} from './ImageCropper';
 // The server's limit, which applies to the cropped picture that is sent.
 const MAX_BYTES = 512 * 1024;
 
+// This route has always taken a WebP, whatever the snapshot says of the
+// others.
+const TAKES = ['image/webp'];
+
 // Two pictures for each 24/7 channel, changed from System Console.
 //
 // A person's stream wears their Mattermost profile picture, and its Live now
@@ -226,6 +230,7 @@ export const AdminChannelPictures: React.FC<Props> = ({id, label, disabled, conf
                         <ImageCropper
                             file={cropping.file}
                             maxBytes={MAX_BYTES}
+                            takes={TAKES}
                             shape={wide ? 'wide' : 'circle'}
                             busy={busy === slot}
                             onCancel={() => setCropping(null)}
@@ -269,7 +274,7 @@ export const AdminChannelPictures: React.FC<Props> = ({id, label, disabled, conf
                             pickers.current[slot] = node;
                         }}
                         type='file'
-                        accept='image/png,image/jpeg,image/gif,image/webp,image/svg+xml'
+                        accept='image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml'
                         className='vntv-admin-file'
                         tabIndex={-1}
                         onChange={(event) => {

@@ -6,6 +6,7 @@ import type {AnnounceChannel, AnnounceSaved} from '../announceClient';
 import {WEEKDAYS, contentProblem, draftProblem, linkWarnings, markedTexts, timeProblem} from '../announceLogic';
 import type {AnnounceCard, AnnounceField, AnnounceKind, AnnounceNotify, Announcement} from '../announceLogic';
 import {trapTab} from '../focusTrap';
+import {pickedToSend} from '../pictureMake';
 import {useTwoClicks} from '../twoClicks';
 
 import {AnnouncePreview} from './AnnouncePreview';
@@ -23,6 +24,9 @@ type Props = {
     botName: string;
     onClose: (saved?: AnnounceSaved) => void;
 };
+
+// The server's limit for an uploaded picture (maxAnnounceImageBytes).
+const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 
 type PictureKey = 'authorIcon' | 'thumb' | 'image' | 'footerIcon';
 
@@ -210,7 +214,9 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
         }
         setBusy(`upload:${key}`);
         setError('');
-        uploadAnnouncementImage(file).then((answer) => changeCard({[key]: answer.url})).catch((reason: unknown) => {
+
+        // As a WebP where that is clearly smaller (pictureMake.ts).
+        pickedToSend(file, MAX_PICTURE_BYTES).then(uploadAnnouncementImage).then((answer) => changeCard({[key]: answer.url})).catch((reason: unknown) => {
             setError(reason instanceof Error ? reason.message : String(reason));
         }).finally(() => setBusy(''));
     };
@@ -463,7 +469,7 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
                                         {busy === `upload:${picture.key}` ? 'Uploading…' : 'Upload'}
                                         <input
                                             type='file'
-                                            accept='image/png,image/jpeg,image/gif,image/webp'
+                                            accept='image/png,image/jpeg,image/gif,image/webp,image/avif'
                                             disabled={busy !== ''}
                                             onChange={(event) => {
                                                 upload(picture.key, event.target.files?.[0]);
@@ -473,7 +479,7 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
                                     </label>
                                 </div>
                             ))}
-                            <p className='vntv-admin-line vntv-admin-quiet'>{'A picture uploaded here can be opened by anybody who has its address. PNG, JPEG, GIF or WebP, up to 2 MB.'}</p>
+                            <p className='vntv-admin-line vntv-admin-quiet'>{'A picture uploaded here can be opened by anybody who has its address. PNG, JPEG, GIF, WebP or AVIF, up to 2 MB.'}</p>
                         </fieldset>
 
                         <fieldset className='vntv-announce-group'>

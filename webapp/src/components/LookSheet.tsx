@@ -45,6 +45,7 @@ import {
 import type {LookEntry} from '../lookLogic';
 import {holdOwnLook, loadLooks} from '../looks';
 import {displayNameOf, profileOf} from '../mattermost';
+import {useSnapshot} from '../store';
 import {useTwoClicks} from '../twoClicks';
 import {useLooks} from '../useLooks';
 
@@ -180,6 +181,7 @@ const ColorField: React.FC<{label: string; value: string | undefined; busy: bool
 export const ProfileLookSection: React.FC<{userId: string; pictures: boolean}> = ({userId, pictures}) => {
     const list = useLooks();
     const mine = list.people[userId] || null;
+    const takes = useSnapshot().pictures?.types;
     const [draft, setDraft] = React.useState<{field: Field; value: string} | null>(null);
     const [picked, setPicked] = React.useState<PickedPicture | null>(null);
     const [busy, setBusy] = React.useState(false);
@@ -410,6 +412,7 @@ export const ProfileLookSection: React.FC<{userId: string; pictures: boolean}> =
                             key={picked.file.name + String(picked.file.size) + String(picked.adjust)}
                             file={picked.file}
                             maxBytes={LOOK_PICTURE_MAX_BYTES}
+                            takes={takes}
                             shape='row'
                             busy={busy}
                             initial={picked.adjust ? usableCrop(mine?.picture?.crop) : null}

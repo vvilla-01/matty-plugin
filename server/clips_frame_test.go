@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"image/jpeg"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,7 +33,8 @@ const (
 func requireOrange(t *testing.T, data []byte) {
 	t.Helper()
 
-	picture, err := jpeg.Decode(bytes.NewReader(data))
+	require.Equal(t, pictureWebP, pictureTypeOf(data))
+	picture, err := decodePicture(data)
 	require.NoError(t, err)
 	bounds := picture.Bounds()
 	require.Equal(t, framePictureWidth, bounds.Dx())
@@ -59,7 +59,7 @@ func TestPictureFromClip(t *testing.T) {
 	// The CABAC, High profile fixture the other clip tests use.
 	data, err = pictureFromClip(context.Background(), clipFixture, 0, 2000)
 	require.NoError(t, err)
-	width, height := jpegSize(t, data)
+	width, height := webpSize(t, data)
 	require.Equal(t, []int{320, 180}, []int{width, height}, "never scaled up")
 
 	_, err = pictureFromClip(context.Background(), clipBlackFixture, 0, 2000)
@@ -136,7 +136,7 @@ func TestFramesAreDecodedInOneFramesMemory(t *testing.T) {
 		for range 2 {
 			data, err := pictureFromClip(context.Background(), path, 0, 1000)
 			require.NoError(t, err)
-			width, height := jpegSize(t, data)
+			width, height := webpSize(t, data)
 			require.Equal(t, []int{framePictureWidth, framePictureHeight}, []int{width, height})
 		}
 	})
@@ -273,7 +273,7 @@ func TestPictureFromBrokenClip(t *testing.T) {
 			broken[i] ^= 0xa5
 		}
 		require.NoError(t, os.WriteFile(path, broken, 0o600))
-		require.NotPanics(t, func() { _, _ = pictureFromClip(context.Background(), path, 0, 4000) })
+		require.NotPanics(t, func() { _, _ = frameFromClip(context.Background(), path, 0, 4000) })
 	}
 }
 

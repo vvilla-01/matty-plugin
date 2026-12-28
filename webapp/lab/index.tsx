@@ -1153,6 +1153,42 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 <span className='lab-note'>{'the card is under Show › System Console, and counts when it opens or Refresh is pressed'}</span>
             </Row>
 
+            {/* What the plugin takes pictures as, and the AVIF test's card
+                in the System Console. */}
+            <Row label='Picture types'>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={!world.webpTaken}
+                    title='A plugin from before it took WebP: no pictures in the snapshot, so stills, clip pictures, banners and pictures behind names are sent as JPEG, and a WebP would be refused'
+                    onClick={() => change((current) => {
+                        current.webpTaken = !current.webpTaken;
+                        current.avifTest = 'off';
+                    })}
+                >{'before WebP'}</button>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.avifTest === 'new'}
+                    title='“Try AVIF for pictures (test)” just switched on: the snapshot says avif, and the card that no copy is made yet'
+                    onClick={() => change((current) => {
+                        current.avifTest = current.avifTest === 'new' ? 'off' : 'new';
+                        current.webpTaken = true;
+                    })}
+                >{'AVIF test, new'}</button>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.avifTest === 'on'}
+                    title='The AVIF test on since this morning: the card compares 118 pictures, one waiting and two that failed'
+                    onClick={() => change((current) => {
+                        current.avifTest = current.avifTest === 'on' ? 'off' : 'on';
+                        current.webpTaken = true;
+                    })}
+                >{'AVIF test, going'}</button>
+                <span className='lab-note'>{'the card is under Show › System Console, and reads when it opens or Refresh is pressed'}</span>
+            </Row>
+
             {/* Who is let in without a token, and Unlink: the System
                 Console's Access card's states. */}
             <Row label='Access card'>

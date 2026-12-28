@@ -191,7 +191,10 @@ await check('a picture is said to be wrong before it is sent, in the server’s 
     assert.equal(logic.chosenPictureProblem({type: 'image/png', size: 10}), '');
     assert.equal(logic.chosenPictureProblem({type: 'image/gif', size: 1 << 20}), '');
     assert.equal(logic.chosenPictureProblem({type: 'image/gif', size: (1 << 20) + 1}), logic.LOOK_PICTURE_TOO_LARGE);
-    assert.equal(logic.chosenPictureProblem({type: 'image/webp', size: 10}), logic.LOOK_PICTURE_NOT_A_PICTURE);
+    assert.equal(logic.chosenPictureProblem({type: 'image/webp', size: 5 << 20}), '');
+    assert.equal(logic.chosenPictureProblem({type: 'image/avif', size: 5 << 20}), '', 'cut here and sent as something the server takes');
+    assert.equal(logic.chosenPictureProblem({type: 'image/svg+xml', size: 10}), logic.LOOK_PICTURE_NOT_A_PICTURE);
+    assert.equal(logic.LOOK_PICTURE_ACCEPT, 'image/webp,image/jpeg,image/png,image/avif,image/gif');
 });
 
 await check('a colour is sent as "#rrggbb" in small letters, and None as null', () => {
@@ -306,10 +309,13 @@ await check('the picture’s part of the editor shows only while the snapshot sa
     assert.match(SHEET, /\{picked && pictures \? null : rows\(saved\)\}/, 'the preview stays while a choice is hidden');
 });
 
-await check('the cropper has the row’s frame, six by one, sent as a JPEG, and draws the preview while the part is chosen', () => {
+await check('the cropper has the row’s frame, six by one, sent as a WebP or a JPEG and never as a PNG, and draws the preview while the part is chosen', () => {
     assert.match(CROPPER, /row: \{stageW: 288, stageH: 48, outW: 600, outH: 100\},/);
     assert.match(CROPPER, /if \(shape === 'row'\) \{\n\s+Object\.assign\(out, rowOut\(stageW \/ scale, stageH \/ scale\)\);/);
-    assert.match(CROPPER, /if \(shape === 'row'\) \{\n(?:\s+\/\/.*\n)*\s+type = 'image\/jpeg';/);
+    assert.match(CROPPER, /const laid = shape === 'banner' \|\| shape === 'row';/);
+    assert.match(CROPPER, /seeThrough: !laid && file\.type !== 'image\/jpeg',/);
+    assert.match(SHEET, /const takes = useSnapshot\(\)\.pictures\?\.types;/, 'a WebP only for a server that says it takes one');
+    assert.match(SHEET, /takes=\{takes\}\n\s+shape='row'/);
     assert.match(CROPPER, /\{preview && size && url !== '' \? preview\(url, regionOf\(/);
     assert.match(SHEET, /shape='row'/);
     assert.match(SHEET, /preview=\{\(url, crop\) => rows\(\{url, crop\}\)\}/);
@@ -382,7 +388,7 @@ await check('a GIF too tall to have a part the server takes behind a name is sai
 });
 
 await check('the picture’s hint says a GIF stays animated, not that it keeps playing: Matty plays it only while the row shows', () => {
-    assert.match(logic.LOOK_PICTURE_HINT, /a GIF stays animated\.$/);
+    assert.match(logic.LOOK_PICTURE_HINT, /only a GIF stays animated\.$/, 'a WebP or an AVIF that moves is cut here, and stops');
     assert.doesNotMatch(logic.LOOK_PICTURE_HINT, /keeps playing/);
 });
 

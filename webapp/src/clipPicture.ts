@@ -1,4 +1,6 @@
 import {coverCrop} from './clipLogic';
+import {makePicture} from './pictureMake';
+import {getSnapshot} from './store';
 
 // A clip's picture, taken in the browser from the clip's own video, so that a
 // clip has one at once; the server makes one within minutes for a clip that
@@ -11,7 +13,10 @@ import {coverCrop} from './clipLogic';
 // pictures too; the size leaves enough between them to be worth showing.
 const WIDTH = 640;
 const HEIGHT = 360;
-const QUALITY = 0.8;
+
+// A WebP where the server takes one, and a JPEG otherwise.
+const WEBP_QUALITY = 0.82;
+const JPEG_QUALITY = 0.8;
 
 // For all the frames together, since a publish waits for the picture.
 const TIMEOUT_MS = 8000;
@@ -22,9 +27,9 @@ const TIMEOUT_MS = 8000;
 const BRIGHT_ENOUGH = 24;
 const BLACK = 4;
 
-// One frame at one of the times given, in seconds of the file, as a JPEG; or
-// null when none can be had, or every one of them is black. From a <video> of
-// its own, so one on show is not disturbed.
+// One frame at one of the times given, in seconds of the file, as a WebP or
+// a JPEG; or null when none can be had, or every one of them is black. From a
+// <video> of its own, so one on show is not disturbed.
 export function takeClipPicture(src: string, times: number[]): Promise<Blob | null> {
     if (src === '' || times.length === 0) {
         return Promise.resolve(null);
@@ -49,12 +54,9 @@ export function takeClipPicture(src: string, times: number[]): Promise<Blob | nu
 
                 return;
             }
-            try {
-                best.canvas.toBlob((jpeg) => resolve(jpeg && jpeg.type === 'image/jpeg' ? jpeg : null), 'image/jpeg', QUALITY);
-            } catch {
-                // A canvas the browser will not read back.
-                resolve(null);
-            }
+
+            const {canvas} = best;
+            resolve(makePicture(() => canvas, {takes: getSnapshot().pictures?.types, webp: WEBP_QUALITY, jpeg: JPEG_QUALITY}));
         };
 
         // Out of time: the best frame so far, if there is one.

@@ -157,7 +157,7 @@ func TestContractSnapshot(t *testing.T) {
 	g := newGoldenScene(t, &configuration{
 		TwitchClientID: testTwitchClientID, TwitchClientSecret: testTwitchClientSecret,
 		EnableAchievements: true, EnableBiggestFans: true,
-		EnableProfileLooks: true, LookPictures: true,
+		EnableProfileLooks: true, LookPictures: true, TryAVIF: true,
 	})
 
 	// A plan, with somebody in on it.
@@ -175,6 +175,7 @@ func TestContractSnapshot(t *testing.T) {
 	// third of a square picture across its whole width; Bob and Dave chose
 	// none.
 	bannersAt := filepath.Join(t.TempDir(), bannersDir)
+	g.p.photoPreviews.Store(newPhotoPreviews(true))
 	g.p.banners().setDir(bannersAt, "")
 	for userID, kept := range map[string]string{
 		contractBannerDave: "testdata/banner-square.png",
@@ -310,6 +311,7 @@ func TestContractQuietSnapshot(t *testing.T) {
 	for _, absent := range []string{"livePreviews", "twitchOn", "twitchEmbed", "voice", "soundboard", "looks"} {
 		require.NotContains(t, string(encoded), `"`+absent+`"`, "left out while off")
 	}
+	require.Contains(t, string(encoded), `"pictures":{"types":["image/webp"]}`, "what pictures may be is always there, without the test")
 	require.Contains(t, string(encoded), `"people":{`, "the index is always there")
 	require.Contains(t, string(encoded), `"boards":{"version":"VERSION"}`, "and so is the boards' word")
 	require.Contains(t, string(encoded), `"banners":{"version":"`+emptyBanners().Version+`"}`, "and the banners', nobody's")

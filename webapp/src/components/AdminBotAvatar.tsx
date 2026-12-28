@@ -92,7 +92,8 @@ export const AdminBotAvatar: React.FC<AdminCardProps> = ({id, label, disabled}) 
     }, [load]);
 
     // Choosing a file opens the cropper; the square picked there is what is
-    // uploaded.
+    // uploaded, always as a PNG or a JPEG: it goes to Mattermost, as a
+    // profile picture.
     const choose = React.useCallback((file?: File) => {
         if (!file) {
             return;
@@ -178,7 +179,7 @@ export const AdminBotAvatar: React.FC<AdminCardProps> = ({id, label, disabled}) 
             <input
                 ref={picker}
                 type='file'
-                accept='image/png,image/jpeg,image/gif,image/webp'
+                accept='image/png,image/jpeg,image/gif,image/webp,image/avif'
                 className='vntv-admin-file'
                 tabIndex={-1}
                 onChange={(event) => {

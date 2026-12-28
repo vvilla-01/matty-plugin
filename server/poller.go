@@ -1259,6 +1259,9 @@ func (p *Plugin) publish(current *snapshot) {
 	// And the looks' word, while they are on (looks.go).
 	current.Looks = p.looksWord()
 
+	// And what pictures may be sent as (pictures_avif.go).
+	current.Pictures = p.picturesWord()
+
 	// And the awards are decided from exactly the boards it carries: each
 	// card's badges, what goes beside each name, and the boards themselves
 	// as the document they are read from (boards.go).

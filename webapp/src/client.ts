@@ -328,6 +328,28 @@ export type AdminVoice = {
 
 export const fetchAdminVoice = (): Promise<AdminVoice> => requestJSON<AdminVoice>('/api/v1/admin/voice');
 
+// Admin only: how the AVIF test goes on the server that answers (the System
+// Console's card, pictureAdmin.ts), counted since it was switched on
+// or the plugin started. made, the AVIF copies made; kept, the ones smaller
+// than the picture they are of, which are the ones sent; beforeBytes and
+// avifBytes, those kept pictures as WebP or JPEG and as AVIF; millis, the
+// server's time for all it made; served, how many times a copy was sent.
+// Only on is there while the test is off.
+export type AdminPictures = {
+    on: boolean;
+    since?: string;
+    made?: number;
+    kept?: number;
+    failed?: number;
+    waiting?: number;
+    beforeBytes?: number;
+    avifBytes?: number;
+    millis?: number;
+    served?: number;
+};
+
+export const fetchAdminPictures = (): Promise<AdminPictures> => requestJSON<AdminPictures>('/api/v1/admin/pictures');
+
 // GET /api/v1/admin/update, for system admins (server/update.go
 // updateAdminView): enabled, the Look for updates setting; running, the
 // version this server runs; platform, this server's (such as linux-amd64),
@@ -801,13 +823,14 @@ export const blockSharer = (userId: string): Promise<{ok: boolean}> =>
 export const unblockSharer = (userId: string): Promise<{ok: boolean}> =>
     requestJSON<{ok: boolean}>(`/api/v1/admin/stills/block?userId=${encodeURIComponent(userId)}`, {method: 'DELETE'});
 
-// The captured still, as raw JPEG bytes under the lease that asked for it.
-export const uploadStill = async (handle: string, lease: string, jpeg: Blob): Promise<void> => {
+// The captured still, as raw bytes under the lease that asked for it: a WebP
+// or a JPEG, and the request says which.
+export const uploadStill = async (handle: string, lease: string, still: Blob): Promise<void> => {
     const response = await fetch(`${PLUGIN_BASE}/api/v1/stills?handle=${encodeURIComponent(handle)}&lease=${encodeURIComponent(lease)}`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {...baseHeaders(), 'Content-Type': 'image/jpeg'},
-        body: jpeg,
+        headers: {...baseHeaders(), 'Content-Type': still.type},
+        body: still,
     });
 
     if (!response.ok) {
@@ -1620,21 +1643,22 @@ export const checkDraftVideo = async (id: string): Promise<void> => {
 };
 
 // The picture for a draft, taken in the browser from the frame it opens on, as
-// raw JPEG bytes: the server checks them as it checks a preview still.
-export const uploadDraftThumb = async (id: string, jpeg: Blob): Promise<void> => {
+// raw bytes, a WebP or a JPEG: the server checks them as it checks a preview
+// still.
+export const uploadDraftThumb = async (id: string, picture: Blob): Promise<void> => {
     await requestClip<{ok: boolean}>(`/api/v1/clips/draft/thumb?${clipQuery('id', id)}`, {
         method: 'PUT',
-        headers: {...baseHeaders(), 'Content-Type': 'image/jpeg'},
-        body: jpeg,
+        headers: {...baseHeaders(), 'Content-Type': picture.type},
+        body: picture,
     });
 };
 
 // A picture for a clip that was published without one, the same way.
-export const uploadClipPicture = async (id: string, jpeg: Blob): Promise<void> => {
+export const uploadClipPicture = async (id: string, picture: Blob): Promise<void> => {
     await requestClip<{ok: boolean}>(`/api/v1/clips/picture?${clipQuery('id', id)}`, {
         method: 'PUT',
-        headers: {...baseHeaders(), 'Content-Type': 'image/jpeg'},
-        body: jpeg,
+        headers: {...baseHeaders(), 'Content-Type': picture.type},
+        body: picture,
     });
 };
 

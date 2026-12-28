@@ -105,6 +105,13 @@ export type World = {
     // The "Live preview pictures" setting.
     livePreviews: boolean;
 
+    // Whether the plugin takes pictures as WebP and says so in the snapshot
+    // (its pictures), or is one from before that, which takes a JPEG; and the
+    // setting "Try AVIF for pictures (test)": off, just switched on with
+    // nothing made yet, or on for a while.
+    webpTaken: boolean;
+    avifTest: 'off' | 'new' | 'on';
+
     // What each streamer said with What's on?, by user id, as the server
     // stores it. Dave's is linked to a real game, so it has art; Bob's was
     // said with lookups off, so it is a kind and words alone. Victor's is set
@@ -915,6 +922,8 @@ function starting(): World {
         ],
         voiceChannels: LAB_VOICE_CHANNELS,
         livePreviews: true,
+        webpTaken: true,
+        avifTest: 'off',
         nowPlaying: sampleNowPlaying(),
         tagSearch: 'messages',
         mainWindowGone: false,
@@ -2799,6 +2808,9 @@ export function snapshotOf(): Snapshot {
         configured: world.configured,
         error: world.error || undefined,
         livePreviews: world.livePreviews,
+
+        // Absent from a plugin before WebP; avif only while the test is on.
+        pictures: world.webpTaken ? {types: ['image/webp'], ...(world.avifTest === 'off' ? {} : {avif: true})} : undefined,
 
         // Always there, as once the plugin is running; the tails only while
         // Clips are on, as the server stops them with it.

@@ -367,6 +367,12 @@ type snapshot struct {
 	// does. Absent while they are off. Filled in by publish.
 	Looks *looksRef `json:"looks,omitempty"`
 
+	// What the uploads of small pictures take beside what they always did,
+	// and whether the AVIF test is on (pictures_avif.go). Always there from
+	// 4.12.0; a client sends an older server what it always sent. Filled in
+	// by publish.
+	Pictures *picturesView `json:"pictures,omitempty"`
+
 	// The schedule rides the snapshot rather than an event of its own. One push
 	// channel, already coalesced and already fingerprinted so an unchanged
 	// payload sends nothing — which is what stops somebody adding and removing
@@ -513,6 +519,14 @@ type Plugin struct {
 	// use. See mediaStore.
 	mediaOnce  sync.Once
 	mediaState *mediaStore
+
+	// The AVIF test's worker and copies, made on first use. See avifTest.
+	avifOnce  sync.Once
+	avifState *avifTest
+
+	// Whether and how the previews of WebP photos are put right
+	// (photo_previews.go).
+	photoPreviews atomic.Pointer[photoPreviews]
 
 	// Where those pictures are kept on the disk, if anywhere: worked out at
 	// activation, used only while lookups are on. See mediaDisk.
@@ -1053,6 +1067,13 @@ func (p *Plugin) usualStarters() []starter {
 		// was counted (levels.go).
 		{"levels", p.startLevels},
 
+		// Whether the previews Mattermost makes of WebP photos can be put
+		// right here, which the first snapshot says.
+		{"the previews of photos", p.startPhotoPreviews},
+
+		// The AVIF test's worker, while an admin has the test on.
+		{"the AVIF test", p.followAVIFTest},
+
 		{"the first snapshot", p.publishFirstSnapshot},
 		{"activated", p.markActivated},
 
@@ -1123,6 +1144,7 @@ func (p *Plugin) publishFirstSnapshot() {
 		TwitchEmbed:  p.getConfiguration().twitchEmbedOn(),
 		Banners:      p.banners().word(),
 		Looks:        p.looksWord(),
+		Pictures:     p.picturesWord(),
 	}
 	p.addClips(initial, p.getConfiguration(), time.Now())
 	p.addAwardChoices(initial)
@@ -1201,6 +1223,9 @@ func (p *Plugin) stopUsual() {
 	// The pictures' hourly tidy, and a moment for pictures being written to
 	// land rather than be cut off half way.
 	p.stopMediaDisk()
+
+	// The AVIF test's worker, and every copy it made.
+	p.stopAVIFTest()
 
 	// Fetches of pictures from other sites ended, and what they were writing
 	// put away.
@@ -1412,6 +1437,10 @@ func (p *Plugin) OnConfigurationChange() error {
 		if !sameAccountsLive(previous, &cfg) {
 			p.restartAccountsLive(previous)
 		}
+
+		// The AVIF test, begun or dropped with its switch. The poll below
+		// tells every app.
+		p.followAVIFTest()
 
 		p.restartPoller()
 

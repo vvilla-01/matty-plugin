@@ -118,6 +118,15 @@
     "version": "44136fa355b3678a",
     "pictures": true
   },
+  "pictures": {
+    "types": [
+      "image/webp"
+    ],
+    "photos": [
+      "image/webp"
+    ],
+    "avif": true
+  },
   "schedule": [
     {
       "id": "00000000000000d4",

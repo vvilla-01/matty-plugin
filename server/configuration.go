@@ -247,6 +247,10 @@ type configuration struct {
 	EnableProfileLooks bool
 	LookPictures       bool
 
+	// 4.12.0: the AVIF test (pictures_avif.go). Off unless an admin switches
+	// it on.
+	TryAVIF bool
+
 	// 4.12.0: copies of the pictures people post from other sites
 	// (keep_pictures.go). Whether they are kept, how much room they may take,
 	// and the sites that are left alone, one to a line. Off unless an admin

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"image"
 	"image/draw"
-	"image/jpeg"
 	"io"
 	"io/fs"
 	"net/http"
@@ -31,7 +30,7 @@ import (
 
 const (
 	// A pixel is black up to this luma: true black, and the noise a video
-	// and a JPEG leave on it.
+	// and a small picture leave on it.
 	pictureBlackLuma = 24
 
 	// How many pixels in a thousand of a bar's line, or of a black picture,
@@ -48,9 +47,7 @@ const (
 	// centred; a night sky over a lit street is not.
 	pictureBarSkew = 2
 
-	clipPictureQuality = 85
-
-	// The most scans a picture is decoded with. Browsers and phones make
+	// The most scans a JPEG is decoded with. Browsers and phones make
 	// pictures of one scan, and a progressive picture, which comes sharp in
 	// steps, has about ten.
 	maxPictureScans = 64
@@ -74,56 +71,70 @@ func tooManyScans(data []byte) bool {
 }
 
 // fitClipPicture is a clip's picture with its black bars cropped away, the
-// same bytes when it has none, and whether it is all black instead.
+// same bytes when it has none, and whether it is all black instead. What is
+// left of a cropped one is made anew, as a WebP.
 func fitClipPicture(data []byte) (fitted []byte, black bool, err error) {
 	if _, problem := checkStill(data); problem != "" {
 		return nil, false, errors.New(problem)
-	}
-	if tooManyScans(data) {
-		return nil, false, errors.New("the picture has too many scans")
 	}
 
 	pictureSlots <- struct{}{}
 	defer func() { <-pictureSlots }()
 
-	picture, err := jpeg.Decode(bytes.NewReader(data))
+	picture, err := decodePicture(data)
 	if err != nil {
 		return nil, false, err
 	}
 
+	inside, black := fitPicture(picture)
+	if black || inside == picture.Bounds() {
+		return data, black, nil
+	}
+
+	fitted, err = makePicture(partOf(picture, inside), maxClipThumbBytes)
+	if err != nil {
+		// As it came, bars and all, rather than none.
+		return data, false, nil
+	}
+
+	return fitted, false, nil
+}
+
+// fitPicture is the part of a picture that is worth showing, between its black
+// bars, and whether it is all black instead.
+func fitPicture(picture image.Image) (inside image.Rectangle, black bool) {
 	luma := lumaOf(picture)
 	whole := luma.Bounds()
 	if blackWithin(luma, whole) {
-		return data, true, nil
+		return whole, true
 	}
 
-	inside := withinBars(luma)
+	inside = withinBars(luma)
 	if inside == whole {
-		return data, false, nil
+		return whole, false
 	}
 
 	inside = widescreenWithin(inside)
 	if inside.Dx() < minStillWidth || inside.Dy() < minStillHeight {
 		// Too little between the bars to be worth showing larger.
-		return data, false, nil
+		return whole, false
 	}
 
-	cropper, ok := picture.(interface {
+	return inside, false
+}
+
+// partOf is a part of a picture, without copying it where it can be had so.
+func partOf(picture image.Image, part image.Rectangle) image.Image {
+	if whole, ok := picture.(interface {
 		SubImage(image.Rectangle) image.Image
-	})
-	if !ok {
-		return data, false, nil
+	}); ok {
+		return whole.SubImage(part)
 	}
 
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, cropper.SubImage(inside), &jpeg.Options{Quality: clipPictureQuality}); err != nil {
-		return nil, false, err
-	}
-	if out.Len() > maxClipThumbBytes {
-		return data, false, nil
-	}
+	copied := image.NewRGBA(part)
+	draw.Draw(copied, part, picture, part.Min, draw.Src)
 
-	return out.Bytes(), false, nil
+	return copied
 }
 
 // lumaOf is a picture's brightness alone. A JPEG's own is used as it is.

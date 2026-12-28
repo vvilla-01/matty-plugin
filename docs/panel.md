@@ -96,7 +96,8 @@ row now.
 profile in Matty. It shows your banner as Matty draws it, or the plain band in the theme's accent
 while you have none, then **Choose a picture**, and, with one set, **Remove** (two presses) and, for
 a GIF, **Adjust**. A JPEG or a PNG is cut here: drag it and zoom in a frame three times as wide as it
-is high, and it is sent as a JPEG of at most 1500 by 500 pixels, as Matty sends one. A GIF is never
+is high, and it is sent as a WebP of at most 1500 by 500 pixels, as Matty sends one (a JPEG from a
+browser that makes no WebP, which is Safari). A GIF is never
 changed: it is sent whole, with the part you chose in the same frame, and keeps playing; **Adjust**
 chooses the part of the GIF you have again without sending it again. For a GIF the zoom stops where
 the part would be under a twentieth of the picture across or down, the least the server takes. A GIF
@@ -147,8 +148,8 @@ background until words can be read on it, and the row shows the colour it chose.
 refused.
 
 **Picture behind your name** chooses a picture for behind your name in the member list: a JPEG
-or a PNG is cut here in a frame six times as wide as it is high and sent as a JPEG of at most 600
-by 100 pixels; a GIF is sent whole with the part you chose, and **Adjust** chooses that part
+or a PNG is cut here in a frame six times as wide as it is high and sent as a WebP, or by Safari as a
+JPEG, of at most 600 by 100 pixels; a GIF is sent whole with the part you chose, and **Adjust** chooses that part
 again. As for a banner, a GIF's zoom stops where the server would no longer take the part, and a
 GIF too tall to have any part the server takes is not sent. While you choose, the row is drawn
 beside the frame as it will look: the part very slightly softened, under your background colour
@@ -253,15 +254,53 @@ asked to save data.
 A tune-in is marked as one, so the plugin leaves it out of the stream's viewer count: Broadcast Box
 reports each viewer's session by an id, and the plugin knows which of those were its own look-ins.
 
-The pictures are small (480 × 270 JPEGs), kept in the plugin's memory only and never written
-anywhere, and dropped when the stream ends. The server only accepts a JPEG of a sensible size and
+The pictures are small (480 × 270, as WebP, or as JPEG from Safari), kept in the plugin's memory only and never written
+anywhere, and dropped when the stream ends. The server only accepts a WebP or a JPEG of a sensible size and
 shape, only from the browser it gave that stream's job to, and only for a stream that is live.
 Until the first one arrives, a card shows the streamer's own picture blurred into a wash of its
 colours, so no card is ever an empty black box.
 
+### Photos in messages
+
+Matty's apps send photos in messages as WebP, and screenshots as WebP without any loss, wherever that is
+smaller. Mattermost has a fault with WebP photos: the previews it makes of them, which its website and
+its own apps show in a conversation, come out washed out, with greys for black and white. The photo itself
+is right, and so is what opens when it is clicked.
+
+So when a message with a WebP photo is posted, whoever sent it and from whichever app, the plugin makes its
+preview and its thumbnail again, in their right colours, and puts them in the place of Mattermost's, before
+anybody sees the message. That takes a fraction of a second for a photo, and a message waits six seconds
+at the very most. There is nothing to switch on.
+
+It needs Mattermost's File Storage System to be **Local file system**, as Clips and banners do. Where it is
+not, Matty's apps send photos as JPEG, as they did before. The previews of WebP photos that were posted
+earlier stay as they are.
+
+### Trying AVIF
+
+Matty's small pictures are WebP, which is about a tenth to a third smaller than the JPEG before it. AVIF
+is smaller still, and takes much longer to make. **Try AVIF for pictures (test)**, under **Picture
+format** in System Console, is there to find out whether it is worth moving to. It is off by default.
+
+While it is on:
+
+- The server makes an AVIF copy of each new preview and of each clip picture somebody looks at, one at a
+  time, and sends it to the browsers and apps that say they can show one. Everybody else, and everybody
+  while a copy is being made, gets the picture as it is. Copies are in memory only (8 MB of them), and
+  one that comes out no smaller is dropped.
+- **How the AVIF test goes** says how many it made, how much smaller they are and how long they took.
+- Matty shows a switch, off for everybody at first, for sending the photos in one's own messages as AVIF.
+  **Mattermost has no previews for AVIF**: in a browser and in Mattermost's own apps such a photo is a
+  file to download, and only Matty shows it as a picture. So it is something to try among people who use
+  Matty.
+
+Making a copy keeps one processor busy for about a second, a few seconds for the first, and takes about
+130 MB of memory while it does. Turning the test off drops every copy, and nothing of it is left on the
+server. Photos sent as AVIF stay what they are.
+
 ### Keeping them clean
 
-A preview is whatever the browser that took it sent. The plugin checks that it is a JPEG of the
+A preview is whatever the browser that took it sent. The plugin checks that it is a WebP or a JPEG of the
 right size and shape, for a live stream whose picture is due, from the browser it gave that job to,
 and it logs who shared each one. What it cannot do is tell a frame of the stream from any other
 picture, so somebody who has linked a stream (nobody else may send one) could, with some effort,
@@ -1334,10 +1373,11 @@ and + / − from the keyboard; the photo always covers the square, so no edge ca
 saves what is inside the circle; **Cancel** leaves the old picture alone.
 
 The crop is made in the browser, on a canvas, and only the result is sent: a **512 × 512** square,
-a JPEG for a photo and a PNG for anything that might be see-through. That is also what lets a big
-photo straight off a phone be used at all — the size limit applies to the square, not to the
-original. The **bot's picture** uses the same cropper, for the same reason: it is shown in a circle
-too.
+a WebP or, for something in a few flat colours that is smaller that way, a PNG. A browser that makes
+no WebP (Safari) sends a JPEG for a photo and a PNG for anything that might be see-through. That is
+also what lets a big photo straight off a phone be used at all — the size limit applies to the square,
+not to the original. The **bot's picture** uses the same cropper, for the same reason: it is shown in
+a circle too. It goes to Mattermost, so it is always a JPEG or a PNG.
 
 The stream key still never reaches the browser. The panel asks for a channel's picture by the
 stream's **opaque handle**, exactly as it asks for its video, and only a system admin's settings page
@@ -1369,7 +1409,8 @@ others on the server see a new picture on their next page load, though open pane
 once when an emblem or a ghost comes or goes. The icon has **Use Matty's icon**, which puts
 Matty's icon back; the emblem and the ghost show "None" until one is uploaded, and have **Remove**,
 which leaves the server without one again. Both take a second click, since they delete the
-upload. SVG, PNG, JPEG, GIF or WebP, up to 512 KB.
+upload. SVG, PNG, JPEG, GIF, WebP or AVIF, up to 512 KB as it is sent: the browser makes an AVIF into
+a WebP, and a PNG or a JPEG too where that is clearly smaller.
 
 They are kept in the plugin's KV store rather than in the configuration, for the same reason as the
 bot's picture: a few hundred kilobytes of base64 in a config value is written to disk, held in

@@ -25,23 +25,23 @@ export const LOOK_PICTURE_REMOVE = 'Remove';
 export const LOOK_PICTURE_REMOVE_ARMED = 'Click again to remove your picture';
 export const LOOK_PICTURE_SAVED = 'Your picture is saved.';
 export const LOOK_PICTURE_REMOVED = 'Your picture is removed.';
-export const LOOK_PICTURE_HINT = 'Behind your name in Matty\u2019s member list, under a wash of your background colour. A JPEG, a PNG or a GIF; a GIF stays animated.';
+export const LOOK_PICTURE_HINT = 'Behind your name in Matty\u2019s member list, under a wash of your background colour. A WebP, a JPEG, a PNG, an AVIF or a GIF; only a GIF stays animated.';
 
 // The two previews' words.
 export const LOOK_PREVIEW_DARK = 'Dark theme';
 export const LOOK_PREVIEW_LIGHT = 'Light theme';
 export const LOOK_PREVIEW_LINE = 'Online';
 
-// What the file picker offers: a JPEG or a PNG is cut here and sent as a
-// JPEG, a GIF is sent whole.
-export const LOOK_PICTURE_ACCEPT = 'image/jpeg,image/png,image/gif';
+// What the file picker offers: a still is cut here and sent as a WebP, or as
+// a JPEG to a server that takes none, and a GIF is sent whole.
+export const LOOK_PICTURE_ACCEPT = 'image/webp,image/jpeg,image/png,image/avif,image/gif';
 
 // The server's limits (server/looks.go), and its words for a picture that
 // breaks them, said here too before anything is sent.
 export const LOOK_PICTURE_MAX_BYTES = 256 << 10;
 export const LOOK_PICTURE_GIF_MAX_BYTES = 1 << 20;
-export const LOOK_PICTURE_NOT_A_PICTURE = 'A picture behind your name must be a JPEG cut to the row, at most 600 by 100 pixels, or a GIF of at most 640 by 640 pixels and 150 frames.';
-export const LOOK_PICTURE_TOO_LARGE = 'That picture is too large. A JPEG can be up to 256 KB, and a GIF up to 1 MB.';
+export const LOOK_PICTURE_NOT_A_PICTURE = 'A picture behind your name must be a WebP or a JPEG cut to the row, at most 600 by 100 pixels, or a GIF of at most 640 by 640 pixels and 150 frames.';
+export const LOOK_PICTURE_TOO_LARGE = 'That picture is too large. A still picture can be up to 256 KB, and a GIF up to 1 MB.';
 export const LOOK_PICTURE_TOO_TALL = 'This GIF is too tall to go behind a name. Choose a wider one.';
 
 // How a picture is drawn behind a name (the contract): softened by a blur of
@@ -60,6 +60,7 @@ const ROW_MIN_H = 16;
 // A surface is dark under this relative luminance (the contract's rule).
 const DARK_BELOW = 0.18;
 
+// type is "webp", "jpeg" or "gif".
 export type LookPicture = {v: string; type: string; crop?: number[]};
 
 export type LookEntry = {
@@ -295,7 +296,7 @@ export function chosenPictureProblem(file: {type: string; size: number}): string
         return file.size > LOOK_PICTURE_GIF_MAX_BYTES ? LOOK_PICTURE_TOO_LARGE : '';
     }
 
-    return file.type === 'image/jpeg' || file.type === 'image/png' ? '' : LOOK_PICTURE_NOT_A_PICTURE;
+    return ['image/webp', 'image/jpeg', 'image/png', 'image/avif'].includes(file.type) ? '' : LOOK_PICTURE_NOT_A_PICTURE;
 }
 
 // The body of PUT /me/look for one colour: "#rrggbb", or null to clear it.
