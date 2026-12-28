@@ -537,6 +537,16 @@ func TestContractLastSeen(t *testing.T) {
 	contractFixture(t, "access-last-seen.json", access.Body.Bytes())
 }
 
+// From 4.12.0: /access saying that there are copies of pictures from other
+// sites, and which sites are left alone (keep_pictures.go).
+func TestContractPictures(t *testing.T) {
+	s := newKeeperScene(t)
+
+	access := s.serve(http.MethodGet, "/api/v1/access", sceneLetIn, "", nil)
+	require.Equal(t, http.StatusOK, access.Code)
+	contractFixture(t, "access-pictures.json", access.Body.Bytes())
+}
+
 // From 4.6.0: the address of Twitch's player inside Matty, and the host it
 // names (twitch_watch.go). The ticket is signed with the scene's own secret
 // at the scene's own time, so it is the same every run.

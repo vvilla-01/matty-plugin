@@ -521,6 +521,11 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/me/look/picture":      {http.MethodPost: routeOpen, http.MethodDelete: routeOpen},
 	"/api/v1/me/look/picture/crop": {http.MethodPut: routeOpen},
 
+	// Copies of the pictures people post from other sites (keep_pictures.go):
+	// messages are read by everybody, and Mattermost's own image proxy, which
+	// this stands in for, answers anybody signed in too.
+	"/api/v1/picture": {http.MethodGet: routeOpen},
+
 	// The lock screen's own two requests, and the one question a player asks
 	// while it plays: may I still watch.
 	"/api/v1/me":      {http.MethodGet: routeOpen},
