@@ -520,7 +520,7 @@ const notLinkedNow = (): ClipRequestError => new ClipRequestError(403, 'watch_on
 // PUBLISH (spec 3.6): the picture first, taken by the editor from a frame near
 // its start (clipPicture.ts) and sent as the draft's thumbnail — skipped without a word
 // if it cannot be taken or sent — then the publish, then the drafts again.
-// thumbnail resolves to the JPEG, or null for none.
+// thumbnail resolves to the picture, or null for none.
 export function publishEditing(chosen: DraftEdits, thumbnail: () => Promise<Blob | null>): void {
     const state = editor;
     const draft = state?.draft;
@@ -536,15 +536,15 @@ export function publishEditing(chosen: DraftEdits, thumbnail: () => Promise<Blob
     // of the picture saying they are not stops the publish there: the
     // publish would be refused too, and is a clip request nobody unlinked
     // makes (addendum 3.8).
-    thumbnail().catch(() => null).then((jpeg) => {
-        if (!jpeg) {
+    thumbnail().catch(() => null).then((picture) => {
+        if (!picture) {
             return undefined;
         }
         if (!linkedNow()) {
             throw notLinkedNow();
         }
 
-        return uploadDraftThumb(draft.id, jpeg).catch((reason: unknown) => {
+        return uploadDraftThumb(draft.id, picture).catch((reason: unknown) => {
             // Published without one, unless the reader is not linked.
             if (isAccessRefusal(clipErrorCodeOf(reason))) {
                 throw reason;
@@ -873,9 +873,9 @@ function givePictures(clips: Clip[]): void {
                 return;
             }
 
-            const jpeg = await takeClipPicture(clipVideoURL(clip.id), pictureTimes(lead, lead + clip.durationMs));
-            if (jpeg && asked === generation && linkedNow()) {
-                await uploadClipPicture(clip.id, jpeg);
+            const picture = await takeClipPicture(clipVideoURL(clip.id), pictureTimes(lead, lead + clip.durationMs));
+            if (picture && asked === generation && linkedNow()) {
+                await uploadClipPicture(clip.id, picture);
             }
         }).catch((reason: unknown) => {
             refusal(reason);

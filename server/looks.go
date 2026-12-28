@@ -82,8 +82,8 @@ const (
 	lookWhoseText       = "Say whose look to take away."
 	lookAdminText       = "Only a system admin can take somebody's look away."
 
-	lookPictureBadImageText = "A picture behind your name must be a JPEG cut to the row, at most 600 by 100 pixels, or a GIF of at most 640 by 640 pixels and 150 frames."
-	lookPictureTooLargeText = "That picture is too large. A JPEG can be up to 256 KB, and a GIF up to 1 MB."
+	lookPictureBadImageText = "A picture behind your name must be a WebP or a JPEG cut to the row, at most 600 by 100 pixels, or a GIF of at most 640 by 640 pixels and 150 frames."
+	lookPictureTooLargeText = "That picture is too large. A still picture can be up to 256 KB, and a GIF up to 1 MB."
 	lookPictureNotYoursText = "Guest accounts and bots cannot have a picture behind their name."
 	lookPictureTooManyText  = "Too many pictures in a short time. Wait a few minutes, then try again."
 	lookPictureStoreText    = "Your picture could not be saved just now. Try again in a moment."
@@ -97,12 +97,13 @@ const (
 	lookPictureStaleText    = "Your picture has changed since you chose that part. Adjust the new one instead."
 )
 
-// lookPictureKind is the picture behind a name: a JPEG cut to the row, from
+// lookPictureKind is the picture behind a name: a still cut to the row, from
 // five to seven and a half times as wide as it is high, or a GIF with the part
 // of it to show.
 var lookPictureKind = &pictureKind{
 	dir: lookPicturesDir,
 	limits: map[string]pictureLimit{
+		bannerTypeWebP: {bytes: maxLookStillBytes, minW: minLookStillW, minH: minLookStillH, maxW: maxLookStillW, maxH: maxLookStillH},
 		bannerTypeJPEG: {bytes: maxLookStillBytes, minW: minLookStillW, minH: minLookStillH, maxW: maxLookStillW, maxH: maxLookStillH},
 		bannerTypeGIF:  {bytes: maxLookGIFBytes, minW: minLookGIFSide, minH: minLookGIFSide, maxW: maxLookGIFSide, maxH: maxLookGIFSide},
 	},
@@ -136,6 +137,7 @@ var lookPictureKind = &pictureKind{
 
 // lookTypes is a kept picture's type as GET /looks writes it.
 var lookTypes = map[string]string{
+	bannerTypeWebP: "webp",
 	bannerTypeJPEG: "jpeg",
 	bannerTypeGIF:  "gif",
 }

@@ -57,11 +57,13 @@ func picturedClip(id string, made time.Time) clipEntry {
 	return entry
 }
 
-func jpegSize(t *testing.T, data []byte) (int, int) {
+// webpSize is how large a picture is that this server made, which is a WebP.
+func webpSize(t *testing.T, data []byte) (int, int) {
 	t.Helper()
 
-	shape, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	kind, shape, err := pictureShape(data)
 	require.NoError(t, err)
+	require.Equal(t, pictureWebP, kind)
 
 	return shape.Width, shape.Height
 }
@@ -82,13 +84,13 @@ func TestFitClipPictureCropsBars(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, black)
 
-			width, height := jpegSize(t, fitted)
+			width, height := webpSize(t, fitted)
 			require.InDelta(t, 16.0/9, float64(width)/float64(height), 0.02)
 			require.LessOrEqual(t, width, one.inside.Dx())
 			require.LessOrEqual(t, height, one.inside.Dy())
 			require.True(t, width >= one.inside.Dx()-4 || height >= one.inside.Dy()-4, "no more cropped than it takes: %d × %d", width, height)
 
-			picture, err := jpeg.Decode(bytes.NewReader(fitted))
+			picture, err := decodePicture(fitted)
 			require.NoError(t, err)
 			for _, corner := range []image.Point{{0, 0}, {width - 1, 0}, {0, height - 1}, {width - 1, height - 1}} {
 				luma := color.GrayModel.Convert(picture.At(corner.X, corner.Y)).(color.Gray).Y
@@ -271,7 +273,7 @@ func TestClipPictureRoute(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, body)
 	kept, err := os.ReadFile(filepath.Join(h.root, clipsFilesDir, clipB+clipThumbExt))
 	require.NoError(t, err)
-	width, height := jpegSize(t, kept)
+	width, height := webpSize(t, kept)
 	require.Less(t, height, 270, "its bars were cropped away")
 	require.Less(t, width, 480)
 

@@ -44,8 +44,8 @@ import {channelOf, mattermostStore} from '../../src/mattermost';
 import type {HistoryStatus} from '../../src/historyAdmin';
 import type {InactiveStatus} from '../../src/inactiveAdmin';
 import type {NtfyEntry, NtfyStatus, NtfyTested} from '../../src/ntfyAdmin';
-import type {AdminAppCheck, AdminChannel, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
-import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, bannerKindOf, cropNumber} from '../../src/bannerLogic';
+import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
+import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
 import type {LookEntry, LookList} from '../../src/lookLogic';
 import {findHashtags} from '../../src/linkify';
@@ -155,6 +155,27 @@ function write<T>(value: () => T): Promise<T> {
             }
         }, world.latencyMs);
     });
+}
+
+// Whether the lab's server takes a picture on a route that takes these types
+// and, unless it is one from before that, a WebP. Told by the picture's own
+// bytes, as the server does, and refused when they are not what it is sent
+// as, or are a WebP that moves.
+async function pictureTaken(picture: Blob, types: string[]): Promise<boolean> {
+    const bytes = new Uint8Array(await picture.slice(0, 32).arrayBuffer());
+    const at = (from: number, text: string) => Array.from(text).every((letter, index) => bytes[from + index] === letter.charCodeAt(0));
+    let kind = '';
+    if (at(0, 'RIFF') && at(8, 'WEBPVP8')) {
+        kind = at(12, 'VP8X') && (bytes[20] & 0x02) !== 0 ? '' : 'image/webp';
+    } else if (at(0, '\xff\xd8\xff')) {
+        kind = 'image/jpeg';
+    } else if (at(0, '\x89PNG\r\n\x1a\n')) {
+        kind = 'image/png';
+    } else if (at(0, 'GIF8')) {
+        kind = 'image/gif';
+    }
+
+    return kind !== '' && kind === picture.type && (types.includes(kind) || (kind === 'image/webp' && getWorld().webpTaken));
 }
 
 export const fetchStreams = (): Promise<Snapshot> => answer(snapshotOf);
@@ -394,7 +415,7 @@ export const fetchBrand = (): Promise<Record<string, boolean>> =>
 export const uploadBrand = (which: string, file: File): Promise<void> => write(() => {
     // The same rule the server applies, from the bytes rather than the header:
     // anything that is not an image is refused.
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') || file.type === 'image/avif') {
         throw new Error('That is not an image. SVG, PNG, JPEG, GIF or WebP.');
     }
 
@@ -449,7 +470,7 @@ const keyOfHandle = (handle: string): string => (handle === RADIO_HANDLE ? LAB_C
 
 export const uploadChannelPicture = (handle: string, file: File, kind: ChannelPictureKind = 'picture'): Promise<void> => write(() => {
     const key = keyOfHandle(handle);
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') || file.type === 'image/avif') {
         throw new Error('That is not an image. SVG, PNG, JPEG, GIF or WebP.');
     }
 
@@ -647,14 +668,14 @@ export const claimStill = (handle: string, mode: 'watching' | 'peek'): Promise<S
     return {lease: token, ttl: LEASE_MS / 1000};
 });
 
-export const uploadStill = (handle: string, lease: string, jpeg: Blob): Promise<void> => write(() => {
+export const uploadStill = (handle: string, lease: string, still: Blob): Promise<void> => pictureTaken(still, ['image/jpeg']).then((taken) => write(() => {
     accessGate(true);
     const held = leases[handle];
     if (!held || held.token !== lease || held.expires <= Date.now()) {
         throw new Error('That capture was not yours to make.');
     }
-    if (jpeg.type !== 'image/jpeg') {
-        throw new Error('That is not a JPEG.');
+    if (!taken) {
+        throw new Error(getWorld().webpTaken ? 'That is not a WebP or a JPEG.' : 'That is not a JPEG.');
     }
     const me = getWorld().me.userId;
     if (blocked[me]) {
@@ -667,7 +688,7 @@ export const uploadStill = (handle: string, lease: string, jpeg: Blob): Promise<
     }
     const at = Date.now();
     labCounters().stills++;
-    stills[handle] = {url: URL.createObjectURL(jpeg), at, by: me};
+    stills[handle] = {url: URL.createObjectURL(still), at, by: me};
 
     // The next poll carries it to every panel.
     change((current) => {
@@ -677,7 +698,7 @@ export const uploadStill = (handle: string, lease: string, jpeg: Blob): Promise<
     });
 
     return undefined;
-});
+}));
 
 // ---- Access: the let-in list and unlinking (System Console) ----
 
@@ -931,7 +952,7 @@ export const adoptBot = (userId: string): Promise<{ok: boolean}> => write(() => 
 // settings component will show a broken image, which is the honest result of
 // there being no Mattermost here.
 export const uploadBotAvatar = (file: File): Promise<void> => write(() => {
-    if (!file.type.startsWith('image/')) {
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
         throw new Error('Mattermost would not accept that image; PNG or JPEG, please');
     }
 
@@ -1511,6 +1532,24 @@ export const fetchAdminVoice = (): Promise<AdminVoice> => answer(() => ({
     refused: 'That channel is full.',
     refusedAt: Date.now() - 3600000,
 }));
+
+// How the AVIF test goes, for a system admin, as the Picture types row has
+// it.
+export const fetchAdminPictures = (): Promise<AdminPictures> => answer(() => {
+    if (!getWorld().me.isAdmin) {
+        throw refused(403, 'forbidden', 'Only a system admin can see how the AVIF test goes.');
+    }
+
+    const since = new Date(Date.now() - (5 * 3600000)).toISOString();
+    switch (getWorld().avifTest) {
+    case 'on':
+        return {on: true, since, made: 124, kept: 118, failed: 2, waiting: 1, beforeBytes: 3100000, avifBytes: 2500000, millis: 210000, served: 900};
+    case 'new':
+        return {on: true, since, made: 0, kept: 0, failed: 0, waiting: 1, beforeBytes: 0, avifBytes: 0, millis: 0, served: 0};
+    default:
+        return {on: false};
+    }
+});
 
 // Updates for the plugin, for a system admin: on, with a newer release out
 // that the last look found an hour ago, which can be installed from here,
@@ -2701,11 +2740,11 @@ export const checkDraftVideo = (id: string): Promise<void> => clipCall(linkGate,
 
 // Every clip in the lab that has no picture is meant to have none, so none of
 // them asks for one (wantsPicture), and this is never called.
-export const uploadClipPicture = (_id: string, _jpeg: Blob): Promise<void> => clipCall(linkGate, () => undefined);
+export const uploadClipPicture = (_id: string, _picture: Blob): Promise<void> => clipCall(linkGate, () => undefined);
 
 // The server checks the bytes as it checks a preview still; the lab checks
-// what it can: a JPEG, of no more than 200 KB.
-export const uploadDraftThumb = (id: string, jpeg: Blob): Promise<void> => clipCall(linkGate, () => {
+// what it can: a WebP or a JPEG, of no more than 200 KB.
+export const uploadDraftThumb = (id: string, picture: Blob): Promise<void> => pictureTaken(picture, ['image/jpeg']).then((taken) => clipCall(linkGate, () => {
     const draft = ownDraft(id, Date.now());
     if (draft.state === 'publishing') {
         throw refuse(409, 'publishing');
@@ -2713,7 +2752,7 @@ export const uploadDraftThumb = (id: string, jpeg: Blob): Promise<void> => clipC
     if (draft.state === 'published') {
         throw refuse(410, 'draft_gone');
     }
-    if (jpeg.type !== 'image/jpeg' || jpeg.size === 0 || jpeg.size > 200 * 1024) {
+    if (!taken || picture.size > 200 * 1024) {
         throw refuse(400, 'bad_thumb');
     }
 
@@ -2721,12 +2760,12 @@ export const uploadDraftThumb = (id: string, jpeg: Blob): Promise<void> => clipC
         if (draft.thumbUrl) {
             URL.revokeObjectURL(draft.thumbUrl);
         }
-        draft.thumbUrl = URL.createObjectURL(jpeg);
+        draft.thumbUrl = URL.createObjectURL(picture);
         draft.hasThumb = true;
     });
 
     return undefined;
-}, {write: true});
+}, {write: true}));
 
 // Drafts whose publish has already pretended to lose its answer once.
 const answersLost = new Set<string>();
@@ -3562,12 +3601,11 @@ export const fetchBannerPicture = (userId: string, v: string): Promise<Blob> => 
     return labBanner.picture;
 });
 
-export const uploadBanner = (picture: Blob, crop?: number[]): Promise<BannerEntry> => write(() => {
-    const kind = bannerKindOf(picture.type);
-    if (kind === '') {
+export const uploadBanner = (picture: Blob, crop?: number[]): Promise<BannerEntry> => pictureTaken(picture, ['image/jpeg', 'image/png', 'image/gif']).then((taken) => write(() => {
+    if (!taken) {
         throw new Error(BANNER_NOT_A_PICTURE);
     }
-    if (picture.size > (kind === 'gif' ? BANNER_GIF_MAX_BYTES : BANNER_MAX_BYTES)) {
+    if (picture.size > (picture.type === 'image/gif' ? BANNER_GIF_MAX_BYTES : BANNER_MAX_BYTES)) {
         throw new Error(BANNER_TOO_LARGE);
     }
 
@@ -3583,7 +3621,7 @@ export const uploadBanner = (picture: Blob, crop?: number[]): Promise<BannerEntr
     labBanner = {entry, url: URL.createObjectURL(picture), picture};
 
     return entry;
-});
+}));
 
 export const setBannerCrop = (crop: number[], v: string): Promise<BannerEntry> => write(() => {
     if (!labBanner) {
@@ -3804,8 +3842,8 @@ export const fetchLookPicture = (userId: string, v: string): Promise<Blob> => an
     return labLookPicture.picture;
 });
 
-export const uploadLookPicture = (picture: Blob, crop?: number[]): Promise<BannerEntry> => write(() => {
-    if (picture.type !== 'image/jpeg' && picture.type !== 'image/gif') {
+export const uploadLookPicture = (picture: Blob, crop?: number[]): Promise<BannerEntry> => pictureTaken(picture, ['image/jpeg', 'image/gif']).then((taken) => write(() => {
+    if (!taken) {
         throw new Error(LOOK_PICTURE_NOT_A_PICTURE);
     }
     if (picture.size > (picture.type === 'image/gif' ? LOOK_PICTURE_GIF_MAX_BYTES : LOOK_PICTURE_MAX_BYTES)) {
@@ -3818,10 +3856,10 @@ export const uploadLookPicture = (picture: Blob, crop?: number[]): Promise<Banne
     labLookCount += 1;
     const v = String(labLookCount).padStart(16, '0');
     const cut = crop ? crop.map((value) => Number(cropNumber(value))) : undefined;
-    labLookPicture = {v, type: picture.type === 'image/gif' ? 'gif' : 'jpeg', ...(cut ? {crop: cut} : {}), url: URL.createObjectURL(picture), picture};
+    labLookPicture = {v, type: picture.type.slice('image/'.length), ...(cut ? {crop: cut} : {}), url: URL.createObjectURL(picture), picture};
 
     return {v, type: picture.type, ...(cut ? {crop: cut} : {})};
-});
+}));
 
 export const setLookPictureCrop = (crop: number[], v: string): Promise<BannerEntry> => write(() => {
     if (!labLookPicture) {

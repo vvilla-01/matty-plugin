@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"image/jpeg"
 	"io/fs"
 	"net/http"
 	"os"
@@ -255,7 +253,23 @@ func (p *Plugin) notePicturesTried(now time.Time, change func(*clipsDoc) bool) e
 // first bright enough of those nearest the times the browser would try, or the
 // brightest. errNoClipFrame when none will ever do; any other error is the
 // file's reading.
-func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64) (_ []byte, err error) {
+func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64) ([]byte, error) {
+	best, err := frameFromClip(ctx, path, leadMs, durationMs)
+	if err != nil {
+		return nil, err
+	}
+
+	made, err := makePicture(best, maxClipThumbBytes)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errNoClipFrame, err)
+	}
+
+	return made, nil
+}
+
+// frameFromClip is the frame pictureFromClip makes its picture of, without the
+// bars around it.
+func frameFromClip(ctx context.Context, path string, leadMs, durationMs int64) (_ image.Image, err error) {
 	defer func() {
 		if value := recover(); value != nil {
 			err = fmt.Errorf("%w: the decoder panicked: %v", errNoClipFrame, value)
@@ -295,7 +309,7 @@ func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64)
 		return nil, fmt.Errorf("%w: a frame of %d × %d", errNoClipFrame, width, height)
 	}
 
-	var best []byte
+	var best image.Image
 	brightest := -1
 	reason := errors.New("it has no keyframe")
 	for _, index := range pictureKeyframes(track, leadMs, durationMs) {
@@ -312,18 +326,18 @@ func pictureFromClip(ctx context.Context, path string, leadMs, durationMs int64)
 			return nil, err
 		}
 
-		data, light, err := keyframePicture(codec, payload, blocks, width, height)
+		picture, light, err := keyframePicture(codec, payload, blocks, width, height)
 		if err != nil {
 			reason = err
 			continue
 		}
-		fitted, black, err := fitClipPicture(data)
-		if err != nil || black {
+		inside, black := fitPicture(picture)
+		if black {
 			reason = errors.New("its frames are black")
 			continue
 		}
 		if light > brightest {
-			best, brightest = fitted, light
+			best, brightest = partOf(picture, inside), light
 		}
 		if light >= frameBrightEnough {
 			break
@@ -399,7 +413,7 @@ func frameBlocks(sps []byte) int {
 
 // keyframePicture makes a clip's picture of one keyframe, and says how bright
 // it is, within the memory frameMemory allows.
-func keyframePicture(codec *codecs.H264, payload []byte, blocks, width, height int) ([]byte, int, error) {
+func keyframePicture(codec *codecs.H264, payload []byte, blocks, width, height int) (image.Image, int, error) {
 	frameMemory.Lock()
 	defer frameMemory.Unlock()
 
@@ -438,8 +452,8 @@ func decodeKeyframe(codec *codecs.H264, payload []byte) (*frame.Frame, error) {
 }
 
 // framePicture is a decoded frame as a clip's picture: its middle, cropped to
-// 16:9 and scaled down, as a JPEG; and how bright it is on average.
-func framePicture(decoded *frame.Frame, width, height int) ([]byte, int, error) {
+// 16:9 and scaled down; and how bright it is on average.
+func framePicture(decoded *frame.Frame, width, height int) (image.Image, int, error) {
 	width, height = min(width, decoded.Width), min(height, decoded.Height)
 	crop := widescreenWithin(image.Rect(0, 0, width, height))
 	outWidth, outHeight := min(framePictureWidth, crop.Dx()), min(framePictureHeight, crop.Dy())
@@ -466,18 +480,7 @@ func framePicture(decoded *frame.Frame, width, height int) ([]byte, int, error) 
 		}
 	}
 
-	var out bytes.Buffer
-	for _, quality := range []int{clipPictureQuality, 70, 50} {
-		out.Reset()
-		if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: quality}); err != nil {
-			return nil, 0, err
-		}
-		if out.Len() <= maxClipThumbBytes {
-			break
-		}
-	}
-
-	return out.Bytes(), total / (outWidth * outHeight), nil
+	return picture, total / (outWidth * outHeight), nil
 }
 
 func planeAverage(plane []uint8, stride, left, top, right, bottom int) int {

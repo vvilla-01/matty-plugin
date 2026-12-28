@@ -5,7 +5,7 @@
 #   make check         both halves below
 #   make check-server  go vet, the Go tests under -race (the stand-ins' own,
 #                      and the plugin's against them, too, the release
-#                      checker's and third_party/gumble's), gofmt, and that
+#                      checker's and those under third_party), gofmt, and that
 #                      plugin.json and the server agree on the version
 #   make check-webapp  the React rule (build/check-react.py), TypeScript, the
 #                      stylesheet (build/check-styles.py), its build-time
@@ -30,8 +30,9 @@
 #                      (build/check-announce.mjs), the History cleanup card
 #                      (build/check-history.mjs), the Inactive accounts card
 #                      (build/check-inactive.mjs), ntfy's card
-#                      (build/check-ntfy.mjs), levels (build/check-levels.mjs)
-#                      and profile looks (build/check-looks.mjs)
+#                      (build/check-ntfy.mjs), levels (build/check-levels.mjs),
+#                      profile looks (build/check-looks.mjs) and what the
+#                      pictures are made as (build/check-pictures.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
 #                      make e2e E2EFLAGS=-race runs them under the race detector
 #   make fakebb        build build/fakebb/fakebb, a stand-in for Broadcast Box
@@ -149,14 +150,16 @@ check: check-server check-webapp
 
 # The stand-ins (build/fakebb) are checked with the server they stand beside:
 # their own tests, and, under the tag the stand-in build is made with, the
-# plugin's own code against them (server/standin_test.go). The patched copy of
-# gumble is a module of its own, which ./... out here never reaches.
+# plugin's own code against them (server/standin_test.go). The copies under
+# third_party are modules of their own, which ./... out here never reaches.
 check-server:
 	$(GO) vet ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) vet -tags villanet_standin ./server/...
 	$(GO) test -race ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) test -race -tags villanet_standin -run '^TestStandIn' ./server/...
 	cd third_party/gumble && $(GO) vet ./... && $(GO) test -race ./...
+	cd third_party/webp && $(GO) vet ./... && $(GO) test -race ./...
+	cd third_party/avif && $(GO) vet ./... && $(GO) test -race ./...
 	@test -z "$$(gofmt -l server/ build/fakebb/ build/checkrelease/ third_party/)" || (echo "gofmt needed:"; gofmt -l server/ build/fakebb/ build/checkrelease/ third_party/; exit 1)
 	python3 build/check-version.py
 
@@ -187,6 +190,7 @@ check-webapp:
 	node build/check-ntfy.mjs
 	node build/check-levels.mjs
 	node build/check-looks.mjs
+	node build/check-pictures.mjs
 
 # Real WebRTC in real time, which under the race detector is flaky rather than
 # wrong, so it is not part of check. Each such test skips itself unless

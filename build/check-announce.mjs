@@ -455,6 +455,7 @@ const editorSource = editorOut.outputText.
     replace(/from '\.\.\/announceClient'/, `from '${stand('const never = () => new Promise(() => {}); export const searchAnnouncementChannels = never, saveAnnouncement = never, testAnnouncement = never, uploadAnnouncementImage = never;')}'`).
     replace(/from '\.\.\/announceLogic'/, `from '${LOGIC_URL}'`).
     replace(/from '\.\.\/focusTrap'/, `from '${stand('export const trapTab = () => {};')}'`).
+    replace(/from '\.\.\/pictureMake'/, `from '${stand('export const pickedToSend = () => new Promise(() => {});')}'`).
     replace(/from '\.\.\/twoClicks'/, `from '${stand('export const useTwoClicks = () => ({armed: \'\', press: () => false});')}'`).
     replace(/from '\.\/AnnouncePreview'/, `from 'data:text/javascript;base64,${Buffer.from(previewSource).toString('base64')}'`);
 const {AnnounceEditor} = await import(stand(editorSource));

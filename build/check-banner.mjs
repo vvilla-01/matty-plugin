@@ -1,8 +1,9 @@
 // A profile banner from the web panel, checked without a browser: the section
 // "Profile banner" in the relink key's sheet, whatever its head reads, for
 // anybody who may set a banner (not a guest, not a bot: Matty's rule); a still
-// picture cut in the browser to three wide by one high and sent as a JPEG of
-// at most 1500 by 500, as Matty sends it; a GIF never re-encoded, sent whole
+// picture cut in the browser to three wide by one high and sent at 1500 by 500
+// at most, as Matty sends it, as a WebP, or as a JPEG to a server that takes
+// none (build/check-pictures.mjs holds which); a GIF never re-encoded, sent whole
 // with the part chosen as its crop, and Adjust changing the part of a GIF
 // already set, starting on the part already chosen; the server's limits and
 // refusals shown in its own words; and, after a refusal that says the banner
@@ -77,12 +78,13 @@ await check('the server’s limits, and its sentences for a picture that is not 
     assert.equal(banner.BANNER_GIF_MAX_BYTES, 8 << 20);
 });
 
-await check('what may be chosen: a JPEG or a PNG is cut here, a GIF is sent whole, nothing else', () => {
-    assert.equal(banner.BANNER_ACCEPT, 'image/jpeg,image/png,image/gif');
-    assert.equal(banner.bannerKindOf('image/jpeg'), 'still');
-    assert.equal(banner.bannerKindOf('image/png'), 'still');
+await check('what may be chosen: a WebP, a JPEG, a PNG or an AVIF is cut here, a GIF is sent whole, nothing else', () => {
+    assert.equal(banner.BANNER_ACCEPT, 'image/webp,image/jpeg,image/png,image/avif,image/gif');
+    for (const type of ['image/webp', 'image/jpeg', 'image/png', 'image/avif']) {
+        assert.equal(banner.bannerKindOf(type), 'still', type);
+    }
     assert.equal(banner.bannerKindOf('image/gif'), 'gif');
-    for (const type of ['image/webp', 'image/svg+xml', '', 'video/mp4']) {
+    for (const type of ['image/svg+xml', 'image/heic', '', 'video/mp4']) {
         assert.equal(banner.bannerKindOf(type), '', type);
     }
 });
@@ -134,7 +136,9 @@ await check('what is refused before anything is sent: a picture of another type,
     assert.equal(banner.chosenProblem({type: 'image/gif', size: (8 << 20) + 1}), banner.BANNER_TOO_LARGE);
     assert.equal(banner.chosenProblem({type: 'image/jpeg', size: 20 << 20}), '', 'a still is cut and sent small');
     assert.equal(banner.chosenProblem({type: 'image/png', size: 20 << 20}), '');
-    assert.equal(banner.chosenProblem({type: 'image/webp', size: 10}), banner.BANNER_NOT_A_PICTURE);
+    assert.equal(banner.chosenProblem({type: 'image/webp', size: 20 << 20}), '');
+    assert.equal(banner.chosenProblem({type: 'image/avif', size: 20 << 20}), '');
+    assert.equal(banner.chosenProblem({type: 'image/svg+xml', size: 10}), banner.BANNER_NOT_A_PICTURE);
     assert.equal(banner.chosenProblem({type: '', size: 10}), banner.BANNER_NOT_A_PICTURE);
 });
 
@@ -265,7 +269,7 @@ await check('after a refusal that says the banner changed (409, 404), the list i
 
     globalThis.fetch = refusing(429, 'Too many banners in a short time. Wait a few minutes, then try again.');
     assert.equal(banner.rereadsBanner(await client.uploadBanner(new Blob(['jpeg'], {type: 'image/jpeg'})).catch((reason) => reason)), false);
-    globalThis.fetch = refusing(400, 'A banner must be a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side.');
+    globalThis.fetch = refusing(400, banner.BANNER_NOT_A_PICTURE);
     assert.equal(banner.rereadsBanner(await client.uploadBanner(new Blob(['jpeg'], {type: 'image/jpeg'})).catch((reason) => reason)), false);
     for (const other of [new Error('x'), new TypeError('Failed to fetch'), undefined, null, 'refused', {status: '409'}]) {
         assert.equal(banner.rereadsBanner(other), false, String(other));
@@ -298,10 +302,10 @@ await check('the requests: the picture as the body under its type, a GIF with ?c
     assert.equal(asked[0].headers['X-CSRF-Token'], 'token-1');
     assert.equal(asked[0].body, gif, 'the GIF’s own bytes, untouched');
 
-    const jpeg = new Blob(['jpeg'], {type: 'image/jpeg'});
-    await client.uploadBanner(jpeg);
+    const webp = new Blob(['webp'], {type: 'image/webp'});
+    await client.uploadBanner(webp);
     assert.equal(asked[1].url, `${base}/me/banner`, 'a still is cut already: no crop');
-    assert.equal(asked[1].headers['Content-Type'], 'image/jpeg');
+    assert.equal(asked[1].headers['Content-Type'], 'image/webp');
 
     await client.setBannerCrop([0, 0.5, 1, 1 / 3], '0123456789abcdef');
     assert.equal(asked[2].url, `${base}/me/banner/crop`);
@@ -316,7 +320,7 @@ await check('the requests: the picture as the body under its type, a GIF with ?c
     assert.equal(client.bannerPictureURL('u-alice', '0123456789abcdef'), `${base}/banner?user=u-alice&v=0123456789abcdef`);
 
     globalThis.fetch = async () => new Response(JSON.stringify({error: 'Too many banners in a short time. Wait a few minutes, then try again.', code: 'rate_limited'}), {status: 429});
-    await assert.rejects(client.uploadBanner(jpeg), {message: 'Too many banners in a short time. Wait a few minutes, then try again.'}, 'the server’s own sentence');
+    await assert.rejects(client.uploadBanner(webp), {message: 'Too many banners in a short time. Wait a few minutes, then try again.'}, 'the server’s own sentence');
 });
 
 await check('the section sits in the relink key’s sheet whatever its head reads, for whoever may set a banner', () => {
@@ -335,7 +339,7 @@ await check('the section sits in the relink key’s sheet whatever its head read
 await check('the section: a still cut in the 3:1 frame, a GIF sent with its part, Adjust only for a GIF, refusals in the server’s words', () => {
     assert.match(SHEET, /accept=\{BANNER_ACCEPT\}/);
     assert.match(SHEET, /shape='banner'/);
-    assert.match(SHEET, /onCrop=\{\(cut\) => send\(cut\)\}/, 'a still: the JPEG the cropper made');
+    assert.match(SHEET, /onCrop=\{\(cut\) => send\(cut\)\}/, 'a still: the picture the cropper made');
     assert.match(SHEET, /onRegion=\{picked\.kind === 'gif' \? \(crop\) => \(picked\.adjust \? adjust\(crop\) : send\(picked\.file, crop\)\) : undefined\}/, 'a GIF: its own bytes and the part');
     assert.match(SHEET, /mine\?\.type === 'image\/gif' \?/, 'Adjust for a GIF only');
     assert.match(SHEET, /setProblem\(errorText\(reason\)\)/);
@@ -454,7 +458,11 @@ await check('the cropper has the banner’s frame, three by one, and gives a GIF
     assert.match(CROPPER, /zoomTo\(zoom \+ 0\.2\);/);
     assert.match(CROPPER, /onRegion\(regionOf\(\{stageW, stageH, imageW: size\.w, imageH: size\.h, scale, x: offset\.x, y: offset\.y\}\)\);/);
     assert.match(CROPPER, /const out = shape === 'banner' \? bannerOut\(stageW \/ scale, stageH \/ scale\) : \{w: outW, h: outH\};/);
-    assert.match(CROPPER, /let type = shape === 'banner' \|\| file\.type === 'image\/jpeg' \? 'image\/jpeg' : 'image\/png';/, 'a still banner is always a JPEG');
+    assert.match(CROPPER, /const laid = shape === 'banner' \|\| shape === 'row';/);
+    assert.match(CROPPER, /seeThrough: !laid && file\.type !== 'image\/jpeg',/, 'a still banner is a WebP or a JPEG, never a PNG');
+    assert.match(CROPPER, /ground: laid \? '#2e2e2e' : '#000000',/, 'a see-through part is laid on Matty’s dark grey');
+    assert.match(SHEET, /const takes = useSnapshot\(\)\.pictures\?\.types;/, 'a WebP only for a server that says it takes one');
+    assert.match(SHEET, /takes=\{takes\}\n\s+shape='banner'/);
 });
 
 await check('the lab answers every banner request the panel makes', () => {

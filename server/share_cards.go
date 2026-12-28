@@ -156,6 +156,9 @@ func claimsCard(props model.StringInterface) bool {
 //   - Before all of that, a post that is nothing but a bearer token is
 //     refused (see tokenguard.go), which costs a trim and a length check for
 //     every post that is not one.
+//   - The previews of a post's WebP photos are put right, which changes the
+//     files and not the post (see photo_previews.go), and is a length check
+//     for one without files.
 //
 // Every change is an overwrite with something that is not a zero value,
 // never a deletion. Mattermost decodes the hook's answer into the very post
@@ -172,6 +175,9 @@ func (p *Plugin) MessageWillBePosted(_ *plugin.Context, post *model.Post) (*mode
 	if refusal := p.tokenPostRefusal(post); refusal != "" {
 		return nil, refusal
 	}
+
+	// Not for the message itself, which goes on as it is.
+	p.rightPhotoPreviews(post.UserId, post.FileIds)
 
 	card, carded := cardTypes[post.Type]
 	if !carded && !claimsCard(post.GetProps()) {
@@ -248,6 +254,8 @@ func (p *Plugin) MessageWillBeUpdated(_ *plugin.Context, newPost, oldPost *model
 
 	card, carded := cardTypes[oldPost.Type]
 	if !carded {
+		p.rightPhotoPreviews(newPost.UserId, addedFiles(newPost, oldPost))
+
 		if claimsCard(newPost.GetProps()) {
 			props := copyProps(newPost.GetProps())
 			delete(props, "type")

@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"strings"
@@ -115,9 +113,9 @@ const (
 	// more than a minute in every two and a half.
 	peekRepeatWindow = stillStaleAfter + stillWatcherHeadStart
 
-	// The still the panel sends is 480 × 270 at JPEG quality 0.72, which comes
-	// to twenty or thirty kilobytes. This leaves room for a busy picture and
-	// none for anything else.
+	// The still the panel sends is 480 × 270, as a WebP of about twenty
+	// kilobytes or a JPEG of a few more. This leaves room for a busy picture
+	// and none for anything else.
 	maxStillBytes = 200 << 10
 
 	// Everything held at once. Far above any real roster; there so that the
@@ -165,7 +163,7 @@ type stillPicture struct {
 	at      time.Time
 
 	// Who took it. The server cannot tell a frame of the stream from any other
-	// JPEG, so the lease is the only check on what goes on somebody's card;
+	// picture, so the lease is the only check on what goes on somebody's card;
 	// this is what makes a picture that should not have been there traceable
 	// to an account.
 	by string
@@ -781,7 +779,7 @@ type stillUploaded struct {
 }
 
 // handleStillUpload answers POST /api/v1/stills?handle=…&lease=…, whose body is
-// the still as raw JPEG bytes.
+// the still as the raw bytes of a WebP or a JPEG.
 func (p *Plugin) handleStillUpload(w http.ResponseWriter, r *http.Request, userID string) {
 	if !p.getConfiguration().LivePreviews {
 		writeError(w, http.StatusNotFound, "Live previews are off.")
@@ -830,7 +828,8 @@ func (p *Plugin) handleStillUpload(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 
-	if status, problem := checkStill(data); problem != "" {
+	status, problem := checkStill(data)
+	if problem != "" {
 		writeError(w, status, problem)
 		return
 	}
@@ -840,6 +839,10 @@ func (p *Plugin) handleStillUpload(w http.ResponseWriter, r *http.Request, userI
 		writeError(w, http.StatusForbidden, "That capture was not yours to make.")
 		return
 	}
+
+	// While the AVIF test is on, its copy is made now rather than when the
+	// first panel asks, which is a few seconds away.
+	p.avifTest().want(imageETag(data), data)
 
 	// Who put which picture on whose card, so one that should not be there
 	// can be traced to an account. At Info, because by default Mattermost's
@@ -862,25 +865,21 @@ func (p *Plugin) handleStillUpload(w http.ResponseWriter, r *http.Request, userI
 	writeJSON(w, http.StatusOK, stillUploaded{Version: still.version, At: still.at.UTC().Format(time.RFC3339)})
 }
 
-// checkStill decides whether an upload is a still, from its bytes: a JPEG — not
-// whatever the request's Content-Type claimed — of a size and shape a card can
-// use. It says what is wrong, or nothing.
+// checkStill decides whether an upload is a still, from its bytes: a WebP that
+// does not move or a JPEG — not whatever the request's Content-Type claimed —
+// of a size and shape a card can use. It says what is wrong, or nothing.
 //
 // Only the header is read, never the picture. The header is what gives the
 // size and shape, and decoding the rest would cost every upload megabytes of
-// buffers for nothing the card needs. What that lets through is a JPEG header
-// followed by something else, which the server stores as bytes and serves only
-// as image/jpeg, with nosniff and a sandbox policy (see writeImage): at worst a
-// card shows a broken picture, and never runs anything. The lease already says
-// who may send one, and the log says who did.
-func checkStill(data []byte) (int, string) {
-	if http.DetectContentType(data) != "image/jpeg" {
-		return http.StatusBadRequest, "That is not a JPEG."
-	}
-
-	shape, err := jpeg.DecodeConfig(bytes.NewReader(data))
+// buffers for nothing the card needs. What that lets through is a picture's
+// header followed by something else, which the server stores as bytes and
+// serves only as the picture it said it was, with nosniff and a sandbox policy
+// (see writeImage): at worst a card shows a broken picture, and never runs
+// anything. The lease already says who may send one, and the log says who did.
+func checkStill(data []byte) (status int, problem string) {
+	_, shape, err := pictureShape(data)
 	if err != nil {
-		return http.StatusBadRequest, "That is not a JPEG."
+		return http.StatusBadRequest, "That is not a WebP or a JPEG."
 	}
 
 	width, height := shape.Width, shape.Height
@@ -920,5 +919,5 @@ func (p *Plugin) handleStill(w http.ResponseWriter, r *http.Request) {
 	// signing in on the same browser. The ETag makes a re-display a cheap
 	// 304 for whoever may still see it, and the version stays in the address,
 	// so a new still still gets a new one.
-	writeImage(w, r, "image/jpeg", still.data, "private, no-cache")
+	p.writeSmallPicture(w, r, still.data, "private, no-cache")
 }

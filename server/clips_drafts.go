@@ -159,7 +159,7 @@ type clipDraft struct {
 	capture clipCapture
 	export  exportResult
 
-	// Its picture: the first 8 hex of the JPEG's sha256, as a clip's is, and
+	// Its picture: the first 8 hex of its sha256, as a clip's is, and
 	// its size, for the room it takes.
 	thumb      string
 	thumbBytes int64
@@ -1139,7 +1139,7 @@ func openDraftVideo(root, id string, publishing bool) (*os.File, fs.FileInfo, bo
 }
 
 // PUT /api/v1/clips/draft/thumb?id=: a draft's picture, as the browser made
-// it from a frame: a JPEG of a card's shape, of 200 KB at most, and not all
+// it from a frame: a WebP or a JPEG of a card's shape, of 200 KB at most, and not all
 // black. Its black bars are cropped away (fitClipPicture). Kept beside
 // the draft, and moved with it when it is published.
 func (p *Plugin) handleDraftThumb(w http.ResponseWriter, r *http.Request, userID, _ string) {

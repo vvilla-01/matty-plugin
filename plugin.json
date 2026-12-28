@@ -407,7 +407,7 @@
                         "key": "Artwork",
                         "display_name": "Emblem, icon and ghost",
                         "type": "custom",
-                        "help_text": "SVG, PNG, JPEG, GIF or WebP, up to 512 KB. A picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
+                        "help_text": "SVG, PNG, JPEG, GIF, WebP or AVIF, up to 512 KB. A picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
                     },
                     {
                         "key": "NoSignalGhost",
@@ -612,6 +612,26 @@
                         "display_name": "Clips on the server",
                         "type": "custom",
                         "help_text": "Watch plays a clip in its row; there is no download button. The list looks again every 20 seconds."
+                    }
+                ]
+            },
+            {
+                "key": "formats",
+                "title": "Picture format",
+                "subtitle": "What Matty's own pictures are made of. They are WebP; this section is for trying the next one.",
+                "settings": [
+                    {
+                        "key": "TryAVIF",
+                        "display_name": "Try AVIF for pictures (test)",
+                        "type": "bool",
+                        "help_text": "For finding out whether AVIF is worth moving to. While this is on, this server makes an AVIF copy of each live still and clip picture, in memory only, and sends it to the browsers and apps that can show one; everybody else gets the picture as before. Matty also shows a switch, off for everybody at first, for sending photos in chat as AVIF. Mattermost has no previews for AVIF: in a browser, and in Mattermost's own apps, such a photo is a file to download. Making a copy keeps one processor of this server busy for about a second and takes about 130 MB while it does. Turning it off drops every copy; photos already sent stay as they are.",
+                        "default": false
+                    },
+                    {
+                        "key": "PictureFormats",
+                        "display_name": "How the AVIF test goes",
+                        "type": "custom",
+                        "help_text": "Counted on this server since the switch went on or the plugin started."
                     }
                 ]
             },
@@ -1093,7 +1113,7 @@
                         "key": "BotAvatar",
                         "display_name": "Picture",
                         "type": "custom",
-                        "help_text": "Any PNG, JPEG, GIF or WebP; choose the part of it to use. It shows on everything the bot posts."
+                        "help_text": "Any PNG, JPEG, GIF, WebP or AVIF; choose the part of it to use. It shows on everything the bot posts."
                     }
                 ]
             },
@@ -1417,7 +1437,7 @@
                         "key": "LookPictures",
                         "display_name": "Let people put a picture behind their name",
                         "type": "bool",
-                        "help_text": "Needs Let people choose their colours. While this is on, people can also put a picture or an animated GIF behind their name in Matty's member list, slightly softened and under a scrim in their background colour (black without one), so the words on it stay readable whatever the picture is. A JPEG is cut to the row and sent at most 600 by 100 pixels; a GIF can be up to 1 MB, 640 by 640 pixels and 150 frames. Pictures are files on this server's own disk, beside the profile banners, so they need Mattermost's File Storage System to be Local file system. They are something to moderate: a system admin can take anybody's away.",
+                        "help_text": "Needs Let people choose their colours. While this is on, people can also put a picture or an animated GIF behind their name in Matty's member list, slightly softened and under a scrim in their background colour (black without one), so the words on it stay readable whatever the picture is. A still picture is cut to the row and sent at most 600 by 100 pixels; a GIF can be up to 1 MB, 640 by 640 pixels and 150 frames. Pictures are files on this server's own disk, beside the profile banners, so they need Mattermost's File Storage System to be Local file system. They are something to moderate: a system admin can take anybody's away.",
                         "default": false
                     }
                 ]

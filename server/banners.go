@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"golang.org/x/image/webp"
 )
 
 // Profile banners (contract/README.md, "Profile banners"): one picture a
@@ -34,16 +35,16 @@ import (
 // because a GIF may be eight megabytes and that is no size for a value in the
 // KV store, where the 24/7 channels' half-megabyte pictures are kept:
 //
-//	<FileSettings.Directory>/ceo.villa.matty/banners/<user id>-<v>[-<x>-<y>-<w>-<h>].<jpg|png|gif>
+//	<FileSettings.Directory>/ceo.villa.matty/banners/<user id>-<v>[-<x>-<y>-<w>-<h>].<webp|jpg|png|gif>
 //
 // The name is the whole record: whose it is, its version, which is a
 // fingerprint of its bytes, the part of it to show when one was chosen, and
-// its type, which is one of three extensions this file chose. So there is no
+// its type, which is one of four extensions this file chose. So there is no
 // document beside the pictures to fall out of step with them, and the nodes
 // of a cluster that share the directory share the banners too. Nothing a
 // client sent has any part in a name but a user id checked as one and four
 // whole numbers checked as a crop, and a picture is only ever served as one of
-// the three types.
+// the four types.
 //
 // The crop (bannerCrop) is in the name for the same reason: it can never be
 // read with another picture than its own, it is read with the directory and
@@ -63,7 +64,8 @@ import (
 const (
 	bannersDir = "banners"
 
-	bannerTypeJPEG = "image/jpeg"
+	bannerTypeWebP = pictureWebP
+	bannerTypeJPEG = pictureJPEG
 	bannerTypePNG  = "image/png"
 	bannerTypeGIF  = "image/gif"
 
@@ -114,8 +116,8 @@ const (
 	codeBadImage = "bad_image"
 	codeBadCrop  = "bad_crop"
 
-	bannerBadImageText = "A banner must be a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side."
-	bannerTooLargeText = "That picture is too large. A JPEG or a PNG can be up to 2 MB, and a GIF up to 8 MB."
+	bannerBadImageText = "A banner must be a WebP, a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side."
+	bannerTooLargeText = "That picture is too large. A still picture can be up to 2 MB, and a GIF up to 8 MB."
 	bannerNotYoursText = "Guest accounts and bots cannot have a banner."
 	bannerTooManyText  = "Too many banners in a short time. Wait a few minutes, then try again."
 	bannerStoreText    = "Your banner could not be saved just now. Try again in a moment."
@@ -200,6 +202,7 @@ type pictureTexts struct {
 var bannerPictures = &pictureKind{
 	dir: bannersDir,
 	limits: map[string]pictureLimit{
+		bannerTypeWebP: {bytes: maxBannerBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
 		bannerTypeJPEG: {bytes: maxBannerBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
 		bannerTypePNG:  {bytes: maxBannerBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
 		bannerTypeGIF:  {bytes: maxBannerGIFBytes, minW: minBannerSide, minH: minBannerSide, maxW: maxBannerSide, maxH: maxBannerSide},
@@ -238,6 +241,7 @@ func (k *pictureKind) limit(kind string) int {
 
 // bannerExtensions is the only place a stored type becomes part of a name.
 var bannerExtensions = map[string]string{
+	bannerTypeWebP: "webp",
 	bannerTypeJPEG: "jpg",
 	bannerTypePNG:  "png",
 	bannerTypeGIF:  "gif",
@@ -245,16 +249,17 @@ var bannerExtensions = map[string]string{
 
 // bannerTypes is the other way round.
 var bannerTypes = map[string]string{
-	"jpg": bannerTypeJPEG,
-	"png": bannerTypePNG,
-	"gif": bannerTypeGIF,
+	"webp": bannerTypeWebP,
+	"jpg":  bannerTypeJPEG,
+	"png":  bannerTypePNG,
+	"gif":  bannerTypeGIF,
 }
 
 // A banner's file: a Mattermost user id, a version as shortSum makes one, and
-// one of the three extensions. Anything else in the directory is not a
+// one of the four extensions. Anything else in the directory is not a
 // banner.
 var (
-	bannerFilePattern    = regexp.MustCompile(`^([a-z0-9]{26})-([0-9a-f]{16})(?:-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4}))?\.(jpg|png|gif)$`)
+	bannerFilePattern    = regexp.MustCompile(`^([a-z0-9]{26})-([0-9a-f]{16})(?:-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4})-(0|[1-9][0-9]{0,4}))?\.(webp|jpg|png|gif)$`)
 	bannerVersionPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	bannerUserPattern    = regexp.MustCompile(`^[a-z0-9]{26}$`)
 )
@@ -1225,7 +1230,7 @@ func bannerLimit(kind string) int {
 }
 
 // bannerKindOf is the type a request says its body is, when it is one of the
-// three; never the client's own string.
+// four; never the client's own string.
 func bannerKindOf(r *http.Request) (string, bool) {
 	return bannerPictures.kindOf(r)
 }
@@ -1248,11 +1253,12 @@ func (k *pictureKind) kindOf(r *http.Request) (string, bool) {
 
 // checkBanner is whether the bytes are a picture of the kind declared, of a
 // size a banner may be. The kind is decided twice from the bytes, by the
-// sniffer and by the kind's own header decoder from the standard library, and
-// both must agree with what was declared. Only the header is read: a GIF's
+// sniffer and by the kind's own header decoder, and both must agree with what
+// was declared. Only the header is read: a GIF's
 // sides are its logical screen's. A GIF's blocks are walked as well, without
 // decoding them, because its header says nothing of how many frames follow
-// and every client that shows the banner decodes all of them.
+// and every client that shows the banner decodes all of them. A WebP that moves
+// is refused: it has no such budget, and a GIF does what it would.
 func checkBanner(data []byte, kind string) bool {
 	_, ok := bannerShape(data, kind)
 
@@ -1270,7 +1276,7 @@ func bannerShape(data []byte, kind string) (image.Config, bool) {
 // before it was sent is held to that shape too.
 func (k *pictureKind) shape(data []byte, kind string) (image.Config, bool) {
 	limit, known := k.limits[kind]
-	if !known || http.DetectContentType(data) != kind {
+	if !known || http.DetectContentType(data) != kind || (kind == bannerTypeWebP && webpAnimated(data)) {
 		return image.Config{}, false
 	}
 
@@ -1296,11 +1302,13 @@ func (k *pictureKind) shape(data []byte, kind string) (image.Config, bool) {
 }
 
 // bannerHeader is what a picture's header says of it, by its kind's own
-// decoder from the standard library, which reads the header and no further.
+// decoder, which reads the header and no further.
 func bannerHeader(reader io.Reader, kind string) (image.Config, bool) {
 	var shape image.Config
 	var err error
 	switch kind {
+	case bannerTypeWebP:
+		shape, err = webp.DecodeConfig(reader)
 	case bannerTypeJPEG:
 		shape, err = jpeg.DecodeConfig(reader)
 	case bannerTypePNG:
