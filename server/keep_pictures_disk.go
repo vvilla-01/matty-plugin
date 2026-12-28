@@ -40,23 +40,30 @@ const (
 	// maxKeptPictures is how many are kept, whatever room there is.
 	maxKeptPictures = 20000
 
-	// keptPictureUnused is how long a copy nobody asks for stays.
-	keptPictureUnused = 90 * 24 * time.Hour
+	// keptPictureProbation is how long ago a new copy counts as looked at,
+	// until somebody else looks at it.
+	keptPictureProbation = 7 * 24 * time.Hour
 )
 
 var errKeptPictureTorn = errors.New("not a whole copy as this plugin keeps one")
 
 // keptPictureHeader is what is known of a copy.
 type keptPictureHeader struct {
-	Key      string `json:"key"`  // the address, hashed (picfetch.Address.Key)
-	Site     string `json:"site"` // the site's name, for the list of sites left alone
-	Type     string `json:"type"`
-	At       int64  `json:"at"`    // fetched, or said to hold still, unix ms
-	Until    int64  `json:"until"` // believed until, unix ms
-	Bytes    int64  `json:"bytes"`
-	Sum      string `json:"sha256"`
-	ETag     string `json:"etag,omitempty"`
-	Modified string `json:"modified,omitempty"`
+	Key      string   `json:"key"`           // the address, hashed (picfetch.Address.Key)
+	Site     string   `json:"site"`          // the site's name, for the list of sites left alone
+	Via      []string `json:"via,omitempty"` // and those it was sent on to
+	Type     string   `json:"type"`
+	At       int64    `json:"at"`    // fetched, or said to hold still, unix ms
+	Until    int64    `json:"until"` // believed until, unix ms
+	Bytes    int64    `json:"bytes"`
+	Sum      string   `json:"sha256"`
+	ETag     string   `json:"etag,omitempty"`
+	Modified string   `json:"modified,omitempty"`
+}
+
+// from is whether the picture came from, or by way of, one of sites.
+func (h *keptPictureHeader) from(sites picfetch.Hosts) bool {
+	return sites.Has(h.Site) || slices.ContainsFunc(h.Via, sites.Has)
 }
 
 // fresh is whether the copy is served without asking its site again.
@@ -198,7 +205,9 @@ func readKeptHeader(file *os.File, name string, size int64) (*keptPictureHeader,
 }
 
 // markKeptPictureUsed moves the time least-recently-used goes by, once an hour
-// at most.
+// at most. A copy starts keptPictureProbation behind, so that what one person
+// has the server fetch, however much, doesn't take the place of what others
+// look at.
 func markKeptPictureUsed(file *os.File, now time.Time) {
 	if info, err := file.Stat(); err == nil && now.Sub(info.ModTime()) >= mediaDiskTouchEvery {
 		_ = os.Chtimes(file.Name(), now, now)
@@ -213,31 +222,32 @@ func dropKeptPicture(dir, key string) {
 	}
 }
 
-// tidyKeptPictures removes the copies that are past use, not asked for in
-// keptPictureUnused, broken, or from a site that is now left alone, and what
-// stands past the limits, least recently used first. It answers how much is
-// left.
-func tidyKeptPictures(dir string, now time.Time, except picfetch.Hosts, maxBytes int64, maxEntries int) (left int, bytes int64) {
+// tidyKeptPictures removes the copies that are past use, broken, or from a
+// site that is now left alone, and what stands past the limits, least recently
+// used first. It answers how much is left. A copy that nobody looks at is not
+// asked about again, and so is past use in its time.
+func tidyKeptPictures(dir string, now time.Time, except picfetch.Hosts, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
 	pictures, err := scanPictures(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, 0, nil
+	}
 	if err != nil {
-		return 0, 0
+		return 0, 0, err
 	}
 
 	kept := pictures[:0]
 	for _, picture := range pictures {
 		path := filepath.Join(dir, picture.name)
 
-		stays := now.Sub(picture.used) < keptPictureUnused
-		if stays {
-			header, err := keptHeaderAt(path, picture.name)
-			switch {
-			case errors.Is(err, errKeptPictureTorn):
-				stays = false
-			case err != nil:
-				// Gone meanwhile, or not to be read just now.
-			default:
-				stays = header.usable(now) && !except.Has(header.Site)
-			}
+		stays := true
+		header, err := keptHeaderAt(path, picture.name)
+		switch {
+		case errors.Is(err, errKeptPictureTorn):
+			stays = false
+		case err != nil:
+			// Gone meanwhile, or not to be read just now.
+		default:
+			stays = header.usable(now) && !header.from(except)
 		}
 
 		if !stays && removedOrGone(path) {
@@ -259,7 +269,7 @@ func tidyKeptPictures(dir string, now time.Time, except picfetch.Hosts, maxBytes
 		}
 	}
 
-	return left, bytes
+	return left, bytes, nil
 }
 
 func removedOrGone(path string) bool {

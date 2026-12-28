@@ -179,8 +179,9 @@ so list the port when it is another. The Mattermost machine itself is reached on
 says so: `localhost` (or a name under `.localhost`) or a loopback address. Even a listed push server
 is never reached at a link-local address (`169.254.0.0/16`, where a cloud's metadata service usually
 is, or `fe80::/10`, and `169.254.0.0/16` through NAT64, `64:ff9b::a9fe:0/112`), an unspecified,
-multicast or broadcast one, `0.0.0.0/8`, or a cloud's metadata service elsewhere: `fd00:ec2::254`,
-`100.100.100.200`, or `100.100.100.200` through NAT64 (`64:ff9b::6464:64c8`). Names are compared as
+multicast or broadcast one, `0.0.0.0/8`, or a cloud's metadata or platform service elsewhere:
+`fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, or the last two through NAT64
+(`64:ff9b::6464:64c8`, `64:ff9b::a83f:8110`). Names are compared as
 the server writes them: lower case, with no trailing dot, a name that is not ASCII in its `xn--`
 form, and an IPv6 address in brackets in its shortest form. Up to 100 lines are kept. A line that is
 not a host or host:port is left out, and the server log and the card say which line.

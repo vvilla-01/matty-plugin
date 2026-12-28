@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -238,13 +239,17 @@ func TestACopyCanBeNothingButAPicture(t *testing.T) {
 	require.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
 	require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; sandbox", h.Get("Content-Security-Policy"))
 	require.Equal(t, "same-origin", h.Get("Cross-Origin-Resource-Policy"))
-	require.Equal(t, "private, max-age=86400", h.Get("Cache-Control"))
+	require.Equal(t, "private, max-age=3600", h.Get("Cache-Control"))
 	require.Equal(t, "copy", h.Get("X-Matty-Picture"))
 	require.Len(t, h, 8, "with its length and its name, nothing else: %v", h)
 
+	// The same later on, to the word: what is left of the copy's time would
+	// say when somebody first looked at it.
+	s.clock.advance(5 * 24 * time.Hour)
 	again := s.ask(somePic, map[string]string{"If-None-Match": h.Get("ETag")})
 	require.Equal(t, http.StatusNotModified, again.Code)
 	require.Empty(t, again.Body.String())
+	require.Equal(t, "private, max-age=3600", again.Header().Get("Cache-Control"))
 }
 
 func TestOnlyMattermostsOwnPagesAreAnswered(t *testing.T) {
@@ -315,6 +320,10 @@ func TestHowLongACopyIsBelieved(t *testing.T) {
 		{picfetch.Picture{HasFresh: true, Fresh: time.Minute}, time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour}, 48 * time.Hour},
 		{picfetch.Picture{HasFresh: true, Fresh: 366 * 24 * time.Hour}, 30 * 24 * time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour, HasViaFresh: true, ViaFresh: 24 * time.Hour}, 24 * time.Hour},
+		{picfetch.Picture{HasFresh: true, Fresh: 48 * time.Hour, HasViaFresh: true, ViaFresh: 72 * time.Hour}, 48 * time.Hour},
+		{picfetch.Picture{HasViaFresh: true}, time.Hour},
+		{picfetch.Picture{HasViaFresh: true, ViaFresh: 366 * 24 * time.Hour}, keptPictureUnsaid},
 	} {
 		require.Equal(t, c.want, keptPictureFresh(c.picture))
 	}
@@ -329,14 +338,13 @@ func TestAnOldCopyIsServedWhileItsSiteIsAsked(t *testing.T) {
 	s.clock.advance(keptPictureUnsaid + time.Minute)
 	response := s.ask(somePic, nil)
 	require.Equal(t, keptGIF, response.Body.String())
-	require.Equal(t, "private, max-age=300", response.Header().Get("Cache-Control"))
+	require.Equal(t, "private, max-age=3600", response.Header().Get("Cache-Control"))
 	s.settle()
 	require.Equal(t, 2, s.web.count())
 	require.Equal(t, picfetch.Asking{ETag: `"one"`, Modified: "then"}, s.web.asking[1])
 
 	response = s.ask(somePic, nil)
 	require.Equal(t, keptGIF, response.Body.String())
-	require.Equal(t, "private, max-age=86400", response.Header().Get("Cache-Control"))
 	require.Equal(t, 2, s.web.count())
 	require.Len(t, filesIn(t, s.dir), 1)
 
@@ -392,11 +400,11 @@ func TestEverybodyAskingAtOnceIsOneFetch(t *testing.T) {
 
 	var group sync.WaitGroup
 	codes := make(chan int, 40)
-	for range 40 {
+	for i := range 40 {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			codes <- s.ask(somePic, nil).Code
+			codes <- s.askAs(sceneCallers[i%len(sceneCallers)], somePic, nil).Code
 		}()
 	}
 	require.Eventually(t, func() bool { return s.web.count() == 1 }, 5*time.Second, time.Millisecond)
@@ -410,33 +418,185 @@ func TestEverybodyAskingAtOnceIsOneFetch(t *testing.T) {
 	require.Equal(t, 1, s.web.count())
 }
 
+func (s *keeperScene) requireBusy(response *httptest.ResponseRecorder, why ...any) {
+	s.t.Helper()
+	require.Equal(s.t, http.StatusServiceUnavailable, response.Code, why...)
+	require.Equal(s.t, "no-store", response.Header().Get("Cache-Control"))
+	require.JSONEq(s.t, `{"error":"Too many pictures are being fetched right now.","code":"unavailable"}`, response.Body.String())
+}
+
+func numbered(i int) string { return somePic + "?" + strings.Repeat("x", i) }
+
 func TestOnePersonCannotFetchWithoutEnd(t *testing.T) {
 	s := newKeeperScene(t)
 	s.p.pictureKeeper().sites = newRateLimiter(1e6, time.Minute)
+	s.web.set(numbered(0), outsideAnswer{body: keptGIF})
 
-	address := func(i int) string { return somePic + "?" + strings.Repeat("x", i) }
-	for i := range keptPicturesPerPerson {
-		s.requireNone(s.ask(address(i), nil))
+	require.Equal(t, http.StatusOK, s.ask(numbered(0), nil).Code)
+	for i := range keptPicturesPerPerson - 1 {
+		s.requireNone(s.ask(numbered(i+1), nil))
 	}
 	require.Equal(t, keptPicturesPerPerson, s.web.count())
 
-	busy := s.ask(address(keptPicturesPerPerson), nil)
-	require.Equal(t, http.StatusServiceUnavailable, busy.Code)
-	require.Equal(t, "no-store", busy.Header().Get("Cache-Control"))
+	s.requireBusy(s.ask(numbered(keptPicturesPerPerson), nil))
 	require.Equal(t, keptPicturesPerPerson, s.web.count())
 
 	// Nobody else is held up, and being told so is not a failure of the
 	// picture's.
-	s.web.set(address(keptPicturesPerPerson), outsideAnswer{body: keptGIF})
-	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, address(keptPicturesPerPerson), nil).Code)
+	s.web.set(numbered(keptPicturesPerPerson), outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, numbered(keptPicturesPerPerson), nil).Code)
 
-	// Which the first may see too: a copy is not metered.
+	// What somebody was given before is not metered.
 	for range 3 * keptPicturesPerPerson {
-		require.Equal(t, http.StatusOK, s.ask(address(keptPicturesPerPerson), nil).Code)
+		require.Equal(t, http.StatusOK, s.ask(numbered(0), nil).Code)
 	}
 
 	s.clock.advance(time.Minute)
-	s.requireNone(s.ask(address(keptPicturesPerPerson+1), nil))
+	require.Equal(t, http.StatusOK, s.ask(numbered(keptPicturesPerPerson), nil).Code)
+}
+
+// Whoever has nothing left to ask with gets one answer, whether somebody else
+// has looked at the picture, tried to in vain, or never did: it would
+// otherwise be a way to ask just that, without a trace and as often as wanted.
+func TestNobodyIsToldWhatOthersHaveLookedAt(t *testing.T) {
+	looked, failed, never := "https://a.example.org/looked", "https://a.example.org/failed", "https://a.example.org/never"
+
+	for name, spend := range map[string]func(s *keeperScene){
+		"the minute's pictures": func(s *keeperScene) {
+			k := s.p.pictureKeeper()
+			for k.people.allowAt(sceneLocked, s.clock.now()) {
+			}
+		},
+		"the hour's bytes": func(s *keeperScene) {
+			k := s.p.pictureKeeper()
+			for k.hourly.allowAt(sceneLocked, s.clock.now()) {
+			}
+		},
+		"as many as may wait": func(s *keeperScene) {
+			s.web.hold = make(chan struct{})
+			t.Cleanup(func() { close(s.web.hold) })
+			for i := range keptPicturesPendingPerson {
+				go s.ask(numbered(i+1), nil)
+			}
+			g := s.p.pictureKeeper().gate
+			require.Eventually(t, func() bool {
+				g.lock.Lock()
+				defer g.lock.Unlock()
+
+				return g.people[sceneLocked] == keptPicturesAtOncePerson && g.waiting == keptPicturesPendingPerson-keptPicturesAtOncePerson
+			}, 5*time.Second, time.Millisecond)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newKeeperScene(t)
+			s.web.set(looked, outsideAnswer{body: keptGIF})
+			s.web.set(somePic, outsideAnswer{body: keptGIF})
+			require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+			require.Equal(t, http.StatusOK, s.askAs(sceneLinked, looked, nil).Code)
+			s.requireNone(s.askAs(sceneLinked, failed, nil))
+
+			spend(s)
+			before := s.web.count()
+			for range 3 {
+				for _, address := range []string{looked, failed, never} {
+					s.requireBusy(s.ask(address, nil), address)
+				}
+			}
+			require.Equal(t, before, s.web.count())
+			require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code, "what they were given before is theirs to look at")
+			require.Equal(t, http.StatusOK, s.askAs(sceneLinked, looked, nil).Code)
+		})
+	}
+}
+
+// A person's own slow pictures hold up neither the copies they look at nor
+// what somebody else asks for, even when it is the same.
+func TestSlowPicturesHoldUpNobodyElse(t *testing.T) {
+	s := newKeeperScene(t)
+	wanted := "https://other.example.org/a.gif"
+	s.web.set(wanted, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, wanted, nil).Code)
+	s.web.set(wanted+"?2", outsideAnswer{body: keptGIF})
+
+	hold := make(chan struct{})
+	s.web.hold = hold
+	for i := range keptPicturesAtOncePerson {
+		go s.ask(numbered(i), nil)
+	}
+	require.Eventually(t, func() bool { return s.web.count() == 1+keptPicturesAtOncePerson }, 5*time.Second, time.Millisecond)
+	require.Equal(t, http.StatusOK, s.ask(wanted, nil).Code, "a copy, new to them")
+
+	got := make(chan int, 1)
+	go func() { got <- s.ask(wanted+"?2", nil).Code }()
+	g := s.p.pictureKeeper().gate
+	require.Eventually(t, func() bool {
+		g.lock.Lock()
+		defer g.lock.Unlock()
+
+		return g.waiting == 1
+	}, 5*time.Second, time.Millisecond)
+
+	s.web.lock.Lock()
+	s.web.hold = nil
+	s.web.lock.Unlock()
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, wanted+"?2", nil).Code)
+
+	close(hold)
+	require.Equal(t, http.StatusOK, <-got)
+	require.Equal(t, 2+keptPicturesAtOncePerson, s.web.count(), "fetched once for both")
+	require.Eventually(t, func() bool {
+		g.lock.Lock()
+		defer g.lock.Unlock()
+
+		return len(g.asking) == 0 && g.all == 0
+	}, 5*time.Second, time.Millisecond, "and every place is given back")
+}
+
+// Copies past their time are asked about on somebody's account.
+func TestAskingAgainTakesFromWhoeverLooks(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	for i := range 5 {
+		s.web.set(numbered(i), outsideAnswer{body: keptGIF + strings.Repeat("x", 1<<20)})
+		require.Equal(t, http.StatusOK, s.ask(numbered(i), nil).Code)
+	}
+	s.clock.advance(keptPictureUnsaid + time.Minute)
+	k.hourly = newRateLimiter(3, time.Hour)
+
+	for range 3 {
+		for i := range 5 {
+			require.Equal(t, http.StatusOK, s.ask(numbered(i), nil).Code, "served all the same")
+			s.settle()
+		}
+	}
+	require.Equal(t, 5+2, s.web.count(), "two of a mebibyte and a bit, and less than one is left")
+
+	// Which keeps nobody else from having them asked about.
+	k.hourly.lock.Lock()
+	k.hourly.burst = 100
+	k.hourly.lock.Unlock()
+	for i := range 5 {
+		require.Equal(t, http.StatusOK, s.askAs(sceneLinked, numbered(i), nil).Code)
+		s.settle()
+	}
+	require.Equal(t, 5+5, s.web.count())
+}
+
+func TestWhatSomebodyWasGivenIsRememberedForAWhile(t *testing.T) {
+	g := newGivenPictures(3)
+	require.False(t, g.has("ann", "a"))
+	for _, key := range []string{"a", "b", "c", "a"} {
+		g.put("ann", key)
+	}
+	require.True(t, g.has("ann", "a"))
+	require.False(t, g.has("ben", "a"))
+	for _, key := range []string{"d", "e", "f"} {
+		g.put("ann", key)
+	}
+	require.True(t, g.has("ann", "b"), "in the other half")
+	g.put("ann", "g")
+	require.False(t, g.has("ann", "b"))
+	require.LessOrEqual(t, len(g.now)+len(g.before), 6)
 }
 
 func TestBytesCountWhetherOrNotAPictureCameOfThem(t *testing.T) {
@@ -458,13 +618,14 @@ func TestOneSiteIsNotAskedWithoutEnd(t *testing.T) {
 
 	s.requireNone(s.ask(somePic+"?1", nil))
 	s.requireNone(s.askAs(sceneLinked, somePic+"?2", nil))
-	require.Equal(t, http.StatusServiceUnavailable, s.askAs(sceneLetIn, somePic+"?3", nil).Code)
-	s.requireNone(s.askAs(sceneLetIn, "https://other.example.com/a.gif", nil))
+	s.requireBusy(s.askAs(sceneLetIn, somePic+"?3", nil))
+	s.requireBusy(s.askAs(sceneLetIn, "https://other.example.com/a.gif", nil), "another name of the same owner's")
+	s.requireNone(s.askAs(sceneLetIn, "https://other.example.org/a.gif", nil))
 	require.Equal(t, 3, s.web.count())
 }
 
 func TestTheGateSharesOutItsPlaces(t *testing.T) {
-	g := newPictureGate(4, 2, 3, 1)
+	g := newPictureGate(4, 2, 3, 1, 2)
 	ctx := context.Background()
 
 	require.True(t, g.enter(ctx, "ann", "a.example", 0))
@@ -531,7 +692,7 @@ func TestTheLeastLookedAtMakeRoom(t *testing.T) {
 		require.Equal(t, http.StatusOK, s.ask(address(i), nil).Code)
 		s.clock.advance(2 * time.Hour)
 	}
-	require.Equal(t, http.StatusOK, s.ask(address(0), nil).Code, "looked at again")
+	require.Equal(t, http.StatusOK, s.askAs(sceneLinked, address(0), nil).Code, "somebody else looks")
 	s.clock.advance(2 * time.Hour)
 
 	s.web.set(address(3), outsideAnswer{body: keptGIF})
@@ -543,6 +704,125 @@ func TestTheLeastLookedAtMakeRoom(t *testing.T) {
 	require.Equal(t, before, s.web.count(), "kept, since it was looked at")
 	require.Equal(t, http.StatusOK, s.ask(address(1), nil).Code)
 	require.Equal(t, before+1, s.web.count(), "this one had made room")
+}
+
+// What one person has the server fetch, however much and however often they
+// look at it, does not push out what others look at.
+func TestOnePersonCannotTurnTheCopiesOver(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	k.maxEntries = 10
+
+	others := func(i int) string { return "https://other.example.org/a.gif?" + strings.Repeat("x", i+1) }
+	for i := range 5 {
+		s.web.set(others(i), outsideAnswer{body: keptGIF})
+		require.Equal(t, http.StatusOK, s.askAs(sceneLinked, others(i), nil).Code)
+		require.Equal(t, http.StatusOK, s.askAs(sceneLetIn, others(i), nil).Code)
+	}
+	s.clock.advance(3 * 24 * time.Hour)
+	for i := range 50 {
+		s.web.set(numbered(i+1), outsideAnswer{body: keptGIF})
+		for range 3 {
+			require.Equal(t, http.StatusOK, s.ask(numbered(i+1), nil).Code)
+			s.clock.advance(20 * time.Minute)
+		}
+	}
+	before := s.web.count()
+	for i := range 5 {
+		require.Equal(t, http.StatusOK, s.askAs(sceneLockedAdmin, others(i), nil).Code)
+	}
+	require.Equal(t, before, s.web.count())
+}
+
+func TestACopyThatGrowsNeedsRoomToo(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	for i := range 10 {
+		s.web.set(numbered(i), outsideAnswer{body: keptGIF})
+		require.Equal(t, http.StatusOK, s.ask(numbered(i), nil).Code)
+		s.web.set(numbered(i), outsideAnswer{body: keptGIF + strings.Repeat("x", 100<<10)})
+	}
+	k.lock.Lock()
+	k.maxBytes = 300 << 10
+	k.lock.Unlock()
+
+	s.clock.advance(keptPictureUnsaid + time.Minute)
+	for i := range 10 {
+		s.ask(numbered(i), nil)
+		s.settle()
+
+		pictures, err := scanPictures(s.dir)
+		require.NoError(t, err)
+		total := int64(0)
+		for _, picture := range pictures {
+			total += picture.size
+		}
+		require.LessOrEqual(t, total, k.maxBytes)
+		require.Equal(t, total, k.bytes)
+		require.Equal(t, len(pictures), k.entries)
+	}
+}
+
+func TestTheHoursBytesHoldOnAverage(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	now := s.clock.now()
+	k.hourly.spend(sceneLocked, 500, now)
+	require.Zero(t, k.hourly.wait(sceneLocked, now))
+
+	// Many at once, all let in while there was some left: paid back before
+	// the next.
+	k.hourly.spend(sceneLocked, 24*20, now)
+	require.InDelta(t, (24*20-12+1)/512.0*3600, k.hourly.wait(sceneLocked, now).Seconds(), 1)
+	s.requireBusy(s.ask(somePic, nil))
+	s.clock.advance(50 * time.Minute)
+	s.requireBusy(s.ask(somePic, nil))
+	s.clock.advance(6 * time.Minute)
+	s.requireNone(s.ask(somePic, nil))
+	require.Zero(t, s.p.pictureKeeper().hourly.wait(sceneLinked, now), "nobody else pays")
+}
+
+func TestADirectoryThatCannotBeReadIsNotAnEmptyOne(t *testing.T) {
+	s := newKeeperScene(t)
+	k := s.p.pictureKeeper()
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+
+	elsewhere := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(elsewhere, nil, 0o600))
+	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), nil, 1, 1)
+	require.Error(t, err)
+	k.count(0, 0, err)
+	require.False(t, k.counted)
+	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), nil, 1, 1)
+	require.NoError(t, err)
+
+	require.True(t, k.makeRoom(s.dir, 10, s.clock.now()))
+	require.Equal(t, 1, k.entries, "counted again first")
+	require.False(t, k.makeRoom(filepath.Join(elsewhere, "under"), 10, s.clock.now()) && !k.counted)
+}
+
+// A write that fails as the setting goes off and on, or on a disk that is full
+// for the moment, does not leave the copies off until a restart.
+func TestADirectoryThatTakesNoWriteIsTriedAgain(t *testing.T) {
+	s := newKeeperScene(t)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	k := s.p.pictureKeeper()
+	path := k.path
+
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	k.path, k.ready = filepath.Join(file, "under"), false
+	for range 3 {
+		s.requireNone(s.ask(somePic, nil))
+	}
+	require.Equal(t, 1, warningsAbout(s.p, "can't be kept"), "said once")
+
+	k.path = path
+	require.Nil(t, s.p.picturesWordNow(), "not at once")
+	s.clock.advance(keptPicturesLookAgain)
+	require.NotNil(t, s.p.picturesWordNow())
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
 }
 
 func TestTheRoomIsKeptToInBytes(t *testing.T) {
@@ -592,7 +872,11 @@ func TestTheHoursTidy(t *testing.T) {
 	s.tidy()
 	require.ElementsMatch(t, []string{whole[0], "somebody-elses.txt"}, filesIn(t, s.dir))
 
-	s.clock.advance(keptPictureUnused)
+	// Nobody looks, so nobody asks its site again: that is when it goes.
+	s.clock.advance(keptPictureLongest + keptPictureStale - 3*time.Hour)
+	s.tidy()
+	require.Len(t, filesIn(t, s.dir), 2)
+	s.clock.advance(3 * time.Hour)
 	s.tidy()
 	require.Equal(t, []string{"somebody-elses.txt"}, filesIn(t, s.dir))
 }
@@ -609,6 +893,13 @@ func TestASiteThatIsLeftAloneLosesItsCopies(t *testing.T) {
 	s.requireNone(s.ask(somePic, nil))
 	require.Equal(t, http.StatusOK, s.ask("https://other.example.org/a.gif", nil).Code)
 	require.Equal(t, 2, s.web.count())
+
+	// Also what was only sent on to it.
+	s.web.set("https://short.example.org/a", outsideAnswer{body: keptGIF, picture: picfetch.Picture{Via: []string{"www.example.net", "media.example.net"}}})
+	require.Equal(t, http.StatusOK, s.ask("https://short.example.org/a", nil).Code)
+	require.Len(t, filesIn(t, s.dir), 2)
+	s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "media.example.net" })
+	require.Len(t, filesIn(t, s.dir), 1)
 }
 
 func TestSwitchedOffEveryCopyGoes(t *testing.T) {
@@ -676,12 +967,26 @@ func TestWhatIsAskedOfPicfetch(t *testing.T) {
 	options := s.web.options[len(s.web.options)-1]
 	require.Equal(t, []string{"box.internal", "chat.example.com", "watch.example.com", "whip.example.com"}, options.Own)
 	require.Equal(t, picfetch.Hosts{"giphy.com"}, options.Except)
+	require.Empty(t, options.Networks)
 	require.EqualValues(t, maxKeptPictureBytes, options.MaxBytes)
+
+	// That nothing says which address is this server's is told once.
+	for range 3 {
+		options.Unsure()
+	}
+	require.Equal(t, 1, warningsAbout(s.p, "add that address to Sites to leave alone"))
 
 	// A change of something else makes no new one.
 	made := len(s.web.options)
 	s.change(func(cfg *configuration) { cfg.BannerText = "hello" })
 	require.Len(t, s.web.options, made)
+
+	// An address on the list is left alone, and is nobody's to know.
+	s.change(func(cfg *configuration) { cfg.KeepPicturesExcept = "giphy.com\n203.0.113.7" })
+	options = s.web.options[len(s.web.options)-1]
+	require.Equal(t, picfetch.Hosts{"giphy.com"}, options.Except)
+	require.Equal(t, []netip.Prefix{netip.MustParsePrefix("203.0.113.7/32")}, options.Networks)
+	require.Equal(t, []string{"giphy.com"}, s.p.picturesWordNow().Except)
 }
 
 func TestNothingIsKeptWithoutLocalStorage(t *testing.T) {
@@ -775,6 +1080,7 @@ func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
 	// spells out: it is let go of rather than the picture.
 	long := good
 	long.Site = strings.Repeat("a", 253)
+	long.Via = []string{long.Site, long.Site, long.Site, long.Site, long.Site}
 	long.ETag, long.Modified = strings.Repeat("<", 256), strings.Repeat(">", 256)
 	block, err = encodeKeptHeader(long)
 	require.NoError(t, err)
@@ -811,10 +1117,10 @@ func TestTheAddressIsNotWrittenDown(t *testing.T) {
 
 func TestThePictureSettings(t *testing.T) {
 	for typed, want := range map[int]int{-1: 2, 0: 2, 1: 1, 40: 40, 9999: keptPicturesMaxGB} {
-		cfg := &configuration{KeepPicturesGB: typed, KeepPicturesExcept: "https://Media.Giphy.com/x, nonsense"}
+		cfg := &configuration{KeepPicturesGB: typed, KeepPicturesExcept: "203.0.113.7 https://Media.Giphy.com/x, nonsense"}
 		cfg.normalize()
 		require.Equal(t, want, cfg.KeepPicturesGB)
-		require.Equal(t, "media.giphy.com", cfg.KeepPicturesExcept)
+		require.Equal(t, "media.giphy.com\n203.0.113.7", cfg.KeepPicturesExcept)
 	}
 	require.EqualValues(t, 2<<30, (&configuration{}).keptPicturesBytes())
 	require.False(t, sectionDefaults["KeepPictures"].(bool))

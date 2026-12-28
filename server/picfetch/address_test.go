@@ -1,6 +1,7 @@
 package picfetch
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -102,6 +103,17 @@ func TestAnAddressIsKeptOnlyAsAHash(t *testing.T) {
 	require.Equal(t, "media.example.com", one.Host())
 }
 
+func TestWhoseASiteIs(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://example.com/a": "example.com", "https://a.b.example.com/a": "example.com", "https://a.example.co.uk/a": "example.co.uk",
+		"https://house.duckdns.org/a": "house.duckdns.org", "https://a.house.duckdns.org/a": "house.duckdns.org", "https://duckdns.org/a": "duckdns.org",
+	} {
+		address, err := ParseAddress(raw)
+		require.NoError(t, err)
+		require.Equal(t, want, address.Owner())
+	}
+}
+
 func TestAListOfSitesAsAnAdminTypesIt(t *testing.T) {
 	hosts, bad := ParseHosts("giphy.com, *.tenor.com\n https://i.imgur.com/some/page?x \n.example.org\ngiphy.com\nnot a site\nCAPITALS.example:443")
 	require.Equal(t, Hosts{"giphy.com", "tenor.com", "i.imgur.com", "example.org", "capitals.example"}, hosts)
@@ -115,6 +127,21 @@ func TestAListOfSitesAsAnAdminTypesIt(t *testing.T) {
 	none, bad := ParseHosts(" \n ")
 	require.Empty(t, none)
 	require.NotNil(t, none)
+	require.Zero(t, bad)
+}
+
+func TestAListCanHoldAddressesToo(t *testing.T) {
+	except, bad := ParseExcept("giphy.com, 203.0.113.7\n198.51.100.9/24 [2A01:4b00:8d1:7700::1]\n203.0.113.7\nhttps://tenor.com/x\n::ffff:81.2.69.142 router ::ffff:81.2.69.0/120 81.2.69.142/33")
+	require.Equal(t, Hosts{"giphy.com", "tenor.com"}, except.Sites)
+	require.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("203.0.113.7/32"), netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("2a01:4b00:8d1::/48"), netip.MustParsePrefix("81.2.69.142/32"),
+	}, except.Networks)
+	require.Equal(t, 3, bad, "a name of this network, a network of the other spelling, and one that is none")
+	require.Equal(t, "giphy.com\ntenor.com\n203.0.113.7\n198.51.100.0/24\n2a01:4b00:8d1::/48\n81.2.69.142", except.String())
+
+	again, bad := ParseExcept(except.String())
+	require.Equal(t, except, again)
 	require.Zero(t, bad)
 }
 

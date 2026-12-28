@@ -951,7 +951,7 @@ func (c *configuration) normalize() {
 	}
 
 	c.KeepPicturesGB = keptPicturesGB(c.KeepPicturesGB)
-	leftAlone, _ := picfetch.ParseHosts(c.KeepPicturesExcept)
+	leftAlone, _ := picfetch.ParseExcept(c.KeepPicturesExcept)
 	c.KeepPicturesExcept = leftAlone.String()
 
 	c.SoundCooldownSeconds = c.soundCooldownSeconds()

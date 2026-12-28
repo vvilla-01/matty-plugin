@@ -5,8 +5,11 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/vvilla-01/matty-plugin/server/pushsend"
 )
 
 // Where this server and what stands beside it are reached. Being globally
@@ -15,6 +18,12 @@ import (
 // the reverse proxy, which may answer a request from inside what it refuses
 // from outside, and at home every machine has a public IPv6 address of its
 // own.
+//
+// What is known of it is this machine's own networks, where the settings'
+// names lead as seen from here, and the addresses an admin lists. Seen from
+// here a name can lead to an address of the house, when the house has a name
+// server of its own, or to a service in front of it: then the public address
+// is not known, and an admin has to list it (docs/security.md).
 
 const (
 	// ownFor is how long the names' addresses are believed.
@@ -30,28 +39,54 @@ const (
 
 type ownPlaces struct {
 	names  []string
+	listed []netip.Prefix
 	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	ifaces func() ([]net.Addr, error)
 	now    func() time.Time
 
-	lock   sync.Mutex
-	at     time.Time
+	// unsure, when set, is told that none of them is a public IPv4 address,
+	// so that this server's own can't be told from anybody else's.
+	unsure func()
+
+	lock  sync.Mutex
+	at    time.Time
+	known *ownNow
+}
+
+// ownNow is the places as they were found.
+type ownNow struct {
 	places []netip.Prefix
+
+	// six is whether this machine has a public IPv6 address. Without one, a
+	// way out over IPv6 is its host's (a container's, translated), and the
+	// host's neighbours can't be told from anybody else: nothing is asked
+	// over it.
+	six bool
+}
+
+func (o *ownNow) has(addr netip.Addr) bool {
+	for _, place := range o.places {
+		if place.Contains(addr) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // list is the places as they are now, or were a moment ago. It is an error when
 // a name could not be looked up: nothing is fetched on a guess. A name that
 // does not exist is no place, and no error.
-func (o *ownPlaces) list(ctx context.Context) ([]netip.Prefix, error) {
+func (o *ownPlaces) list(ctx context.Context) (*ownNow, error) {
 	o.lock.Lock()
 	defer o.lock.Unlock()
 
 	now := o.now()
-	if age := now.Sub(o.at); o.places != nil && age >= 0 && age < ownFor {
-		return o.places, nil
+	if age := now.Sub(o.at); o.known != nil && age >= 0 && age < ownFor {
+		return o.known, nil
 	}
 
-	places := []netip.Prefix{}
+	found := &ownNow{places: append([]netip.Prefix{}, o.listed...)}
 
 	addrs, err := o.ifaces()
 	if err != nil {
@@ -67,7 +102,9 @@ func (o *ownPlaces) list(ctx context.Context) ([]netip.Prefix, error) {
 			continue
 		}
 		ones, _ := network.Mask.Size()
-		places = append(places, placeOf(ip.Unmap(), ones))
+		ip = ip.Unmap()
+		found.places = append(found.places, placeOf(ip, ones))
+		found.six = found.six || ip.Is6() && pushsend.PublicAddress(ip)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, ownTimeout)
@@ -84,13 +121,17 @@ func (o *ownPlaces) list(ctx context.Context) ([]netip.Prefix, error) {
 			return nil, err
 		}
 		for _, ip := range ips {
-			places = append(places, placeOf(ip.Unmap(), 32))
+			found.places = append(found.places, placeOf(ip.Unmap(), 32))
 		}
 	}
 
-	o.places, o.at = places, now
+	public := func(place netip.Prefix) bool { return place.Addr().Is4() && pushsend.PublicAddress(place.Addr()) }
+	if o.unsure != nil && !slices.ContainsFunc(found.places, public) {
+		o.unsure()
+	}
+	o.known, o.at = found, now
 
-	return places, nil
+	return found, nil
 }
 
 // placeOf is the network an address of this server's stands for: an IPv4

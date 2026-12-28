@@ -12,8 +12,14 @@ With **Keep copies of pictures from other sites** on, this server fetches a pict
 somebody looks at it and keeps the copy. Everybody after that gets the copy. The site is asked once
 and sees this server.
 
+Where there is no copy, because the site is left alone or refuses, or the picture is too large or of
+another kind, it loads as it did before: through Mattermost's own image proxy when that is on, and
+otherwise from the site itself, which then sees the address of whoever looks. If hiding people's
+addresses matters to you, switch Mattermost's image proxy on as well, as in step 3 below, also when
+everybody uses the apps.
+
 It is off by default. It is not Mattermost's own image proxy, which hides people's addresses but keeps
-nothing and asks the site every time; for browsers the two work together, as below.
+nothing and asks the site every time; the two work together, as below.
 
 ## Switching it on
 
@@ -29,6 +35,10 @@ nothing and asks the site every time; for browsers the two work together, as bel
      reverse proxy in front of Mattermost. In Nginx Proxy Manager, that is the **Advanced** tab of
      Mattermost's proxy host. They ask Matty Plugin for its copy first, and Mattermost for whatever
      there is no copy of.
+
+   Mattermost's image proxy asks sites under its own rules, which are looser than the plugin's:
+   any port, an address given as a number, no limits, no list of sites to leave alone. See
+   [Security posture](security.md#pictures-from-other-sites) before you switch it on.
 
    Without the second, browsers still see every picture, through Mattermost, and nothing is kept for
    them.
@@ -55,19 +65,24 @@ has no list of its own.
   hold a script, and nothing else. A site that marks its pictures as private or not to be stored is
   taken at its word.
 - **In** `<FileSettings.Directory>/ceo.villa.matty/kept-pictures/`, up to **Space for copies (GB)** (2)
-  and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room. New
+  and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one
+  that only one person ever looked at counts as a week older than it is. New
   ones stop while the disk has less than 2 GiB free, or 5% of it if that is more. The files are named
   by a hash, and say the site's name but not the picture's address.
-- **As long as the site says**, but at least an hour and at most 30 days; seven days if it says nothing.
-  After that the copy is still shown while the site is asked, in the background, whether it is the
-  same. If the site has no such picture any more, the copy goes. If it doesn't answer, the copy stays
-  for 30 days more.
-- **A copy nobody has looked at for 90 days** goes, and so do the copies from a site you add to the
-  list.
-- **Switching it off deletes every copy.**
+- **As long as the site says** in `Cache-Control`, but at least an hour and at most 30 days; seven days
+  if it says nothing there. After that the copy is still shown while the site is asked, in the
+  background, whether it is the same. If the site has no such picture any more, or refuses it, the copy
+  goes. If it doesn't answer, the copy stays for 30 days more.
+- **A copy nobody looks at** is not asked about again, and so goes 30 days after it was last to be
+  checked: after about five weeks when the site says nothing, and 60 days at most.
+- **The copies from a site you add to the list go**, also those that a link on another site led to.
+- **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
+  plugin older than 4.12.0, switch this off first, or delete the folder yourself.
 
 A picture deleted at its site can therefore still be seen here until the copy is checked again. To be
-rid of one at once, add its site to the list and save.
+rid of the server's copy at once, add its site to the list and save. Whoever has seen the picture may
+go on seeing it from their own device: a browser for up to an hour, an app for as long as it keeps
+pictures.
 
 ## What is sent where
 

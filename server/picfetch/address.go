@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/vvilla-01/matty-plugin/server/pushsend"
 )
@@ -94,6 +97,17 @@ func addressOf(parsed *url.URL) (Address, error) {
 // Host is the site's name, which is all of an address that is ever logged.
 func (a Address) Host() string { return a.host }
 
+// Owner is whose the site is, as far as its name says: the part of it that
+// somebody registered. What is under that is theirs to make up, as many names
+// as they like.
+func (a Address) Owner() string {
+	if owner, err := publicsuffix.EffectiveTLDPlusOne(a.host); err == nil {
+		return owner
+	}
+
+	return a.host
+}
+
 // Key names the address without saying it: an address can carry a token that
 // opens it, so nothing that is kept spells one out.
 func (a Address) Key() string {
@@ -114,9 +128,7 @@ func ParseHosts(typed string) (hosts Hosts, bad int) {
 	hosts = Hosts{}
 	seen := map[string]bool{}
 
-	for _, field := range strings.FieldsFunc(typed, func(r rune) bool {
-		return r == ',' || r == ';' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
-	}) {
+	for _, field := range listed(typed) {
 		if _, rest, found := strings.Cut(field, "://"); found {
 			field = rest
 		}
@@ -128,7 +140,7 @@ func ParseHosts(typed string) (hosts Hosts, bad int) {
 		}
 
 		host, err := pushsend.CanonicalHost(strings.TrimPrefix(strings.TrimPrefix(field, "*"), "."))
-		if err != nil || !strings.Contains(host, ".") {
+		if _, notIP := netip.ParseAddr(host); err != nil || notIP == nil || !strings.Contains(host, ".") {
 			bad++
 			continue
 		}
@@ -141,10 +153,71 @@ func ParseHosts(typed string) (hosts Hosts, bad int) {
 	return hosts, bad
 }
 
+// listed is what stands in a list an admin typed.
+func listed(typed string) []string {
+	return strings.FieldsFunc(typed, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r' || r == ' ' || r == '\t'
+	})
+}
+
+// Except is what an admin wants left alone.
+type Except struct {
+	// Sites are names, each with everything under it.
+	Sites Hosts
+
+	// Networks are where nothing is asked, whatever name leads there.
+	Networks []netip.Prefix
+}
+
+// ParseExcept reads the list an admin typed of what is left alone: names as in
+// ParseHosts, IP addresses, and networks as 203.0.113.0/24. One IPv6 address
+// stands for the whole network a provider hands out. What is none of these is
+// left out, and counted in bad.
+func ParseExcept(typed string) (except Except, bad int) {
+	names := []string{}
+	for _, field := range listed(typed) {
+		network, err := netip.ParsePrefix(field)
+		if err != nil {
+			addr, notOne := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(field, "["), "]"))
+			if notOne != nil {
+				names = append(names, field)
+				continue
+			}
+			network = placeOf(addr.Unmap(), 32)
+		}
+		if network = network.Masked(); !network.IsValid() || network.Addr().Is4In6() {
+			bad++
+			continue
+		}
+		if !slices.Contains(except.Networks, network) {
+			except.Networks = append(except.Networks, network)
+		}
+	}
+
+	sites, badNames := ParseHosts(strings.Join(names, "\n"))
+	except.Sites = sites
+
+	return except, bad + badNames
+}
+
+// String is the list as it is saved, one to a line.
+func (e Except) String() string {
+	lines := append([]string{}, e.Sites...)
+	for _, network := range e.Networks {
+		if network.IsSingleIP() {
+			lines = append(lines, network.Addr().String())
+		} else {
+			lines = append(lines, network.String())
+		}
+	}
+
+	return strings.Join(lines, "\n")
+}
+
 // Has is whether host is one of the sites, or under one.
 func (h Hosts) Has(host string) bool {
-	for _, listed := range h {
-		if host == listed || strings.HasSuffix(host, "."+listed) {
+	for _, site := range h {
+		if host == site || strings.HasSuffix(host, "."+site) {
 			return true
 		}
 	}

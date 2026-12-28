@@ -1085,12 +1085,17 @@ picture's own http or https address, as it stands in the message, percent-encode
 - **Any answer but `200` and `304` means "load it the way you did before"**: through Mattermost's own
   proxy if that is on, or from the site if the client does that. It is never a reason to show
   nothing. `404 not_found` is there is no copy and will be none for now (whatever the reason, which
-  is not said); `503` is that the server is busy with others. A client remembers neither: the server
-  does, and answers the next time without asking the site.
+  is not said); `503 unavailable` is that the server is busy, or that this person has asked for as many
+  pictures as one may for now, whether or not there is a copy of this one. A client remembers neither:
+  the server does, and answers the next time without asking the site.
 - **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, exactly as the site sent it, so a
-  GIF stays animated, with an `ETag` and a `Cache-Control: private, max-age=` of a day at most.
-  `X-Matty-Picture: copy` marks it. The first answer for a picture comes when it has been fetched,
-  within 20 seconds; the ones after it at once.
+  GIF stays animated, with an `ETag` and `Cache-Control: private, max-age=3600`.
+  `X-Matty-Picture: copy` marks it, and a client takes nothing else for a copy. Its kind is what
+  `Content-Type` and its bytes say, whatever the address ends in: a site can give the server a WebP at
+  an address that ends in `.gif`. The first answer for a picture comes when it has been fetched,
+  within 10 seconds; the ones after it at once.
+- **Several at a time, on connections of their own** where a client's library allows only a few to one
+  server, so that a slow site holds up no other request.
 - **Only from Mattermost's own pages.** A browser's request that another site's page makes
   (`Sec-Fetch-Site`) is a `404`.
 - Like any picture on this server, it is asked for with the session alone (see

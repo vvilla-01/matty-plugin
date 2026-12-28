@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vvilla-01/matty-plugin/server/picfetch"
@@ -40,7 +42,9 @@ import (
 //   - who may ask is anybody signed in, as with Mattermost's own image proxy,
 //     and only from Mattermost itself, not from another site's page;
 //   - how much is bounded for each person (requests, bytes, at one time), for
-//     each site, and for the server (keptPictureLimits below);
+//     each site, and for the server (keptPicturesPerPerson and on, below), and
+//     what a person has left is looked at before whether there is a copy, so
+//     that somebody with nothing left can't ask what others have looked at;
 //   - what is kept is bounded in bytes and number, is served with headers that
 //     let it be nothing but a picture, and is never decoded here;
 //   - a refusal says that there is no copy, and never why.
@@ -61,12 +65,13 @@ const (
 	keptPictureStale = 30 * 24 * time.Hour
 
 	// keptPictureInBrowser is how long a client holds what it was given
-	// before it asks whether that still stands.
-	keptPictureInBrowser = 24 * time.Hour
+	// before it asks whether that still stands. Always the same: what is left
+	// of a copy's time would say when it was first looked at.
+	keptPictureInBrowser = time.Hour
 
 	// keptPictureWait is how long a request waits for a picture that is
 	// being fetched. The fetch goes on, for whoever asks next.
-	keptPictureWait = 20 * time.Second
+	keptPictureWait = 8 * time.Second
 
 	// How long a fetch that failed is not tried again: when the site didn't
 	// answer, when it has no such picture, when what it has is not kept, and
@@ -81,16 +86,19 @@ const (
 	keptPicturesMaxGB     = 500
 
 	keptPicturesTidyEvery = time.Hour
+	keptPicturesLookAgain = time.Minute
 	keptPicturesStopWait  = 2 * time.Second
 )
 
-// keptPictureLimits is what fetching may cost. Serving a copy costs no more
-// than serving one of Mattermost's own files, and is not metered.
+// What fetching may cost. Giving a person again what they were given before
+// costs no more than one of Mattermost's own files, and is not metered.
 const (
-	// Fetches one person may start in a minute, and mebibytes in an hour.
-	keptPicturesPerPerson   = 120
+	// Pictures new to one person that they may ask for in a minute, whether or
+	// not there is a copy, and mebibytes fetched for them in an hour.
+	keptPicturesPerPerson   = 240
 	keptPicturesMiBAnHour   = 512
-	keptPicturesFromOneSite = 300 // in a minute, everybody together
+	keptPicturesMiBLeast    = 0.25 // what one counts as, however small
+	keptPicturesFromOneSite = 300 // in a minute, everybody together, by who owns the site's name
 
 	// Fetches at one time: in all, for one person, from one site. One person
 	// can hold neither all of a site's nor all of the server's.
@@ -98,14 +106,21 @@ const (
 	keptPicturesAtOncePerson  = 6
 	keptPicturesAtOncePerSite = 8
 
-	// How many may wait for their turn, and how long one does.
-	keptPicturesQueue     = 256
-	keptPicturesQueueWait = 5 * time.Second
+	// How many may wait for their turn, and how long one does: long enough
+	// that what one person asked for is fetched, however slow the others of
+	// theirs are. And how many one person may have asked for and not got.
+	keptPicturesQueue         = 512
+	keptPicturesQueueWait     = 2 * time.Minute
+	keptPicturesPendingPerson = 24
 )
 
 const (
 	keptPictureNoneText = "There is no copy of that picture here."
 	keptPictureBusyText = "Too many pictures are being fetched right now."
+
+	keptPicturesUnsureText = "None of the names in the settings leads to a public address, as seen from this server, " +
+		"so its own can't be told from anybody else's. If it has one, add that address to Sites to leave alone: " +
+		"see \"Pictures from other sites\" in docs/security.md"
 )
 
 // errKeepingBusy is a fetch that was not made, for now, for no fault of the
@@ -136,6 +151,7 @@ type pictureKeeper struct {
 	problem string
 	ready   bool
 	told    bool
+	lookAt  time.Time // not before then is a directory tried again that took no write
 	ctx     context.Context
 	cancel  context.CancelFunc
 	job     clipsJob
@@ -160,6 +176,7 @@ type pictureKeeper struct {
 
 	flights flightGroup
 	misses  *memoryCache[bool]
+	given   *givenPictures
 	gate    *pictureGate
 	people  *rateLimiter
 	hourly  *rateLimiter
@@ -177,7 +194,8 @@ func (p *Plugin) pictureKeeper() *pictureKeeper {
 	p.keeperOnce.Do(func() {
 		p.keeperState = &pictureKeeper{
 			misses:     newMemoryCache[bool](keptPictureMisses, 0, nil),
-			gate:       newPictureGate(keptPicturesAtOnce, keptPicturesAtOncePerson, keptPicturesAtOncePerSite, keptPicturesQueue),
+			given:      newGivenPictures(keptPicturesGiven),
+			gate:       newPictureGate(keptPicturesAtOnce, keptPicturesAtOncePerson, keptPicturesAtOncePerSite, keptPicturesQueue, keptPicturesPendingPerson),
 			people:     newRateLimiter(keptPicturesPerPerson, time.Minute),
 			hourly:     newRateLimiter(keptPicturesMiBAnHour, time.Hour),
 			sites:      newRateLimiter(keptPicturesFromOneSite, time.Minute),
@@ -215,7 +233,7 @@ func (p *Plugin) startKeptPictures() {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	k.lock.Lock()
-	k.started, k.path, k.problem, k.ready, k.told = true, path, problem, false, false
+	k.started, k.path, k.problem, k.ready, k.told, k.lookAt = true, path, problem, false, false, time.Time{}
 	k.ctx, k.cancel = ctx, cancel
 	k.client, k.rules, k.counted = nil, "", false
 	k.lock.Unlock()
@@ -280,11 +298,11 @@ func (k *pictureKeeper) begin() (context.Context, bool) {
 func (p *Plugin) keptPicturesConfigured(cfg *configuration, badLines int) {
 	k := p.pictureKeeper()
 
-	except, _ := picfetch.ParseHosts(cfg.KeepPicturesExcept)
+	except, _ := picfetch.ParseExcept(cfg.KeepPicturesExcept)
 	own := p.ownHosts(cfg)
 	rules := strings.Join([]string{
 		strconv.FormatBool(cfg.KeepPictures), strconv.FormatInt(cfg.keptPicturesBytes(), 10),
-		strings.Join(except, " "), strings.Join(own, " "),
+		except.String(), "", strings.Join(own, " "),
 	}, "\n")
 
 	k.lock.Lock()
@@ -296,16 +314,19 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration, badLines int) {
 	k.badLines = badLines
 	changed := rules != k.rules
 	if changed {
-		k.rules, k.except, k.maxBytes, k.client = rules, except, cfg.keptPicturesBytes(), nil
+		k.rules, k.except, k.maxBytes, k.client = rules, except.Sites, cfg.keptPicturesBytes(), nil
 		if cfg.KeepPictures {
-			k.client = k.newClient(picfetch.Options{Except: except, Own: own, MaxBytes: maxKeptPictureBytes})
+			k.client = k.newClient(picfetch.Options{
+				Except: except.Sites, Networks: except.Networks, Own: own, MaxBytes: maxKeptPictureBytes,
+				Unsure: sync.OnceFunc(func() { p.API.LogWarn(keptPicturesUnsureText) }),
+			})
 		}
 		k.pending.Add(1)
 	}
 	k.lock.Unlock()
 
 	if tell {
-		p.API.LogWarn("Some lines of Sites to leave alone name no site and are not used", "lines", badLines)
+		p.API.LogWarn("Some lines of Sites to leave alone are neither a site nor an address and are not used", "lines", badLines)
 	}
 	if changed {
 		// What failed under the old rules may not under the new.
@@ -365,15 +386,17 @@ func (p *Plugin) tidyPictureKeeper() {
 
 	now := k.now()
 	sweepMediaTemps(dir, now)
-	entries, bytes := tidyKeptPictures(dir, now, except, maxBytes, k.maxEntries)
-	k.count(entries, bytes)
+	entries, bytes, err := tidyKeptPictures(dir, now, except, maxBytes, k.maxEntries)
+	k.count(entries, bytes, err)
 }
 
-func (k *pictureKeeper) count(entries int, bytes int64) {
+// count takes what a tidy found. One that could not look has found nothing
+// out, and nothing is added until one can.
+func (k *pictureKeeper) count(entries int, bytes int64, err error) {
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
-	k.counted, k.entries, k.bytes = true, entries, bytes
+	k.counted, k.entries, k.bytes = err == nil, entries, bytes
 }
 
 // keptPicturesInUse is what fetches and where to, or nil while there is nothing to be had:
@@ -400,17 +423,24 @@ func (k *pictureKeeper) prepare() (client pictureFetcher, dir, problem string, t
 	if !k.started || k.client == nil {
 		return nil, "", "", false
 	}
-	if k.problem == "" && !k.ready {
+	problem = k.problem
+	if problem == "" && !k.ready {
+		// Tried again after a while: it can be a disk that was full, or the
+		// clearing of the copies as the setting went off and on.
+		now := k.now()
+		if now.Before(k.lookAt) {
+			return nil, "", "the directory took no write a moment ago", false
+		}
 		if err := prepareMediaDir(k.path); err != nil {
-			k.problem = k.path + " will not take a write: " + err.Error()
+			problem, k.lookAt = k.path+" will not take a write: "+err.Error(), now.Add(keptPicturesLookAgain)
 		} else {
 			k.ready = true
 		}
 	}
-	tell = k.problem != "" && !k.told
+	tell = problem != "" && !k.told
 	k.told = k.told || tell
 
-	return k.client, k.path, k.problem, tell
+	return k.client, k.path, problem, tell
 }
 
 // picturesWordNow is /access's word on the copies, nil while there are none to
@@ -453,21 +483,36 @@ func (p *Plugin) handleKeptPicture(w http.ResponseWriter, r *http.Request, userI
 	k := p.pictureKeeper()
 	key := address.Key()
 
+	// What this person may still ask for, before anything that depends on
+	// whether somebody else has asked for the same: the copies, the failures
+	// that are remembered, and how long either takes to find.
+	var place *pendingPicture
+	seen := k.given.has(userID, key)
+	if !seen {
+		if place = k.admit(userID); place == nil {
+			refuseKeptPicture(w, errKeepingBusy)
+			return
+		}
+	}
+
 	file, header := k.held(dir, key)
+	if file != nil && !seen {
+		markKeptPictureUsed(file, k.now())
+	}
 	switch {
 	case file == nil:
 		if _, missed := k.misses.get(key); missed {
+			place.leave()
 			refuseKeptPicture(w, nil)
 			return
 		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), keptPictureWait)
-		defer cancel()
-
-		_, err := k.flights.doDetached(ctx, p.API, "fetching a picture to keep", key, func() (any, error) {
-			return nil, p.fetchKeptPicture(client, dir, address, userID, nil)
-		})
-		if err != nil {
+		if place == nil {
+			if place = k.admit(userID); place == nil {
+				refuseKeptPicture(w, errKeepingBusy)
+				return
+			}
+		}
+		if err := p.fetchFor(r.Context(), client, dir, address, userID, place); err != nil {
 			refuseKeptPicture(w, err)
 			return
 		}
@@ -478,33 +523,78 @@ func (p *Plugin) handleKeptPicture(w http.ResponseWriter, r *http.Request, userI
 
 	case !header.fresh(k.now()):
 		// Served as it is, and its site asked behind it.
-		p.askAgain(client, dir, address, *header)
+		p.askAgain(client, dir, address, userID, *header)
 	}
 	defer file.Close()
 
-	writeKeptPicture(w, r, file, header, k.now())
+	place.leave()
+	k.given.put(userID, key)
+	writeKeptPicture(w, r, file, header)
+}
+
+// fetchFor fetches a picture there is no copy of, for person. The fetch can
+// outlast the wait for it, and place goes with it.
+func (p *Plugin) fetchFor(ctx context.Context, client pictureFetcher, dir string, address picfetch.Address, person string, place *pendingPicture) error {
+	ctx, cancel := context.WithTimeout(ctx, keptPictureWait)
+	defer cancel()
+
+	var taken atomic.Bool
+	_, err := p.pictureKeeper().flights.doDetached(ctx, p.API, "fetching a picture to keep", person+"/"+address.Key(), func() (any, error) {
+		taken.Store(true)
+		defer place.leave()
+
+		return nil, p.fetchKeptPicture(client, dir, address, person, nil)
+	})
+	if !taken.Load() {
+		place.leave()
+	}
+
+	return err
+}
+
+// admit is a place for one more picture that is new to person, or that has to
+// be fetched for them, or nil when they have asked for enough.
+func (k *pictureKeeper) admit(person string) *pendingPicture {
+	place := k.gate.knock(person)
+	if place != nil && !k.mayAsk(person) {
+		place.leave()
+		return nil
+	}
+
+	return place
+}
+
+// mayAsk takes one picture from what person may ask for just now, or is false
+// when nothing is left of it.
+func (k *pictureKeeper) mayAsk(person string) bool {
+	now := k.now()
+
+	return k.hourly.wait(person, now) == 0 && k.people.allowAt(person, now)
 }
 
 // askAgain asks a picture's site in the background whether the copy still
-// stands, once in keptPictureAgain however many people are looking.
-func (p *Plugin) askAgain(client pictureFetcher, dir string, address picfetch.Address, known keptPictureHeader) {
+// stands, once in keptPictureAgain however many people are looking, for person,
+// whose allowance it takes from. Somebody with none left leaves it to the next.
+func (p *Plugin) askAgain(client pictureFetcher, dir string, address picfetch.Address, person string, known keptPictureHeader) {
 	k := p.pictureKeeper()
 
-	key := address.Key()
-	if _, asked := k.misses.get("again/" + key); asked {
+	mark := "again/" + address.Key()
+	if _, asked := k.misses.get(mark); asked || !k.mayAsk(person) {
 		return
 	}
-	k.misses.put("again/"+key, true, keptPictureAgain)
+	k.misses.put(mark, true, keptPictureAgain)
 
-	ctx, running := k.begin()
+	_, running := k.begin()
 	if !running {
 		return
 	}
 	go func() {
 		defer k.pending.Done()
 
-		_, _ = k.flights.doDetached(ctx, p.API, "asking whether a kept picture still stands", key, func() (any, error) {
-			return nil, p.fetchKeptPicture(client, dir, address, "", &known)
+		p.safely("asking whether a kept picture still stands", func() {
+			if err := p.fetchKeptPicture(client, dir, address, person, &known); errors.Is(err, errKeepingBusy) {
+				k.misses.put(mark, true, keptPictureRetry)
+			}
 		})
 	}()
 }
@@ -520,7 +610,7 @@ func refuseKeptPicture(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusNotFound, keptPictureNoneText)
 }
 
-// held is a copy that may be served, opened and marked used, or nil.
+// held is a copy that may be served, opened, or nil.
 func (k *pictureKeeper) held(dir, key string) (*os.File, *keptPictureHeader) {
 	file, header := openKeptPicture(dir, key)
 	if file == nil {
@@ -532,7 +622,6 @@ func (k *pictureKeeper) held(dir, key string) (*os.File, *keptPictureHeader) {
 		_ = file.Close()
 		return nil, nil
 	}
-	markKeptPictureUsed(file, now)
 
 	return file, header
 }
@@ -540,13 +629,10 @@ func (k *pictureKeeper) held(dir, key string) (*os.File, *keptPictureHeader) {
 // writeKeptPicture sends a copy as what it is and nothing else: its kind is
 // the one its bytes have, a browser is told not to guess, to run nothing, and
 // to give it to no other site's page.
-func writeKeptPicture(w http.ResponseWriter, r *http.Request, file *os.File, header *keptPictureHeader, now time.Time) {
-	remaining := time.UnixMilli(header.Until).Sub(now)
-	holds := min(max(remaining, 5*time.Minute), keptPictureInBrowser)
-
+func writeKeptPicture(w http.ResponseWriter, r *http.Request, file *os.File, header *keptPictureHeader) {
 	h := w.Header()
 	h.Set("ETag", header.etag())
-	h.Set("Cache-Control", "private, max-age="+strconv.Itoa(int(holds/time.Second)))
+	h.Set("Cache-Control", "private, max-age="+strconv.Itoa(int(keptPictureInBrowser/time.Second)))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -580,9 +666,11 @@ func (c *countingWriter) Write(piece []byte) (int, error) {
 	return n, err
 }
 
-// fetchKeptPicture fetches one picture and puts its copy in place, for person,
-// or, with known, asks its site whether the copy that is held still stands,
-// for nobody in particular. A failure is remembered for a while.
+// fetchKeptPicture fetches one picture and puts its copy in place, or, with
+// known, asks its site whether the copy that is held still stands: for person,
+// who mayAsk, whose turn it waits for, and whose bytes they are. Somebody else
+// who asks for the same has a turn of their own, so nobody waits for the turn
+// of a person who has asked for much; whoever comes first fetches it for all.
 func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address picfetch.Address, person string, known *keptPictureHeader) error {
 	k := p.pictureKeeper()
 
@@ -592,19 +680,7 @@ func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address pic
 	}
 	defer k.pending.Done()
 
-	key, site := address.Key(), address.Host()
-
-	if known == nil {
-		// Another node, or a fetch that ended as this one began.
-		if file, _ := k.held(dir, key); file != nil {
-			return file.Close()
-		}
-
-		now := k.now()
-		if k.hourly.wait(person, now) > 0 || !k.people.allowAt(person, now) {
-			return errKeepingBusy
-		}
-	}
+	key, site := address.Key(), address.Owner()
 
 	wait := keptPicturesQueueWait
 	if known != nil {
@@ -615,7 +691,30 @@ func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address pic
 	}
 	defer k.gate.leave(person, site)
 
-	if !k.sites.allowAt(site, k.now()) {
+	_, err := k.flights.do(key, func() (any, error) {
+		return nil, p.fetchKeptPictureNow(ctx, client, dir, address, person, known)
+	})
+
+	return err
+}
+
+// fetchKeptPictureNow is fetchKeptPicture once it has its turn. A failure is
+// remembered for a while.
+func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher, dir string, address picfetch.Address, person string, known *keptPictureHeader) error {
+	k := p.pictureKeeper()
+	key := address.Key()
+
+	if known == nil {
+		// Another node, or somebody whose turn came first.
+		if file, _ := k.held(dir, key); file != nil {
+			return file.Close()
+		}
+		if _, missed := k.misses.get(key); missed {
+			return picfetch.ErrUnavailable
+		}
+	}
+
+	if !k.sites.allowAt(address.Owner(), k.now()) {
 		return errKeepingBusy
 	}
 	if !k.roomToFetch(dir) {
@@ -649,11 +748,7 @@ func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address pic
 
 	into := &countingWriter{into: temp}
 	picture, err := client.Fetch(ctx, address, asking, into)
-	if person != "" {
-		for range (into.bytes + 1<<20 - 1) >> 20 {
-			k.hourly.allowAt(person, k.now())
-		}
-	}
+	k.hourly.spend(person, max(float64(into.bytes)/(1<<20), keptPicturesMiBLeast), k.now())
 	if err != nil {
 		if ctx.Err() == nil {
 			k.missed(dir, key, err, known != nil)
@@ -664,7 +759,7 @@ func (p *Plugin) fetchKeptPicture(client pictureFetcher, dir string, address pic
 
 	now := k.now()
 	header := keptPictureHeader{
-		Key: key, Site: site, Type: picture.Type,
+		Key: key, Site: address.Host(), Via: picture.Via, Type: picture.Type,
 		At: now.UnixMilli(), Until: now.Add(keptPictureFresh(picture)).UnixMilli(),
 		Bytes: picture.Bytes, Sum: hex.EncodeToString(picture.Sum[:]),
 		ETag: picture.ETag, Modified: picture.Modified,
@@ -691,13 +786,18 @@ func (p *Plugin) warnKeptPicture(err error) {
 	p.warnMediaOnce("kept-pictures", "A copy of a picture from another site could not be kept", "error", err.Error())
 }
 
-// keptPictureFresh is how long a picture just fetched is believed.
+// keptPictureFresh is how long a picture just fetched is believed: as its site
+// says, and no longer than what led there does.
 func keptPictureFresh(picture picfetch.Picture) time.Duration {
-	if !picture.HasFresh {
-		return keptPictureUnsaid
+	fresh := keptPictureUnsaid
+	if picture.HasFresh {
+		fresh = picture.Fresh
+	}
+	if picture.HasViaFresh {
+		fresh = min(fresh, picture.ViaFresh)
 	}
 
-	return min(max(picture.Fresh, keptPictureShortest), keptPictureLongest)
+	return min(max(fresh, keptPictureShortest), keptPictureLongest)
 }
 
 // missed remembers a fetch that failed. The copy of a picture that its site no
@@ -785,10 +885,6 @@ func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, p
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	now := k.now()
-	if err := os.Chtimes(path, now, now); err != nil {
-		return err
-	}
 
 	k.writes.Lock()
 	defer k.writes.Unlock()
@@ -800,10 +896,30 @@ func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, p
 		return errKeepingBusy
 	}
 
+	// The time it was last looked at: that of the copy it takes the place of,
+	// or a while ago (markKeptPictureUsed).
+	now := k.now()
+	used := now.Add(-keptPictureProbation)
+
 	target := filepath.Join(dir, keptPictureName(header.Key))
 	size, replaced := keptPictureHead+header.Bytes, int64(-1)
 	if info, err := os.Lstat(target); err == nil {
-		replaced = info.Size()
+		replaced, used = info.Size(), info.ModTime()
+	}
+	if err := os.Chtimes(path, used, used); err != nil {
+		return err
+	}
+
+	// One that has grown needs room like a new one, and is one.
+	if replaced >= 0 && size > replaced {
+		if err := os.Remove(target); err != nil {
+			return err
+		}
+		k.lock.Lock()
+		k.entries--
+		k.bytes -= replaced
+		k.lock.Unlock()
+		replaced = -1
 	}
 	if replaced < 0 && !k.makeRoom(dir, size, now) {
 		return errKeepingBusy
@@ -838,11 +954,11 @@ func (k *pictureKeeper) makeRoom(dir string, size int64, now time.Time) bool {
 		return true
 	}
 
-	entries, bytes = tidyKeptPictures(dir, now, except,
+	entries, bytes, err := tidyKeptPictures(dir, now, except,
 		max(maxBytes-maxBytes/20-size, 0), max(k.maxEntries-k.maxEntries/20-1, 0))
-	k.count(entries, bytes)
+	k.count(entries, bytes, err)
 
-	return fits()
+	return err == nil && fits()
 }
 
 // keptPicturesBytes is the room for the copies, with normalize's rule applied.
@@ -858,27 +974,117 @@ func keptPicturesGB(typed int) int {
 	return min(typed, keptPicturesMaxGB)
 }
 
+// givenPictures is which pictures each person was given lately, in hashes, so
+// that a picture is new to somebody once. In two halves: when one is full it
+// takes the other's place, and what neither has asked about since is forgotten.
+type givenPictures struct {
+	lock        sync.Mutex
+	most        int
+	now, before map[[16]byte]struct{}
+}
+
+// keptPicturesGiven is how many one half holds.
+const keptPicturesGiven = 30000
+
+func newGivenPictures(most int) *givenPictures {
+	return &givenPictures{most: most, now: map[[16]byte]struct{}{}}
+}
+
+func givenName(person, key string) (name [16]byte) {
+	sum := sha256.Sum256([]byte(person + "\x00" + key))
+	copy(name[:], sum[:])
+
+	return name
+}
+
+func (g *givenPictures) has(person, key string) bool {
+	name := givenName(person, key)
+
+	g.lock.Lock()
+	defer g.lock.Unlock()
+
+	if _, found := g.now[name]; found {
+		return true
+	}
+	_, found := g.before[name]
+
+	return found
+}
+
+func (g *givenPictures) put(person, key string) {
+	name := givenName(person, key)
+
+	g.lock.Lock()
+	defer g.lock.Unlock()
+
+	if _, found := g.now[name]; found {
+		return
+	}
+	if len(g.now) >= g.most {
+		g.now, g.before = map[[16]byte]struct{}{}, g.now
+	}
+	g.now[name] = struct{}{}
+}
+
 // pictureGate is how many fetches are under way: in all, for each person and
-// from each site. The rest wait their turn for a moment.
+// from each site. The rest wait their turn, and nobody has more than pending
+// of them.
 type pictureGate struct {
 	lock sync.Mutex
 
-	inAll, perPerson, perSite, queue int
+	inAll, perPerson, perSite, queue, pending int
 
 	all     int
 	waiting int
 	people  map[string]int
 	sites   map[string]int
+	asking  map[string]int
 
 	// moved is closed, and replaced, whenever somebody leaves.
 	moved chan struct{}
 }
 
-func newPictureGate(inAll, perPerson, perSite, queue int) *pictureGate {
+func newPictureGate(inAll, perPerson, perSite, queue, pending int) *pictureGate {
 	return &pictureGate{
-		inAll: inAll, perPerson: perPerson, perSite: perSite, queue: queue,
-		people: map[string]int{}, sites: map[string]int{}, moved: make(chan struct{}),
+		inAll: inAll, perPerson: perPerson, perSite: perSite, queue: queue, pending: pending,
+		people: map[string]int{}, sites: map[string]int{}, asking: map[string]int{}, moved: make(chan struct{}),
 	}
+}
+
+// pendingPicture is one place among those a person has asked for and not got.
+type pendingPicture struct {
+	gate   *pictureGate
+	person string
+	left   sync.Once
+}
+
+// leave gives it up, once however often it is called.
+func (p *pendingPicture) leave() {
+	if p == nil {
+		return
+	}
+	p.left.Do(func() {
+		p.gate.lock.Lock()
+		defer p.gate.lock.Unlock()
+
+		if p.gate.asking[p.person]--; p.gate.asking[p.person] <= 0 {
+			delete(p.gate.asking, p.person)
+		}
+	})
+}
+
+// knock is a place for one more picture person asks for, or nil when they are
+// still waiting for as many as anybody may.
+func (g *pictureGate) knock(person string) *pendingPicture {
+	g.lock.Lock()
+	defer g.lock.Unlock()
+
+	if g.asking[person] >= g.pending {
+		return nil
+	}
+	g.asking[person]++
+
+	return &pendingPicture{gate: g, person: person}
 }
 
 // enter is whether there is a place within wait. Whoever is given one leaves.

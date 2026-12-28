@@ -1381,21 +1381,21 @@
                         "key": "KeepPictures",
                         "display_name": "Keep copies of pictures from other sites",
                         "type": "bool",
-                        "help_text": "The first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. The site is asked once, and sees this server's address instead of everybody's.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, never anything on your own network, and nothing about who is looking is sent.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture.\nOff: nothing is fetched, and every copy is deleted.",
+                        "help_text": "The first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. The site is asked once, and sees this server's address instead of everybody's. Where there is no copy (a site that refuses, a picture that is too large), pictures load as they did before; to hide people's addresses then too, switch on Mattermost's own image proxy as well.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, never anything on your own network, and nothing about who is looking is sent.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture.\nOff: nothing is fetched, and every copy is deleted.",
                         "default": false
                     },
                     {
                         "key": "KeepPicturesGB",
                         "display_name": "Space for copies (GB)",
                         "type": "number",
-                        "help_text": "1 to 500. When it is full, the copies nobody has looked at for longest make room. One that nobody looks at for 90 days goes anyway.",
+                        "help_text": "1 to 500. When it is full, the copies nobody has looked at for longest make room. One that nobody looks at goes anyway, after about five weeks, or 60 days at most.",
                         "default": 2
                     },
                     {
                         "key": "KeepPicturesExcept",
                         "display_name": "Sites to leave alone",
                         "type": "longtext",
-                        "help_text": "One site to a line, each with everything under it. Their pictures load as they did before, and are never fetched or kept here. giphy.com is listed because GIPHY's rules for apps that use its API say not to store or pass on its GIFs; take it out only if you have settled that with GIPHY. Empty means no site is left out.",
+                        "help_text": "One site to a line, each with everything under it. Their pictures load as they did before, and are never fetched or kept here. Every Matty is told these names. An IP address or a network (203.0.113.7, 203.0.113.0/24) is left alone too, whatever name leads there, and nobody is told: add this server's own public address if its names lead somewhere else, as docs/security.md explains. giphy.com is listed because GIPHY's rules for apps that use its API say not to store or pass on its GIFs; take it out only if you have settled that with GIPHY. Empty means no site is left out.",
                         "default": "giphy.com"
                     }
                 ]

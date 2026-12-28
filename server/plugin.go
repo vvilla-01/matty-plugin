@@ -1241,7 +1241,7 @@ func (p *Plugin) OnConfigurationChange() error {
 	// Before normalize leaves them out: which lines of the list of push
 	// servers are not one.
 	pushHostsTrouble := pushHostsProblem(cfg.PushAllowedHosts)
-	_, badSites := picfetch.ParseHosts(cfg.KeepPicturesExcept)
+	_, badSites := picfetch.ParseExcept(cfg.KeepPicturesExcept)
 	rawWhip := cfg.WhipURL
 	cfg.normalize()
 
@@ -1340,9 +1340,11 @@ func (p *Plugin) OnConfigurationChange() error {
 		// Every open client draws the name, and every Matty asks /access
 		// again when the app check's setting or what it accepts has changed,
 		// and proves itself if its verdict no longer counts, or when the
-		// oldest Matty this server answers has: one event for any of them.
+		// oldest Matty this server answers has, or what is said of the copies
+		// of pictures: one event for any of them.
 		minimumChanged := previous != nil && p.appMinimumFor(previous) != p.appMinimumFor(&cfg)
-		if (previous != nil && previous.Name != cfg.Name) || appCheckChanged || minimumChanged {
+		picturesChanged := previous != nil && (previous.KeepPictures != cfg.KeepPictures || previous.KeepPicturesExcept != cfg.KeepPicturesExcept)
+		if (previous != nil && previous.Name != cfg.Name) || appCheckChanged || minimumChanged || picturesChanged {
 			p.tellEverybodyMe()
 		}
 

@@ -8,8 +8,9 @@
 //   - every connection is checked once the name is resolved, address by address
 //     and again for each redirect, so that no DNS answer can lead it elsewhere:
 //     it must be globally reachable (pushsend.PublicAddress), and neither one
-//     of this server's own networks nor where one of its own names leads
-//     (ownPlaces);
+//     of this server's own networks nor where one of its own names leads nor
+//     an address an admin has listed (ownPlaces). A name with many addresses is
+//     tried at a few of them;
 //   - a request carries nothing of whoever asked or of this server: no cookie,
 //     no sign-in, no referrer, no version. It is a GET with no body, uses no
 //     proxy from the environment, and its connection is used once;
@@ -36,6 +37,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -53,12 +56,27 @@ const (
 
 	maxRedirects = 5
 
+	// maxDials is how many of a name's addresses are tried, of each family:
+	// a name can be given thousands, and be a way to knock on all of them.
+	maxDials = 4
+
 	dialTimeout    = 5 * time.Second
 	tlsTimeout     = 5 * time.Second
 	headerTimeout  = 10 * time.Second
 	requestTimeout = 30 * time.Second
 
+	// A site has to bring paceBytes in every paceEvery, unless that is all
+	// there is: one that brings a byte now and then would hold a place among
+	// the fetches for as long as it is let.
+	paceEvery = 8 * time.Second
+	paceBytes = 64 << 10
+
 	maxHeaderBytes = 32 << 10
+
+	// wrapping is what an answer may take over the network beyond the picture:
+	// headers, encryption, and the pieces it is sent in, which can be a byte
+	// each.
+	wrapping = 1 << 20
 
 	// sniffBytes is how much of an answer says what it is.
 	sniffBytes = 512
@@ -71,7 +89,8 @@ var (
 	// ErrAddress is an address that is never asked.
 	ErrAddress = errors.New("not an address pictures are fetched from")
 
-	// ErrGone is a picture its site no longer has.
+	// ErrGone is a picture its site no longer has, or gives to nobody it
+	// doesn't know.
 	ErrGone = errors.New("the picture is gone")
 
 	// ErrNotPicture is an answer that is no picture, or no kind that is taken.
@@ -86,7 +105,7 @@ var (
 	ErrNotForKeeping = errors.New("the site does not want its picture kept")
 
 	// ErrUnavailable is everything else: no answer, one that came too slowly,
-	// a refusal, or an address the rules stop at the connection.
+	// or an address the rules stop at the connection.
 	ErrUnavailable = errors.New("the picture could not be fetched")
 )
 
@@ -99,6 +118,13 @@ type Options struct {
 	// They are never asked, and neither is anything where they lead.
 	Own []string
 
+	// Networks are more places never asked, whatever name leads there.
+	Networks []netip.Prefix
+
+	// Unsure, when set, is told that nothing says which public address is
+	// this server's own.
+	Unsure func()
+
 	// MaxBytes is the most a picture may take.
 	MaxBytes int64
 
@@ -108,6 +134,7 @@ type Options struct {
 	allowed  func(addr netip.Addr) bool
 	own      *ownPlaces
 	timeout  time.Duration
+	pace     time.Duration
 }
 
 // Client fetches pictures under one set of rules.
@@ -141,6 +168,13 @@ type Picture struct {
 	// it says so at all.
 	Fresh    time.Duration
 	HasFresh bool
+
+	// Via is the sites the fetch was sent on to, the last of which has the
+	// picture. ViaFresh is how long the sending on holds, and HasViaFresh
+	// whether any of them says.
+	Via         []string
+	ViaFresh    time.Duration
+	HasViaFresh bool
 }
 
 // New makes a Client.
@@ -161,9 +195,11 @@ func New(options Options) *Client {
 	if c.places == nil {
 		c.places = &ownPlaces{
 			names:  c.own,
+			listed: options.Networks,
 			lookup: resolver.LookupNetIP,
 			ifaces: net.InterfaceAddrs,
 			now:    time.Now,
+			unsure: options.Unsure,
 		}
 	}
 	if c.options.allowed == nil {
@@ -171,6 +207,9 @@ func New(options Options) *Client {
 	}
 	if c.options.timeout <= 0 {
 		c.options.timeout = requestTimeout
+	}
+	if c.options.pace <= 0 {
+		c.options.pace = paceEvery
 	}
 
 	dial := options.dial
@@ -180,8 +219,16 @@ func New(options Options) *Client {
 
 	c.http = &http.Client{
 		Transport: &http.Transport{
-			Proxy:                  nil,
-			DialContext:            dial,
+			Proxy: nil,
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				conn, err := dial(ctx, network, address)
+				on, known := ctx.Value(tripKey{}).(*trip)
+				if err != nil || !known {
+					return conn, err
+				}
+
+				return &meteredConn{Conn: conn, on: on, most: options.MaxBytes + options.MaxBytes/4 + wrapping}, nil
+			},
 			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: options.rootCAs},
 			TLSHandshakeTimeout:    tlsTimeout,
 			ResponseHeaderTimeout:  headerTimeout,
@@ -200,12 +247,83 @@ func New(options Options) *Client {
 	return c
 }
 
-type placesKey struct{}
+type tripKey struct{}
+
+// trip is one fetch under way: what its connections are held to, and what was
+// met between the address that was asked and the picture.
+type trip struct {
+	own *ownNow
+
+	// Two connections can be tried at once, one of each family.
+	lock           sync.Mutex
+	dials4, dials6 int
+
+	// read is what came over the network, on every connection.
+	read atomic.Int64
+
+	via      []string
+	fresh    time.Duration
+	hasFresh bool
+	unwanted bool
+}
+
+// meteredConn ends a trip that takes far more to bring a picture than the
+// picture has.
+type meteredConn struct {
+	net.Conn
+
+	on   *trip
+	most int64
+}
+
+func (m *meteredConn) Read(into []byte) (int, error) {
+	n, err := m.Conn.Read(into)
+	if m.on.read.Add(int64(n)) > m.most {
+		return 0, ErrTooLarge
+	}
+
+	return n, err
+}
+
+// mayDial counts one connection to addr, or is false once there have been
+// enough at this site.
+func (t *trip) mayDial(addr netip.Addr) bool {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	dials := &t.dials4
+	if addr.Is6() {
+		dials = &t.dials6
+	}
+	*dials++
+
+	return *dials <= maxDials
+}
+
+// sentOn notes a redirect to host, and what the answer that sent it there says
+// of being kept. It is false when it may not be.
+func (t *trip) sentOn(host string, by *http.Response) bool {
+	t.lock.Lock()
+	t.dials4, t.dials6 = 0, 0
+	t.lock.Unlock()
+
+	t.via = append(t.via, host)
+	if by == nil {
+		return true
+	}
+	refused, fresh, said := keeping(by.Header.Values("Cache-Control"))
+	if said && (!t.hasFresh || fresh < t.fresh) {
+		t.fresh, t.hasFresh = fresh, true
+	}
+	t.unwanted = t.unwanted || refused
+
+	return !refused
+}
 
 // control is asked about every connection, once the name has become an
 // address and before anything is sent there.
 func (c *Client) control(ctx context.Context, network, address string, _ syscall.RawConn) error {
-	places, known := ctx.Value(placesKey{}).([]netip.Prefix)
+	on, known := ctx.Value(tripKey{}).(*trip)
 	if !known || network != "tcp4" && network != "tcp6" {
 		return ErrAddress
 	}
@@ -216,13 +334,8 @@ func (c *Client) control(ctx context.Context, network, address string, _ syscall
 	}
 
 	addr := at.Addr().WithZone("").Unmap()
-	if !c.options.allowed(addr) {
+	if !c.options.allowed(addr) || addr.Is6() && !on.own.six || on.own.has(addr) || !on.mayDial(addr) {
 		return ErrAddress
-	}
-	for _, place := range places {
-		if place.Contains(addr) {
-			return ErrAddress
-		}
 	}
 
 	return nil
@@ -256,6 +369,13 @@ func (c *Client) redirect(next *http.Request, via []*http.Request) error {
 		return ErrAddress
 	}
 
+	// A site that gives an address out for the moment, and says so, does not
+	// want what is there kept, whatever the next one says of it.
+	on, known := next.Context().Value(tripKey{}).(*trip)
+	if !known || !on.sentOn(to.host, next.Response) {
+		return ErrNotForKeeping
+	}
+
 	// Go tells the next site where it was sent from.
 	next.Header.Del("Referer")
 
@@ -272,12 +392,21 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 	ctx, cancel := context.WithTimeout(ctx, c.options.timeout)
 	defer cancel()
 
-	places, err := c.places.list(ctx)
+	own, err := c.places.list(ctx)
 	if err != nil {
 		return Picture{}, ErrUnavailable
 	}
+	on := &trip{own: own}
+	for wait, least := c.options.pace, int64(paceBytes); wait < c.options.timeout; wait, least = wait+c.options.pace, least+paceBytes {
+		check := time.AfterFunc(wait, func() {
+			if on.read.Load() < least {
+				cancel()
+			}
+		})
+		defer check.Stop()
+	}
 
-	request, err := http.NewRequestWithContext(context.WithValue(ctx, placesKey{}, places), http.MethodGet, address.text, nil)
+	request, err := http.NewRequestWithContext(context.WithValue(ctx, tripKey{}, on), http.MethodGet, address.text, nil)
 	if err != nil {
 		return Picture{}, ErrAddress
 	}
@@ -294,6 +423,10 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 	// The error spells out the address, and what stood there: neither goes on.
 	response, err := c.http.Do(request)
 	if err != nil {
+		if on.unwanted {
+			return Picture{}, ErrNotForKeeping
+		}
+
 		return Picture{}, ErrUnavailable
 	}
 	defer response.Body.Close()
@@ -301,6 +434,7 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 	picture := Picture{
 		ETag:     validator(response.Header.Get("ETag")),
 		Modified: validator(response.Header.Get("Last-Modified")),
+		Via:      on.via, ViaFresh: on.fresh, HasViaFresh: on.hasFresh,
 	}
 	var refused bool
 	refused, picture.Fresh, picture.HasFresh = keeping(response.Header.Values("Cache-Control"))
@@ -317,7 +451,8 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 		picture.Same = true
 
 		return picture, nil
-	case http.StatusNotFound, http.StatusGone, http.StatusUnavailableForLegalReasons:
+	case http.StatusNotFound, http.StatusGone, http.StatusUnavailableForLegalReasons,
+		http.StatusUnauthorized, http.StatusForbidden:
 		return Picture{}, ErrGone
 	default:
 		return Picture{}, ErrUnavailable
@@ -350,7 +485,8 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 	body := io.LimitReader(io.MultiReader(bytes.NewReader(head), response.Body), c.options.MaxBytes+1)
 	written, err := io.Copy(io.MultiWriter(into, sum), body)
 	switch {
-	case err != nil:
+	case err != nil, ctx.Err() != nil:
+		// Out of time, an answer can look as if it had come to its end.
 		return Picture{}, ErrUnavailable
 	case written > c.options.MaxBytes:
 		return Picture{}, ErrTooLarge

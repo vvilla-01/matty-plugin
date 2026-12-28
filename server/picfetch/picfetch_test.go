@@ -258,6 +258,52 @@ func TestAPicturePastTheLimitIsLeft(t *testing.T) {
 	require.LessOrEqual(t, len(got), 1001)
 }
 
+// A picture of a million bytes sent a byte at a time, each with a long note
+// beside it, is hundreds of times that on the way.
+func TestWhatComesOverTheNetworkIsBoundedToo(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	var sent atomic.Int64
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Read(make([]byte, 4096))
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+		pieces := ""
+		for i := range len(gifBytes) {
+			pieces += "1;" + strings.Repeat("x", 1000) + "\r\n" + gifBytes[i:i+1] + "\r\n"
+		}
+		for range 5000 {
+			n, err := io.WriteString(conn, pieces)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	c := newWeb(t).client(Options{MaxBytes: 1 << 20, dial: nil})
+	c.http.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, listener.Addr().String())
+		return &meteredConn{Conn: conn, on: ctx.Value(tripKey{}).(*trip), most: 2 << 20}, err
+	}
+	_, _, err = fetch(t, c, "http://example.com/a.gif")
+	require.Error(t, err)
+	require.Less(t, sent.Load(), int64(16<<20), "with what was still on its way")
+
+	// And it is there without a test's help.
+	ctx := context.WithValue(context.Background(), tripKey{}, &trip{own: &ownNow{}})
+	w := newWeb(t)
+	conn, err := w.client(Options{MaxBytes: 100}).http.Transport.(*http.Transport).DialContext(ctx, "tcp", "example.com:80")
+	require.NoError(t, err)
+	defer conn.Close()
+	require.EqualValues(t, 125+wrapping, conn.(*meteredConn).most)
+}
+
 func TestAnAnswerCutShortIsNoPicture(t *testing.T) {
 	w := newWeb(t)
 	w.pages["example.com/cut"] = func(out http.ResponseWriter, _ *http.Request) {
@@ -284,10 +330,28 @@ func TestASlowAnswerIsGivenUp(t *testing.T) {
 		}
 	}
 
-	began := time.Now()
-	_, _, err := fetch(t, w.client(Options{timeout: 200 * time.Millisecond}), "https://example.com/slow")
-	require.ErrorIs(t, err, ErrUnavailable)
-	require.Less(t, time.Since(began), 3*time.Second)
+	for name, options := range map[string]Options{
+		"in all":                   {timeout: 200 * time.Millisecond},
+		"by its pace, long before": {timeout: time.Minute, pace: 200 * time.Millisecond},
+	} {
+		began := time.Now()
+		_, _, err := fetch(t, w.client(options), "https://example.com/slow")
+		require.ErrorIs(t, err, ErrUnavailable, name)
+		require.Less(t, time.Since(began), 2*time.Second, name)
+	}
+
+	// A large picture on a slow line comes through.
+	w.pages["example.com/large"] = func(out http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(out, gifBytes)
+		for range 10 {
+			_, _ = io.WriteString(out, strings.Repeat("x", paceBytes))
+			out.(http.Flusher).Flush()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	_, got, err := fetch(t, w.client(Options{timeout: time.Minute, pace: 100 * time.Millisecond}), "https://example.com/large")
+	require.NoError(t, err)
+	require.Len(t, got, len(gifBytes)+10*paceBytes)
 }
 
 func TestWhatAnAnswerMeans(t *testing.T) {
@@ -296,7 +360,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 
 	for status, want := range map[int]error{
 		404: ErrGone, 410: ErrGone, 451: ErrGone,
-		204: ErrUnavailable, 206: ErrUnavailable, 304: ErrUnavailable, 401: ErrUnavailable, 403: ErrUnavailable,
+		401: ErrGone, 403: ErrGone,
+		204: ErrUnavailable, 206: ErrUnavailable, 304: ErrUnavailable,
 		429: ErrUnavailable, 500: ErrUnavailable, 503: ErrUnavailable,
 	} {
 		w.pages["example.com/x"] = func(out http.ResponseWriter, _ *http.Request) {
@@ -609,8 +674,7 @@ func TestANameThatChangesItsMindIsCheckedWhereItLeads(t *testing.T) {
 
 func TestEveryConnectionIsChecked(t *testing.T) {
 	c := New(Options{})
-	places := []netip.Prefix{netip.MustParsePrefix("93.184.216.34/32"), netip.MustParsePrefix("2606:4700:1::/48")}
-	ctx := context.WithValue(context.Background(), placesKey{}, places)
+	own := &ownNow{six: true, places: []netip.Prefix{netip.MustParsePrefix("93.184.216.34/32"), netip.MustParsePrefix("2606:4700:1::/48")}}
 
 	for address, allowed := range map[string]bool{
 		"93.184.216.35:443":      true,
@@ -631,11 +695,12 @@ func TestEveryConnectionIsChecked(t *testing.T) {
 		if strings.HasPrefix(address, "[") {
 			network = "tcp6"
 		}
+		ctx := context.WithValue(context.Background(), tripKey{}, &trip{own: own})
 		err := c.control(ctx, network, address, nil)
 		require.Equal(t, allowed, err == nil, address)
 	}
 
-	require.Error(t, c.control(ctx, "udp4", "93.184.216.35:443", nil))
+	require.Error(t, c.control(context.WithValue(context.Background(), tripKey{}, &trip{own: own}), "udp4", "93.184.216.35:443", nil))
 	require.Error(t, c.control(context.Background(), "tcp4", "93.184.216.35:443", nil), "never without the places")
 }
 
@@ -663,12 +728,13 @@ func TestWhereItsOwnNamesLeadIsNeverAsked(t *testing.T) {
 		now:    func() time.Time { return now },
 	}
 
-	places, err := own.list(context.Background())
+	found, err := own.list(context.Background())
 	require.NoError(t, err)
+	require.True(t, found.six)
 	require.ElementsMatch(t, []netip.Prefix{
 		netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2a01:db8:1::/48"),
 		netip.MustParsePrefix("93.184.216.34/32"), netip.MustParsePrefix("2606:4700:1::/48"),
-	}, places)
+	}, found.places)
 	require.EqualValues(t, 2, lookups.Load())
 
 	// Remembered for a while, then asked again, and never guessed: a name
@@ -691,6 +757,122 @@ func TestWhereItsOwnNamesLeadIsNeverAsked(t *testing.T) {
 	failing = false
 	_, _, err = fetch(t, w.client(Options{own: own}), "https://example.com/a.gif")
 	require.NoError(t, err)
+}
+
+// At home the names may lead to the house's own network as seen from here, and
+// in a container the way out over IPv6 may be the host's: neither says which
+// public addresses are its own.
+func TestWhenItsOwnAddressIsNotToBeSeen(t *testing.T) {
+	container := &net.IPNet{IP: net.ParseIP("172.18.0.2").To4(), Mask: net.CIDRMask(16, 32)}
+	local := &net.IPNet{IP: net.ParseIP("fd00:18::2"), Mask: net.CIDRMask(64, 128)}
+	told := 0
+	seen := []string{"192.168.1.10"}
+	place := func(listed ...netip.Prefix) *ownPlaces {
+		return &ownPlaces{
+			names: []string{"chat.example.com"}, listed: listed, now: time.Now, unsure: func() { told++ },
+			ifaces: func() ([]net.Addr, error) { return []net.Addr{container, local}, nil },
+			lookup: func(context.Context, string, string) (addrs []netip.Addr, _ error) {
+				for _, text := range seen {
+					addrs = append(addrs, netip.MustParseAddr(text))
+				}
+
+				return addrs, nil
+			},
+		}
+	}
+	refused := func(own *ownPlaces, address string) bool {
+		found, err := own.list(context.Background())
+		require.NoError(t, err)
+		network := "tcp4"
+		if strings.HasPrefix(address, "[") {
+			network = "tcp6"
+		}
+
+		return New(Options{}).control(context.WithValue(context.Background(), tripKey{}, &trip{own: found}), network, address, nil) != nil
+	}
+
+	require.False(t, refused(place(), "81.2.69.142:80"), "nothing says that it is this house's")
+	require.Equal(t, 1, told, "which is told")
+	listed, bad := ParseExcept("81.2.69.142")
+	require.Zero(t, bad)
+	require.True(t, refused(place(listed.Networks...), "81.2.69.142:80"))
+	require.False(t, refused(place(listed.Networks...), "81.2.69.143:80"))
+	require.Equal(t, 1, told, "and no longer once it is listed")
+
+	// Nor does a name that leads to somebody in front of it say that this
+	// machine is on the IPv6 internet itself.
+	seen = []string{"104.21.3.4", "2606:4700:1:2::3"}
+	require.True(t, refused(place(), "[2a01:4b00:8d1:7700::1]:80"))
+	require.Equal(t, 1, told)
+}
+
+func TestANameWithManyAddressesIsNotAWayToKnockOnAll(t *testing.T) {
+	c := New(Options{})
+	ctx := context.WithValue(context.Background(), tripKey{}, &trip{own: &ownNow{six: true}})
+	tried := 0
+	for i := range 400 {
+		for network, address := range map[string]string{
+			"tcp4": netip.AddrPortFrom(netip.AddrFrom4([4]byte{93, 184, byte(i / 200), byte(i%200 + 1)}), 80).String(),
+			"tcp6": netip.AddrPortFrom(netip.MustParseAddr("2606:4700:1::1").Next(), 443).String(),
+		} {
+			if c.control(ctx, network, address, nil) == nil {
+				tried++
+			}
+		}
+	}
+	require.Equal(t, 2*maxDials, tried)
+
+	// A redirect is a new site, with tries of its own.
+	on := &trip{own: &ownNow{}}
+	for range maxDials {
+		require.True(t, on.mayDial(netip.MustParseAddr("93.184.216.34")))
+	}
+	require.False(t, on.mayDial(netip.MustParseAddr("93.184.216.35")))
+	require.True(t, on.mayDial(netip.MustParseAddr("2606:4700:1::1")), "counted apart")
+	require.True(t, on.sentOn("b.example.com", nil))
+	require.True(t, on.mayDial(netip.MustParseAddr("93.184.216.35")))
+}
+
+func TestWhatARedirectSaysOfKeeping(t *testing.T) {
+	w := newWeb(t)
+	w.pages["b.example.com/a.gif"] = func(out http.ResponseWriter, _ *http.Request) {
+		out.Header().Set("Cache-Control", "max-age=31536000")
+		_, _ = io.WriteString(out, gifBytes)
+	}
+	c := w.client(Options{})
+	on := func(address, says string) http.HandlerFunc {
+		return func(out http.ResponseWriter, r *http.Request) {
+			if says != "" {
+				out.Header().Set("Cache-Control", says)
+			}
+			to(address, http.StatusFound)(out, r)
+		}
+	}
+
+	// An address given out for the moment only: not asked any further.
+	for _, says := range []string{"no-store", "private", "private, max-age=600"} {
+		w.pages["example.com/share"] = on("https://b.example.com/a.gif", says)
+		before := w.count()
+		_, _, err := fetch(t, c, "https://example.com/share")
+		require.ErrorIs(t, err, ErrNotForKeeping, says)
+		require.Equal(t, before+1, w.count())
+	}
+
+	// Two on the way: the shorter holds, and both are told.
+	w.pages["example.com/latest"] = on("https://c.example.com/latest", "max-age=600")
+	w.pages["c.example.com/latest"] = on("https://b.example.com/a.gif", "max-age=60")
+	picture, _, err := fetch(t, c, "https://example.com/latest")
+	require.NoError(t, err)
+	require.Equal(t, []string{"c.example.com", "b.example.com"}, picture.Via)
+	require.True(t, picture.HasViaFresh)
+	require.Equal(t, time.Minute, picture.ViaFresh)
+	require.Equal(t, 365*24*time.Hour, picture.Fresh)
+
+	w.pages["example.com/latest"] = on("https://b.example.com/a.gif", "")
+	picture, _, err = fetch(t, c, "https://example.com/latest")
+	require.NoError(t, err)
+	require.False(t, picture.HasViaFresh)
+	require.Equal(t, []string{"b.example.com"}, picture.Via)
 }
 
 func TestAWriteThatFailsEndsTheFetch(t *testing.T) {
