@@ -1034,6 +1034,7 @@ func (p *Plugin) afterUpdateLook(seen updateSeen) {
 		return
 	}
 
+	p.ntfyTellUpdate(seen.Latest, r.page(seen.Latest))
 	p.tellUpdateOnce(seen.Latest, updateOutMessage(seen.Latest, r.page(seen.Latest)))
 }
 

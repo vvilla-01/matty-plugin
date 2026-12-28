@@ -255,6 +255,24 @@ type configuration struct {
 	KeepPicturesGB     int
 	KeepPicturesExcept string
 
+	// Notices to ntfy (ntfy.go), off unless an admin switches it on: the
+	// server; the topic for the admins' notices and the one for
+	// announcements, blank for the same; the access token, or with a user
+	// name the password; the file the token is read from instead; and which
+	// kinds of notice go out.
+	EnableNtfy        bool
+	NtfyServer        string
+	NtfyTopic         string
+	NtfyAnnounceTopic string
+	NtfyToken         string
+	NtfyUsername      string
+	NtfyTokenFile     string
+	NtfyUpdates       bool
+	NtfyTrouble       bool
+	NtfyCleanup       bool
+	NtfyInactive      bool
+	NtfyStarts        bool
+
 	// No AccessContact any more. "Who to ask" fed only the lock screen's
 	// line telling people with no token whom to ask to be let in, and in
 	// 3.1.0 the lock stopped saying that anybody can be (Victor: "Don't
@@ -977,6 +995,7 @@ func (c *configuration) normalize() {
 
 	c.normalizePushSettings()
 	c.normalizeLevels()
+	c.normalizeNtfy()
 
 	if c.OfflineGraceChecks < 1 {
 		c.OfflineGraceChecks = defaultOfflineGrace

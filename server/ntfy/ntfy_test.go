@@ -1,0 +1,258 @@
+package ntfy
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+const testToken = "tk_AAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+func TestTheAddressIsTheRootOfAnNtfyServer(t *testing.T) {
+	for text, want := range map[string]string{
+		"https://ntfy.sh":                  "https://ntfy.sh",
+		" https://NTFY.example.com/ ":      "https://ntfy.example.com",
+		"http://10.0.0.7:8080":             "http://10.0.0.7:8080",
+		"http://[fd00::7]:8080":            "http://[fd00::7]:8080",
+		"":                                 string(ErrNoServer),
+		"   ":                              string(ErrNoServer),
+		"ntfy.example.com":                 string(ErrServerScheme),
+		"ntfy.example.com:8080":            string(ErrServerScheme),
+		"ftp://ntfy.example.com":           string(ErrServerScheme),
+		"file:///etc/passwd":               string(ErrServerScheme),
+		"http://":                          string(ErrServerScheme),
+		"https://me:secret@ntfy.example":   string(ErrServerUser),
+		"https://ntfy.sh/Server":           string(ErrServerPath),
+		"https://ntfy.sh/?auth=x":          string(ErrServerPath),
+		"https://ntfy.sh#x":                string(ErrServerPath),
+		"https://ntfy.example.com/a%2f../": string(ErrServerPath),
+	} {
+		server, err := ParseServer(text)
+		if err != nil {
+			require.Equal(t, want, err.Error(), text)
+			continue
+		}
+		require.Equal(t, want, server.URL(), text)
+	}
+}
+
+// ask runs one ntfy server that answers with answer, publishes message to it
+// and gives back the outcome and the request it got.
+func ask(t *testing.T, auth Auth, message Message, answer http.HandlerFunc) (Outcome, *http.Request, string) {
+	t.Helper()
+
+	var got *http.Request
+	var body string
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got, body = r, string(raw)
+		answer(w, r)
+	}))
+	defer origin.Close()
+
+	server, err := ParseServer(origin.URL)
+	require.NoError(t, err)
+	client := NewClient(Options{})
+	defer client.Close()
+
+	return client.Publish(context.Background(), server, auth, message), got, body
+}
+
+func says(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}
+}
+
+const taken = `{"id":"abc123","time":1,"event":"message","topic":"Server"}`
+
+func TestANoticeIsPostedAsJSONToTheRoot(t *testing.T) {
+	outcome, request, body := ask(t, Auth{Secret: testToken}, Message{
+		Topic: "Server", Title: "Ä <b> & c", Message: "**hello**", Markdown: true, Priority: 4, Tags: []string{"warning"},
+		SequenceID: "one", NotKept: true, NoFirebase: true,
+		Actions: []Action{{Action: "view", Label: "Open", URL: "https://example.com/?a=1&b=2"}},
+	}, says(200, taken))
+
+	require.Equal(t, Outcome{Result: Done, Status: 200, ID: "abc123"}, outcome)
+	require.Equal(t, http.MethodPost, request.Method)
+	require.Equal(t, "/", request.URL.Path)
+	require.Equal(t, "Bearer "+testToken, request.Header.Get("Authorization"))
+	require.Equal(t, UserAgent, request.Header.Get("User-Agent"))
+	require.Equal(t, "no", request.Header.Get("X-Cache"))
+	require.Equal(t, "no", request.Header.Get("X-Firebase"))
+	require.Contains(t, body, "Ä <b> & c", "not spelled out as \\u003c, which would only use up the length")
+
+	var sent map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &sent))
+	require.Equal(t, map[string]any{
+		"topic": "Server", "title": "Ä <b> & c", "message": "**hello**", "markdown": true, "priority": 4.0,
+		"tags": []any{"warning"}, "sequence_id": "one",
+		"actions": []any{map[string]any{"action": "view", "label": "Open", "url": "https://example.com/?a=1&b=2"}},
+	}, sent)
+}
+
+func TestWhoPublishes(t *testing.T) {
+	_, request, _ := ask(t, Auth{}, Message{Topic: "a"}, says(200, taken))
+	require.Empty(t, request.Header.Get("Authorization"))
+
+	_, request, _ = ask(t, Auth{User: "ann", Secret: "p w ä"}, Message{Topic: "a"}, says(200, taken))
+	user, password, ok := request.BasicAuth()
+	require.True(t, ok)
+	require.Equal(t, []string{"ann", "p w ä"}, []string{user, password})
+
+	outcome, request, _ := ask(t, Auth{Secret: "tk_a\r\nX-Evil: 1"}, Message{Topic: "a"}, says(200, taken))
+	require.Nil(t, request, "nothing was asked")
+	require.Equal(t, Outcome{Result: Refused, Words: string(ErrSecretShape)}, outcome)
+}
+
+func TestWhatAnAnswerMeans(t *testing.T) {
+	account := Auth{Secret: testToken}
+	for name, test := range map[string]struct {
+		auth   Auth
+		status int
+		body   string
+		header [2]string
+		want   Outcome
+	}{
+		"an unknown token": {account, 401, `{"code":40101,"http":401,"error":"unauthorized"}`, [2]string{}, Outcome{Result: Refused, Words: wordsUnknown}},
+		"another topic":    {account, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNotAllowed}},
+		"nobody":           {Auth{}, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNobody}},
+		"a proxy's no":     {account, 403, `<html>Forbidden</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsInFront}},
+		"too many":         {account, 429, `{"code":42901,"error":"limit reached"}`, [2]string{"Retry-After", "90"}, Outcome{Result: Later, Words: wordsBusy, RetryAfter: 90 * time.Second}},
+		"a silly wait":     {account, 429, ``, [2]string{"Retry-After", "99999999999"}, Outcome{Result: Later, Words: wordsBusy, RetryAfter: time.Hour}},
+		"a proxy alone":    {account, 502, `<html>Bad gateway</html>`, [2]string{}, Outcome{Result: Later, Words: "The ntfy server answered with an error (502)."}},
+		"too long":         {account, 413, ``, [2]string{}, Outcome{Result: Never, Words: wordsTooLong}},
+		"a bad notice":     {account, 400, `{"code":40018,"error":"invalid request: actions invalid"}`, [2]string{}, Outcome{Result: Never, Words: "ntfy refused it: invalid request: actions invalid"}},
+		"not ntfy's no":    {account, 404, `<html>Not found</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
+		"not ntfy's yes":   {account, 200, `<html>Welcome</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
+		"another yes":      {account, 200, `{"ok":true}`, [2]string{}, Outcome{Result: Refused, Words: wordsNotNtfy}},
+		"elsewhere":        {account, 301, ``, [2]string{"Location", "https://ntfy.example.com/"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address. Enter https://ntfy.example.com instead."}},
+		"elsewhere, odd":   {account, 302, ``, [2]string{"Location", "javascript:alert(1)"}, Outcome{Result: Refused, Words: "The ntfy server answers at another address."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outcome, _, _ := ask(t, test.auth, Message{Topic: "Server", Message: "x"}, func(w http.ResponseWriter, r *http.Request) {
+				if test.header[0] != "" {
+					w.Header().Set(test.header[0], test.header[1])
+				}
+				says(test.status, test.body)(w, r)
+			})
+			test.want.Status = test.status
+			require.Equal(t, test.want, outcome)
+		})
+	}
+}
+
+func TestARedirectIsNotFollowed(t *testing.T) {
+	asked := 0
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer elsewhere.Close()
+
+	ask(t, Auth{Secret: testToken}, Message{Topic: "a"}, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	})
+	require.Zero(t, asked, "the token went to no other server")
+}
+
+func TestWhatTheServerSaysIsCleaned(t *testing.T) {
+	outcome, _, _ := ask(t, Auth{}, Message{Topic: "a"}, says(400, `{"code":40000,"error":"a\nb\u202ec`+strings.Repeat("d", 5000)+`"}`))
+	require.LessOrEqual(t, len(outcome.Words), 250)
+	require.Contains(t, outcome.Words, "ntfy refused it: a bcddd")
+}
+
+func TestNoAnswer(t *testing.T) {
+	client := NewClient(Options{Timeout: 200 * time.Millisecond})
+	defer client.Close()
+	try := func(address string) Outcome {
+		server, err := ParseServer(address)
+		require.NoError(t, err)
+		return client.Publish(context.Background(), server, Auth{Secret: testToken}, Message{Topic: "a"})
+	}
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	require.Equal(t, Outcome{Result: Later, Words: wordsConnection}, try(closed.URL))
+
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	require.Equal(t, Outcome{Result: Later, Words: wordsTimeout}, try(slow.URL))
+	close(release)
+	slow.Close()
+
+	secure := httptest.NewTLSServer(says(200, taken))
+	require.Equal(t, Outcome{Result: Later, Words: wordsCertificate}, try(secure.URL))
+	secure.Close()
+
+	for _, never := range []string{"http://169.254.169.254", "http://224.0.0.1", "http://0.0.0.0", "http://100.100.100.200", "http://[::ffff:169.254.169.254]"} {
+		require.Equal(t, Outcome{Result: Later, Words: wordsAddress}, try(never), never)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	server, _ := ParseServer(closed.URL)
+	require.Equal(t, wordsStopped, client.Publish(ctx, server, Auth{}, Message{Topic: "a"}).Words)
+}
+
+func TestANoticeTooLongIsNotSent(t *testing.T) {
+	outcome, request, _ := ask(t, Auth{}, Message{Topic: "a", Message: strings.Repeat("a", maxBody)}, says(200, taken))
+	require.Nil(t, request)
+	require.Equal(t, Outcome{Result: Never, Words: wordsTooLong}, outcome)
+}
+
+func TestShortening(t *testing.T) {
+	short := Message{Topic: "a", Title: "b", Message: "c"}
+	require.Equal(t, short, short.Shortened())
+
+	for _, text := range []string{"a", "\n", "\"", "ä", "\x01"} {
+		long := Message{Topic: "a", Title: strings.Repeat("t", 5000), Message: "x" + strings.Repeat(text, 9000)}
+		require.False(t, long.Fits())
+		cut := long.Shortened()
+		require.True(t, cut.Fits(), "%q", text)
+		require.True(t, strings.HasSuffix(cut.Message, "…"))
+	}
+}
+
+func TestTakingANoticeBack(t *testing.T) {
+	var got *http.Request
+	status := http.StatusOK
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"id":"x","event":"message_delete"}`)
+	}))
+	defer origin.Close()
+	server, _ := ParseServer(origin.URL)
+	client := NewClient(Options{})
+	defer client.Close()
+
+	require.Equal(t, Done, client.Retract(context.Background(), server, Auth{Secret: testToken}, "Server", "one").Result)
+	require.Equal(t, "DELETE /Server/one", got.Method+" "+got.URL.Path)
+	require.Equal(t, "Bearer "+testToken, got.Header.Get("Authorization"))
+
+	status = http.StatusNotFound
+	require.Equal(t, wordsNoRetract, client.Retract(context.Background(), server, Auth{}, "Server", "one").Words)
+
+	got = nil
+	require.Equal(t, Never, client.Retract(context.Background(), server, Auth{}, "Server/../x", "one").Result)
+	require.Nil(t, got)
+}
+
+func TestCutting(t *testing.T) {
+	require.Equal(t, "abc", Cut("abc", 3))
+	require.Equal(t, "…", Cut("abcd", 3))
+	require.Equal(t, "ab…", Cut("abcdef", 5))
+	require.Equal(t, "ä…", Cut("äöü", 5), "never half a character")
+	require.Equal(t, "ab…", Cut("ab      cd", 7))
+	require.Equal(t, "a b c", PlainLine("  a\n\tb\u202e\x00  c\u200f "))
+	require.True(t, ValidTopic("Server_1-a"))
+	for _, bad := range []string{"", "a/b", "a b", "ä", strings.Repeat("a", 65), "a\n"} {
+		require.False(t, ValidTopic(bad), bad)
+	}
+}

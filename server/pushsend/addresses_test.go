@@ -112,3 +112,16 @@ func TestAListedPushServerMayBeOnTheOwnNetworkButNotEverywhere(t *testing.T) {
 
 	require.False(t, addressAllowed(netip.Addr{}, true, true))
 }
+
+func TestWhereAServerAnAdminTypedMayBe(t *testing.T) {
+	for text, want := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "10.0.0.7": true, "172.16.0.7": true, "192.168.7.7": true, "100.64.0.7": true,
+		"fd00::7": true, "203.0.113.7": true, "2606:4700::1111": true, "::ffff:10.0.0.7": true,
+		"0.0.0.0": false, "::": false, "169.254.169.254": false, "::ffff:169.254.169.254": false, "fe80::1": false,
+		"100.100.100.200": false, "168.63.129.16": false, "fd00:ec2::254": false, "224.0.0.1": false, "ff02::1": false,
+		"255.255.255.255": false,
+	} {
+		require.Equal(t, want, AdminAddress(netip.MustParseAddr(text)), text)
+	}
+	require.False(t, AdminAddress(netip.Addr{}))
+}

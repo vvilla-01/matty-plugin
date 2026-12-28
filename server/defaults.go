@@ -216,6 +216,20 @@ var sectionDefaults = map[string]any{
 	"KeepPictures":       false,
 	"KeepPicturesGB":     2,
 	"KeepPicturesExcept": "",
+
+	// ntfy
+	"EnableNtfy":        false,
+	"NtfyServer":        "",
+	"NtfyTopic":         "",
+	"NtfyAnnounceTopic": "",
+	"NtfyToken":         "",
+	"NtfyUsername":      "",
+	"NtfyTokenFile":     "",
+	"NtfyUpdates":       true,
+	"NtfyTrouble":       true,
+	"NtfyCleanup":       true,
+	"NtfyInactive":      true,
+	"NtfyStarts":        false,
 }
 
 // applySectionDefaults gives every setting that has never been saved the
