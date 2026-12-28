@@ -4,7 +4,7 @@ import {PLUGIN_BASE} from './manifest';
 // The Announcements card's requests (server/announce_api.go), for system
 // admins only. Kept apart from client.ts, which the lab replaces whole.
 
-export type AnnounceList = {on: boolean; zone: string; announcements: AnnounceView[]};
+export type AnnounceList = {on: boolean; zone: string; ntfy?: boolean; announcements: AnnounceView[]};
 export type AnnounceSaved = {announcement: AnnounceView; warnings: string[]; edited?: number};
 export type AnnounceChannel = {id: string; name: string; private?: boolean};
 

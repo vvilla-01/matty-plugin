@@ -81,6 +81,9 @@ typed. On a narrow window the preview is under the form.
   away, so only the newest is there. A copy anybody but the bot has replied to is kept, since
   deleting a post deletes its replies too; its history says "kept: it has replies".
 - **Pin the newest copy.** Each new copy is pinned, and the one before it unpinned.
+- **Also send it to ntfy.** Each time it posts, it also goes to the ntfy topic for announcements, once
+  however many channels it posts in. Everybody who may read that topic gets it. It needs **Send notices to
+  ntfy**. See [Notices to ntfy](ntfy.md#announcements).
 - **Also change the last copy posted in each channel.** Shown when editing an announcement that has
   posted. Save then changes the newest copy in each channel to match, in place.
 
@@ -147,7 +150,7 @@ session (`manage_system`), like every route under `/api/v1/admin/`, and a `GET` 
 `{"error": "<sentence>", "code": "<a word>"}`. `contract/README.md`, "For system admins", describes
 them for a client that is not the System Console.
 
-- `GET /api/v1/admin/announcements`: `{"on", "zone", "announcements": [...]}`, each with `next`,
+- `GET /api/v1/admin/announcements`: `{"on", "zone", "ntfy"?, "announcements": [...]}`, each with `next`,
   `finished`, `last` and `channelNames`.
 - `POST` and `PUT /api/v1/admin/announcements` `{"announcement": {...}, "editLast"?: true}`: make or
   change one; `{"announcement", "warnings", "edited"?}`.

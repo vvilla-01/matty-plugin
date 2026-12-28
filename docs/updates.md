@@ -140,6 +140,8 @@ many nodes the server has: "Matty Plugin 4.6.0 is out. To install it, a system a
 Console > Plugins > Matty > Updates. What is new:" and the page. When not one admin could be
 reached, the next look tries again.
 
+With [notices to ntfy](ntfy.md#what-is-told) on, a version is told there once as well.
+
 With no bot (it could not be made), nobody is messaged, and the alert in the panel and the card
 still say it.
 

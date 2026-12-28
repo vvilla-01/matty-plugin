@@ -96,11 +96,12 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
-  the UnifiedPush push servers for push notifications; and GitHub for **Look for updates** and for
+  the UnifiedPush push servers for push notifications; the ntfy server for
+  [the admins' notices](ntfy.md#what-is-sent-where); and GitHub for **Look for updates** and for
   **Minimum Matty version** set to the latest release (`api.github.com` for each look, and, for
   **Look for updates**, `github.com` and GitHub's file hosts under `githubusercontent.com` only when
   a system admin presses Install). `LOCKDOWN.md` lists them host by host, and gives the push
@@ -265,6 +266,12 @@ What that produced, beyond the fixes themselves:
   every value a parameter, and never a password or a token. It erases an account's password, which signs it out
   everywhere, and deactivates it, both only through the plugin API. System admins are never
   deactivated, and they are told who was. See [Inactive accounts](inactive.md).
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
+  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+  it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
+  can read them. The access token goes to that server alone, with no redirect followed, and is never logged
+  or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name, is read on
+  the server only, and what is wrong with it is said without a word of what is in it. See [Notices to ntfy](ntfy.md#what-is-sent-where).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
   bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
   at `/static/announce/<id>` with no session, to anybody who has the address, so that every
@@ -499,7 +506,7 @@ voice row and the Talking from Matty card), `build/check-update.mjs` (the Update
 `build/check-appcheck.mjs` (the Minimum Matty version editor and what **Results** says of the
 minimum); `make e2e` runs the real-time recorder tests. A Go test reads every help text in `plugin.json`, the README, every chapter of this manual
 and `LOCKDOWN.md`, and fails on any sentence that promises nobody outside is
-contacted without naming Twitch, Steam, Hytale, UnifiedPush and GitHub, or counts the cases and leaves one out, another on any that ties GitHub to **Look for updates** or to the plugin's updates alone without naming **Minimum Matty version**, and another on any that says the plugin never receives audio, which
+contacted without naming Twitch, Steam, Hytale, UnifiedPush, ntfy and GitHub, or counts the cases and leaves one out, another on any that ties GitHub to **Look for updates** or to the plugin's updates alone without naming **Minimum Matty version**, and another on any that says the plugin never receives audio, which
 was never quite true and is not a promise the soundboard could keep. The soundboard's player is tested
 against a Mumble server made inside the test, on the wire. See
 [Build from source](building.md#build-from-source).

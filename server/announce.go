@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -159,6 +160,11 @@ type announcement struct {
 	RemovePrevious bool `json:"removePrevious"`
 	PinNewest      bool `json:"pinNewest"`
 
+	// Ntfy is whether it also goes to the ntfy topic for announcements
+	// (ntfy.go). Kept as true or not at all; an editor that does not know it
+	// says nothing of it, and leaves it as it is.
+	Ntfy *bool `json:"ntfy,omitempty"`
+
 	// DueFrom, in milliseconds: only times at or after it are due. Set when
 	// it is made, when its schedule is changed and when it is resumed, so
 	// none of those posts at once for a time already past.
@@ -246,6 +252,17 @@ func (a *announcement) tidy() {
 		}
 	}
 	a.Channels = channels
+}
+
+// setNtfy takes what an editor says of Ntfy, nil for nothing.
+func (a *announcement) setNtfy(said *bool) {
+	switch {
+	case said == nil:
+	case *said:
+		a.Ntfy = said
+	default:
+		a.Ntfy = nil
+	}
 }
 
 var (
@@ -727,8 +744,58 @@ func (p *Plugin) postAnnouncement(a *announcement, due time.Time, how string, no
 		p.recordCopy(a, line, botID)
 		posted = append(posted, line)
 	}
+	p.announceToNtfy(a, posted)
 
 	return posted
+}
+
+// announceToNtfy sends an announcement that has just been posted to ntfy as
+// well, once however many channels it went to, if it is marked for that. A
+// tap opens the first copy.
+func (p *Plugin) announceToNtfy(a *announcement, posted []announceCopy) {
+	if a.Ntfy == nil || !*a.Ntfy {
+		return
+	}
+	i := slices.IndexFunc(posted, func(line announceCopy) bool { return line.State == copyPosted })
+	if i < 0 {
+		return
+	}
+
+	parts := []string{a.Message, a.Card.Pretext, a.Card.Text}
+	for _, field := range a.Card.Fields {
+		if field.Title != "" {
+			field.Value = strings.TrimSpace("**" + field.Title + "**\n" + field.Value)
+		}
+		parts = append(parts, field.Value)
+	}
+	parts = append(parts, a.Card.Footer)
+	parts = slices.DeleteFunc(parts, func(part string) bool { return strings.TrimSpace(part) == "" })
+	if len(parts) == 0 && a.Card.Title == "" {
+		parts = append(parts, a.Card.AuthorName)
+	}
+
+	site := strings.TrimRight(strings.TrimSpace(p.siteURL()), "/")
+	notice := ntfyNotice{Kind: ntfyKindAnnouncement, Title: a.Card.Title, Message: strings.Join(parts, "\n\n"), Attach: a.Card.Image}
+	if site != "" {
+		notice.Click = site + "/" + p.teamInLinks(posted[i].Channel) + "/pl/" + posted[i].Post
+	}
+	if a.RemovePrevious {
+		notice.Replaces = p.ntfyName(a.ID)
+	}
+	p.ntfySend(notice)
+}
+
+// teamInLinks is what a link to a message in the channel has before "/pl/": the
+// team's name, or _redirect where there is none, which leads to the team the
+// person looked at last.
+func (p *Plugin) teamInLinks(channelID string) string {
+	if channel, appErr := p.API.GetChannel(channelID); appErr == nil && channel != nil && channel.TeamId != "" {
+		if team, appErr := p.API.GetTeam(channel.TeamId); appErr == nil && team != nil && team.Name != "" {
+			return team.Name
+		}
+	}
+
+	return "_redirect"
 }
 
 // recordCopy fills in the copy's claimed line in the history, or puts the

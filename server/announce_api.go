@@ -78,6 +78,9 @@ type announceList struct {
 	On   bool   `json:"on"`
 	Zone string `json:"zone"`
 
+	// Ntfy is whether notices to ntfy are on, for one to go there too.
+	Ntfy bool `json:"ntfy,omitempty"`
+
 	Announcements []announceView `json:"announcements"`
 }
 
@@ -264,7 +267,7 @@ func (p *Plugin) handleAnnouncements(w http.ResponseWriter, r *http.Request, use
 		}
 
 		namer := p.newChannelNamer()
-		list := announceList{On: p.getConfiguration().EnableAnnouncements, Zone: p.adminZone(userID), Announcements: []announceView{}}
+		list := announceList{On: p.getConfiguration().EnableAnnouncements, Zone: p.adminZone(userID), Ntfy: p.getConfiguration().EnableNtfy, Announcements: []announceView{}}
 		for _, id := range ids {
 			a, err := p.loadAnnouncement(id)
 			if err != nil {
@@ -326,6 +329,7 @@ func (p *Plugin) createAnnouncement(w http.ResponseWriter, a announcement, userI
 
 	a.ID = model.NewId()
 	a.Paused = false
+	a.setNtfy(a.Ntfy)
 	a.DueFrom = now.UnixMilli()
 	a.MadeBy, a.MadeAt = userID, now.UnixMilli()
 	a.ChangedBy, a.ChangedAt = userID, now.UnixMilli()
@@ -386,6 +390,7 @@ func (p *Plugin) updateAnnouncement(w http.ResponseWriter, request announceSaveR
 		a.Name, a.Channels, a.Message, a.Card = draft.Name, draft.Channels, draft.Message, draft.Card
 		a.Notify, a.Schedule = draft.Notify, draft.Schedule
 		a.RemovePrevious, a.PinNewest = draft.RemovePrevious, draft.PinNewest
+		a.setNtfy(draft.Ntfy)
 		a.ChangedBy, a.ChangedAt = userID, now.UnixMilli()
 
 		return nil

@@ -90,6 +90,7 @@ func fullConfig() *configuration {
 		EnableHytale:        true,
 		HytaleClientID:      "the-hytale-client-id",
 		HytaleClientSecret:  "the-hytale-client-secret",
+		NtfyToken:           "the-ntfy-token",
 		EnablePush:          true,
 		PushAllowedHosts:    "ntfy.home.lan\n192.168.1.30:8080",
 		PushOnlyListed:      true,
@@ -191,9 +192,10 @@ func TestABackupWithoutPasswordsLeavesTheInstalledOnesAlone(t *testing.T) {
 	require.NotContains(t, file.Settings, "TwitchClientSecret")
 	require.NotContains(t, file.Settings, "SteamWebAPIKey")
 	require.NotContains(t, file.Settings, "HytaleClientSecret")
+	require.NotContains(t, file.Settings, "NtfyToken")
 	require.Equal(t, "the-twitch-client-id", file.Settings["TwitchClientID"], "a Client ID is public, so it travels")
 	require.Equal(t, "the-hytale-client-id", file.Settings["HytaleClientID"], "Hytale's Client ID is not a secret either")
-	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "MumblePassword", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, file.Omitted)
+	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, file.Omitted)
 
 	// The same file, restored onto a server whose passwords differ.
 	installed := fullConfig()
@@ -203,13 +205,14 @@ func TestABackupWithoutPasswordsLeavesTheInstalledOnesAlone(t *testing.T) {
 	installed.TwitchClientSecret = "and-the-twitch-one"
 	installed.SteamWebAPIKey = "and-the-steam-one"
 	installed.HytaleClientSecret = "and-the-hytale-one"
+	installed.NtfyToken = "and-the-ntfy-one"
 	installed.BannerText = "changed"
 
 	target, saved := settingsPlugin(t, installed, map[string]any{})
 
 	_, result := importFile(t, target, file)
 	require.True(t, result.OK)
-	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "MumblePassword", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
+	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
 
 	require.Equal(t, "the-one-already-here", saved.at("BasicAuthPassword"))
 	require.Equal(t, "and-this-one", saved.at("MumblePassword"))
@@ -217,6 +220,7 @@ func TestABackupWithoutPasswordsLeavesTheInstalledOnesAlone(t *testing.T) {
 	require.Equal(t, "and-the-twitch-one", saved.at("TwitchClientSecret"))
 	require.Equal(t, "and-the-steam-one", saved.at("SteamWebAPIKey"))
 	require.Equal(t, "and-the-hytale-one", saved.at("HytaleClientSecret"))
+	require.Equal(t, "and-the-ntfy-one", saved.at("NtfyToken"))
 	require.Equal(t, "", saved.at("BannerText"), "everything the file does carry is applied")
 }
 
@@ -232,6 +236,7 @@ func TestABackupWithPasswordsCarriesThem(t *testing.T) {
 	require.Equal(t, "the-twitch-client-secret", file.Settings["TwitchClientSecret"])
 	require.Equal(t, "the-steam-web-api-key", file.Settings["SteamWebAPIKey"])
 	require.Equal(t, "the-hytale-client-secret", file.Settings["HytaleClientSecret"])
+	require.Equal(t, "the-ntfy-token", file.Settings["NtfyToken"])
 	require.Empty(t, file.Omitted)
 }
 
@@ -616,7 +621,7 @@ func TestAPasswordCarriedInAnyCaseIsNotReportedAsKept(t *testing.T) {
 
 	require.True(t, result.OK)
 	require.Equal(t, "from-the-file", saved.at("MumblePassword"), "the file's value is applied")
-	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept,
+	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept,
 		"only the passwords the file really did not carry are reported as kept")
 }
 
@@ -727,7 +732,7 @@ func TestAsterisksNeverTravelAsAPassword(t *testing.T) {
 	require.True(t, result.OK)
 	require.Equal(t, "the-basic-auth-password", saved.at("BasicAuthPassword"), "kept, not overwritten with asterisks")
 	require.Equal(t, "a-real-one", saved.at("MumblePassword"))
-	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
+	require.Equal(t, []string{"BasicAuthPassword", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
 }
 
 // The Twitch application's two halves are pasted from its console page. A

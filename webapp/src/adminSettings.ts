@@ -13,6 +13,7 @@ import {AdminHistory} from './components/AdminHistory';
 import {AdminInactive} from './components/AdminInactive';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
+import {AdminNtfy} from './components/AdminNtfy';
 import {AdminPictureFormats} from './components/AdminPictureFormats';
 import {AdminPush} from './components/AdminPush';
 import {AdminVoice} from './components/AdminVoice';
@@ -140,4 +141,9 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // setting or resetting somebody's XP or everybody's, and Export and
     // Import. Admin routes only, and all of it whatever the switch says.
     {key: 'levelsadmin', component: AdminLevels},
+
+    // Notices to ntfy: whether they get through, a test, a notice of an
+    // admin's own, and the last ones with Take back. Admin routes only, all
+    // acting at once with the settings as saved.
+    {key: 'ntfynotices', component: AdminNtfy},
 ];
