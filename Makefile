@@ -95,7 +95,6 @@ dist: server webapp
 	mkdir -p dist/$(PLUGIN_ID)
 	cp plugin.json dist/$(PLUGIN_ID)/
 	cp -r assets dist/$(PLUGIN_ID)/
-	mkdir -p dist/$(PLUGIN_ID)/licenses && cp third_party/webpanim/lib/LICENSE.* dist/$(PLUGIN_ID)/licenses/
 	mkdir -p dist/$(PLUGIN_ID)/server dist/$(PLUGIN_ID)/webapp
 	cp -r server/dist dist/$(PLUGIN_ID)/server/dist
 	cp -r webapp/dist dist/$(PLUGIN_ID)/webapp/dist
@@ -110,7 +109,6 @@ dist-linux: server-linux webapp
 	mkdir -p dist/$(PLUGIN_ID)/server dist/$(PLUGIN_ID)/webapp
 	python3 -c "import json; m=json.load(open('plugin.json')); m['server']['executables']={'linux-amd64':'server/dist/plugin-linux-amd64'}; json.dump(m, open('dist/$(PLUGIN_ID)/plugin.json','w'), indent=4)"
 	cp -r assets dist/$(PLUGIN_ID)/
-	mkdir -p dist/$(PLUGIN_ID)/licenses && cp third_party/webpanim/lib/LICENSE.* dist/$(PLUGIN_ID)/licenses/
 	cp -r server/dist dist/$(PLUGIN_ID)/server/dist
 	cp -r webapp/dist dist/$(PLUGIN_ID)/webapp/dist
 	cd dist && tar -czf $(PLUGIN_ID)-$(PLUGIN_VERSION)-linux-amd64.tar.gz $(PLUGIN_ID)
@@ -131,7 +129,6 @@ standin-linux: webapp
 	GOOS=linux GOARCH=amd64 $(GOBUILD) -tags villanet_standin -o dist/standin/$(PLUGIN_ID)/server/dist/plugin-linux-amd64 ./server
 	python3 -c "import json; m=json.load(open('plugin.json')); m['version']+='+standin'; m['server']['executables']={'linux-amd64':'server/dist/plugin-linux-amd64'}; json.dump(m, open('dist/standin/$(PLUGIN_ID)/plugin.json','w'), indent=4)"
 	cp -r assets dist/standin/$(PLUGIN_ID)/
-	mkdir -p dist/standin/$(PLUGIN_ID)/licenses && cp third_party/webpanim/lib/LICENSE.* dist/standin/$(PLUGIN_ID)/licenses/
 	cp -r webapp/dist dist/standin/$(PLUGIN_ID)/webapp/dist
 	cd dist/standin && tar -czf $(PLUGIN_ID)-$(PLUGIN_VERSION)-standin-linux-amd64.tar.gz $(PLUGIN_ID)
 	rm -rf dist/standin/$(PLUGIN_ID)
@@ -157,7 +154,7 @@ check: check-server check-webapp
 # plugin's own code against them (server/standin_test.go). The copies under
 # third_party are modules of their own, which ./... out here never reaches.
 check-server:
-	$(GO) vet ./server/... ./build/fakebb/... ./build/checkrelease/... ./third_party/webpanim/
+	$(GO) vet ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) vet -tags villanet_standin ./server/...
 	$(GO) test -race ./server/... ./build/fakebb/... ./build/checkrelease/...
 	$(GO) test -race -tags villanet_standin -run '^TestStandIn' ./server/...

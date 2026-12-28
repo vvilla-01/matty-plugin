@@ -254,12 +254,10 @@ type configuration struct {
 	// 4.12.0: copies of the pictures people post from other sites
 	// (keep_pictures.go). Whether they are kept, how much room they may take,
 	// and the sites that are left alone, one to a line. Off unless an admin
-	// switches it on. KeepPicturesSmaller is a test, off as well: whether large
-	// GIFs among them are made smaller (keep_pictures_smaller.go).
-	KeepPictures        bool
-	KeepPicturesGB      int
-	KeepPicturesExcept  string
-	KeepPicturesSmaller bool
+	// switches it on.
+	KeepPictures       bool
+	KeepPicturesGB     int
+	KeepPicturesExcept string
 
 	// Notices to ntfy (ntfy.go), off unless an admin switches it on: the
 	// server; the topic for the admins' notices and the one for

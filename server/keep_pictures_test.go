@@ -961,11 +961,11 @@ func TestADirectoryThatCannotBeReadIsNotAnEmptyOne(t *testing.T) {
 
 	elsewhere := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(elsewhere, nil, 0o600))
-	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), keptRules{}, 1, 1)
+	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), picfetch.Except{}, 1, 1)
 	require.Error(t, err)
 	k.count(0, 0, err)
 	require.False(t, k.counted)
-	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), keptRules{}, 1, 1)
+	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), picfetch.Except{}, 1, 1)
 	require.NoError(t, err)
 
 	require.True(t, k.makeRoom(s.dir, 10, s.clock.now()))

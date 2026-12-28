@@ -51,10 +51,6 @@ pictures, are parts of two libraries that would otherwise load whatever they fin
 machine; they are under the MIT licence, and the encoders inside them under their own, whose files are
 beside them. Neither needs a C compiler.
 
-`third_party/webpanim/libwebp.go` is libwebp's encoder, translated from C to Go by a program and committed.
-Building the plugin needs none of the tools for that. Its README says how it is made again. The licences of
-what is built into the plugin from there are in every bundle, under `licenses/`.
-
 `make check` is in two halves so that whoever is working on one can check it while the other is in
 the middle of a change. It passes in any time zone: the birthday tests pin their own zone to UTC.
 

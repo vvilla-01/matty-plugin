@@ -855,13 +855,6 @@
                         "type": "longtext",
                         "help_text": "One site to a line, each with everything under it. Their pictures are never fetched or kept here.\nTheir pictures load as they did before. Every Matty is told these names. An IP address or a network (203.0.113.7, 203.0.113.0/24) is left alone too, whatever name leads there, and nobody is told: add this server's own public address if its names lead somewhere else, such as to Cloudflare or to an address on your own network, as docs/security.md explains.\nGIPHY's rules for apps that use its API say not to store or pass on its GIFs, and it can switch off the key Matty's GIF search uses: list giphy.com to keep to them. Empty means no site is left out.",
                         "default": ""
-                    },
-                    {
-                        "key": "KeepPicturesSmaller",
-                        "display_name": "Make large GIFs smaller (a test)",
-                        "type": "bool",
-                        "help_text": "Turns copies of moving GIFs of 512 KB and more into an animated WebP, which looks nearly the same and is most often less than half as large.\nThe first people to look at one are given the GIF, and nobody waits. This is the one thing that has this server read what is inside a stranger's picture. It is done in a process of its own that can open no file and no connection, one GIF at a time, for at most about a quarter of one processor's time, with up to 768 MB of memory, and only on Linux: docs/pictures.md says what it costs, and docs/security.md what stands in the way. A copy somebody saves is a .webp then. Switched off, those copies go, and are fetched again as GIFs.",
-                        "default": false
                     }
                 ]
             },
