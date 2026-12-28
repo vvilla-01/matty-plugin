@@ -50,6 +50,9 @@ type ntfyNotice struct {
 	// Click is what opens when it is tapped; "" is the plugin's settings.
 	Click string
 
+	// Attach is the address of a picture to show with it.
+	Attach string
+
 	// Replaces, when it is set, is a name for what the notice is about: a
 	// later one with the same name takes its place on the phone.
 	Replaces string
@@ -234,6 +237,7 @@ type ntfyItem struct {
 	Priority int      `json:"priority,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	Click    string   `json:"click,omitempty"`
+	Attach   string   `json:"attach,omitempty"`
 
 	// At is when it was written, Next when it is due again, both in ms, and
 	// Tries how often ntfy has not let it through.
@@ -558,7 +562,7 @@ func (p *Plugin) ntfyItemOf(notice ntfyNotice) ntfyItem {
 	kind := ntfyKinds[notice.Kind]
 	item := ntfyItem{
 		ID: notice.Replaces, Kind: notice.Kind, Title: ntfy.PlainLine(notice.Title), Message: strings.TrimSpace(notice.Message),
-		Priority: notice.Priority, Tags: notice.Tags, Click: notice.Click, At: p.ntfys().now().UnixMilli(),
+		Priority: notice.Priority, Tags: notice.Tags, Click: notice.Click, Attach: notice.Attach, At: p.ntfys().now().UnixMilli(),
 	}
 	if item.ID == "" || !ntfy.ValidTopic(item.ID) {
 		item.ID = model.NewId()
@@ -723,7 +727,7 @@ func (p *Plugin) ntfyTry(ctx context.Context, item ntfyItem) (string, ntfy.Outco
 
 	message := ntfy.Message{
 		Topic: topic, Title: item.Title, Message: item.Message, Markdown: true,
-		Priority: item.Priority, Tags: item.Tags, Click: item.Click, SequenceID: item.ID,
+		Priority: item.Priority, Tags: item.Tags, Click: item.Click, Attach: item.Attach, SequenceID: item.ID,
 	}
 	if written := time.UnixMilli(item.At).UTC(); p.ntfys().now().Sub(written) >= ntfyLate {
 		late := "\n\n_Written at " + written.Format("15:04 UTC on 2 January") + ". It could not be sent sooner._"

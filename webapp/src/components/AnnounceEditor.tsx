@@ -21,6 +21,9 @@ type Props = {
     names: Record<string, string>;
     hasCopies: boolean;
     botName: string;
+
+    // Whether notices to ntfy are on (the ntfy section).
+    ntfy: boolean;
     onClose: (saved?: AnnounceSaved) => void;
 };
 
@@ -61,7 +64,8 @@ function knownZones(): string[] {
     }
 }
 
-const TextBox: React.FC<{label: string; value: string; onChange: (value: string) => void; long?: boolean; rows?: number; placeholder?: string; hint?: string; inputRef?: React.Ref<HTMLInputElement>; list?: string; type?: string}> = ({label, value, onChange, long, rows, placeholder, hint, inputRef, list, type}) => {
+// Also the fields of ntfy's card (AdminNtfy.tsx).
+export const TextBox: React.FC<{label: string; value: string; onChange: (value: string) => void; long?: boolean; rows?: number; placeholder?: string; hint?: string; inputRef?: React.Ref<HTMLInputElement>; list?: string; type?: string}> = ({label, value, onChange, long, rows, placeholder, hint, inputRef, list, type}) => {
     const id = useStableId();
 
     return (
@@ -96,7 +100,7 @@ const TextBox: React.FC<{label: string; value: string; onChange: (value: string)
     );
 };
 
-const Check: React.FC<{label: string; checked: boolean; onChange: (checked: boolean) => void; hint?: string}> = ({label, checked, onChange, hint}) => (
+export const Check: React.FC<{label: string; checked: boolean; onChange: (checked: boolean) => void; hint?: string}> = ({label, checked, onChange, hint}) => (
     <div className='vntv-announce-row'>
         <label className='vntv-announce-check'>
             <input
@@ -110,7 +114,7 @@ const Check: React.FC<{label: string; checked: boolean; onChange: (checked: bool
     </div>
 );
 
-export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botName, onClose}) => {
+export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botName, ntfy, onClose}) => {
     const [draft, setDraft] = React.useState<Announcement>(initial);
     const [channelNames, setChannelNames] = React.useState<Record<string, string>>(names);
     const [editLast, setEditLast] = React.useState(false);
@@ -566,6 +570,16 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
                                     />
                                 ))}
                             </datalist>
+                        </fieldset>
+
+                        <fieldset className='vntv-announce-group'>
+                            <legend>{'ntfy'}</legend>
+                            <Check
+                                label='Also send it to ntfy'
+                                checked={Boolean(draft.ntfy)}
+                                hint={ntfy ? 'To the topic for announcements, each time it posts. Everybody who follows that topic gets it, whichever channels it posts in.' : 'Needs Send notices to ntfy, in the ntfy section of these settings.'}
+                                onChange={(also) => change({ntfy: also})}
+                            />
                         </fieldset>
 
                         <fieldset className='vntv-announce-group'>

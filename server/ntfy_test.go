@@ -893,3 +893,66 @@ func TestEveryKindOfNoticeHasASwitchThatWorks(t *testing.T) {
 		require.False(t, cfg.ntfyTells(kind), kind)
 	}
 }
+
+// ---------------------------------------------------------------- announcements
+
+func TestAnAnnouncementMarkedForItGoesToNtfyOnce(t *testing.T) {
+	w := newAnnounceWorld()
+	p := w.node(t, true)
+	cfg := *p.getConfiguration()
+	cfg.EnableNtfy = true
+	p.setConfiguration(&cfg)
+	now := func(id string) {
+		recorder := announceCall(t, p.handleAnnouncementNow, http.MethodPost, "/api/v1/admin/announcements/now", announceAdmin, map[string]string{"id": id})
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	}
+	waiting := func() []ntfyItem {
+		box, err := readNtfyDoc[ntfyOutbox](p, kvNtfyOutbox)
+		require.NoError(t, err)
+		return box.Items
+	}
+
+	notice := mollyNotice()
+	notice.Channels = []string{announceTown, announceNews}
+	notice.Notify = announceNotifyChannel
+	notice.Message = "The **server** moves tonight."
+	notice.Card = announceCard{Title: "Moving", Text: "Back by noon.", Fields: []announceField{{Title: "When", Value: "22:00"}}, Image: "https://example.com/a.png"}
+	saved := saveAnnouncement(t, p, http.MethodPost, notice, false).Announcement.announcement
+	now(saved.ID)
+	require.Empty(t, waiting(), "only one that is marked")
+
+	yes, no := true, false
+	saved.Ntfy = &yes
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	require.True(t, *saved.Ntfy)
+	now(saved.ID)
+	require.Len(t, waiting(), 1, "once, not for each channel")
+	require.Equal(t, announceSiteURL+"/_redirect/pl/"+w.copiesIn(announceTown)[1].Id, waiting()[0].Click)
+
+	require.Nil(t, p.API.KVSet(kvNtfyOutbox, []byte("{}")))
+	w.channels[announceTown].DeleteAt = 1
+	now(saved.ID)
+	w.channels[announceTown].DeleteAt = 0
+	require.Len(t, waiting(), 1)
+	item := waiting()[0]
+	require.Equal(t, "Moving", item.Title)
+	require.Equal(t, "The **server** moves tonight.\n\nBack by noon.\n\n**When**\n22:00", item.Message, "and no @channel")
+	require.Equal(t, announceSiteURL+"/_redirect/pl/"+w.copiesIn(announceNews)[2].Id, item.Click, "the first that was posted")
+	require.Equal(t, "https://example.com/a.png", item.Attach)
+
+	// An editor from before says nothing of it, and one that knows can take
+	// the mark away.
+	saved.Ntfy = nil
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	require.True(t, *saved.Ntfy)
+	saved.Ntfy = &no
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	require.Nil(t, saved.Ntfy)
+
+	// Nothing goes out when no copy was posted.
+	saved.Ntfy, saved.Channels = &yes, []string{announceTown}
+	saved = saveAnnouncement(t, p, http.MethodPut, saved, false).Announcement.announcement
+	w.channels[announceTown].DeleteAt = 1
+	now(saved.ID)
+	require.Len(t, waiting(), 1)
+}

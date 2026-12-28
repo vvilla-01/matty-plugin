@@ -46,6 +46,9 @@ export type Announcement = {
     schedule: AnnounceSchedule;
     removePrevious: boolean;
     pinNewest: boolean;
+
+    // Whether it also goes to ntfy. Absent is no, and is sent as such.
+    ntfy?: boolean;
     dueFrom?: number;
 };
 
@@ -138,6 +141,7 @@ export function blankAnnouncement(zone: string, today: string): Announcement {
         schedule: {kind: 'weekly', zone, date: today, time: '09:00', every: 7, weekdays: [Number.isNaN(weekday) ? 1 : weekday]},
         removePrevious: false,
         pinNewest: false,
+        ntfy: false,
     };
 }
 
@@ -154,6 +158,7 @@ export function duplicateOf(a: Announcement): Announcement {
         schedule: {...a.schedule, weekdays: [...(a.schedule.weekdays || [])]},
         removePrevious: a.removePrevious,
         pinNewest: a.pinNewest,
+        ntfy: Boolean(a.ntfy),
     };
 }
 
