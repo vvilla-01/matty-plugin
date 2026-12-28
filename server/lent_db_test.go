@@ -16,18 +16,14 @@ import (
 // lentFake is a database that, like the plugin's driver, never hears that a
 // context has ended: a slow query answers only when it is broken off by name.
 type lentFake struct {
-	mu    sync.Mutex
-	slow  map[string]chan struct{}
-	read  int
-	bad   int
-	dials int
+	mu   sync.Mutex
+	slow map[string]chan struct{}
+	read int
+	bad  int
+	last error
 }
 
 func (f *lentFake) Connect(context.Context) (driver.Conn, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.dials++
-
 	return &lentFakeConn{f: f}, nil
 }
 
@@ -88,6 +84,9 @@ func (r *lentFakeRows) Close() error {
 
 func (r *lentFakeRows) Next(row []driver.Value) error {
 	if r.at++; r.at > 3 {
+		if r.f.last != nil {
+			return r.f.last
+		}
 		return errors.New("the last row is gone")
 	}
 	row[0] = int64(r.at)
@@ -121,6 +120,7 @@ func TestThePluginsEndLeavesNothingInTheDatabase(t *testing.T) {
 	require.Equal(t, 1, fake.atWork())
 	require.ErrorIs(t, l.query(context.Background(), none, "slow"), errLentOver)
 	require.False(t, l.rest(20*time.Millisecond))
+	require.ErrorContains(t, l.query(job, none, "quick"), "the last row is gone")
 
 	stop()
 	require.ErrorIs(t, <-night, context.Canceled)
@@ -130,7 +130,7 @@ func TestThePluginsEndLeavesNothingInTheDatabase(t *testing.T) {
 
 	l.begin()
 	require.ErrorContains(t, l.query(context.Background(), none, "quick"), "the last row is gone")
-	require.Equal(t, 1, fake.read)
+	require.Equal(t, 2, fake.read)
 }
 
 // A step comes back only with its answer read or closed, whatever ends it.
@@ -141,7 +141,8 @@ func TestAStepNeverLeavesItsAnswer(t *testing.T) {
 	require.ErrorIs(t, l.query(context.Background(), func(*sql.Rows) error { return enough }, "quick"), enough)
 	require.Equal(t, 1, fake.read)
 
-	// Ended in the middle of the rows, it goes on to the last.
+	// Ended in the middle of the rows, the rest is left to Close: every row is a
+	// call, and there may be very many.
 	ctx, cancel := context.WithCancel(context.Background())
 	rows := 0
 	require.ErrorIs(t, l.query(ctx, func(*sql.Rows) error {
@@ -149,12 +150,22 @@ func TestAStepNeverLeavesItsAnswer(t *testing.T) {
 		cancel()
 		return nil
 	}, "quick"), context.Canceled)
-	require.Equal(t, 3, rows)
+	require.Equal(t, 1, rows)
 	require.Equal(t, 2, fake.read)
 
 	// Connections that died while nobody looked are passed by.
-	fake.bad = lentTries - 1
-	require.ErrorContains(t, l.query(context.Background(), func(*sql.Rows) error { return nil }, "quick"), "the last row is gone")
-	fake.bad = lentTries
-	require.ErrorIs(t, l.query(context.Background(), func(*sql.Rows) error { return nil }, "quick"), driver.ErrBadConn)
+	quick := func(*sql.Rows) error {
+		rows++
+		return nil
+	}
+	fake.bad = 2
+	require.ErrorContains(t, l.query(context.Background(), quick, "quick"), "the last row is gone")
+	fake.bad = 3
+	require.ErrorIs(t, l.query(context.Background(), quick, "quick"), driver.ErrBadConn)
+	fake.bad = 0
+
+	// But one that is lost in the middle of an answer does not begin it again.
+	rows, fake.last = 0, driver.ErrBadConn
+	require.ErrorIs(t, l.query(context.Background(), quick, "quick"), errLentLost)
+	require.Equal(t, 3, rows)
 }

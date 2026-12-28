@@ -40,6 +40,10 @@ const (
 	purgeAtOnce = 200
 	purgePace   = 200 * time.Millisecond
 
+	// purgeBusyPace is the wait after a step that found somebody else at work on
+	// the same rows, or on the whole table.
+	purgeBusyPace = 5 * time.Second
+
 	// purgeMostErrors is how many removals from the database may fail in a row
 	// before a run stops, and how many reasons it keeps. Files that will not
 	// go stop none: the messages without files are still worth the night.
@@ -69,6 +73,7 @@ const (
 
 const (
 	purgeStopErrors   = "too many removals failed in a row"
+	purgeStopBusy     = "something else was at work on the same tables for too long"
 	purgeStopDatabase = historyStopDatabase
 	purgeStopStorage  = "the file storage directory is not the same any more"
 	purgeStopClock    = "the server's clock was set back"
@@ -158,7 +163,7 @@ type purgePass struct {
 	// stop is why to stop now, or "", pace waits after a batch, and noted
 	// hears how far the run has come.
 	stop  func() string
-	pace  func()
+	pace  func(time.Duration)
 	noted func(purgeTally)
 
 	tally  purgeTally
@@ -204,7 +209,11 @@ func (r *purgePass) stopped() bool {
 func (r *purgePass) through(ctx context.Context, kind purgeKind, do func(ctx context.Context, kind purgeKind, ids []string) bool) bool {
 	after := purgeRow{}
 	for !r.stopped() {
-		page, err := r.store.page(ctx, kind, r.cutoff, after, purgeAtOnce)
+		page, err := r.store.page(ctx, kind, r.before(kind), after, purgeAtOnce)
+		if purgeBusy(err) && !r.stopped() {
+			r.failed(0, err)
+			continue
+		}
 		if err != nil {
 			return r.unread(err)
 		}
@@ -219,7 +228,7 @@ func (r *purgePass) through(ctx context.Context, kind purgeKind, do func(ctx con
 				return false
 			}
 			if r.tally != tally || r.end.Failed != failed {
-				r.pace()
+				r.pace(purgePace)
 			}
 		}
 		if len(page) < purgeAtOnce {
@@ -228,6 +237,15 @@ func (r *purgePass) through(ctx context.Context, kind purgeKind, do func(ctx con
 	}
 
 	return false
+}
+
+// before is the time before which rows of a kind must have been deleted.
+func (r *purgePass) before(kind purgeKind) int64 {
+	if kind == purgeVersions {
+		return purgeAnyTime
+	}
+
+	return r.cutoff
 }
 
 // unread is the end of a run that the database gives no answer.
@@ -243,7 +261,11 @@ func (r *purgePass) unread(err error) bool {
 // remove removes a page of messages at once, or one by one when that fails, so
 // that one that cannot go holds up no other. It is whether the run goes on.
 func (r *purgePass) remove(ctx context.Context, kind purgeKind, ids []string) bool {
-	batch, err := r.store.remove(ctx, kind, r.cutoff, ids)
+	batch, err := r.store.remove(ctx, kind, r.before(kind), ids)
+	if len(ids) > 1 && purgeBusy(err) && !r.stopped() {
+		r.pace(purgeBusyPace)
+		batch, err = r.store.remove(ctx, kind, r.before(kind), ids)
+	}
 	r.took(batch)
 	if err == nil {
 		return true
@@ -267,17 +289,23 @@ func (r *purgePass) remove(ctx context.Context, kind purgeKind, ids []string) bo
 }
 
 // failed notes that the database would not remove so many rows. What somebody
-// else is at work on is no failure and left for another night, unless that is
-// all there is.
+// else is at work on is no failure: it is left for another night, and the run
+// waits a little, as a whole table may be locked just now.
 func (r *purgePass) failed(rows int, err error) {
 	r.inARow++
 	stop := r.inARow >= purgeMostErrors
-	if !purgeBusy(err) {
-		r.end.Failed += rows
+	if purgeBusy(err) {
+		if stop {
+			r.end.Stopped = purgeStopBusy
+		} else {
+			r.pace(purgeBusyPace)
+		}
+
+		return
 	}
-	if stop || !purgeBusy(err) {
-		r.end.note(err.Error())
-	}
+
+	r.end.Failed += rows
+	r.end.note(err.Error())
 	if stop {
 		r.end.Stopped = purgeStopErrors
 	}
@@ -291,6 +319,10 @@ func (r *purgePass) failed(rows int, err error) {
 // run goes on.
 func (r *purgePass) dropFiles(ctx context.Context, _ purgeKind, ids []string) bool {
 	files, err := r.store.filesOf(ctx, r.cutoff, ids)
+	if purgeBusy(err) && !r.stopped() {
+		r.failed(0, err)
+		return r.end.Stopped == ""
+	}
 	if err != nil {
 		return r.unread(err)
 	}
@@ -388,7 +420,7 @@ func (r *purgePass) sweep(ctx context.Context, table int) bool {
 		if gone < purgeLeftoversAtOnce {
 			return true
 		}
-		r.pace()
+		r.pace(purgePace)
 	}
 
 	return false
@@ -930,7 +962,7 @@ func (p *Plugin) purgeNight(ctx context.Context, cfg *configuration, state purge
 	pass := &purgePass{
 		store:  store,
 		cutoff: purgeCutoff(start, settings.Days),
-		pace:   func() { r.wait(ctx, purgePace) },
+		pace:   func(d time.Duration) { r.wait(ctx, d) },
 	}
 	root, rootErr := r.root(p)
 	switch {
