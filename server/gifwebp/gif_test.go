@@ -218,18 +218,43 @@ func TestWhatIsSaidOfAFrame(t *testing.T) {
 	}, r.last, "nothing is left of what was said of the one before")
 }
 
+func TestAFrameThatIsTakenAwayTheOldWay(t *testing.T) {
+	read := func(leaves byte) (seen [][]byte) {
+		g := anyGIF(rand.New(rand.NewPCG(6, 6)), 9, 9, 4)
+		g.frames[1].leaves, g.frames[2].leaves = leaves, leaves
+		r, err := newGIFReader(g.bytes())
+		require.NoError(t, err)
+		for {
+			if _, err := r.next(); err != nil {
+				require.ErrorIs(t, err, io.EOF)
+				return seen
+			}
+			seen = append(seen, bytes.Clone(r.canvas))
+		}
+	}
+	require.Equal(t, read(3), read(4))
+	require.NotEqual(t, read(3), read(1))
+	require.Equal(t, read(1), read(0))
+	require.Equal(t, read(1), read(5))
+}
+
 func TestABrokenGIFIsNotGuessedAt(t *testing.T) {
 	good := func() *drawnGIF { return anyGIF(rand.New(rand.NewPCG(3, 3)), 8, 8, 3) }
 	whole := good().bytes()
 
 	for what, change := range map[string]func(g *drawnGIF){
-		"another version":             func(g *drawnGIF) { g.version = "GIF88a" },
-		"no width":                    func(g *drawnGIF) { g.width = 0 },
-		"past the right edge":         func(g *drawnGIF) { g.frames[1].x = 8 },
-		"past the bottom":             func(g *drawnGIF) { g.frames[1].height, g.frames[1].y = 8, 1 },
-		"nothing wide":                func(g *drawnGIF) { g.frames[1].width = 0 },
-		"too few pixels":              func(g *drawnGIF) { g.frames[1].indexes = g.frames[1].indexes[:3] },
-		"a palette that isn't there":  func(g *drawnGIF) { g.palette, g.frames = g.palette[:7], nil },
+		"another version":            func(g *drawnGIF) { g.version = "GIF88a" },
+		"no width":                   func(g *drawnGIF) { g.width = 0 },
+		"past the right edge":        func(g *drawnGIF) { g.frames[1].x = 8 },
+		"past the bottom":            func(g *drawnGIF) { g.frames[1].height, g.frames[1].y = 8, 1 },
+		"nothing wide":               func(g *drawnGIF) { g.frames[1].width = 0 },
+		"too few pixels":             func(g *drawnGIF) { g.frames[1].indexes = g.frames[1].indexes[:3] },
+		"a palette that isn't there": func(g *drawnGIF) { g.palette, g.frames = g.palette[:7], nil },
+		"no palette at all":          func(g *drawnGIF) { g.palette, g.frames[1].palette = nil, nil },
+		"a colour past the palette": func(g *drawnGIF) {
+			g.frames[1].palette, g.frames[1].transparent = make([]byte, 3*8), 14
+			g.frames[1].indexes[0] = 15
+		},
 		"no frame":                    func(g *drawnGIF) { g.frames = nil },
 		"something else in its place": func(g *drawnGIF) { g.frames, g.end = nil, []byte("what?") },
 	} {
@@ -263,6 +288,20 @@ func TestAGIFPastALimit(t *testing.T) {
 	many := anyGIF(rand.New(rand.NewPCG(1, 1)), 1, 1, maxFrames+1)
 	_, err = makeWebP(many.bytes())
 	require.ErrorIs(t, err, ErrTooMuch)
+}
+
+func TestThePlaceOfTheTransparentColourMayBePastThePalette(t *testing.T) {
+	g := anyGIF(rand.New(rand.NewPCG(3, 3)), 8, 8, 2)
+	g.frames[1].palette, g.frames[1].transparent = make([]byte, 3*8), 14
+	for i := range g.frames[1].indexes {
+		g.frames[1].indexes[i] = 14
+	}
+	r, err := newGIFReader(g.bytes())
+	require.NoError(t, err)
+	for range 2 {
+		_, err = r.next()
+		require.NoError(t, err)
+	}
 }
 
 // FuzzGIF has whatever it is given read, which may fail but not stop the program, or go on for ever.

@@ -5,6 +5,7 @@ package gifwebp
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -224,7 +225,44 @@ func TestNoLockWithSomethingLeftOpen(t *testing.T) {
 	defer file.Close()
 
 	exit, _ := start(t, "nothing", file)
-	require.Equal(t, triedNoLock+2, exit.ExitCode())
+	require.Equal(t, triedNoLock+3, exit.ExitCode())
+}
+
+func TestWhoeverEndsItIsNotTakenForAGIF(t *testing.T) {
+	for _, signal := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
+		in, writer, err := os.Pipe()
+		require.NoError(t, err)
+
+		process := prepared(t.Context(), program, childName)
+		process.Stdin, process.Stdout = in, struct{ io.Writer }{io.Discard}
+		require.NoError(t, process.Start())
+		require.NoError(t, in.Close())
+
+		// Until it is locked up and reads.
+		_, err = writer.Write([]byte("GIF89a"))
+		require.NoError(t, err)
+		name := fmt.Sprintf("/proc/%d/", process.Process.Pid)
+		require.Eventually(t, func() bool {
+			status, _ := os.ReadFile(name + "status")
+			return bytes.Contains(status, []byte("Seccomp:\t2\n"))
+		}, 5*time.Second, time.Millisecond)
+		called, err := os.ReadFile(name + "comm")
+		require.NoError(t, err)
+		require.Equal(t, childName[:15]+"\n", string(called))
+		last, err := os.ReadFile(name + "oom_score_adj")
+		require.NoError(t, err)
+		require.Equal(t, "1000\n", string(last))
+
+		require.NoError(t, process.Process.Signal(signal))
+		err = process.Wait()
+		require.NoError(t, writer.Close())
+		var exit *exec.ExitError
+		require.ErrorAs(t, err, &exit)
+		status, ok := exit.Sys().(syscall.WaitStatus)
+		require.True(t, ok)
+		require.Equal(t, signal, status.Signal())
+		require.ErrorIs(t, ended(t.Context(), err, 0, false), ErrFailed)
+	}
 }
 
 func TestWhatWouldNeverEndIsEnded(t *testing.T) {

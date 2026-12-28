@@ -18,7 +18,7 @@ type gifReader struct {
 	width, height int
 
 	// loops is as a WebP says it: how often it plays, 0 for ever. A GIF says how often it is repeated, or
-	// nothing for once.
+	// nothing for once, and may say so as late as after its last frame.
 	loops int
 
 	palette []byte // three bytes a colour, for the frames that have none of their own
@@ -142,6 +142,10 @@ func (r *gifReader) extension() error {
 	switch {
 	case label[0] == 0xf9 && len(first) >= 4:
 		r.frame.leaves = first[0] >> 2 & 7
+		if r.frame.leaves == 4 {
+			// Some old programs write 3 like this, and every browser takes it for that.
+			r.frame.leaves = 3
+		}
 		r.frame.stays = little16(first[1:]) * 10
 		r.frame.transparent = -1
 		if first[0]&1 != 0 {
@@ -194,6 +198,12 @@ func (r *gifReader) image() error {
 
 	if err := r.unpack(f.width * f.height); err != nil {
 		return err
+	}
+	colours := len(palette) / 3
+	for _, index := range r.indexes {
+		if int(index) >= colours && int(index) != f.transparent {
+			return ErrBroken
+		}
 	}
 
 	// What every browser does with a frame that says it is there for no time at all.
@@ -300,7 +310,6 @@ func (r *gifReader) takeAway() {
 var gifPasses = [4][2]int{{0, 8}, {4, 8}, {2, 4}, {1, 2}}
 
 func (r *gifReader) draw(palette []byte, interlaced bool) {
-	// A colour past the end of the palette isn't there either.
 	var colours [256][4]byte
 	for i := range min(len(palette)/3, 256) {
 		if i != r.frame.transparent {

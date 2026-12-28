@@ -259,10 +259,10 @@ func dropKeptPicture(dir, key string) {
 	}
 }
 
-// tidyKeptPictures removes the copies that are past use, broken, or from a
-// place that is now left alone, or no longer allowed for another reason, and
-// what stands past the limits, least recently used first. It answers how much is left. A copy that nobody looks at is not
-// asked about again, and so is past use in its time.
+// tidyKeptPictures removes the copies that are past use, broken, or no longer
+// allowed, such as from a place that is now left alone, and what stands past the
+// limits, least recently used first. It answers how much is left. A copy that
+// nobody looks at is not asked about again, and so is past use in its time.
 func tidyKeptPictures(dir string, now time.Time, rules keptRules, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
 	pictures, err := scanPictures(dir)
 	if errors.Is(err, fs.ErrNotExist) {

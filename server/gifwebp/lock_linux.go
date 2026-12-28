@@ -31,11 +31,14 @@ func lock(seconds uint64) (failed int) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	// What top and the kernel's log call it, of which there is room for 15 letters. It is no part of the lock.
+	_ = os.WriteFile("/proc/self/comm", []byte(childName), 0)
+
 	// Go opens what it waits for its own clocks with once, when it first needs one.
 	time.Sleep(time.Microsecond)
 
 	limits := func() error { return limitResources(seconds) }
-	for step, do := range []func() error{firstToGo, onlyPipesOpen, lowestPriority, limits, noNewRights, onlyCompute} {
+	for step, do := range []func() error{firstToGo, plainSignals, onlyPipesOpen, lowestPriority, limits, noNewRights, onlyCompute} {
 		if do() != nil {
 			return step + 1
 		}
@@ -48,6 +51,20 @@ func lock(seconds uint64) (failed int) {
 // plugin shares with Mattermost, is out of memory.
 func firstToGo() error {
 	return os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
+}
+
+// plainSignals gives back to the kernel what Go would do itself when somebody asks this process to end:
+// Go needs more calls for that than are left, and it would look like a GIF that tried something.
+func plainSignals() error {
+	var plain [4]uintptr // as the kernel wants it: what to do, how, and two more
+	for _, signal := range []unix.Signal{unix.SIGHUP, unix.SIGINT, unix.SIGTERM} {
+		if _, _, errno := unix.RawSyscall6(unix.SYS_RT_SIGACTION, uintptr(signal),
+			uintptr(unsafe.Pointer(&plain)), 0, unsafe.Sizeof(plain[0]), 0, 0); errno != 0 { //nolint:gosec // how it is asked
+			return errno
+		}
+	}
+
+	return nil
 }
 
 type lockError string
@@ -90,8 +107,8 @@ func onlyPipesOpen() error {
 	return nil
 }
 
-// lowestPriority has this process take only what nobody else wants of a processor. It is a thread's own on
-// Linux, so each is told, and hands it on to those it starts.
+// lowestPriority has this process take only what nobody else in the same container wants of a processor. It
+// is a thread's own on Linux, so each is told, and hands it on to those it starts.
 func lowestPriority() error {
 	threads, err := os.ReadDir("/proc/self/task")
 	if err != nil {

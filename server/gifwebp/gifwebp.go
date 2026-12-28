@@ -59,6 +59,13 @@ var (
 	// ErrFailed is an encoder that made nothing, or something that is no WebP.
 	ErrFailed = errors.New("no WebP came of the GIF")
 
+	// ErrStopped is a process the kernel ended because it did what the lock doesn't allow. It should never
+	// be seen: it is a fault in this package, or somebody's GIF that found one.
+	ErrStopped = errors.New("the process that read a GIF tried something it may not, and was ended")
+
+	// ErrNotNow is a machine that has no memory or no process to spare. Nothing was read.
+	ErrNotNow = errors.New("there is no room for the process that reads GIFs")
+
 	// ErrNoLock is a machine on which the process can't be shut in. Nothing was read.
 	ErrNoLock = errors.New("the process that would read GIFs can't be shut in on this machine")
 )

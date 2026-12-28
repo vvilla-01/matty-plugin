@@ -1452,7 +1452,7 @@
                         "key": "KeepPicturesSmaller",
                         "display_name": "Make large GIFs smaller (a test)",
                         "type": "bool",
-                        "help_text": "Turns copies of moving GIFs of 512 KB and more into an animated WebP, which looks nearly the same and is most often less than half as large.\n\nThe first people to look at one are given the GIF. This is the one thing that has this server read what is inside a stranger's picture. It is done in a process of its own that can open no file and no connection, one GIF at a time, for at most a quarter of one processor's time, and only on Linux: docs/pictures.md says what it costs, and docs/security.md what stands in the way. A copy somebody saves is a .webp then. Switched off, those copies go, and are fetched again as GIFs.",
+                        "help_text": "Turns copies of moving GIFs of 512 KB and more into an animated WebP, which looks nearly the same and is most often less than half as large.\n\nThe first people to look at one are given the GIF, and nobody waits. This is the one thing that has this server read what is inside a stranger's picture. It is done in a process of its own that can open no file and no connection, one GIF at a time, for at most about a quarter of one processor's time, with up to 768 MB of memory, and only on Linux: docs/pictures.md says what it costs, and docs/security.md what stands in the way. A copy somebody saves is a .webp then. Switched off, those copies go, and are fetched again as GIFs.",
                         "default": false
                     }
                 ]

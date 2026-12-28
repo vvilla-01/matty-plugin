@@ -904,7 +904,9 @@ What remains, and is so by design:
   for, and where nobody had looked it is a fetch, after which there is a copy. It is no fetch while the
   server makes none for that site: when the disk is nearly full, or when the site has been asked for its
   300 pictures that minute, which two people together can see to. In the same way some of the names this
-  server keeps away from can be guessed: they are refused at once.
+  server keeps away from can be guessed: they are refused at once. With **Make large GIFs smaller** on, a
+  copy that is a WebP already says besides that it was fetched longer than some seconds or minutes ago.
+  When that changes goes by the fetch and by the clock, never by who looks at the copy.
 - Two people together can have so much fetched, and look at each other's, that everybody's copies make
   room for theirs. The pictures then load as they did before, or are fetched again.
 - A public address of yours that none of the names above lead to **as seen from this server** is
@@ -954,19 +956,21 @@ it, with three walls that don't lean on each other:
   translated to Go in a way that checks every access to memory (`third_party/webpanim`), with 256 MB
   that are all it knows of.
 - **It has a process of its own that can do nothing else.** The plugin starts itself anew with one
-  word, no environment, and nothing open but a pipe in and a pipe out. Before it reads the first byte that
-  process gives up, for good, every system call but those of a program that only computes: it can open no
-  file and no connection, start no program, look at no other process and make no memory into code, and
-  the kernel ends it if it tries. It has a minute of one processor at the lowest priority, 768 MB, and no
-  way to raise either, and it is the first to go when the server is short of memory. Where any of this can't be done, no GIF is read at all, and the server log says so.
+  word, nothing of its environment, and nothing open but a pipe in and a pipe out. Before it reads the
+  first byte that process gives up, for good, every system call but those of a program that only computes:
+  it can open no file and no connection, start no program, look at no other process and make no memory
+  into code, and the kernel ends it if it tries. It has a minute of one processor at the lowest priority,
+  768 MB, and no way to raise either, and it is the first to go when the server is short of memory. Where
+  any of this can't be done, no GIF is read at all, and the server log says so.
 - **What comes back is a stranger's too.** It has to be a whole WebP that moves, as large as the GIF
   said, with nothing in it but frames, and at most three quarters as many bytes. It is served as the GIF
   was, with the same headers.
 
 So somebody who takes that process over can choose what that one picture looks like, which they could
 before, and use up the minute. Work is bounded as well: one GIF at a time, a quarter of one processor in
-an hour, a third of that for one person, 20 MB and four million pixels a GIF. A GIF that made the
-process try something it may not is in the server log with its site and its hash. Please report that.
+an hour, a third of that for one person, 20 MB and four million pixels a GIF. When a GIF makes the
+process try something it may not, no more are read until you switch the setting off and on again, and the
+server log has its site and its hash. Please report that.
 
 What remains: a fault in the kernel itself, in the few calls that are left; and what a busy processor or
 its caches tell a program about others on the same machine, which no lock of this kind hides.

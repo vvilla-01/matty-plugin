@@ -136,8 +136,6 @@ func TestASiteThatSendsTheWholeGIFAgain(t *testing.T) {
 	s.p.pictureKeeper().misses.clear() // It goes by the real clock.
 	require.Equal(t, madeWebP, s.ask(somePic, nil).Body.String())
 	s.settle()
-	require.Equal(t, other, s.ask(somePic, nil).Body.String())
-	s.settle()
 	require.Equal(t, []string{gif, other}, s.given)
 	require.Equal(t, madeWebP, s.ask(somePic, nil).Body.String())
 }
@@ -157,7 +155,7 @@ func TestWhatIsLeftAsItIs(t *testing.T) {
 }
 
 func TestAGIFNothingComesOfStaysAndIsLeftInPeace(t *testing.T) {
-	for _, err := range []error{gifwebp.ErrBroken, gifwebp.ErrStill, gifwebp.ErrTooMuch, gifwebp.ErrNoSmaller, gifwebp.ErrFailed, gifwebp.ErrStopped} {
+	for _, err := range []error{gifwebp.ErrBroken, gifwebp.ErrStill, gifwebp.ErrTooMuch, gifwebp.ErrNoSmaller, gifwebp.ErrFailed, gifwebp.ErrNotNow} {
 		t.Run(err.Error(), func(t *testing.T) {
 			s := newShrinkScene(t)
 			s.api.On("LogWarn", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
@@ -168,26 +166,146 @@ func TestAGIFNothingComesOfStaysAndIsLeftInPeace(t *testing.T) {
 			for range 3 {
 				require.Equal(t, gif, s.ask(somePic, nil).Body.String())
 				s.settle()
+				s.p.sweepSmaller()
+				s.settle()
 			}
 			require.Equal(t, 1, s.worked())
+
+			// The next one has its turn all the same.
+			s.web.set(somePic+"2", outsideAnswer{body: aLargeGIF("two")})
+			s.ask(somePic+"2", nil)
+			s.settle()
+			require.Equal(t, 2, s.worked())
 		})
 	}
 }
 
-func TestNothingMoreIsReadWhereItCantBeConfined(t *testing.T) {
-	s := newShrinkScene(t)
-	s.api.On("LogWarn", mock.MatchedBy(func(text string) bool { return strings.Contains(text, "can't confine") }),
-		"reason", mock.Anything).Return().Once()
-	s.make = func(context.Context, string) (gifwebp.Made, error) {
-		return gifwebp.Made{}, fmt.Errorf("%w (step 5)", gifwebp.ErrNoLock)
+func TestNothingMoreIsReadWhereItIsNotConfined(t *testing.T) {
+	for _, err := range []error{gifwebp.ErrNoLock, gifwebp.ErrStopped} {
+		t.Run(err.Error(), func(t *testing.T) {
+			s := newShrinkScene(t)
+			s.make = func(context.Context, string) (gifwebp.Made, error) {
+				return gifwebp.Made{}, fmt.Errorf("%w (step 5)", err)
+			}
+			for _, name := range []string{"one", "two", "three"} {
+				address := "https://media.example.com/" + name
+				s.web.set(address, outsideAnswer{body: aLargeGIF(name)})
+				require.Equal(t, aLargeGIF(name), s.ask(address, nil).Body.String())
+				s.settle()
+				s.p.sweepSmaller()
+				s.settle()
+			}
+			require.Equal(t, 1, s.worked())
+
+			// Until somebody has seen to it.
+			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
+			s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
+			require.Equal(t, 2, s.worked())
+		})
 	}
-	for _, name := range []string{"one", "two", "three"} {
-		address := "https://media.example.com/" + name
-		s.web.set(address, outsideAnswer{body: aLargeGIF(name)})
-		require.Equal(t, aLargeGIF(name), s.ask(address, nil).Body.String())
+}
+
+// Everybody sees whether a copy is a GIF or a WebP. That must not be a way to see
+// that somebody else has just looked at it.
+func TestLookingAtACopyChangesNothingAboutIt(t *testing.T) {
+	s := newShrinkScene(t)
+	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
+	gif := aLargeGIF("one")
+	s.web.set(somePic, outsideAnswer{body: gif})
+	s.ask(somePic, nil)
+	s.settle()
+
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPicturesSmaller = true
+	s.p.pictureKeeper().smaller.spent.spend("", 10*smallerSecondsAnHour, s.clock.now())
+	s.p.setConfiguration(cfg)
+	s.p.keptPicturesConfigured(cfg)
+	s.settle()
+	require.Zero(t, s.worked(), "there is no time left for the sweep")
+
+	s.clock.advance(24 * time.Hour)
+	for _, person := range sceneCallers {
+		require.Equal(t, gif, s.askAs(person, somePic, nil).Body.String())
 		s.settle()
 	}
+	require.Zero(t, s.worked())
+
+	// The clock does.
+	s.tidy()
+	s.settle()
 	require.Equal(t, 1, s.worked())
+	require.Equal(t, madeWebP, s.ask(somePic, nil).Body.String())
+}
+
+func TestCopiesFromBeforeAreMadeSmaller(t *testing.T) {
+	s := newShrinkScene(t)
+	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
+	for i := range 5 {
+		address := fmt.Sprint("https://media.example.com/", i)
+		s.web.set(address, outsideAnswer{body: aLargeGIF(fmt.Sprint(i))})
+		s.ask(address, nil)
+	}
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.ask(somePic, nil)
+	s.settle()
+	require.Zero(t, s.worked())
+
+	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
+	require.Equal(t, 5, s.worked())
+	for i := range 5 {
+		require.Equal(t, madeWebP, s.ask(fmt.Sprint("https://media.example.com/", i), nil).Body.String())
+	}
+	require.Equal(t, keptGIF, s.ask(somePic, nil).Body.String())
+}
+
+// A copy past its time is about to be asked for again: what was made of it would
+// find another in its place.
+func TestACopyPastItsTimeWaitsForItsSite(t *testing.T) {
+	s := newShrinkScene(t)
+	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = false })
+	s.web.set(somePic, outsideAnswer{body: aLargeGIF("one"), picture: picfetch.Picture{ETag: `"theirs"`}})
+	s.ask(somePic, nil)
+	s.settle()
+	s.clock.advance(8 * 24 * time.Hour)
+
+	s.change(func(cfg *configuration) { cfg.KeepPicturesSmaller = true })
+	require.Zero(t, s.worked())
+	s.ask(somePic, nil)
+	s.settle()
+	require.Equal(t, 2, s.web.count())
+	require.Zero(t, s.worked(), "not because somebody looked")
+	s.tidy()
+	s.settle()
+	require.Equal(t, 1, s.worked())
+	require.Equal(t, madeWebP, s.ask(somePic, nil).Body.String())
+}
+
+func TestSwitchedOffNoneComesBackByWayOfItsSite(t *testing.T) {
+	s := newShrinkScene(t)
+	s.web.set(somePic, outsideAnswer{body: aLargeGIF("one"), picture: picfetch.Picture{ETag: `"theirs"`}})
+	s.ask(somePic, nil)
+	s.settle()
+	k := s.p.pictureKeeper()
+	address, err := picfetch.ParseAddress(somePic)
+	require.NoError(t, err)
+	file, held := openKeptPicture(s.dir, address.Key())
+	require.NoError(t, file.Close())
+	require.NotNil(t, held.Was)
+
+	k.writes.Lock() // So that the tidy hasn't come by yet.
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPicturesSmaller = false
+	s.p.setConfiguration(cfg)
+	s.p.keptPicturesConfigured(cfg)
+	client, dir := s.p.keptPicturesInUse()
+	came := make(chan error)
+	go func() { came <- s.p.fetchKeptPicture(client, dir, address, sceneLetIn, held) }()
+	require.Eventually(t, func() bool { return s.web.count() == 2 }, 5*time.Second, time.Millisecond)
+	k.writes.Unlock()
+	require.ErrorIs(t, <-came, errKeepingBusy)
+	s.settle()
+	file, _ = openKeptPicture(s.dir, address.Key())
+	require.Nil(t, file)
 }
 
 func TestSwitchedOffWhatWasMadeGoes(t *testing.T) {
@@ -263,18 +381,68 @@ func TestTheWorkIsBoundedByTimeAndNumber(t *testing.T) {
 	for i := range 8 {
 		look(sceneLetIn, fmt.Sprint("a", i))
 	}
-	require.Equal(t, smallerSecondsAnHourPerson/60, s.worked(), "one person's share")
+	const person = (smallerSecondsAnHourPerson/2 + 59) / 60
+	require.Equal(t, person, s.worked(), "one person's share")
 
 	for _, person := range []string{sceneLocked, "somebody", "else", "and", "another"} {
 		for i := range 8 {
 			look(person, fmt.Sprint(person, i))
 		}
 	}
-	require.Equal(t, smallerSecondsAnHour/60, s.worked(), "everybody's")
+	const all = (smallerSecondsAnHour/2 + 59) / 60
+	require.Equal(t, all, s.worked(), "everybody's")
 
 	s.clock.advance(time.Hour)
 	look(sceneLetIn, "later")
-	require.Equal(t, smallerSecondsAnHour/60+1, s.worked())
+	require.Equal(t, all+1, s.worked())
+}
+
+func TestNoHourTakesMoreThanItsShare(t *testing.T) {
+	for _, one := range []struct {
+		most   int
+		person func(i int) string
+	}{
+		{smallerSecondsAnHour, func(i int) string { return fmt.Sprint(i) }},
+		{smallerSecondsAnHourPerson, func(int) string { return "one" }},
+	} {
+		s, now := newPictureShrinker(), time.Now()
+		for hour := range 3 {
+			took := 0
+			for i := range 3600 {
+				if now = now.Add(time.Second); s.hasShare(one.person(i), now) {
+					took++
+					s.spent.spend("", 1, now)
+					s.each.spend(one.person(i), 1, now)
+				}
+			}
+			require.LessOrEqual(t, took, one.most, "hour %d", hour)
+			require.GreaterOrEqual(t, took, one.most/2-1, "hour %d", hour)
+		}
+	}
+}
+
+// All of somebody's GIFs are in the queue before the first has cost anything.
+func TestAShareHoldsForWhatIsAlreadyInTheQueue(t *testing.T) {
+	s := newShrinkScene(t)
+	begun, on := make(chan struct{}, 100), make(chan struct{})
+	s.make = func(context.Context, string) (gifwebp.Made, error) {
+		begun <- struct{}{}
+		<-on
+		return gifwebp.Made{Took: 60 * time.Second}, gifwebp.ErrNoSmaller
+	}
+	look := func(person string, n int) {
+		for i := range n {
+			address := fmt.Sprint("https://media.example.com/", person, i)
+			s.web.set(address, outsideAnswer{body: aLargeGIF(fmt.Sprint(person, i))})
+			require.Equal(t, http.StatusOK, s.askAs(person, address, nil).Code)
+		}
+	}
+	look(sceneLetIn, 12)
+	<-begun
+	look(sceneLocked, 1)
+	close(on)
+	s.settle()
+	require.Equal(t, (smallerSecondsAnHourPerson/2+59)/60+1, s.worked(), "and the other person's one")
 }
 
 func TestTheQueueIsBounded(t *testing.T) {
@@ -317,6 +485,12 @@ func TestTheLogSaysWhatCameOfIt(t *testing.T) {
 	s.web.set(somePic, outsideAnswer{body: aLargeGIF("one")})
 	s.ask(somePic, nil)
 	s.settle()
+	s.make = func(context.Context, string) (gifwebp.Made, error) {
+		return gifwebp.Made{Took: time.Minute}, gifwebp.ErrTooMuch
+	}
+	s.web.set(somePic+"2", outsideAnswer{body: aLargeGIF("two")})
+	s.ask(somePic+"2", nil)
+	s.settle()
 
 	told := func() (said []mock.Arguments) {
 		for _, call := range s.api.Calls {
@@ -329,7 +503,8 @@ func TestTheLogSaysWhatCameOfIt(t *testing.T) {
 	s.tidy()
 	s.tidy()
 	require.Equal(t, []mock.Arguments{{
-		"gifs", 1, "kilobytes_before", int64(minGIFMadeSmaller >> 10), "kilobytes_after", int64(0), "processor_seconds", 1,
+		"gifs", 1, "left_as_they_were", 1,
+		"kilobytes_before", int64(minGIFMadeSmaller >> 10), "kilobytes_after", int64(0), "processor_seconds", 61,
 	}}, told())
 }
 

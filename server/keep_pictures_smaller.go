@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -18,11 +19,16 @@ import (
 // an admin switches it on. It is the one place where a stranger's picture is
 // decoded on this server, and gifwebp says at its top how that is confined.
 //
-// It happens behind the answers, one GIF at a time: whoever looks at a large
-// GIF is given it as it is, and has it put in the queue. Once there is a WebP
-// it takes the GIF's place, and everybody after that is given it, at the same
-// address. Whoever has the GIF already goes on using that. What the site sent
-// is remembered by its hash, so that asking the site again goes on as before.
+// It happens behind the answers, one GIF at a time: a large GIF is put in the
+// queue as its copy is made, and whoever looks at it is given it as it is. Once
+// there is a WebP it takes the GIF's place, and everybody after that is given it,
+// at the same address. Whoever has the GIF already goes on using that. What the
+// site sent is remembered by its hash, so that asking the site again goes on as
+// before.
+//
+// Which GIF is worked on, and when, goes by the fetches and by the clock, and
+// never by who looks at a copy that is there: everybody can see whether a copy
+// is a GIF or a WebP, and that must not say that somebody else has just looked.
 //
 // Nothing depends on it: a GIF that can't be made smaller, or isn't yet, is
 // served as it is.
@@ -31,8 +37,8 @@ const (
 	// minGIFMadeSmaller is the smallest GIF worth the work.
 	minGIFMadeSmaller = 512 << 10
 
-	// What it may cost, in seconds of a processor in an hour: in all, and for
-	// the GIFs that one person looked at first.
+	// What it may cost, in seconds of a processor in any hour: in all, and for
+	// the GIFs that were fetched for one person. The last one may go over it.
 	smallerSecondsAnHour       = 900
 	smallerSecondsAnHourPerson = 300
 
@@ -65,7 +71,7 @@ type pictureShrinker struct {
 	busy    bool
 	none    bool // this machine can't confine it, until the settings change
 
-	made       int
+	made, left int // since the log was last told, and what came of them
 	from, into int64
 	took       time.Duration
 
@@ -77,7 +83,8 @@ type pictureShrinker struct {
 	make func(ctx context.Context, gif io.Reader) (gifwebp.Made, error)
 }
 
-// smallerWanted is one GIF: the copy as it was when somebody looked at it.
+// smallerWanted is one GIF: the copy as it was when it was put in the queue, and
+// whose share it takes from, "" for what sweepSmaller finds.
 type smallerWanted struct {
 	client pictureFetcher
 	dir    string
@@ -92,8 +99,9 @@ func newPictureShrinker() *pictureShrinker {
 	return &pictureShrinker{
 		known: map[string]bool{}, people: map[string]int{},
 		tried: newMemoryCache[bool](smallerTried, 0, nil),
-		spent: newRateLimiter(smallerSecondsAnHour, time.Hour),
-		each:  newRateLimiter(smallerSecondsAnHourPerson, time.Hour),
+		// Half of it at once and half over the hour: never more in any one.
+		spent: newRateLimiter(smallerSecondsAnHour/2, time.Hour),
+		each:  newRateLimiter(smallerSecondsAnHourPerson/2, time.Hour),
 		make:  gifwebp.Make,
 	}
 }
@@ -117,10 +125,15 @@ func (s *pictureShrinker) forget(wanted smallerWanted) {
 	}
 }
 
+// hasShare is whether there is time left for a GIF of person's.
+func (s *pictureShrinker) hasShare(person string, now time.Time) bool {
+	return s.spent.wait("", now) == 0 && s.each.wait(person, now) == 0
+}
+
 // want puts a GIF in the queue, and is true when nobody is working on it yet.
 func (s *pictureShrinker) want(wanted smallerWanted, now time.Time) (start bool) {
 	mark := wanted.mark()
-	if _, tried := s.tried.get(mark); tried || s.spent.wait("", now) > 0 || s.each.wait(wanted.person, now) > 0 {
+	if _, tried := s.tried.get(mark); tried || !s.hasShare(wanted.person, now) {
 		return false
 	}
 
@@ -162,8 +175,8 @@ func (s *pictureShrinker) done(wanted smallerWanted) {
 	s.forget(wanted)
 }
 
-// wantSmaller has the GIF that somebody was just given made smaller, if it is
-// one that should be.
+// wantSmaller has the GIF that was just fetched for person made smaller, if it
+// is one that should be.
 func (p *Plugin) wantSmaller(client pictureFetcher, dir, person string, header keptPictureHeader) {
 	k := p.pictureKeeper()
 	if header.Type != pictureGIF || header.Bytes < minGIFMadeSmaller || !k.makesSmaller(client) {
@@ -209,7 +222,7 @@ func (k *pictureKeeper) makesSmaller(client pictureFetcher) bool {
 // makeSmaller is the turn of one GIF.
 func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 	k, s := p.pictureKeeper(), p.pictureKeeper().smaller
-	if ctx.Err() != nil || !k.makesSmaller(wanted.client) || s.spent.wait("", k.now()) > 0 {
+	if ctx.Err() != nil || !k.makesSmaller(wanted.client) || s.stopped() || !s.hasShare(wanted.person, k.now()) {
 		return
 	}
 
@@ -218,7 +231,8 @@ func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 		return
 	}
 	defer file.Close()
-	if header.Sum != wanted.header.Sum || header.Type != pictureGIF {
+	if header.Sum != wanted.header.Sum || header.Type != pictureGIF || !header.fresh(k.now()) {
+		// Another by now, or about to be asked for again.
 		return
 	}
 
@@ -227,45 +241,100 @@ func (p *Plugin) makeSmaller(ctx context.Context, wanted smallerWanted) {
 	s.spent.spend("", made.Took.Seconds(), now)
 	s.each.spend(wanted.person, made.Took.Seconds(), now)
 
+	s.lock.Lock()
+	s.took += made.Took
+	s.lock.Unlock()
+
+	again := smallerAgain
 	switch {
 	case ctx.Err() != nil:
 		return
 	case errors.Is(err, gifwebp.ErrNoLock):
-		s.lock.Lock()
-		s.none = true
-		s.lock.Unlock()
+		s.stop()
 		p.warnMediaOnce("kept-pictures-smaller-lock",
 			"GIFs from other sites are kept as they are: this machine can't confine the process that would make them smaller",
 			"reason", err.Error())
 
 		return
 	case errors.Is(err, gifwebp.ErrStopped):
-		p.warnMediaOnce("kept-pictures-smaller-stopped "+header.Site,
-			"The process that reads GIFs was ended because one made it try something it may not. Nothing came of it. "+
-				"Please report this", "site", header.Site, "sha256", header.Sum)
-	}
-	if err != nil {
-		s.tried.put(wanted.mark(), true, smallerAgain)
-		return
-	}
+		// It should never be. Not one more is read until an admin says so.
+		s.stop()
+		p.warnMediaOnce("kept-pictures-smaller-stopped",
+			"The process that reads GIFs was ended because one made it try something it may not. Nothing came of it, and "+
+				"no more GIFs are made smaller until that is switched off and on again. Please report this",
+			"site", header.Site, "sha256", header.Sum)
 
-	if err := k.landSmaller(wanted, *header, made.WebP); err != nil {
+		return
+	case errors.Is(err, gifwebp.ErrNotNow):
+		again = keptPictureAgain
+		p.warnMediaOnce("kept-pictures-smaller-not-now", "A GIF from another site could not be made smaller for now",
+			"reason", err.Error())
+	case err == nil:
+		err = k.landSmaller(wanted, *header, made.WebP)
+		if err == nil {
+			s.lock.Lock()
+			s.made, s.from, s.into = s.made+1, s.from+header.Bytes, s.into+int64(len(made.WebP))
+			s.lock.Unlock()
+
+			return
+		}
 		// The copy was renewed or went meanwhile, or the disk took no write: not
 		// the same work again at once.
-		s.tried.put(wanted.mark(), true, keptPictureAgain)
+		again = keptPictureAgain
 		if !errors.Is(err, errKeepingBusy) {
 			p.warnKeptPicture(err)
 		}
+	}
 
+	s.tried.put(wanted.mark(), true, again)
+	s.lock.Lock()
+	s.left++
+	s.lock.Unlock()
+}
+
+// stop is the end of it until the settings change.
+func (s *pictureShrinker) stop() {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	s.none = true
+}
+
+func (s *pictureShrinker) stopped() bool {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	return s.none
+}
+
+// sweepSmaller puts large GIFs in the queue that missed their turn, or were
+// there before this was switched on. In the order of their names, which are
+// hashes, and not of when anybody looked at them.
+func (p *Plugin) sweepSmaller() {
+	k := p.pictureKeeper()
+
+	k.lock.Lock()
+	client, dir := k.client, k.path
+	k.lock.Unlock()
+	if client == nil || !k.makesSmaller(client) || k.smaller.stopped() {
 		return
 	}
 
-	s.lock.Lock()
-	defer s.lock.Unlock()
-	s.made++
-	s.from += header.Bytes
-	s.into += int64(len(made.WebP))
-	s.took += made.Took
+	pictures, err := scanPictures(dir)
+	if err != nil {
+		return
+	}
+	for _, picture := range pictures {
+		if !k.smaller.hasShare("", k.now()) {
+			return
+		}
+		if picture.size < keptPictureHead+minGIFMadeSmaller {
+			continue
+		}
+		if header, err := keptHeaderAt(filepath.Join(dir, picture.name), picture.name); err == nil && header.fresh(k.now()) {
+			p.wantSmaller(client, dir, "", *header)
+		}
+	}
 }
 
 // landSmaller puts webp in the place of the copy that has header.
@@ -302,12 +371,13 @@ func (p *Plugin) tellSmaller() {
 	s := p.pictureKeeper().smaller
 
 	s.lock.Lock()
-	made, from, into, took := s.made, s.from, s.into, s.took
-	s.made, s.from, s.into, s.took = 0, 0, 0, 0
+	made, left, from, into, took := s.made, s.left, s.from, s.into, s.took
+	s.made, s.left, s.from, s.into, s.took = 0, 0, 0, 0, 0
 	s.lock.Unlock()
 
-	if made > 0 {
-		p.API.LogInfo("Kept GIFs were made smaller", "gifs", made, "kilobytes_before", from>>10, "kilobytes_after", into>>10,
+	if made+left > 0 {
+		p.API.LogInfo("Kept GIFs were made smaller", "gifs", made, "left_as_they_were", left,
+			"kilobytes_before", from>>10, "kilobytes_after", into>>10,
 			"processor_seconds", int(took.Round(time.Second)/time.Second))
 	}
 }

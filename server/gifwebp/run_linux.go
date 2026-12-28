@@ -44,6 +44,10 @@ func makeWith(ctx context.Context, program string, gif io.Reader) (Made, error) 
 		return Made{}, err
 	}
 
+	if need, free := roomFor(made.Width*made.Height), memoryFree("/proc", "/sys/fs/cgroup"); free < need {
+		return Made{}, fmt.Errorf("%w: it takes %d MB of memory, and %d MB are free", ErrNotNow, need>>20, free>>20)
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, longestWait)
 	defer cancel()
 
@@ -84,10 +88,6 @@ func prepared(ctx context.Context, program string, words ...string) *exec.Cmd {
 	return process
 }
 
-// ErrStopped is a process the kernel ended because it did what the lock doesn't allow. It should never
-// be seen: it is a fault in this package, or somebody's GIF that found one.
-var ErrStopped = errors.New("the process that read a GIF tried something it may not, and was ended")
-
 // ended is what the end of the process says of its GIF.
 func ended(ctx context.Context, err error, took time.Duration, over bool) error {
 	if over {
@@ -99,7 +99,8 @@ func ended(ctx context.Context, err error, took time.Duration, over bool) error 
 
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
-		return fmt.Errorf("%w: %w", ErrNoLock, err)
+		// It didn't start: no process or no file number to spare, as a rule.
+		return fmt.Errorf("%w: %w", ErrNotNow, err)
 	}
 	if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		switch {
@@ -122,7 +123,7 @@ func ended(ctx context.Context, err error, took time.Duration, over bool) error 
 	switch {
 	case code == exitOfGo:
 		return ErrTooMuch
-	case code > exitNoLock:
+	case code > exitNoLock && code < exitNoLock+20:
 		return fmt.Errorf("%w (step %d)", ErrNoLock, code-exitNoLock)
 	}
 

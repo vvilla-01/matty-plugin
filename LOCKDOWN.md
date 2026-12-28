@@ -176,9 +176,9 @@ named hosts stops this; leave the setting off behind one, since every new pictur
 some seconds later than without it. See [Pictures from other sites](docs/pictures.md).
 
 **On the Mattermost server itself**, with **Make large GIFs smaller** on (off by default), the plugin starts
-its own program a second time for each large GIF it makes smaller, for at most a minute, at the lowest
-priority. That process can open nothing, connect nowhere and start nothing. `ps` shows it as
-`matty-gif-to-webp`, and `top` as `exe`. See [Reading large GIFs](docs/security.md#reading-large-gifs).
+its own program a second time for each large GIF it makes smaller, for at most a minute of processor time
+and ten by the clock, at the lowest priority. That process can open nothing, connect nowhere and start
+nothing. `ps` shows it as `matty-gif-to-webp`, and `top` as `matty-gif-to-we`. See [Reading large GIFs](docs/security.md#reading-large-gifs).
 
 **In Mattermost itself**, Clips' **Share** makes a post in a channel as the person who pressed it,
 after checking that they could have posted it themselves; edits that post's props when the clip

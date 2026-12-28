@@ -135,7 +135,7 @@ func TestAProcessThatDoesAsItLikes(t *testing.T) {
 		"writes without end":         {"exec cat /dev/zero", ErrFailed},
 		"writes something else":      {"echo '<html>'", ErrFailed},
 		"writes nothing":             {"exit 0", ErrFailed},
-		"ends as nobody expects":     {"exit 99", ErrNoLock},
+		"ends as nobody expects":     {"exit 99", ErrFailed},
 		"never ends":                 {"exec sleep 100", context.DeadlineExceeded},
 		"never ends and says so":     {"exec sleep 100 >&- <&-", context.DeadlineExceeded},
 		"leaves somebody at its end": {"sleep 20 & exit 0", nil},

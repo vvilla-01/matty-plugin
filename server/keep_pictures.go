@@ -258,6 +258,7 @@ func (p *Plugin) startKeptPictures() {
 
 	job := k.every(keptPicturesTidyEvery, func() {
 		p.safely("tidying the kept pictures", func() { p.tidyPictureKeeper() })
+		p.safely("looking for kept GIFs to make smaller", p.sweepSmaller)
 		p.tellSmaller()
 	})
 	k.lock.Lock()
@@ -358,6 +359,7 @@ func (p *Plugin) keptPicturesConfigured(cfg *configuration) {
 		go func() {
 			defer k.pending.Done()
 			p.safely("tidying the kept pictures", p.tidyPictureKeeper)
+			p.safely("looking for kept GIFs to make smaller", p.sweepSmaller)
 		}()
 	}
 }
@@ -592,7 +594,6 @@ func (p *Plugin) handleKeptPicture(w http.ResponseWriter, r *http.Request, userI
 
 	place.leave()
 	k.given.put(userID, key)
-	p.wantSmaller(client, dir, userID, *header)
 	writeKeptPicture(w, r, file, header)
 }
 
@@ -895,6 +896,9 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return errKeepingBusy
 	}
 	landed = true
+	if !picture.Same {
+		p.wantSmaller(client, dir, person, header)
+	}
 
 	return nil
 }
@@ -1012,7 +1016,10 @@ func (k *pictureKeeper) land(client pictureFetcher, dir string, temp *os.File, p
 	k.writes.Lock()
 	defer k.writes.Unlock()
 
-	if !k.uses(client) {
+	k.lock.Lock()
+	allowed := k.client == client && k.rulesNow.allow(&header)
+	k.lock.Unlock()
+	if !allowed {
 		return errKeepingBusy
 	}
 

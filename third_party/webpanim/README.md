@@ -22,5 +22,7 @@ sites smaller (`server/gifwebp`).
   <https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/NEWS>. Only its encoder reads what a
   stranger has a say in, and that as pixels, never as a file.
 
-libwebp is Copyright (c) 2010 Google Inc., under the BSD licence in `lib/LICENSE.libwebp`, which holds for
-`libwebp.go` too.
+libwebp is Copyright (c) 2010 Google Inc., under the BSD licence in `lib/LICENSE.libwebp`. What it needs of a
+C library is wasi-libc, as Ubuntu 24.04 has it, most of which is musl, under the MIT licence and some like
+it: `lib/LICENSE.wasi-libc`, which is that package's own list. Both hold for `libwebp.go`, and go into every
+bundle.

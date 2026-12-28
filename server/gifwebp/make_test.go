@@ -1,6 +1,7 @@
 package gifwebp
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math/rand/v2"
 	"testing"
@@ -64,6 +65,68 @@ func TestAWebPPlaysAsLongAndAsOften(t *testing.T) {
 		loops, stays := told(t, made)
 		require.Equal(t, want, loops, said)
 		require.Equal(t, []int{30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140}, stays)
+	}
+}
+
+func TestHowOftenItPlaysMayBeSaidLast(t *testing.T) {
+	g := movingGIF(64, 48, 3)
+	g.loops = 5
+	g.end = []byte("!\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00;")
+	made, err := makeWebP(g.bytes())
+	require.NoError(t, err)
+	loops, _ := told(t, made)
+	require.Zero(t, loops, "for ever")
+}
+
+// What it looks like was compared with the GIF by another reader, Pillow's: without this, the start of a
+// fade stood in squares over its end.
+func TestSmallStepsAddUp(t *testing.T) {
+	require.Equal(t, 5, unseen, "for a quality of 75")
+
+	const width, height = 21, 13
+	shown, now := make([]byte, width*height*4), make([]byte, width*height*4)
+	for i := range now {
+		now[i] = 200
+	}
+	takeOver(shown, now, width, height)
+	require.Equal(t, now, shown)
+
+	changes := 0
+	for range 100 {
+		for i := range now {
+			if i%4 != 3 {
+				now[i]--
+			}
+		}
+		before := bytes.Clone(shown)
+		takeOver(shown, now, width, height)
+		if !bytes.Equal(before, shown) {
+			require.Equal(t, now, shown)
+			changes++
+		}
+		for i := range now {
+			require.InDelta(t, now[i], shown[i], float64(unseen))
+		}
+	}
+	require.Equal(t, 100/(unseen+1), changes)
+
+	// One pixel takes its square along, and nothing else.
+	takeOver(shown, now, width, height)
+	before := bytes.Clone(shown)
+	for i := range now {
+		now[i]++
+	}
+	at := (9*width + 17) * 4
+	now[at] = 0
+	takeOver(shown, now, width, height)
+	for y := range height {
+		for x := range width {
+			i, want := (y*width+x)*4, before
+			if y >= 8 && x >= 16 {
+				want = now
+			}
+			require.Equal(t, want[i:i+4], shown[i:i+4], "%d,%d", x, y)
+		}
 	}
 }
 

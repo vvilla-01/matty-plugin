@@ -104,21 +104,28 @@ every browser and app that shows Mattermost has shown for years. It plays as lon
 nearly the same.
 
 It is off by default, and a test: whether it is worth it depends on what people post on your server. Once
-an hour the server log says how many GIFs were made smaller, from how much to how much, and what
-processor time that took (`Kept GIFs were made smaller`).
+an hour the server log says how many GIFs were made smaller, from how much to how much, how many were left as
+they were, and what processor time all of them took (`Kept GIFs were made smaller`).
 
-- **What it saves.** Of 42 GIFs that come with well known programs' documentation, 512 KB to 20 MB, 41
+- **What it saves.** Of 42 GIFs from the documentation of published programs, 300 KB to 5 MB, 41
   became smaller, most to between a fifth and three fifths. Scenes from films as GIF sites make them became
   a tenth to a third. A GIF whose WebP would save less than a quarter stays as it is.
-- **What it costs.** One GIF at a time, on one processor, with the lowest priority: a second or a few
-  for most, half a minute for the largest, and never more than a minute. In an hour at most 15 minutes in
-  all, and five for the GIFs that one person was the first to look at. It takes 40 to 350 MB of memory
-  while it works. Past that, GIFs stay GIFs until somebody looks at them later.
+- **What it costs in time.** One GIF at a time, on one processor: a second or a few for most, half a
+  minute for the largest, and never more than a minute. In an hour about 15 minutes at most in all, and
+  five for the GIFs that one person was the first to look at; what is left over has its turn in a later
+  hour. It has the lowest priority, but that counts only against what runs in the same container as
+  Mattermost, and the time comes off that container's processor limit if it has one. On a busy server one
+  GIF can take up to ten minutes by the clock.
+- **What it costs in memory.** 40 to 150 MB while it works on an ordinary GIF, some 400 MB for one as large
+  as a full HD screen, 550 MB for the largest, and never more than 768 MB. A GIF is begun only when that
+  and some more is free, on the server and within the limits of Mattermost's container or service, and
+  should memory run out all the same, this is what the kernel ends first.
 - **Nobody waits for it.** Whoever looks at a new GIF is given it as it is. A few seconds later there is a
   WebP in its place, at the same address, and everybody after that is given that. Whoever has the GIF
-  already goes on using it.
+  already goes on using it. The copies that were there before you switched it on have their turn within
+  the next hours or days.
 - **What is different.** A GIF somebody saves from a message is a `.webp`. A colour that was made of
-  dots of others comes out a little smoother. The site's own GIF is not kept beside it.
+  dots of others comes out a little smoother, and in a slow fade the picture changes in small steps. The site's own GIF is not kept beside it.
 - **Only on Linux**, on an ordinary 64-bit processor (amd64 or arm64), and only where the kernel lets a
   program lock itself up, as it does under Docker's own rules. Anywhere else GIFs stay as they are, and
   the server log says so once.
