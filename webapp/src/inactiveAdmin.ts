@@ -103,7 +103,10 @@ function inactiveDueLine(status: InactiveStatus): string {
         return `This is off. If you switched it on now, ${due === 0 ? 'nobody' : accounts} would go tomorrow${due === 0 ? '' : ', if not used before then'}.`;
     }
     if (status.startsAt) {
-        const goes = due === 0 ? 'Nobody is due by then' : `${plural(due, 'account goes', 'accounts go')} then, if not used before`;
+        let goes = due === 0 ? 'Nobody is due by then' : `${plural(due, 'account goes', 'accounts go')} then, if not used before`;
+        if (due > atOnce) {
+            goes = `${accounts} are due then, if not used before, and ${atOnce} of them go every half hour`;
+        }
 
         return `The first look that deactivates anybody is on ${inactiveMoment(status.startsAt)}, a day after this was switched on, the days were lowered or somebody was taken off the list. ${goes}.`;
     }
@@ -178,13 +181,14 @@ export function inactiveNextLine(next: InactiveNext, status: InactiveStatus): st
     return `@${next.username}: last used ${inactiveDay(next.last)}, ${status.on ? 'goes' : 'would go'} ${when}.`;
 }
 
-// One account of the log.
-export function inactiveLogLine(entry: InactiveEntry): string {
+// One account of the log: who went, or who could not be deactivated and still
+// is to be.
+export function inactiveLogLine(entry: InactiveEntry, status: InactiveStatus): string {
     const day = inactiveDay(entry.at);
     if (entry.error) {
         const password = entry.password ? ' Its password was erased.' : '';
 
-        return `${day}: @${entry.username} could not be deactivated. This is tried again every day.${password} ${entry.error}`;
+        return `${day}: @${entry.username} could not be deactivated.${status.on ? ' This is tried again every day.' : ''}${password} ${entry.error}`;
     }
 
     return `${day}: @${entry.username}, last used ${inactiveDay(entry.last)}.`;

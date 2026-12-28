@@ -24,7 +24,7 @@ const (
 
 	// The card names this many of the ones that go first and of the ones a
 	// program may be using, and everybody who is due, up to so many. Of the
-	// log it shows the newest, and every failure still to be tried again.
+	// log it shows the newest who went, and every failure that still stands.
 	inactiveShown    = 10
 	inactiveDueShown = 200
 	inactiveLogShown = 10
@@ -121,34 +121,40 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 		Log:          []inactiveEntry{},
 		Now:          p.inactives().now().UnixMilli(),
 	}
-	state, _, stateErr := p.inactiveStateNow()
-	if log, err := p.inactiveLog(); err == nil {
-		status.Log = inactiveLogOf(log, state.Tried)
-	}
-	if status.Problem != "" {
-		return status
+	state, _, err := p.inactiveStateNow()
+	if status.Problem == "" {
+		if err == nil {
+			err = p.inactiveOutlook(ctx, cfg, &state, &status)
+		}
+		if err != nil {
+			p.API.LogWarn("Could not read who has used their account", "error", err.Error())
+			status.Unread = inactiveRefuseDatabase
+		}
 	}
 
-	err := stateErr
-	if err == nil {
-		err = p.inactiveOutlook(ctx, cfg, &state, &status)
-	}
-	if err != nil {
-		p.API.LogWarn("Could not read who has used their account", "error", err.Error())
-		status.Unread = inactiveRefuseDatabase
+	// By the state as it is now, so that a failure is not shown of somebody
+	// who is back, or who has been put on the list since.
+	if log, err := p.inactiveLog(); err == nil {
+		status.Log = inactiveLogOf(log, state.Tried)
 	}
 
 	return status
 }
 
-// inactiveLogOf is what the card shows of the log: the newest, and the last
-// failure of every account that is still to be tried again.
-func inactiveLogOf(log []inactiveEntry, tried map[string]int64) []inactiveEntry {
+// inactiveLogOf is what the card shows of the log: the newest who went, and the
+// last failure of every account that could not be deactivated and still is to
+// be.
+func inactiveLogOf(log []inactiveEntry, tried map[string]inactiveAttempt) []inactiveEntry {
 	shown := []inactiveEntry{}
-	newer := map[string]bool{}
-	for i, entry := range log {
-		waits := entry.Error != "" && tried[entry.UserID] != 0 && !newer[entry.UserID]
-		if i < inactiveLogShown || waits {
+	went, newer := 0, map[string]bool{}
+	for _, entry := range log {
+		_, waits := tried[entry.UserID]
+		switch {
+		case entry.Error == "":
+			if went++; went <= inactiveLogShown {
+				shown = append(shown, entry)
+			}
+		case waits && !newer[entry.UserID]:
 			shown = append(shown, entry)
 		}
 		newer[entry.UserID] = true

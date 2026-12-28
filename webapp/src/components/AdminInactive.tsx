@@ -104,7 +104,7 @@ export const AdminInactive: React.FC<Props> = ({id, label, config}) => {
                             <li
                                 key={`${entry.at}-${entry.userId}`}
                                 className='vntv-admin-line'
-                            >{inactiveLogLine(entry)}</li>
+                            >{inactiveLogLine(entry, status)}</li>
                         ))}
                     </ul>
                 </>

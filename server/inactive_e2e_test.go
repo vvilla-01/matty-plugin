@@ -29,7 +29,7 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 
-	for _, table := range []string{"users", "bots", "status", "sessions", "useraccesstokens", "channelmembers", "posts"} {
+	for _, table := range []string{"users", "bots", "status", "sessions", "useraccesstokens", "oauthaccessdata", "channelmembers", "posts"} {
 		tempLike(t, tx, table)
 	}
 	user := func(id string, more map[string]any) {
@@ -72,6 +72,21 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 		insertRow(t, tx, "sessions", map[string]any{"Id": "s-" + id, "Token": "s-" + id, "UserId": id, "IsOAuth": true, "ExpiresAt": until, "LastActivityAt": 50})
 	}
 
+	// Connected apps whose session is over and gone: one that can sign in
+	// again, one that signed in a moment ago, and one that cannot.
+	for id, more := range map[string]map[string]any{
+		"between": {"RefreshToken": "r1", "ExpiresAt": 900},
+		"ahead":   {"RefreshToken": "r2", "ExpiresAt": 5000},
+		"once":    {"RefreshToken": "", "ExpiresAt": 900},
+	} {
+		user(id, nil)
+		row := map[string]any{"Token": "o-" + id, "UserId": id, "ClientId": "client"}
+		for name, value := range more {
+			row[name] = value
+		}
+		insertRow(t, tx, "oauthaccessdata", row)
+	}
+
 	store := sqlOver(tx)
 	accounts, err := store.accounts(ctx, "", 1000)
 	require.NoError(t, err)
@@ -81,12 +96,15 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 	robot, token, timed, app, oldApp := plain("robot"), plain("token"), plain("timed"), plain("app"), plain("oldapp")
 	robot.Bot, token.Token, timed.Token, app.App = true, true, true, true
 	app.SessionAt, oldApp.SessionAt = 50, 50
+	between, ahead := plain("between"), plain("ahead")
+	between.AppAt, ahead.AppAt = 900, 1000
 	require.ElementsMatch(t, []inactiveAccount{
 		{ID: "alice", Username: "alice", Roles: "system_user system_admin", CreateAt: 100, UpdateAt: 200, LoginAt: 300},
 		{ID: "bob", Username: "bob", Roles: "system_user", CreateAt: 100, UpdateAt: 200, StatusAt: 400, SessionAt: 700},
 		{ID: "sso", Username: "sso", Roles: "system_user", AuthService: "gitlab", CreateAt: 100, UpdateAt: 200},
 		{ID: "empty", Username: "empty"},
 		robot, token, timed, plain("expired"), plain("stopped"), app, oldApp,
+		between, ahead, plain("once"),
 	}, accounts, "nobody deactivated, nobody from another server")
 
 	accounts, err = store.accounts(ctx, "bob", 1000)

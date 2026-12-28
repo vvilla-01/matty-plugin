@@ -796,8 +796,9 @@ yourself.
   made from a session (not one from a webhook or a bot), signing in, and a request to this plugin
   from somebody's own session (not a personal access token or an OAuth app). While somebody has a
   signed-in connection open, their time is now. Bots are never noted.
-- **From when**: it counts from when the setting is turned on, or the plugin starts: somebody
-  already connected then is noted at their next connection, post, or use of the panel or Matty.
+- **From when**: it counts from when the setting, or **Deactivate inactive accounts**, is turned on, or
+  the plugin starts: somebody already connected then is noted at their next connection, post, or use
+  of the panel or Matty.
 - **What is kept**: one time a person, to the minute, in the plugin's key-value store as
   `seen_<user id>`. Each server node notes it in memory and writes it at most once every five
   minutes a person, the newest time winning, so two nodes may differ by up to five minutes.
@@ -807,8 +808,8 @@ yourself.
   A guest account is refused, and so is everybody while the setting is off. A bot or a deactivated
   account answers no time.
 - **While Deactivate inactive accounts is on**, the same is noted and kept, also with this setting off,
-  because the plugin has to know who has been here. It is then answered to nobody. See
-  [Inactive accounts](inactive.md).
+  because the plugin has to know who has been here. It is answered to nobody until this setting is
+  turned on. See [Inactive accounts](inactive.md).
 - **Off**, with that off too, notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
   forgets nothing already kept, and each node lets go at once of what it held in memory; switching
   it on again goes on from there.

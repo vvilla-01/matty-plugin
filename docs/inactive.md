@@ -39,7 +39,9 @@ The newest of these, whichever app it came from:
 - signing in, and connecting: opening the app in the web, on the desktop or on a phone, or Matty;
 - opening a channel, and writing a message;
 - being connected or online, as this plugin or Mattermost's own status saw it;
-- being created, activated, or changed in any other way, by its owner or by an admin.
+- being created, activated, or changed in any other way, by its owner or by an admin. The plugin's own
+  [live badge](unlocking.md#how-a-person-gets-a-red-dot) is such a change too, so somebody who still goes
+  live counts as here.
 
 While this is on, time in which the server or the plugin did not run for more than two hours does not
 count against anybody. Time from before you switched it on does: after an outage of weeks, wait a few
@@ -54,12 +56,14 @@ is on too.
 - **Accounts a program may be using**: those with a personal access token that still works, or with an
   app connected to them (OAuth 2.0). Mattermost does not keep when most requests of a program were
   made, so nobody can tell whether such an account is in use. The card names the ones that would go
-  otherwise. Take the token or the app away, and the account is treated like any other.
+  otherwise. When the token or the app is taken away or runs out, the account is treated like any other,
+  with the full number of days from then.
 - **Accounts from LDAP**, because Mattermost lets no admin activate one again: the directory decides.
 - **Everybody on the Never deactivate list.** Put the owners of bots there: when a person is
   deactivated, Mattermost switches their bots off too, unless **Disable bot accounts when owner is
   deactivated** is off in **System Console > Integrations > Bot Accounts**. Somebody on the list whose
-  username changes stays protected, and the card asks you to put the new name on the list.
+  username changes while this is on stays protected, and the card asks you to put the new name on the
+  list.
 
 Guests are deactivated like everybody else.
 
@@ -83,7 +87,8 @@ The card goes by the settings as saved, also while the feature is switched off. 
 - the accounts that go first, when each was last used, and when it goes if it is not used before then;
 - how many accounts are left alone, the ones a program may be using, and names on the list that no
   active account has;
-- the accounts that went last, and any that could not be deactivated, with the reason.
+- the last ten accounts that went, and every one that could not be deactivated and still is to be, with
+  the reason.
 
 It changes nothing by itself.
 
@@ -97,8 +102,8 @@ It changes nothing by itself.
   deactivate, because of something in its profile, keeps its password.
 
 After each look that deactivated somebody, the plugin's bot sends every system admin a direct message
-with the names. An account that could not be deactivated is named once. The last 500 are kept in the
-plugin's store. Each one is also in the server log ("Deactivated an inactive account") and, where that
+with the names. An account that could not be deactivated is named once, until somebody has used it
+again. The last 500 are kept in the plugin's store. Each one is also in the server log ("Deactivated an inactive account") and, where that
 is set up, in Mattermost's audit log as `mattyDeactivateInactive`.
 
 ## The route
@@ -112,6 +117,6 @@ only with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 The plugin API cannot say when an account was last used on every device, so the plugin reads Mattermost's
 own tables through Mattermost's own connection to the database: on the main database server, in
 read-only transactions, with every value passed as a parameter. It reads columns of Users, Bots, Status,
-Sessions, UserAccessTokens, ChannelMembers and Posts, never a password, a token or the text of a
-message, and it writes nothing with SQL. The erasing and the deactivating go through the plugin API, so
+Sessions, UserAccessTokens, OAuthAccessData, ChannelMembers and Posts, never a password, a token or the
+text of a message, and it writes nothing with SQL. The erasing and the deactivating go through the plugin API, so
 Mattermost does its own tidying, caches and events.

@@ -109,6 +109,11 @@ type inactiveAccount struct {
 	Token bool
 	App   bool
 
+	// AppAt is until when the sign-in of an app connected to it was good, now
+	// at the latest. It is good for a month or so at a time, and the app may
+	// sign in again only when it next has something to do.
+	AppAt int64
+
 	CreateAt int64
 	UpdateAt int64 // its profile, password, or being active or not, was last changed
 	LoginAt  int64
@@ -147,13 +152,22 @@ func (a inactiveAccount) usedByProgram() bool {
 // account counts, so that one an admin has just activated again, or given a
 // new password, starts afresh; except the change this feature made itself by
 // erasing the password, when the deactivation after it did not go through.
-func (a inactiveAccount) lastUsed(tried int64) int64 {
-	last := max(a.CreateAt, a.LoginAt, a.StatusAt, a.SessionAt)
-	if a.UpdateAt > tried {
+// What the account was last used by then is remembered with that attempt.
+func (a inactiveAccount) lastUsed(tried inactiveAttempt) int64 {
+	last := max(a.CreateAt, a.LoginAt, a.StatusAt, a.SessionAt, tried.Last)
+	if a.UpdateAt > tried.At {
 		last = max(last, a.UpdateAt)
 	}
 
 	return last
+}
+
+// inactiveAttempt is a deactivation that has not gone through: until when a
+// change of the account is taken to be its own, and when the account had last
+// been used.
+type inactiveAttempt struct {
+	At   int64 `json:"at"`
+	Last int64 `json:"last"`
 }
 
 // inactiveGap is a time the plugin was not running, which counts against
@@ -188,20 +202,41 @@ type inactiveState struct {
 	Looked int64         `json:"looked,omitempty"`
 	Gaps   []inactiveGap `json:"gaps,omitempty"`
 
-	// Tried is when each account whose deactivation has not gone through was
-	// last tried.
-	Tried map[string]int64 `json:"tried,omitempty"`
+	// Tried is the last attempt on each account whose deactivation has not
+	// gone through.
+	Tried map[string]inactiveAttempt `json:"tried,omitempty"`
 
 	// Kept is the accounts the list protects, by id, with the name each has
 	// on it. So one that changes its username stays protected, and one taken
 	// off the list is noticed.
 	Kept map[string]string `json:"kept,omitempty"`
+
+	// Programs is when a look last found that a program may be using an
+	// account. One whose token is replaced or runs out has its days from
+	// then: until that moment nobody could tell whether it was in use.
+	Programs map[string]int64 `json:"programs,omitempty"`
+}
+
+// lastUsed is the newest sign that an account was used, and of one that a
+// program may have been using, until when.
+func (s *inactiveState) lastUsed(account inactiveAccount) int64 {
+	last := account.lastUsed(s.Tried[account.ID])
+	if !account.usedByProgram() {
+		last = max(last, account.AppAt, s.Programs[account.ID])
+	}
+
+	return last
+}
+
+// leavesAlone is whether an account is never deactivated as it is now.
+func (s *inactiveState) leavesAlone(account inactiveAccount) bool {
+	return account.Bot || account.systemAdmin() || account.fromLDAP() || account.usedByProgram() || s.Kept[account.ID] != ""
 }
 
 // look brings the state up to now.
 func (s *inactiveState) look(on bool, days int, now int64) {
 	if !on {
-		s.Since, s.Days, s.Looked, s.Kept = 0, 0, 0, nil
+		s.Since, s.Days, s.Looked = 0, 0, 0
 		return
 	}
 
@@ -236,8 +271,9 @@ type inactiveRename struct {
 	To   string `json:"to"`
 }
 
-// keep brings Kept up to now: the accounts the list names. One whose username
-// has changed since stays under the name it has on the list, and is returned.
+// keep brings what is remembered of single accounts up to now. Kept is the
+// accounts the list names. One whose username has changed since stays under
+// the name it has on the list, also while it is deactivated, and is returned.
 // The names no active account has are returned too. When somebody is taken off
 // the list, the wait starts again.
 func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int64) (renamed []inactiveRename, unknown []string) {
@@ -259,10 +295,14 @@ func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int
 	for id, name := range s.Kept {
 		account, active := byID[id]
 		switch {
-		case !active || kept[id] != "":
+		case kept[id] != "":
 		case listed[name]:
-			kept[id], moved[name] = name, true
-			renamed = append(renamed, inactiveRename{From: name, To: account.Username})
+			kept[id] = name
+			if active {
+				moved[name] = true
+				renamed = append(renamed, inactiveRename{From: name, To: account.Username})
+			}
+		case !active:
 		case !account.systemAdmin() && !account.fromLDAP():
 			s.Since = now
 		}
@@ -275,8 +315,36 @@ func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int
 		}
 	}
 	s.Kept = kept
+	s.remember(byID, now)
 
 	return renamed, unknown
+}
+
+// remember brings Programs and Tried up to now. An attempt is forgotten when
+// the account is not active any more, is left alone by now, or has been used
+// since, so that a failure long after is a new one.
+func (s *inactiveState) remember(accounts map[string]inactiveAccount, now int64) {
+	for id, tried := range s.Tried {
+		account, active := accounts[id]
+		tried.At = min(tried.At, now+inactiveMargin.Milliseconds())
+		if !active || s.leavesAlone(account) || s.lastUsed(account) > tried.At {
+			delete(s.Tried, id)
+		} else {
+			s.Tried[id] = tried
+		}
+	}
+
+	programs := map[string]int64{}
+	for id, account := range accounts {
+		at := min(s.Programs[id], now)
+		if account.usedByProgram() && !account.Bot {
+			at = now
+		}
+		if at > account.lastUsed(s.Tried[id]) {
+			programs[id] = at
+		}
+	}
+	s.Programs = programs
 }
 
 // starts is when the first account may go: a day of running after Since.
@@ -311,8 +379,8 @@ type inactiveRow struct {
 
 func inactiveRowOf(account inactiveAccount, last int64, limit int64, state *inactiveState, now int64) inactiveRow {
 	due := max(now, now+limit-inactiveIdle(last, now, state.Gaps))
-	if tried := state.Tried[account.ID]; tried != 0 {
-		due = max(due, tried+inactiveRetry.Milliseconds())
+	if tried, ok := state.Tried[account.ID]; ok {
+		due = max(due, tried.At+inactiveRetry.Milliseconds())
 	}
 
 	return inactiveRow{inactiveAccount: account, Last: last, Due: due}
@@ -336,7 +404,7 @@ type inactiveCensus struct {
 func inactiveCensusOf(accounts []inactiveAccount, limit int64, state *inactiveState, now int64) inactiveCensus {
 	var census inactiveCensus
 	for _, account := range accounts {
-		row := inactiveRowOf(account, account.lastUsed(state.Tried[account.ID]), limit, state, now)
+		row := inactiveRowOf(account, state.lastUsed(account), limit, state, now)
 		switch {
 		case account.Bot:
 		case account.systemAdmin():

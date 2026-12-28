@@ -82,6 +82,7 @@ check('the first day after it is switched on: nobody yet', () => {
     assert.ok(line.startsWith(`The first look that deactivates anybody is on ${inactive.inactiveMoment(NOW + DAY)}, `), line);
     assert.ok(line.endsWith(' 2 accounts go then, if not used before.'), line);
     assert.ok(texts({...s, due: 0})[0].endsWith(' Nobody is due by then.'));
+    assert.ok(texts({...s, due: 500})[0].endsWith(' 500 accounts are due then, if not used before, and 200 of them go every half hour.'));
 });
 
 check('on: the number that goes at the next look, if any', () => {
@@ -153,9 +154,10 @@ check('who went, and who would not', () => {
     const last = NOW - (31 * DAY);
     const entry = {at: NOW, userId: 'u1', username: 'bob', last, days: 30, password: true};
     const day = inactive.inactiveDay;
-    assert.equal(inactive.inactiveLogLine(entry), `${day(NOW)}: @bob, last used ${day(last)}.`);
-    assert.equal(inactive.inactiveLogLine({...entry, error: 'It broke.'}), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. Its password was erased. It broke.`);
-    assert.equal(inactive.inactiveLogLine({...entry, password: false, error: 'It broke.'}), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. It broke.`);
+    assert.equal(inactive.inactiveLogLine(entry, status()), `${day(NOW)}: @bob, last used ${day(last)}.`);
+    assert.equal(inactive.inactiveLogLine({...entry, error: 'It broke.'}, status()), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. Its password was erased. It broke.`);
+    assert.equal(inactive.inactiveLogLine({...entry, password: false, error: 'It broke.'}, status()), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. It broke.`);
+    assert.equal(inactive.inactiveLogLine({...entry, error: 'It broke.'}, status({on: false})), `${day(NOW)}: @bob could not be deactivated. Its password was erased. It broke.`);
     assert.match(RULES, /inactiveRetry = 24 \* time\.Hour/, 'the server tries again in a day');
 });
 

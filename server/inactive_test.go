@@ -514,6 +514,38 @@ func TestAnAccountOnTheListThatIsRenamedStaysOnIt(t *testing.T) {
 	require.Empty(t, s.asks())
 }
 
+// The list protects a renamed account also after it was deactivated for a
+// while, and after the feature was off.
+func TestARenamedAccountStaysOnTheListThroughABreak(t *testing.T) {
+	for name, pause := range map[string]func(*inactiveScene, bool){
+		"the account is deactivated and activated again": func(s *inactiveScene, on bool) {
+			s.edit("uid-bob", func(p *fakeInactivePerson) {
+				p.DeletedAt, p.UpdateAt = s.clock.UnixMilli(), s.clock.UnixMilli()
+				if on {
+					p.DeletedAt = 0
+				}
+			})
+		},
+		"the feature is switched off and on again": func(s *inactiveScene, on bool) {
+			s.configure(func(c *configuration) { c.EnableInactiveAccounts = on })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newInactiveScene(t)
+			s.person("uid-bob", "bob", 90)
+			s.configure(func(c *configuration) { c.InactiveKeep = "bob" })
+			s.edit("uid-bob", func(p *fakeInactivePerson) { p.Username = "robert" })
+			s.goOn(25 * time.Hour)
+			pause(s, false)
+			s.goOn(14 * 24 * time.Hour)
+			pause(s, true)
+			s.goOn(40 * 24 * time.Hour)
+			require.Empty(t, s.asks())
+			require.Equal(t, []inactiveRename{{From: "bob", To: "robert"}}, s.status().Renamed)
+		})
+	}
+}
+
 // Somebody who leaves the list, by a slip or with an older backup put back,
 // goes a day later and not at the next look.
 func TestTheDaysWaitStartsAgainWhenSomebodyLeavesTheList(t *testing.T) {
@@ -571,12 +603,74 @@ func TestAccountsAProgramMayBeUsingAreLeftAlone(t *testing.T) {
 	require.Zero(t, status.Accounts)
 	require.Zero(t, status.Due)
 
-	// A token this server does not take opens nothing.
-	s.mu.Lock()
-	s.tokens = false
-	s.mu.Unlock()
+	require.Zero(t, status.StartsAt)
+}
+
+// Until a token stopped working nobody could tell whether it was in use, so its
+// account has its days from then, whichever way it stopped.
+func TestAnAccountHasItsDaysFromWhenNoProgramCanUseItAnyMore(t *testing.T) {
+	for name, stop := range map[string]func(*inactiveScene){
+		"the token is taken away, or has run out": func(s *inactiveScene) {
+			s.edit("uid-script", func(p *fakeInactivePerson) { p.Token = false })
+		},
+		"the server takes no tokens any more": func(s *inactiveScene) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.tokens = false
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newInactiveScene(t)
+			s.person("uid-script", "script", 90).Token = true
+			s.goOn(20 * 24 * time.Hour)
+			stop(s)
+			last := s.now().UnixMilli()
+			s.goOn(29*24*time.Hour + 23*time.Hour + 30*time.Minute)
+			require.Empty(t, s.asks())
+			status := s.status()
+			require.Zero(t, status.Programs)
+			require.Equal(t, last, status.Next[0].Last)
+			s.goOn(30 * time.Minute)
+			require.Equal(t, []string{"erase uid-script", "deactivate uid-script"}, s.asks())
+		})
+	}
+
+	// One replaced within the days, and later taken away, starts again; and
+	// nothing is remembered of an account that has been used since.
+	s := newInactiveScene(t)
+	s.person("uid-script", "script", 90).Token = true
+	s.goOn(24 * time.Hour)
+	s.edit("uid-script", func(p *fakeInactivePerson) { p.Token = false })
+	s.goOn(20 * 24 * time.Hour)
+	s.edit("uid-script", func(p *fakeInactivePerson) { p.Token = true })
 	s.goOn(30 * time.Minute)
-	require.Equal(t, []string{"erase uid-script", "deactivate uid-script"}, s.asks())
+	s.edit("uid-script", func(p *fakeInactivePerson) { p.Token = false })
+	s.goOn(20 * 24 * time.Hour)
+	require.Empty(t, s.asks())
+	require.Contains(t, s.p.mustInactiveState(t).Programs, "uid-script")
+	s.edit("uid-script", func(p *fakeInactivePerson) { p.LoginAt = s.clock.UnixMilli() })
+	s.goOn(30 * time.Minute)
+	require.Empty(t, s.p.mustInactiveState(t).Programs)
+}
+
+// A connected app that only reads leaves no sign, and its sign-in is over
+// after 30 days, until it next signs in again by itself.
+func TestAnAppBetweenTwoSignInsKeepsItsAccount(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-app", "app", 45)
+	s.edit("uid-app", func(p *fakeInactivePerson) { p.AppAt = inactiveDaysAgo(6) })
+	s.goOn(23 * 24 * time.Hour)
+	require.Empty(t, s.asks(), "also when it was never seen signed in")
+
+	s.edit("uid-app", func(p *fakeInactivePerson) { p.App = true })
+	s.goOn(30 * 24 * time.Hour)
+	require.Equal(t, []string{"app"}, s.status().ProgramNames)
+	s.edit("uid-app", func(p *fakeInactivePerson) { p.App, p.AppAt = false, s.clock.UnixMilli() })
+	s.goOn(20 * time.Hour)
+	require.Empty(t, s.asks())
+	s.edit("uid-app", func(p *fakeInactivePerson) { p.App = true })
+	s.goOn(24 * time.Hour)
+	require.Empty(t, s.asks())
 }
 
 func TestTheDaysHaveAFloor(t *testing.T) {
@@ -925,6 +1019,69 @@ func TestSomebodyBackAfterAFailedDeactivationStays(t *testing.T) {
 	s.jump(time.Hour)
 	s.edit("uid-bob", func(p *fakeInactivePerson) { p.UpdateAt = s.clock.UnixMilli() })
 	s.goOn(48 * time.Hour)
+	require.Empty(t, s.asks())
+	require.Empty(t, s.status().Log, "the card does not go on about it")
+	require.Empty(t, s.p.mustInactiveState(t).Tried)
+
+	// When it fails again much later, the admins are told again.
+	s.refuse["deactivate uid-bob"] = true
+	require.Len(t, s.told, 1)
+	s.goOn(29 * 24 * time.Hour)
+	require.Len(t, s.asks(), 2)
+	require.Len(t, s.told, 2)
+
+	// And somebody put on the list after it is not tried again.
+	require.Len(t, s.status().Log, 1)
+	s.configure(func(c *configuration) { c.InactiveKeep = "bob" })
+	require.Empty(t, s.status().Log)
+}
+
+// Raising the days after an attempt that failed counts for that account too,
+// though the only sign of it was a change that the attempt hides.
+func TestMoreDaysAfterAFailedDeactivation(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90).UpdateAt = inactiveDaysAgo(29)
+	s.refuse["deactivate uid-bob"] = true
+	s.goOn(24 * time.Hour)
+	require.Len(t, s.asks(), 2)
+	s.configure(func(c *configuration) { c.InactiveDays = 40 })
+	s.goOn(9*24*time.Hour + 23*time.Hour + 30*time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Len(t, s.asks(), 2)
+}
+
+// One account that fails every day does not crowd out the ones that went.
+func TestAnAccountThatFailsEveryDayIsInTheLogOnce(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-odd", "odd", 80).Email = "<odd@example.com>"
+	s.goOn(20 * 24 * time.Hour)
+	log := s.status().Log
+	require.Len(t, log, 2)
+	require.Equal(t, "odd", log[0].Username)
+	require.Greater(t, log[0].At, s.now().Add(-25*time.Hour).UnixMilli(), "the last time it failed")
+	require.Equal(t, "bob", log[1].Username)
+	kept, err := s.p.inactiveLog()
+	require.NoError(t, err)
+	require.Len(t, kept, 2)
+
+	// Once it goes, its failures are history.
+	s.edit("uid-odd", func(p *fakeInactivePerson) { p.Email = "odd@example.com" })
+	s.goOn(25 * time.Hour)
+	log = s.status().Log
+	require.Len(t, log, 2)
+	require.Empty(t, log[0].Error)
+}
+
+// An admin may activate an account again before the next look.
+func TestAnAccountActivatedAgainAtOnceStartsAfresh(t *testing.T) {
+	s := newInactiveScene(t)
+	s.person("uid-bob", "bob", 90)
+	s.goOn(24 * time.Hour)
+	require.Len(t, s.asks(), 2)
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.DeletedAt = 0 })
+	s.goOn(29 * 24 * time.Hour)
 	require.Empty(t, s.asks())
 }
 

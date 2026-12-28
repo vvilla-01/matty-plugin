@@ -346,17 +346,11 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 		return
 	}
 
-	// Accounts tried and failed that are gone, or were deactivated by
-	// somebody else, are not remembered.
-	active := make(map[string]bool, len(accounts))
-	for _, account := range accounts {
-		active[account.ID] = true
-	}
-
 	// The admins are told of what was done however the look ends.
 	var entries []inactiveEntry
 	defer func() { p.tellInactive(entries) }()
 
+	var gone []string
 	journal := &inactiveJournal{}
 	for _, row := range inactiveCensusOf(accounts, cfg.inactiveLimit(), &state, now).Rows {
 		if row.Due > now || len(entries) >= inactiveMost || ctx.Err() != nil || !sameInactive(cfg, p.getConfiguration()) {
@@ -378,7 +372,7 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 			break
 		}
 		if entry.Error == "" {
-			delete(active, row.ID)
+			gone = append(gone, row.ID)
 		}
 		entries = append(entries, entry)
 		p.noteInactive(journal, entry)
@@ -387,14 +381,14 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 		}
 	}
 
-	if len(state.Tried) == 0 && len(entries) == 0 {
+	// An attempt that went through is forgotten at once, so that the account
+	// starts afresh when an admin activates it again right away.
+	if len(gone) == 0 {
 		return
 	}
 	if _, err := p.changeInactiveState(func(state *inactiveState) {
-		for id := range state.Tried {
-			if !active[id] {
-				delete(state.Tried, id)
-			}
+		for _, id := range gone {
+			delete(state.Tried, id)
 		}
 	}); err != nil {
 		p.API.LogWarn("Could not tidy what is remembered of inactive accounts", "error", err.Error())
@@ -413,9 +407,9 @@ func (p *Plugin) deactivateInactive(store inactiveStore, row inactiveRow, days i
 			return
 		}
 		if state.Tried == nil {
-			state.Tried = map[string]int64{}
+			state.Tried = map[string]inactiveAttempt{}
 		}
-		state.Tried[row.ID] = at.Add(inactiveMargin).UnixMilli()
+		state.Tried[row.ID] = inactiveAttempt{At: at.Add(inactiveMargin).UnixMilli(), Last: row.Last}
 	})
 	if err != nil {
 		p.API.LogWarn("Could not note that an inactive account is being deactivated, so it was not", "user_id", row.ID, "error", err.Error())
@@ -425,9 +419,9 @@ func (p *Plugin) deactivateInactive(store inactiveStore, row inactiveRow, days i
 		return inactiveEntry{}, false
 	}
 
+	_, again := look.Tried[row.ID]
 	entry := inactiveEntry{
-		At: at.UnixMilli(), UserID: row.ID, Username: row.Username, Last: row.Last, Days: days,
-		again: look.Tried[row.ID] != 0,
+		At: at.UnixMilli(), UserID: row.ID, Username: row.Username, Last: row.Last, Days: days, again: again,
 	}
 	entry.Password, entry.Error = p.takeInactive(store, row)
 
@@ -525,13 +519,25 @@ func (p *Plugin) noteInactive(journal *inactiveJournal, entry inactiveEntry) {
 		}
 	}
 	if err == nil {
-		journal.log = append([]inactiveEntry{entry}, journal.log...)
-		journal.log = journal.log[:min(len(journal.log), inactiveMostLogged)]
+		journal.log = inactiveLogWith(journal.log, entry)
 		err = p.writeHistoryJSON(kvInactiveLog, journal.log)
 	}
 	if err != nil {
 		p.API.LogWarn("Could not keep that an inactive account was dealt with", "user_id", entry.UserID, "error", err.Error())
 	}
+}
+
+// inactiveLogWith is the log with one more. An account that fails every day has
+// one failure in it, the last, so that those crowd out nobody who went.
+func inactiveLogWith(log []inactiveEntry, entry inactiveEntry) []inactiveEntry {
+	next := append(make([]inactiveEntry, 0, len(log)+1), entry)
+	for _, older := range log {
+		if older.UserID != entry.UserID || older.Error == "" {
+			next = append(next, older)
+		}
+	}
+
+	return next[:min(len(next), inactiveMostLogged)]
 }
 
 // inactiveLog is the accounts dealt with, the newest first.
