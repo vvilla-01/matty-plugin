@@ -69,6 +69,25 @@ func (r *rateLimiter) allowAt(key string, now time.Time) bool {
 	return true
 }
 
+// spend takes n tokens whether or not they are there, for a cost that is known
+// only once it has been paid: what is missing is made up for before the next
+// token is given out.
+func (r *rateLimiter) spend(key string, n float64, now time.Time) {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+
+	bucket, known := r.buckets[key]
+	if !known {
+		bucket = &rateBucket{tokens: r.burst, last: now}
+		r.buckets[key] = bucket
+	}
+	if now.After(bucket.last) {
+		bucket.tokens = min(bucket.tokens+now.Sub(bucket.last).Seconds()*r.rate, r.burst)
+		bucket.last = now
+	}
+	bucket.tokens -= n
+}
+
 // refund gives back the token a request took, for a request that was turned
 // away for a reason that was not its own: a stream still warming up, a server
 // busy cutting other clips. Without it, somebody retrying the way they were

@@ -588,7 +588,8 @@ from 4.11.0, about connecting Twitch the same way.
 
 | Method and path | Who | Body | Answer | Refusal codes |
 | --- | --- | --- | --- | --- |
-| `GET /access` | anybody signed in | — | `{"access", "configured", "contract", "version", "name", "artwork", "release", "app"}`, from 4.1.0 `"push"`, from 4.3.0 `"voice"`, and from 4.4.0 `"minimum"` in `"app"` and, for system admins, `"update"` | — |
+| `GET /access` | anybody signed in | — | `{"access", "configured", "contract", "version", "name", "artwork", "release", "app"}`, from 4.1.0 `"push"`, from 4.3.0 `"voice"`, from 4.4.0 `"minimum"` in `"app"` and, for system admins, `"update"`, and from 4.12.0 `"pictures"` | — |
+| `GET /picture?url=` | anybody signed in, loaded as a picture, from 4.12.0 | — | the server's copy of a picture from another site (`contract/README.md`, "Pictures from other sites") | `not_found`, `unavailable` |
 | `GET /me` | anybody signed in | — | 3.3.0's fields, plus `steam` and `hytale` (below), and from 4.0.0 `name`, `artwork`, `release` and `app`; from 4.1.0, for system admins, `pushAlert`; from 4.3.0, `voiceTalkAlert`; from 4.4.0, `updateAlert`; from 4.11.0, `?key=no` leaves `streamKey` out (`contract/README.md`, "The reader's own document") | `store` |
 | `GET /banners` | anybody signed in | — | from 3.7.0, `{"version", "people": {"<user id>": {"v", "type", "crop"?}}}`, everybody's profile banner, and from 3.8.0 the part of it that shows (`contract/README.md`, "Profile banners"); `304` to a client that sends back the `ETag` of the answer it holds | `store` |
 | `GET /banner?user=&v=` | anybody signed in, loaded as a picture | — | the picture's bytes, as they were sent | `not_found` |

@@ -81,6 +81,12 @@ func (c *configuration) voiceCertificateName() string {
 		return c.MumbleCertificateName
 	}
 
+	return c.voiceServerName()
+}
+
+// voiceServerName is the host the plugin connects to for voice, "" where none
+// is set.
+func (c *configuration) voiceServerName() string {
 	host, _, err := net.SplitHostPort(withDefaultPort(c.MumbleServer, "64738"))
 	if err != nil {
 		host = c.MumbleServer

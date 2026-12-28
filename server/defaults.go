@@ -208,6 +208,11 @@ var sectionDefaults = map[string]any{
 
 	// Pictures
 	"TryAVIF": false,
+
+	// Pictures from other sites
+	"KeepPictures":       false,
+	"KeepPicturesGB":     2,
+	"KeepPicturesExcept": "",
 }
 
 // applySectionDefaults gives every setting that has never been saved the
