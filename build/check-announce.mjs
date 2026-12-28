@@ -313,6 +313,7 @@ check('a new one starts today at 09:00 in the admin’s zone, weekly on today; a
     assert.equal(blank.notify, '', '@here and @channel are off');
     assert.equal(blank.removePrevious, false);
     assert.equal(blank.pinNewest, false);
+    assert.equal(blank.ntfy, false, 'it goes to ntfy only when an admin says so');
     const copy = logic.duplicateOf({...draft(), id: 'abc', paused: true, dueFrom: 5});
     assert.equal(copy.id, '');
     assert.equal(copy.paused, false);

@@ -119,7 +119,7 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
 
 // Under a notice's title: when, what it was about, where it went and who
 // wrote it.
-export function ntfyEntryLine(entry: NtfyEntry): string {
+export function ntfyEntryLine(entry: NtfyWaiting & Partial<NtfyEntry>): string {
     const parts = [ntfyMoment(entry.at), KINDS[entry.kind] || entry.kind];
     if (entry.topic) {
         parts.push(entry.topic);

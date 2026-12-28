@@ -26,6 +26,9 @@ type Props = {
     config?: {PluginSettings?: {Plugins?: Record<string, Record<string, unknown> | undefined>}};
 };
 
+// How many of the last notices are shown before the rest is asked for.
+const FEW = 5;
+
 const words = (reason: unknown): string => (reason instanceof Error ? reason.message : String(reason));
 
 const Choice: React.FC<{label: string; value: string; options: Array<{value: string; label: string}>; onChange: (value: string) => void}> = ({label, value, options, onChange}) => (
@@ -107,14 +110,16 @@ const ButtonFields: React.FC<{button: NtfyButton; at: number; change: (next: Par
     </fieldset>
 );
 
-const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; change: (next: Partial<NtfyDraft>) => void}> = ({draft, status, change}) => {
+// The fields of a notice: the four that every notice has, and the rest folded
+// away under one line.
+const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; problem: string; change: (next: Partial<NtfyDraft>) => void}> = ({draft, status, problem, change}) => {
     const topics = React.useMemo(() => Array.from(new Set([status.topic, status.announceTopic].filter((topic) => topic !== ''))), [status.topic, status.announceTopic]);
     const first = React.useRef<HTMLInputElement | null>(null);
     React.useEffect(() => first.current?.focus(), []);
     const changeButton = (index: number, next: Partial<NtfyButton>) => change({buttons: draft.buttons.map((button, at) => (at === index ? {...button, ...next} : button))});
 
     return (
-        <div className='vntv-announce-form vntv-ntfy-form'>
+        <div className='vntv-ntfy-form'>
             <TextBox
                 label='Title'
                 value={draft.title}
@@ -226,6 +231,7 @@ const Composer: React.FC<{draft: NtfyDraft; status: NtfyStatus; change: (next: P
                     onChange={(noFirebase) => change({noFirebase})}
                 />
             </details>
+            {problem === '' ? null : <p className='vntv-admin-line vntv-admin-quiet'>{problem}</p>}
         </div>
     );
 };
@@ -237,6 +243,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
     const [note, setNote] = React.useState('');
     const [error, setError] = React.useState('');
     const [draft, setDraft] = React.useState<NtfyDraft | null>(null);
+    const [all, setAll] = React.useState(false);
     const {statusRef, focus} = useCardFocus();
     const confirm = useCardConfirm(() => {
         setNote('');
@@ -335,6 +342,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                 <Composer
                     draft={draft}
                     status={status}
+                    problem={problem}
                     change={(next) => setDraft((was) => (was ? {...was, ...next} : was))}
                 />
             ) : null}
@@ -348,7 +356,6 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                             waiting={busy !== ''}
                             working={busy === 'send'}
                             workingWords='Sending…'
-                            title={problem || undefined}
                             onPress={send}
                         >{'Send'}</AdminPill>
                         <AdminPill
@@ -391,11 +398,30 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                 error={error || loadError}
             />
 
+            {status && status.waiting.length > 0 ? (
+                <>
+                    <h4 className='vntv-admin-sub'>{'Waiting'}</h4>
+                    <ul className='vntv-admin-list'>
+                        {status.waiting.map((notice) => (
+                            <li
+                                key={notice.id}
+                                className='vntv-admin-row'
+                            >
+                                <div className='vntv-admin-row-main'>
+                                    <p className='vntv-admin-row-title'><span className='vntv-admin-row-name'>{notice.title}</span></p>
+                                    <p className='vntv-admin-row-meta'>{ntfyEntryLine(notice)}</p>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            ) : null}
+
             {status && status.log.length > 0 ? (
                 <>
                     <h4 className='vntv-admin-sub'>{'Last notices'}</h4>
                     <ul className='vntv-admin-list'>
-                        {status.log.map((entry, index) => {
+                        {(all ? status.log : status.log.slice(0, FEW)).map((entry, index) => {
                             const said = ntfyEntryNote(entry, status.now);
 
                             return (
@@ -407,7 +433,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                                     <div className='vntv-admin-row-main'>
                                         <p className='vntv-admin-row-title'><span className='vntv-admin-row-name'>{entry.title}</span></p>
                                         <p className='vntv-admin-row-meta'>{ntfyEntryLine(entry)}</p>
-                                        {said ? <p className='vntv-admin-row-text'>{said}</p> : null}
+                                        {said ? <div className='vntv-admin-row-text'>{said}</div> : null}
                                     </div>
                                     {ntfyCanTakeBack(entry) ? (
                                         <AdminPill
@@ -425,6 +451,13 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                             );
                         })}
                     </ul>
+                    {status.log.length > FEW ? (
+                        <div className='vntv-admin-actions'>
+                            <AdminPill
+                                onPress={() => setAll(!all)}
+                            >{all ? 'Show fewer' : `Show all ${status.log.length}`}</AdminPill>
+                        </div>
+                    ) : null}
                 </>
             ) : null}
         </AdminCard>

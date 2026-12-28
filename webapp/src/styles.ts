@@ -11172,6 +11172,42 @@ textarea.vntv-announce-input {
     outline-offset: 2px;
 }
 
+/* ---- The System Console: a notice to ntfy ----
+   Its fields, in the announcement editor's rows, between two rules; what few
+   notices need is folded away under one line. */
+.vntv-ntfy-form {
+    margin: 12px 0 0;
+    padding: 12px 0 2px;
+    border-top: 1px solid var(--vntv-admin-rule);
+    border-bottom: 1px solid var(--vntv-admin-rule);
+}
+
+.vntv-ntfy-more {
+    margin: 0 0 10px;
+}
+
+.vntv-ntfy-more > summary {
+    display: list-item;
+    padding: 4px 0;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vntv-ntfy-more[open] > summary {
+    margin-bottom: 8px;
+}
+
+.vntv-ntfy-more > .vntv-announce-group,
+.vntv-ntfy-more > .vntv-pill {
+    margin-bottom: 12px;
+}
+
+.vntv-ntfy-more > .vntv-announce-group > legend {
+    margin: 0 0 8px;
+    border: 0;
+}
+
 /* The preview: a bot's post, as Mattermost draws one in a channel. */
 .vntv-announce-post {
     display: flex;
