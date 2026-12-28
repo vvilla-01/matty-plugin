@@ -155,11 +155,17 @@ type historyDB struct {
 
 var errHistoryNoDriver = errors.New("the plugin has no database driver")
 
-// historySQLStore is the store that reads Mattermost's database: each read
-// in a read-only transaction on the master.
+// historySQLStore is the store that reads Mattermost's database for the
+// cleanup.
 func (p *Plugin) historySQLStore() (historyStore, error) {
+	return p.mattermostSQL()
+}
+
+// mattermostSQL reads Mattermost's database: each read in a read-only
+// transaction on the master.
+func (p *Plugin) mattermostSQL() (historySQL, error) {
 	if p.Driver == nil {
-		return nil, errHistoryNoDriver
+		return historySQL{}, errHistoryNoDriver
 	}
 
 	h := p.historyState()

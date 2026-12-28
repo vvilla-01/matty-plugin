@@ -187,9 +187,13 @@ by default), the plugin's bot posts announcements in the channels an admin picks
 messages, as an admin chooses, only to the person, in the channel and thread where they wrote, or in
 one channel the admin names. With history cleanup on (off by default) and confirmed by an admin,
 the plugin deletes old messages every night, removes their files under the storage directory, and
-reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. See
-[Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md) and
-[Announcements](docs/announcements.md).
+reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to the database. With
+**Deactivate inactive accounts** on (off by default), it erases the password of each account nobody
+has used for a number of days and deactivates it, never a system admin's or a bot's, tells the system
+admins who went, and reads Users, Bots, Status, Sessions, UserAccessTokens, OAuthAccessData,
+ChannelMembers and Posts through the same connection. See
+[Security posture](docs/security.md#security-posture), [History cleanup](docs/history.md),
+[Inactive accounts](docs/inactive.md) and [Announcements](docs/announcements.md).
 
 **What it keeps on the Mattermost server's disk.** Clips need Mattermost's file storage to be the
 local disk (`FileSettings.DriverName` `local`) and switch themselves off otherwise; the cover-art
@@ -255,8 +259,8 @@ rounded down to the minute, written at most once every five minutes a person by 
 deleted when the account is deactivated; a node that finds it written again for a deactivated
 account deletes it, and it is never answered for one. Nothing about it leaves the Mattermost
 server, and it is read only through `GET /api/v1/people/seen?id=`, by people signed in who are not
-guests. With the switch off nothing new is noted and that route refuses; what
-was kept stays. See [Last online](docs/security.md#last-online).
+guests. With the switch off that route refuses, and nothing new is noted unless **Deactivate inactive
+accounts** is on, which has to know who has been here; what was kept stays. See [Last online](docs/security.md#last-online).
 
 **Beyond Broadcast Box**, the Mattermost server calls the Mumble server, when voice or the chat
 bridge is on, and, **only if an admin switches on "Look up movies, shows and games", which is off by

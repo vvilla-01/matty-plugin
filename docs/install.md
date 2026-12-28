@@ -156,6 +156,9 @@ use the default; on a server with a name of its own, that name stands where they
 - **History cleanup.** If an admin switches it on, and then counts and confirms, messages older than
   a number of days (30 by default) are deleted every night, pinned messages kept. Off by default;
   see [History cleanup](history.md).
+- **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
+  (30 by default) has its password erased and is deactivated; never a system admin's or a bot's. Off
+  by default; see [Inactive accounts](inactive.md).
 - **Levels.** If an admin switches them on, messages people type in channels earn XP, and "Lv N"
   shows beside their names, with a rank card on each profile and a Chat board. Off by default; see
   [Levels](awards.md#levels).
@@ -297,7 +300,7 @@ The System Console page is grouped into **sections**, in the order an admin sets
 Broadcast Box, Access, App check, Updates, Push notifications, Panel, Streams, Name and artwork, Live badge,
 Airtime and awards, Clips, Birthdays, Theme, Movies and games, Twitch, Steam, Hytale, Mumble,
 Soundboard, Mumble chat bridge, Bot account, Backup, Troubleshooting, Announcements, History cleanup,
-Levels, Profile looks, Pictures from other sites. Sections are
+Inactive accounts, Levels, Profile looks, Pictures from other sites. Sections are
 what Mattermost's plugin schema offers; there is no tab mechanism in it, and faking one would mean
 taking over the rendering of every control on the page and slicing an array of pre-built elements by
 position. Each setting's help text is short and says what it promises; the longer story is here, and
@@ -354,7 +357,7 @@ not mark `secret`.
 | **Access** | | |
 | Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
 | Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
-| Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it is turned on, or the plugin starts. Off, nothing is noted. See [Last online](security.md#last-online). |
+| Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it, or **Deactivate inactive accounts**, is turned on, or the plugin starts. With both off nothing is noted, and with this off nobody is shown it. See [Last online](security.md#last-online). |
 | **App check** | | |
 | Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Check, and show the result**, **Off**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** is on. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
 | More signing certificates | *(blank)* | SHA-256 digests of more signing certificates to accept besides Matty's own, one per line, colons and case ignored, for people here who run a build of their own: the certificate Android attests, the first in the app's signing history. |
@@ -495,6 +498,11 @@ not mark `secret`.
 | Hour to run (0 to 23) | 3 | Each night's run lasts at most two hours from it. |
 | Time zone | *(blank)* | Blank for the server's own. |
 | Count and confirm | | **Count**, **Confirm**, **Pause** and the run log. See [Count and confirm](history.md#count-and-confirm). |
+| **Inactive accounts** | | |
+| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
+| After this many days without activity | 30 | At least 7. |
+| Never deactivate | *(empty)* | Usernames, one a line. |
+| Who goes next | | The accounts that go first, when each was last used, and the ones that went. See [Who goes next](inactive.md#who-goes-next). |
 | **Levels** | | |
 | Let people earn levels by chatting | off | Messages earn XP, and XP makes a level everybody sees. See [Levels](awards.md#levels). |
 | Least XP a message earns | `15` | 1 to 1000. |
@@ -642,6 +650,8 @@ pressing **Save** on that stale form would put every one of them straight back.
 - **History cleanup's count, its confirmation and its run log.** A server set up from the backup
   starts unconfirmed; restoring onto this server keeps a confirmation only if the restored settings
   delete no more. See [History cleanup](history.md#count-and-confirm).
+- **Which inactive accounts were deactivated.** The list lives in the plugin's store. A server set up from
+  the backup deactivates nobody for a day.
 - **Everybody's XP.** It has its own **Export** under *Levels*.
 - **Name colours and pictures behind names**, which each person chooses. They live in the plugin's
   store and on the server's disk.

@@ -3,6 +3,7 @@ import type {LookEntry, LookList} from './lookLogic';
 import {PLUGIN_BASE} from './manifest';
 import {bundleProblem} from './updateAdmin';
 import type {HistoryStatus} from './historyAdmin';
+import type {InactiveStatus} from './inactiveAdmin';
 import type {
     AccountService,
     AppWord,
@@ -1852,3 +1853,10 @@ export const pauseHistory = (paused: boolean): Promise<HistoryStatus> =>
 // The whole run log, the last 100 runs, as a file.
 export const downloadHistoryRuns = (): Promise<void> =>
     downloadJSON('/api/v1/admin/history/runs', 'matty-history-runs.json');
+
+// ---- Inactive accounts (System Console) ----
+
+// Who goes next with the settings as saved, and who went:
+// server/inactive_api.go. System admins only, and it changes nothing.
+export const fetchInactive = (): Promise<InactiveStatus> =>
+    requestJSON<InactiveStatus>('/api/v1/admin/inactive');

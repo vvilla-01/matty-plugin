@@ -1068,7 +1068,7 @@ func (p *Plugin) tellUpdateOnce(version, message string) {
 func (p *Plugin) tellAdmins(message string) int {
 	botID := p.getBotUserID()
 	if botID == "" {
-		p.API.LogWarn("Could not tell the system admins about a plugin update: there is no bot")
+		p.API.LogWarn("Could not tell the system admins: there is no bot")
 		return 0
 	}
 
@@ -1080,7 +1080,7 @@ func (p *Plugin) tellAdmins(message string) int {
 			continue
 		}
 		if _, appErr := p.API.CreatePost(&model.Post{UserId: botID, ChannelId: channel.Id, Message: message}); appErr != nil {
-			p.API.LogWarn("Could not tell a system admin about a plugin update", "user_id", admin, "error", appErr.Error())
+			p.API.LogWarn("Could not tell a system admin", "user_id", admin, "error", appErr.Error())
 			continue
 		}
 		reached++

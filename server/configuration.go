@@ -216,6 +216,14 @@ type configuration struct {
 	HistoryHour              int
 	HistoryZone              string
 
+	// Inactive accounts (inactive.go, docs/inactive.md). Whether accounts
+	// nobody has used for a number of days (at least 7) are deactivated, off
+	// unless an admin switches it on, and the usernames never deactivated,
+	// one a line.
+	EnableInactiveAccounts bool
+	InactiveDays           int
+	InactiveKeep           string
+
 	// Levels for chatting (levels.go), off unless an admin switches
 	// them on: the XP a message earns, between the two, times the rate; the
 	// cooldown between two that earn; the channels that earn nothing;

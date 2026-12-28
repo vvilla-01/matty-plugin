@@ -257,6 +257,12 @@ What that produced, beyond the fixes themselves:
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
+- **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
+  and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
+  UserAccessTokens, ChannelMembers and Posts, in the same way: read-only, on the main database server,
+  every value a parameter, and never a password or a token. It erases an account's password, which signs it out
+  everywhere, and deactivates it, both only through the plugin API. System admins are never
+  deactivated, and they are told who was. See [Inactive accounts](inactive.md).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
   bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
   at `/static/announce/<id>` with no session, to anybody who has the address, so that every
@@ -791,8 +797,9 @@ yourself.
   made from a session (not one from a webhook or a bot), signing in, and a request to this plugin
   from somebody's own session (not a personal access token or an OAuth app). While somebody has a
   signed-in connection open, their time is now. Bots are never noted.
-- **From when**: it counts from when the setting is turned on, or the plugin starts: somebody
-  already connected then is noted at their next connection, post, or use of the panel or Matty.
+- **From when**: it counts from when the setting, or **Deactivate inactive accounts**, is turned on, or
+  the plugin starts: somebody already connected then is noted at their next connection, post, or use
+  of the panel or Matty.
 - **What is kept**: one time a person, to the minute, in the plugin's key-value store as
   `seen_<user id>`. Each server node notes it in memory and writes it at most once every five
   minutes a person, the newest time winning, so two nodes may differ by up to five minutes.
@@ -801,7 +808,10 @@ yourself.
 - **Who sees it**: everybody signed in who is not a guest, through `GET /api/v1/people/seen?id=`.
   A guest account is refused, and so is everybody while the setting is off. A bot or a deactivated
   account answers no time.
-- **Off** notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
+- **While Deactivate inactive accounts is on**, the same is noted and kept, also with this setting off,
+  because the plugin has to know who has been here. It is answered to nobody until this setting is
+  turned on. See [Inactive accounts](inactive.md).
+- **Off**, with that off too, notes nothing and answers nothing, and Matty shows what Mattermost keeps. Turning it off
   forgets nothing already kept, and each node lets go at once of what it held in memory; switching
   it on again goes on from there.
 
