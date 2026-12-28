@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	libwebp "github.com/gen2brain/webp"
 	"github.com/mattermost/mattermost/server/public/model"
@@ -33,6 +34,10 @@ func photoOfFields(width, height int) *image.RGBA {
 	return photo
 }
 
+// The longest side of a preview here. Mattermost's is 1920, which the race
+// detector takes minutes over.
+const testPreviewSide = 640
+
 // photoStore is Mattermost's file directory with a photo in it, and the
 // previews Mattermost makes: the pixels as the library hands them over.
 type photoStore struct {
@@ -52,7 +57,7 @@ func newPhotoStore(t *testing.T, photo []byte, width, height int) *photoStore {
 
 	picture, err := webp.Decode(bytes.NewReader(photo))
 	require.NoError(t, err)
-	for name, across := range map[string]int{store.info.PreviewPath: min(width, 1920), store.info.ThumbnailPath: 120} {
+	for name, across := range map[string]int{store.info.PreviewPath: min(width, testPreviewSide), store.info.ThumbnailPath: 120} {
 		small := image.NewRGBA(image.Rect(0, 0, across, height*across/width))
 		draw.CatmullRom.Scale(small, small.Rect, picture, picture.Bounds(), draw.Src, nil)
 		var made bytes.Buffer
@@ -112,6 +117,7 @@ func photoNode(t *testing.T, store *photoStore, driver string) *Plugin {
 	p := &Plugin{}
 	p.SetAPI(api)
 	p.startPhotoPreviews()
+	p.photoPreviews.Load().patience = 5 * time.Minute
 
 	return p
 }
@@ -127,7 +133,7 @@ func lossyPhoto(t *testing.T, width, height int) []byte {
 var washedOut = []color.RGBA{{16, 16, 16, 255}, {235, 235, 235, 255}, {239, 15, 14, 255}, {33, 33, 33, 255}}
 
 func TestAPhotosPreviewsAreRightOnceItIsPosted(t *testing.T) {
-	for name, size := range map[string]image.Point{"larger than a preview": {2560, 1440}, "a preview's size": {1000, 750}, "odd": {1921, 1081}} {
+	for name, size := range map[string]image.Point{"larger than a preview": {960, 540}, "a preview's size": {600, 450}, "odd": {641, 361}} {
 		t.Run(name, func(t *testing.T) {
 			photo := lossyPhoto(t, size.X, size.Y)
 			store := newPhotoStore(t, photo, size.X, size.Y)

@@ -67,18 +67,21 @@ var photosTaken = []string{pictureWebP}
 var errPhotoLeftAlone = errors.New("the photo is left as it is")
 
 // photoPreviews is what the previews need: whether this server can put them
-// right at all, worked out once at the start, and the places in the queue.
+// right at all, worked out once at the start, how long a message waits, and the
+// places in the queue.
 type photoPreviews struct {
-	able    bool
-	waiting chan struct{}
-	working chan struct{}
+	able     bool
+	patience time.Duration
+	waiting  chan struct{}
+	working  chan struct{}
 }
 
 func newPhotoPreviews(able bool) *photoPreviews {
 	return &photoPreviews{
-		able:    able,
-		waiting: make(chan struct{}, maxPhotosWaiting),
-		working: make(chan struct{}, photoPreviewWorkers),
+		able:     able,
+		patience: photoPatience,
+		waiting:  make(chan struct{}, maxPhotosWaiting),
+		working:  make(chan struct{}, photoPreviewWorkers),
 	}
 }
 
@@ -150,7 +153,7 @@ func (p *Plugin) rightPhotoPreviews(author string, files []string) {
 		})
 	}
 
-	patience := time.NewTimer(photoPatience)
+	patience := time.NewTimer(previews.patience)
 	defer patience.Stop()
 	for ; started > 0; started-- {
 		select {
