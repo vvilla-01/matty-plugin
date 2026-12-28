@@ -21,8 +21,10 @@ What that produced, beyond the fixes themselves:
   compare-and-set and fails closed.
   The panel's lock screen is a courtesy on top. See
   [What the server holds to, and where it stops](unlocking.md#what-the-server-holds-to-and-where-it-stops).
-- **One address a user supplies reaches an outbound request: a phone's push address, and only
-  under rules of its own.** Every other outbound URL is the admin's or fixed in the code. The ones
+- **Two kinds of address a user supplies reach an outbound request: a phone's push address and, with
+  Keep copies of pictures from other sites on, the address of a picture somebody posts. Each only
+  under rules of its own** (for the second, [Pictures from other sites](#pictures-from-other-sites)).
+  Every other outbound URL is the admin's or fixed in the code. The ones
   to Broadcast Box are built from the admin's `BroadcastBoxURL`; a stream key only ever becomes a
   bearer token, and the HTTP client refuses redirects so that token cannot follow one somewhere
   else. Twitch's addresses are fixed in the code. Twitch ids and logins come from Twitch's own
@@ -492,7 +494,7 @@ What that produced, beyond the fixes themselves:
   tried once unless it could not be read or the picture not stored.
 
 `make check` runs `go vet`, `gofmt`, `go test -race`, a check that `plugin.json` and the compiled
-`manifestVersion` agree, a check that the webapp is on the React Mattermost 11.11 ships, `tsc`, the
+`manifestVersion` agree, a check that the webapp is on the React Mattermost 12.2 ships, `tsc`, the
 stylesheet checks, `build/check-away.mjs`, `build/check-twitch.mjs`, from 3.4.0
 `build/check-accounts.mjs` (the Connected accounts rows, the Steam and Hytale popover rows, the
 Playing line, the Disconnect line and the connect steps' timings), and from 3.2.0
@@ -537,7 +539,7 @@ one that travels with a release), and finds one of three things:
   then "It goes on running. Install the release again from its published bundle.", and where to
   look: System Console > Plugins > Matty > App check.
 
-The App check section of the System Console starts with a line on this: **This plugin** says "This
+**Results**, in the App check section of the System Console, starts with a line on this: **This plugin** says "This
 plugin is a signed release of Matty Plugin 4.11.1.", "This plugin is not a signed release: a
 development build, or somebody’s own build of Matty Plugin 4.11.1." or, as an error, "This plugin’s
 files are altered. They are not as the signed release of Matty Plugin 4.11.1 has them:" and why.

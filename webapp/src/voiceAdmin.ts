@@ -1,6 +1,6 @@
 import type {AdminVoice} from './client';
 
-// The words of System Console > Plugins > Matty > Mumble > Talking from Matty
+// The words of System Console > Plugins > Matty > Talking from Matty
 // (components/AdminVoice.tsx) and of the voice port's alert in the panel's
 // admin alerts (components/AdminAlerts.tsx), worked out from what the server
 // sends (GET /api/v1/admin/voice, and "me"'s voiceTalkAlert). It imports
@@ -10,7 +10,7 @@ import type {AdminVoice} from './client';
 // Matty, never who.
 
 // The section's title in plugin.json, where the card and the switch are.
-export const VOICE_SECTION = 'Mumble';
+export const VOICE_SECTION = 'Talking from Matty';
 
 // A line of the card, and how it is worn: the page's own colour, quieter, or
 // the danger red.

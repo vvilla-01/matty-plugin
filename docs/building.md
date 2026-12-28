@@ -82,18 +82,26 @@ sides, no backslash, simple `${…}` interpolations only (no braces inside), and
 `` const NAME = ` `` whose closing `` `; `` starts a line.
 
 **React is Mattermost's.** The plugin bundle carries no React: webpack takes Mattermost's own off the
-page (`window.React` and `window.ReactDOM`), and on Mattermost 11.11 that is **React 18.2.0**
-(`webapp/channels/package.json` and the lockfile at v11.11.0 and v11.11.1). `webapp/package.json`
-pins `react` and `react-dom` to exactly that, and `@types/react` 18.2.64 and `@types/react-dom`
-18.2.25 as Mattermost's own web app does, so `tsc` and the lab see what the server runs: an API
-React 18.2 lacks fails here rather than on the server. `build/check-react.py`, part of
+page (`window.React` and `window.ReactDOM`), and on Mattermost 12.2 that is **React 19.3.1**.
+`webapp/package.json` pins `react` and `react-dom` to exactly that, and `@types/react` and
+`@types/react-dom` to the same major, so `tsc` and the lab see what the server runs: an API that React
+lacks fails here rather than on the server. `build/check-react.py`, part of
 `make check-webapp`, holds the pin to what Mattermost ships at `min_server_version`, checks that
 `webapp/node_modules` matches the pin (run `npm install` in `webapp` after the pin changes, and
 commit the `package-lock.json` it writes), and
-fails if `min_server_version` moves before its row in the script has been filled in from
-Mattermost's source. Mattermost 11.11 mounts its page on a legacy root, `ReactDOM.render`, unless its
-`EnableConcurrentReact` feature flag is on; the lab mounts the same way, and its **React root ›
-concurrent (feature flag)** switch reloads it on `createRoot` instead.
+fails if `min_server_version` moves before its row in the script has been filled in from what that
+Mattermost ships.
+
+**The settings page is the plugin's own.** `plugin.json` still says what every setting is, its name,
+its help, its choices and its default; the server, Matty and Mattermost read them there. Every section
+in it is marked `"custom": true`, so Mattermost asks the plugin to draw it, and `webapp/src/console/`
+draws them all as one page. `layout.ts` there says which tab a section is on, which switch the section
+waits for, what is under **Advanced** and what shows only for certain values. A new section has to be
+put on a tab there: `build/check-console.mjs`, part of `make check-webapp`, fails otherwise, and also
+when a name in `layout.ts` is not in `plugin.json`. Two rules for the texts in `plugin.json`: the first
+line of a `help_text` is what the page always shows, so it is one or two short sentences, and what
+follows it, after one line break, is what **More** opens. `"fallback": true` stays on every section, so
+that Mattermost draws the page itself while the plugin is off.
 
 `make e2e` runs the Clips recorder for real, in real time, over loopback: a publisher made with pion
 sends the test clip, paced as it was recorded, to a small stand-in for Broadcast Box that answers WHEP

@@ -14,8 +14,9 @@ import (
 )
 
 // The defaults plugin.json declares, read from the file itself: every section
-// setting that has one.
-func manifestSectionDefaults(t *testing.T) map[string]any {
+// setting that has one. Mattermost gives them to every setting nobody has saved
+// (LoadPluginConfiguration), so nothing in the plugin repeats them.
+func manifestDefaults(t *testing.T) map[string]any {
 	t.Helper()
 
 	raw, err := os.ReadFile("../plugin.json")
@@ -45,52 +46,50 @@ func manifestSectionDefaults(t *testing.T) map[string]any {
 	return defaults
 }
 
-func TestTheSectionDefaultsMatchTheManifest(t *testing.T) {
-	// Through JSON, so a number in the table and one read from plugin.json
-	// compare as the same kind of number.
-	encoded, err := json.Marshal(sectionDefaults)
+// Every default lands on a configuration field, as a value that field can hold.
+// One that did not would be dropped without a word, and the setting would load
+// as its zero value.
+func TestEveryDefaultInTheManifestIsASettingOfThePlugin(t *testing.T) {
+	defaults := manifestDefaults(t)
+	encoded, err := json.Marshal(defaults)
 	require.NoError(t, err)
 
-	var table map[string]any
-	require.NoError(t, json.Unmarshal(encoded, &table))
-
-	require.Equal(t, manifestSectionDefaults(t), table)
-
-	// The Clips group is there, as values its fields can hold. ClipsAdmin is
-	// not: it is a custom setting, a component on the page with no value and
-	// no field, so a default for it would land nowhere.
-	require.Equal(t, true, table["EnableClips"])
-	require.Equal(t, "120", table["ClipLengthSeconds"])
-	require.EqualValues(t, 30, table["ClipRetentionDays"])
-	require.EqualValues(t, 20, table["ClipStorageLimitGB"])
-	require.NotContains(t, table, "ClipsAdmin")
-
-	// And every one of them lands on a configuration field, as a value that
-	// field can hold. One that did not would be dropped without a word, and
-	// the setting would go on loading as its zero value.
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
-
 	var cfg configuration
 	require.NoError(t, decoder.Decode(&cfg))
+
+	// The Clips group is there. ClipsAdmin is not: it is a custom setting, a
+	// card on the page with no value and no field.
+	require.Equal(t, true, defaults["EnableClips"])
+	require.Equal(t, "120", defaults["ClipLengthSeconds"])
+	require.EqualValues(t, 30, defaults["ClipRetentionDays"])
+	require.EqualValues(t, 20, defaults["ClipStorageLimitGB"])
+	require.NotContains(t, defaults, "ClipsAdmin")
 }
 
-// A plugin on a Mattermost that applies no section defaults itself, as every
-// release before 11.8 did (every one VillaNET supports does, which makes
-// applySectionDefaults a no-op there; these tests pin that it still holds
-// alone): LoadPluginConfiguration fills in what was saved and nothing else, the
-// unsanitized configuration holds exactly that, and GetPluginConfig hands back
-// the same keys with the secrets hidden. Nothing is configured yet, as on a
-// plugin start.
-func olderServerPlugin(t *testing.T, saved map[string]any) (*Plugin, *savedConfig) {
+// loadAsMattermost is what Mattermost's LoadPluginConfiguration does with these
+// settings saved: the defaults of plugin.json, and over them what was saved,
+// whatever the casing it was saved under.
+func loadAsMattermost(t *testing.T, into any, saved map[string]any) {
 	t.Helper()
 
-	return olderServerPluginSanitized(t, saved, nil)
+	loaded := map[string]any{}
+	for key, value := range manifestDefaults(t) {
+		loaded[strings.ToLower(key)] = value
+	}
+	for key, value := range saved {
+		loaded[strings.ToLower(key)] = value
+	}
+	encoded, err := json.Marshal(loaded)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(encoded, into))
 }
 
-// The same, with the sanitized copy given outright rather than made from what
-// was saved: nil makes it from what was saved.
-func olderServerPluginSanitized(t *testing.T, saved map[string]any, given map[string]any) (*Plugin, *savedConfig) {
+// A plugin on a server with these settings saved and nothing configured yet, as
+// on a plugin start. GetPluginConfig hands back what was saved, with the
+// secrets hidden.
+func savedServerPlugin(t *testing.T, saved map[string]any) (*Plugin, *savedConfig) {
 	t.Helper()
 
 	sanitized := map[string]any{}
@@ -102,22 +101,12 @@ func olderServerPluginSanitized(t *testing.T, saved map[string]any, given map[st
 			}
 		}
 	}
-
-	if given != nil {
-		sanitized = given
-	}
-
 	p, written := settingsPlugin(t, nil, sanitized)
 
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
-	api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: saved},
-	}})
 	api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(saved)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	// The Site URL, which the app check's rules are read with on every load.
 	api.On("GetConfig").Return(&model.Config{}).Maybe()
@@ -130,7 +119,7 @@ func olderServerPluginSanitized(t *testing.T, saved map[string]any, given map[st
 // System Console shows every one of those as on, so that is what runs.
 func TestASettingNeverSavedTakesItsManifestDefault(t *testing.T) {
 	restoreNameRule(t)
-	p, _ := olderServerPlugin(t, map[string]any{
+	p, _ := savedServerPlugin(t, map[string]any{
 		"broadcastboxurl":     "http://bb.lan:8080",
 		"pollintervalseconds": 10,
 		"mumblepassword":      "the-mumble-password",
@@ -163,7 +152,7 @@ func TestASettingNeverSavedTakesItsManifestDefault(t *testing.T) {
 // was saved under.
 func TestASavedSettingIsNeverOverwrittenByItsDefault(t *testing.T) {
 	restoreNameRule(t)
-	p, _ := olderServerPlugin(t, map[string]any{
+	p, _ := savedServerPlugin(t, map[string]any{
 		"livepreviews":       false,
 		"EnableLeaderboard":  false,
 		"bannertext":         "",
@@ -194,7 +183,7 @@ func TestASavedSettingIsNeverOverwrittenByItsDefault(t *testing.T) {
 // restored, then stores that setting's default rather than pinning it off.
 func TestTheSettingsBackupCarriesTheDefaultsThatApply(t *testing.T) {
 	restoreNameRule(t)
-	p, written := olderServerPlugin(t, map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
+	p, written := savedServerPlugin(t, map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
 	require.NoError(t, p.OnConfigurationChange())
 
 	file := export(t, p, "")
@@ -210,41 +199,14 @@ func TestTheSettingsBackupCarriesTheDefaultsThatApply(t *testing.T) {
 	require.Equal(t, "http://bb.lan:8080", written.at("BroadcastBoxURL"))
 }
 
-// GetPluginConfig comes back EMPTY when Mattermost cannot find the plugins'
-// manifests on disk while sanitizing. Were it the list of what has been saved,
-// every saved setting would look unsaved and be overwritten with its default.
-// It is not: which settings are saved is read from the unsanitized
-// configuration, the same map the settings themselves are loaded from.
-func TestAnEmptySanitizedConfigurationOverwritesNothing(t *testing.T) {
-	restoreNameRule(t)
-	p, _ := olderServerPluginSanitized(t, map[string]any{
-		"broadcastboxurl":    "http://bb.lan:8080",
-		"mumblepassword":     "the-mumble-password",
-		"enablevoice":        true,
-		"alwaysonstreamkeys": "lofi-radio",
-		"livepreviews":       false,
-	}, map[string]any{})
-	require.NoError(t, p.OnConfigurationChange())
-
-	cfg := p.getConfiguration()
-	require.Equal(t, "http://bb.lan:8080", cfg.BroadcastBoxURL)
-	require.Equal(t, "the-mumble-password", cfg.MumblePassword)
-	require.True(t, cfg.EnableVoice)
-	require.Equal(t, "lofi-radio", cfg.AlwaysOnStreamKeys)
-	require.False(t, cfg.LivePreviews)
-
-	// Only what really was never saved takes its default.
-	require.True(t, cfg.EnableLiveBadge)
-}
-
 // A configuration saved before 3.1.0 still holds "Who to ask", which went with
 // the lock's line that said it. It loads as before, the key ignored as
 // Mattermost's own load ignores any key with no field (LoadPluginConfiguration
-// in server/channels/app/plugin_api.go at v11.11.1 is a plain json.Unmarshal),
+// in server/channels/app/plugin_api.go is a plain json.Unmarshal),
 // and nobody is sent it.
 func TestAConfigurationSavedWithWhoToAskStillLoads(t *testing.T) {
 	restoreNameRule(t)
-	p, _ := olderServerPlugin(t, map[string]any{
+	p, _ := savedServerPlugin(t, map[string]any{
 		"broadcastboxurl": "http://bb.lan:8080",
 		"accesscontact":   "@victor",
 	})
@@ -253,33 +215,8 @@ func TestAConfigurationSavedWithWhoToAskStillLoads(t *testing.T) {
 	cfg := p.getConfiguration()
 	require.Equal(t, "http://bb.lan:8080", cfg.BroadcastBoxURL)
 	require.True(t, cfg.LivePreviews, "everything never saved still takes its default")
-	require.NotContains(t, sectionDefaults, "AccessContact")
+	require.NotContains(t, manifestDefaults(t), "AccessContact")
 	require.NotContains(t, export(t, p, "").Settings, "AccessContact")
-}
-
-// No configuration to read at all: nothing is given a default, and the
-// settings run exactly as loaded.
-func TestNoConfigurationMeansNoDefaults(t *testing.T) {
-	restoreNameRule(t)
-	p, _ := settingsPlugin(t, nil, map[string]any{})
-
-	api, ok := p.API.(*plugintest.API)
-	require.True(t, ok)
-	api.On("GetUnsanitizedConfig").Return(nil)
-	api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(map[string]any{"broadcastboxurl": "http://bb.lan:8080"})
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
-	}).Return(nil)
-	// The Site URL, which the app check's rules are read with on every load.
-	api.On("GetConfig").Return(&model.Config{}).Maybe()
-
-	require.NoError(t, p.OnConfigurationChange())
-
-	cfg := p.getConfiguration()
-	require.Equal(t, "http://bb.lan:8080", cfg.BroadcastBoxURL)
-	require.False(t, cfg.LivePreviews)
-	require.False(t, cfg.EnableLiveBadge)
 }
 
 // Broadcast Box over plain http on another machine is warned of in the log,
@@ -288,7 +225,7 @@ func TestNoConfigurationMeansNoDefaults(t *testing.T) {
 func TestPlainHTTPToBroadcastBoxIsWarnedOfOnce(t *testing.T) {
 	restoreNameRule(t)
 	saved := map[string]any{"broadcastboxurl": "http://bb.lan:8080"}
-	p, _ := olderServerPlugin(t, saved)
+	p, _ := savedServerPlugin(t, saved)
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
 
@@ -337,20 +274,21 @@ func TestPlainHTTPElsewhere(t *testing.T) {
 // banner, no 24/7 channel, no theme. What a community calls itself, its
 // address and its channels are its admin's to type in.
 func TestAFreshServerShipsNobodysParticulars(t *testing.T) {
+	defaults := manifestDefaults(t)
 	for _, key := range []string{
 		"BroadcastBoxURL", "PublicSiteURL", "BannerText", "BannerColor", "AlwaysOnStreamKeys",
 		"StreamNameOverrides", "StreamNotes", "ChannelAchievements", "Theme",
 	} {
-		require.Equal(t, "", sectionDefaults[key], key)
+		require.Equal(t, "", defaults[key], key)
 	}
 
-	require.Equal(t, "Matty", sectionDefaults["Name"])
-	require.Equal(t, "Matty", sectionDefaults["MumbleUsername"])
-	require.Equal(t, "matty-bot", sectionDefaults["BotUsername"])
-	require.Equal(t, "Matty", sectionDefaults["BotDisplayName"])
-	require.Equal(t, defaultBotUsername, sectionDefaults["BotUsername"])
-	require.Equal(t, defaultBotDisplayName, sectionDefaults["BotDisplayName"])
-	require.Equal(t, defaultMumbleUsername, sectionDefaults["MumbleUsername"])
+	require.Equal(t, "Matty", defaults["Name"])
+	require.Equal(t, "Matty", defaults["MumbleUsername"])
+	require.Equal(t, "matty-bot", defaults["BotUsername"])
+	require.Equal(t, "Matty", defaults["BotDisplayName"])
+	require.Equal(t, defaultBotUsername, defaults["BotUsername"])
+	require.Equal(t, defaultBotDisplayName, defaults["BotDisplayName"])
+	require.Equal(t, defaultMumbleUsername, defaults["MumbleUsername"])
 
 	raw, err := os.ReadFile("../plugin.json")
 	require.NoError(t, err)
@@ -363,7 +301,7 @@ func TestAFreshServerShipsNobodysParticulars(t *testing.T) {
 // nothing about one is warned of, and nothing at all is logged as a notice.
 func TestAFreshServerStartsQuietly(t *testing.T) {
 	restoreNameRule(t)
-	p, _ := olderServerPlugin(t, map[string]any{})
+	p, _ := savedServerPlugin(t, map[string]any{})
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
 

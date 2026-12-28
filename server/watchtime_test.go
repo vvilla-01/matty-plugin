@@ -497,13 +497,8 @@ func TestSwitchingTheBoardOffAndOnDuringAnOutagePaysNothingForTheTimeOff(t *test
 	saved := map[string]any{"alwaysonstreamkeys": "videokey-watts", "topwatchers": true, "showwatchers": true}
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
-	api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: saved},
-	}})
 	api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(saved)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	// The Site URL, which the app check's rules are read with on every load.
 	api.On("GetConfig").Return(&model.Config{}).Maybe()

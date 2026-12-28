@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -336,13 +335,8 @@ func TestSavingKeepTopRanksAtOnce(t *testing.T) {
 	require.Empty(t, w.stored(t).Top)
 
 	saved := map[string]any{"enableclips": true, "keeptopclips": false, "broadcastboxurl": ""}
-	w.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: saved},
-	}})
 	w.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(saved)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	w.api.On("GetConfig").Return(&model.Config{}).Maybe()
 	w.api.On("PublishWebSocketEvent", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()

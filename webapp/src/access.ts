@@ -300,7 +300,7 @@ export function messageWillBePosted<P extends {message?: unknown}>(post: P): {po
 
 // ---- Installing it ----
 
-// As Mattermost 11.11 has them (webapp/channels/src/plugins/registry.ts).
+// As Mattermost has them (webapp/channels/src/plugins/registry.ts).
 type Registry = {
     registerWebSocketEventHandler: (event: string, handler: (message: unknown) => void) => void;
     unregisterWebSocketEventHandler: (event: string) => void;

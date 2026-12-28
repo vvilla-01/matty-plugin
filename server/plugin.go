@@ -1278,17 +1278,6 @@ func (p *Plugin) OnConfigurationChange() error {
 		return err
 	}
 
-	// Before normalize, so a default is tidied exactly as a saved value would
-	// be, and before setConfiguration, so everything that reads the settings
-	// back — the settings backup included — sees what the console shows. A
-	// failure here leaves the settings as loaded, which is how every version
-	// before this one ran, so it is logged rather than refused.
-	stored, storedOK := p.savedPluginSettings()
-	if !storedOK {
-		p.API.LogWarn("Could not tell which settings have been saved, so none has been given its default")
-	} else if err := applySectionDefaults(&cfg, stored); err != nil {
-		p.API.LogWarn("The defaults for settings that have never been saved could not be applied", "error", err.Error())
-	}
 	// Before normalize leaves them out: which lines of the list of push
 	// servers are not one.
 	pushHostsTrouble := pushHostsProblem(cfg.PushAllowedHosts)

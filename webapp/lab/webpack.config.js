@@ -68,6 +68,7 @@ module.exports = {
         ],
     },
     plugins: [
+        new webpack.DefinePlugin({CONSOLE_KEYS: require('../../build/console-keys.js')}),
         swap(/^\.{1,2}\/client$/, 'mocks/client.ts'),
         swap(/^\.{1,2}\/whep$/, 'mocks/whep.ts'),
         swap(/^\.{1,2}\/twitchEmbed$/, 'mocks/twitchEmbed.tsx'),
@@ -82,7 +83,7 @@ module.exports = {
 
     // React is NOT external here. Mattermost provides it on the page; a single
     // file opened from the filesystem has to carry its own. What it carries is
-    // package.json's React 18.2.0, the one Mattermost 11.11 ships, so an API
+    // package.json's, the one Mattermost 12.2 ships, so an API
     // that React lacks fails here exactly as it would there.
     // build/check-react.py keeps the two the same.
     output: {

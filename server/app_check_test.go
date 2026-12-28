@@ -997,12 +997,6 @@ func newAppCheckWorld(t *testing.T) *appCheckWorld {
 
 		return nil
 	})
-	api.On("GetUnsanitizedConfig").Return(func() *model.Config {
-		w.lock.Lock()
-		defer w.lock.Unlock()
-
-		return w.config.Clone()
-	})
 	api.On("GetConfig").Return(func() *model.Config {
 		w.lock.Lock()
 		defer w.lock.Unlock()

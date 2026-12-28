@@ -27,8 +27,8 @@ through ntfy too. The two know nothing of each other and share no setting.
    ```
 
    The last one shows the access token, which begins with `tk_`.
-2. In **System Console > Plugins > Matty**, section **ntfy**, enter the server's address, the topic and
-   the access token, switch on **Send notices to ntfy**, and save.
+2. In **System Console > Plugins > Matty**, tab **Notifications**, section **ntfy**, switch on **Send notices
+   to ntfy**, enter the server's address, the topic and the access token, and save.
 3. Press **Send a test** on the card at the end of the section. It says what ntfy answered.
 4. Follow the topic in the ntfy app on your phone.
 
@@ -113,9 +113,9 @@ In a cluster one server sends each notice.
 ## Replacing the access token from a script
 
 If a script replaces your ntfy tokens, let it write the new one to a file, and enter the file's path under
-**File with the access token**. The plugin reads the file for every notice, so the new token counts from the
-moment it is written: no save, no restart, no Mattermost sign-in for the script. What could not be sent with
-the old token goes out with the new one by itself.
+**File with the access token**, which is under **Advanced** in the section. The plugin reads the file for every
+notice, so the new token counts from the moment it is written: no save, no restart, no Mattermost sign-in for
+the script. What could not be sent with the old token goes out with the new one by itself.
 
 The file holds the token alone, or a line `NTFY_TOKEN=tk_…` among others, as in an environment file. **Its own
 name has to have `ntfy` in it.** Another file is not opened, so that nobody can use the setting to look around on
@@ -156,7 +156,8 @@ Give each service that writes to ntfy a token of its own. One that leaks can the
 
 ## The settings
 
-In **System Console > Plugins > Matty**, section **ntfy**:
+In **System Console > Plugins > Matty**, tab **Notifications**, section **ntfy**. **User name** and **File with the
+access token** are under **Advanced** there.
 
 | Setting | Default | What it does |
 |---|---|---|

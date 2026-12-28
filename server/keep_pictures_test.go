@@ -1413,7 +1413,7 @@ func TestThePictureSettings(t *testing.T) {
 		require.Equal(t, "media.giphy.com\n203.0.113.7", cfg.KeepPicturesExcept)
 	}
 	require.EqualValues(t, 2<<30, (&configuration{}).keptPicturesBytes())
-	require.False(t, sectionDefaults["KeepPictures"].(bool))
+	require.False(t, manifestDefaults(t)["KeepPictures"].(bool))
 }
 
 // What of the list can't be read is a place that is not kept away from, so an

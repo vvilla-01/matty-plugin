@@ -399,8 +399,7 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             setHeard(answer.busyUntil > at ? {until: answer.busyUntil, heardAt: at} : null);
 
             // Last: a focus wish waiting for this answer must see the list it
-            // brought, and on Mattermost's legacy root each of the calls above
-            // renders, and runs the effects of the one before, on its own.
+            // brought.
             setAnswered(ask);
         }).catch((reason: unknown) => {
             if (ask === asked.current) {

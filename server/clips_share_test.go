@@ -182,10 +182,9 @@ func hookPosted(p *Plugin, post *model.Post) (*model.Post, string, error) {
 	return returns.A, returns.B, nil
 }
 
-// hookUpdated is MessageWillBeUpdated as Mattermost calls it, on every
-// version plugin.json allows: the answer is decoded into a post of its own
-// [v9.3.0 server/public/plugin/client_rpc.go:679-690; v11.11.1 :935-947], so
-// a nil comes back nil and a prop left out is gone.
+// hookUpdated is MessageWillBeUpdated as Mattermost calls it: the answer is
+// decoded into a post of its own (server/public/plugin/client_rpc.go), so a
+// nil comes back nil and a prop left out is gone.
 func hookUpdated(p *Plugin, newPost, oldPost *model.Post) (*model.Post, string, error) {
 	var args plugin.Z_MessageWillBeUpdatedArgs
 	if err := overRPC(&plugin.Z_MessageWillBeUpdatedArgs{A: &plugin.Context{}, B: newPost.ForPlugin(), C: oldPost.ForPlugin()}, &args); err != nil {

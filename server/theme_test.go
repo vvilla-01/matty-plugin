@@ -46,9 +46,9 @@ func TestAStockThemeIsClean(t *testing.T) {
 
 // Nothing is applied on a fresh server: the Theme setting ships empty.
 func TestTheDefaultThemeIsNothingToApply(t *testing.T) {
-	require.Equal(t, "", sectionDefaults["Theme"])
+	require.Equal(t, "", manifestDefaults(t)["Theme"])
 
-	encoded, whitened, err := parseTheme(sectionDefaults["Theme"].(string))
+	encoded, whitened, err := parseTheme(manifestDefaults(t)["Theme"].(string))
 	require.NoError(t, err)
 	require.Empty(t, encoded)
 	require.Empty(t, whitened)

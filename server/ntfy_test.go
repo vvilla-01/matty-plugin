@@ -274,7 +274,7 @@ func TestANoticeGoesOut(t *testing.T) {
 	require.Equal(t, map[string]any{
 		"topic": "Server", "title": "Our server: history cleanup", "message": "deleted 12 messages", "markdown": true,
 		"priority": 2.0, "tags": []any{"broom"}, "sequence_id": id,
-		"click": "https://chat.example.com/admin_console/plugins/plugin_ceo.villa.matty",
+		"click": "https://chat.example.com/admin_console/plugins/plugin_ceo.villa.matty#history",
 	}, s.got[0])
 	require.Empty(t, s.box().Items)
 	require.Equal(t, ntfyState{SentAt: ntfyStart.UnixMilli(), Log: []ntfyLine{{
@@ -1520,6 +1520,16 @@ func TestEveryKindOfNoticeHasASwitchThatWorks(t *testing.T) {
 	cfg.EnableNtfy = false
 	for kind := range ntfyKinds {
 		require.False(t, cfg.ntfyTells(kind), kind)
+	}
+}
+
+func TestATapOnANoticeOpensASectionThereIs(t *testing.T) {
+	raw, err := os.ReadFile("../plugin.json")
+	require.NoError(t, err)
+	for kind, its := range ntfyKinds {
+		if its.section != "" {
+			require.Regexp(t, `"key": "`+its.section+`",\s+"title": `, string(raw), kind)
+		}
 	}
 }
 

@@ -62,7 +62,7 @@ check('ntfyAdmin.ts imports nothing, so it can be run on its own', () => {
 });
 
 check('the card is registered under its setting, and plugin.json lists that setting as custom', () => {
-    assert.match(SETTINGS, /\{key: 'ntfynotices', component: AdminNtfy, showTitle: true\}/);
+    assert.match(SETTINGS, /\{key: 'ntfynotices', component: AdminNtfy\}/);
     assert.equal(SECTION.settings.find((s) => s.key === 'NtfyNotices').type, 'custom');
     assert.equal(SECTION.settings[0].key, 'EnableNtfy');
     assert.equal(SECTION.settings[0].type, 'bool');

@@ -133,29 +133,8 @@ function subscribe(listener: () => void): () => void {
     };
 }
 
-// A value of this module for a component, drawn again whenever it changes,
-// including between the render and the subscription. The useBoards pattern:
-// no useSyncExternalStore, which Mattermost's React 17 does not have.
-function useBrandValue<T>(read: () => T): T {
-    const [, bump] = React.useState(0);
-    const current = read();
-    const rendered = React.useRef(current);
-    rendered.current = current;
-
-    React.useEffect(() => {
-        const listener = () => {
-            if (read() !== rendered.current) {
-                bump((value) => value + 1);
-            }
-        };
-        const unsubscribe = subscribe(listener);
-        listener();
-
-        return unsubscribe;
-    }, []);
-
-    return current;
-}
+// A value of this module for a component, drawn again whenever it changes.
+const useBrandValue = <T>(read: () => T): T => React.useSyncExternalStore(subscribe, read);
 
 // For components: the name, drawn again when it changes.
 export const useName = (): string => useBrandValue(nameNow);

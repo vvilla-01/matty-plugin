@@ -950,13 +950,8 @@ func TestSavingClipsOffInTheConsoleTakesTheDraftsAway(t *testing.T) {
 	draft := d.makeDraft(t, "uid-bob")
 
 	saved := map[string]any{"enableclips": true, "cliplengthseconds": "30", "broadcastboxurl": ""}
-	d.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: saved},
-	}})
 	d.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		encoded, err := json.Marshal(saved)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	// The Site URL, which the app check's rules are read with on every load.
 	d.api.On("GetConfig").Return(&model.Config{}).Maybe()

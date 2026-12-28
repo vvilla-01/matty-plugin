@@ -49,7 +49,8 @@ type ntfyNotice struct {
 	// kind's own.
 	Tags []string
 
-	// Click is what opens when it is tapped; "" is the plugin's settings.
+	// Click is what opens when it is tapped; "" is the plugin's settings, at
+	// the section this kind is about.
 	Click string
 
 	// Attach is the address of a picture to show with it.
@@ -147,18 +148,20 @@ func ntfyWait(failures int) time.Duration {
 }
 
 // ntfyKinds is each kind's switch, and what its notices have unless they say
-// otherwise. Priority 0 is ntfy's own, 3; at 2 a phone makes no sound.
+// otherwise. Priority 0 is ntfy's own, 3; at 2 a phone makes no sound. A tap
+// opens the settings page at section, a key of plugin.json, or at its top.
 var ntfyKinds = map[string]struct {
 	on       func(*configuration) bool
 	priority int
 	tag      string
+	section  string
 }{
-	ntfyKindCleanup:      {func(c *configuration) bool { return c.NtfyCleanup }, 2, "broom"},
-	ntfyKindUpdates:      {func(c *configuration) bool { return c.NtfyUpdates }, 0, "package"},
-	ntfyKindInactive:     {func(c *configuration) bool { return c.NtfyInactive }, 0, "bust_in_silhouette"},
-	ntfyKindTrouble:      {func(c *configuration) bool { return c.NtfyTrouble }, 4, "warning"},
-	ntfyKindStarts:       {func(c *configuration) bool { return c.NtfyStarts }, 2, "arrows_counterclockwise"},
-	ntfyKindAnnouncement: {func(*configuration) bool { return true }, 0, "loudspeaker"},
+	ntfyKindCleanup:      {func(c *configuration) bool { return c.NtfyCleanup }, 2, "broom", "history"},
+	ntfyKindUpdates:      {func(c *configuration) bool { return c.NtfyUpdates }, 0, "package", "updates"},
+	ntfyKindInactive:     {func(c *configuration) bool { return c.NtfyInactive }, 0, "bust_in_silhouette", "inactive"},
+	ntfyKindTrouble:      {func(c *configuration) bool { return c.NtfyTrouble }, 4, "warning", ""},
+	ntfyKindStarts:       {func(c *configuration) bool { return c.NtfyStarts }, 2, "arrows_counterclockwise", ""},
+	ntfyKindAnnouncement: {func(*configuration) bool { return true }, 0, "loudspeaker", ""},
 }
 
 // ---------------------------------------------------------------- the settings
@@ -672,6 +675,9 @@ func (p *Plugin) ntfyItemOf(notice ntfyNotice) ntfyItem {
 	}
 	if item.Click == "" && site != "" {
 		item.Click = site + ntfyConsolePage
+		if kind.section != "" {
+			item.Click += "#" + kind.section
+		}
 	}
 
 	short := ntfy.Message{Title: item.Title, Message: item.Message}.Shortened()

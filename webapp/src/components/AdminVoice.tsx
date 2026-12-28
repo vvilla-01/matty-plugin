@@ -8,7 +8,7 @@ import {voiceAdminLines} from '../voiceAdmin';
 import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardFocus} from './adminParts';
 import type {AdminCardProps} from './adminParts';
 
-// System Console > Plugins > Matty > Mumble > Talking from Matty, the
+// System Console > Plugins > Matty > Talking from Matty, the
 // VoiceTalkStatus setting (GET /api/v1/admin/voice): whether the voice port
 // is open and the addresses phones are given, or why not; whether the voice
 // server is connected, and whether its certificate passed; how many people talk from Matty through this server

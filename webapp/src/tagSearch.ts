@@ -211,7 +211,7 @@ export async function searchTag(tag: string, page: number, signal?: AbortSignal)
         perPage: TAG_PAGE_SIZE,
 
         // Archived channels too, as Mattermost's own search always asks
-        // (actions/views/rhs.ts, performSearch, v11.11.1).
+        // (actions/views/rhs.ts, performSearch).
         archived: true,
     }, signal);
 

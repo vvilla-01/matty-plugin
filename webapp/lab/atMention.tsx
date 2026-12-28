@@ -14,8 +14,8 @@ import {LAB_USERS} from './world';
 // AtMention it draws for a <span data-mention>, with a stand-in for the
 // profile popover it opens.
 //
-// Drawn the way AtMention draws (components/at_mention/at_mention.tsx,
-// v11.11.1): a person Mattermost knows is a <button class="style--none">
+// Drawn the way AtMention draws (components/at_mention/at_mention.tsx):
+// a person Mattermost knows is a <button class="style--none">
 // holding <span class="mention-link">@Name</span>, the name as the Teammate
 // Name Display setting has it; anybody else is the text as typed, plain.
 // While somebody is being fetched they are "anybody else" too, which is what

@@ -48,8 +48,8 @@ import {Backdrop} from './LiveCard';
 //
 // Clicks. Inside a permalink preview, Mattermost follows the permalink on a
 // click whose target is not an A, IMG, BUTTON or I element, or something with
-// role button: a click on an svg follows it too (post_attachment_container.tsx,
-// 11.11). So every control is a real button, nothing inside a button and no
+// role button: a click on an svg follows it too (post_attachment_container.tsx).
+// So every control is a real button, nothing inside a button and no
 // svg takes the pointer (styles.ts), and the eyebrow's icon sits in an <i>: a
 // click on any of them lands on something Mattermost leaves alone.
 
@@ -74,7 +74,7 @@ function messageOf(post: unknown): string {
     }
 }
 
-// Mattermost 11.11 wraps a post type's component in its own error boundary,
+// Mattermost wraps a post type's component in its own error boundary,
 // which puts its plugin error notice where the card was
 // (post_message_view.tsx, PluggableErrorBoundary). This one catches first: a
 // card that fails shows the post's own message instead, as plain text — the plugin's

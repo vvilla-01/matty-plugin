@@ -220,30 +220,16 @@ export function getAway(): AwayView {
     return view;
 }
 
-// The watching.ts pattern: no useSyncExternalStore, which Mattermost's React
-// 17 does not have.
+function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
 export function useAway(): AwayView {
-    const [, forceRender] = React.useState(0);
-    const rendered = React.useRef(view);
-    rendered.current = view;
-
-    React.useEffect(() => {
-        const listener = () => {
-            if (view !== rendered.current) {
-                forceRender((value) => value + 1);
-            }
-        };
-        listeners.add(listener);
-
-        // Anything that changed between the render and now.
-        listener();
-
-        return () => {
-            listeners.delete(listener);
-        };
-    }, []);
-
-    return view;
+    return React.useSyncExternalStore(subscribe, getAway);
 }
 
 // ---- Reading Mattermost's store ----
