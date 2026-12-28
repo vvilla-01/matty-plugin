@@ -4,7 +4,7 @@ import {fetchNtfy, retractNtfy, sendNtfy, testNtfy} from '../client';
 import {PLUGIN_ID} from '../manifest';
 import {
     NTFY_MOST_BUTTONS, NTFY_PRIORITIES, blankNtfyButton, blankNtfyDraft, ntfyCanTakeBack, ntfyDraftProblem, ntfyEntryLine, ntfyEntryNote, ntfyHead,
-    ntfyLines, ntfyMayChange, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTestWords, ntfyWritten,
+    ntfyLines, ntfyMayChange, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTestWords, ntfyTopicHint, ntfyWritten,
 } from '../ntfyAdmin';
 import type {NtfyButton, NtfyDraft, NtfyEntry, NtfyStatus} from '../ntfyAdmin';
 
@@ -31,6 +31,9 @@ const FEW = 5;
 
 // How long until the card looks again while something waits (ms).
 const AGAIN = 20 * 1000;
+
+// One of the last notices. An announcement that is sent again keeps its ID.
+const rowKey = (entry: NtfyEntry): string => `back:${entry.id}:${entry.at}`;
 
 const words = (reason: unknown): string => (reason instanceof Error ? reason.message : String(reason));
 
@@ -128,7 +131,6 @@ const Composer: React.FC<{
     whenRef: React.Ref<HTMLInputElement>;
     change: (next: Partial<NtfyDraft>) => void;
 }> = ({draft, status, problem, whenRef, change}) => {
-    const topics = React.useMemo(() => Array.from(new Set([status.topic, status.announceTopic].filter((topic) => topic !== ''))), [status.topic, status.announceTopic]);
     const first = React.useRef<HTMLInputElement | null>(null);
     const [more, setMore] = React.useState(false);
     React.useEffect(() => first.current?.focus(), []);
@@ -158,8 +160,8 @@ const Composer: React.FC<{
             <TextBox
                 label='Topic'
                 value={draft.topic}
-                placeholder={status.topic}
-                hint={topics.length > 1 ? `Empty is ${status.topic}. Announcements go to ${status.announceTopic}.` : `Empty is ${status.topic}.`}
+                placeholder={status.adminsProblem ? '' : status.topic}
+                hint={ntfyTopicHint(status)}
                 onChange={(topic) => change({topic})}
             />
             <button
@@ -321,6 +323,7 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
 
     // One thing at a time, and then how it stands is read again.
     const act = (key: string, work: () => Promise<void>) => {
+        confirm.disarm();
         setBusy(key);
         setNote('');
         setError('');
@@ -360,9 +363,8 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
     };
 
     const takeBack = (entry: NtfyEntry, event: {detail: number}) => {
-        if (confirm.press(`back:${entry.id}`, 'Press again to take it off everybody’s phone.', event)) {
-            confirm.disarm();
-            act(`back:${entry.id}`, () => retractNtfy(entry.id).then(() => setNote('Taken back.')));
+        if (confirm.press(rowKey(entry), 'Press again to take it off everybody’s phone.', event)) {
+            act(rowKey(entry), () => retractNtfy(entry.id, entry.topic).then(() => setNote('Taken back.')));
         }
     };
 
@@ -489,12 +491,12 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                 <>
                     <h4 className='vntv-admin-sub'>{'Last notices'}</h4>
                     <ul className='vntv-admin-list'>
-                        {(all ? status.log : status.log.slice(0, FEW)).map((entry, index) => {
+                        {(all ? status.log : status.log.slice(0, FEW)).map((entry) => {
                             const said = ntfyEntryNote(entry, status.now);
 
                             return (
                                 <li
-                                    key={`${entry.id}-${entry.at}-${index}`}
+                                    key={rowKey(entry)}
                                     className='vntv-admin-row'
                                     data-state={entry.error ? 'failed' : undefined}
                                 >
@@ -507,10 +509,10 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                                         <AdminPill
                                             off={!ready}
                                             waiting={busy !== ''}
-                                            working={busy === `back:${entry.id}`}
+                                            working={busy === rowKey(entry)}
                                             workingWords='Taking back…'
                                             confirms={true}
-                                            armed={confirm.armed === `back:${entry.id}`}
+                                            armed={confirm.armed === rowKey(entry)}
                                             label={`Take back ${entry.title}`}
                                             onPress={(event) => takeBack(entry, event)}
                                         >{'Take back'}</AdminPill>

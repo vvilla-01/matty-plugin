@@ -3767,8 +3767,8 @@ export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}>
     id: labNtfyLog({title: String(notice.title || notice.message), topic: String(notice.topic || labNtfy.topic), due: Number(notice.at) || undefined, by: 'uid-me', byName: 'you'}),
 }));
 
-export const retractNtfy = (id: string): Promise<{ok: boolean}> => answer(() => {
-    labNtfy.log = labNtfy.log.map((entry) => (entry.id === id ? {...entry, back: Date.now()} : entry));
+export const retractNtfy = (id: string, topic = ''): Promise<{ok: boolean}> => answer(() => {
+    labNtfy.log = labNtfy.log.map((entry) => (entry.id === id && (topic === '' || entry.topic === topic) ? {...entry, back: Date.now()} : entry));
 
     return {ok: true};
 });

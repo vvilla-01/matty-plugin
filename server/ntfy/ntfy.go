@@ -9,7 +9,9 @@
 //
 // An Outcome says what came of it in words an admin can act on. Neither it
 // nor an error of this package holds the token or the password, whatever the
-// other side answers, nor any address but the one it was given.
+// other side answers. A redirect is named only when it leads to another
+// address of the same server, and the reason ntfy gives with a refusal is
+// passed on in its own words.
 package ntfy
 
 import (

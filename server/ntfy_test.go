@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,6 +529,36 @@ func TestASaveTriesWhatWaits(t *testing.T) {
 	require.Len(t, s.titles(), 1)
 }
 
+// A notice for a topic that is none waits by itself, and only for a minute.
+func TestASaveTriesWhatWaitsForItsTopicAtOnce(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic = "" })
+	s.p.ntfySend(ntfyReport)
+	s.pass(s.p)
+	require.Zero(t, s.asked)
+	require.Greater(t, s.box().Items[0].Next, s.clock.UnixMilli())
+
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic = "Server" })
+	require.Eventually(t, func() bool { return s.box().Items[0].Next == 0 }, 5*time.Second, time.Millisecond)
+	s.pass(s.p)
+	require.Len(t, s.titles(), 1)
+
+	// But one that is on its way just now is left to it.
+	s.p.ntfySend(ntfyReport)
+	s.p.ntfyKeepFresh()
+	item, _, claimed := s.p.ntfyClaim()
+	require.True(t, claimed)
+	s.p.ntfyTryNow(true)
+	require.Equal(t, item.Next, s.box().Items[0].Next)
+	s.pass(s.server())
+	require.Len(t, s.titles(), 1)
+
+	s.later(ntfyHeld)
+	s.pass(s.p)
+	require.Len(t, s.titles(), 2, "unless whoever sent it was stopped")
+	require.Equal(t, ntfyOutbox{}, s.box())
+}
+
 func TestSwitchedOffWhatWaitsIsThrownAway(t *testing.T) {
 	s := newNtfyScene(t)
 	s.down()
@@ -641,6 +672,42 @@ func TestTheBotTellsOfOneTopicOnce(t *testing.T) {
 	}
 }
 
+// Both topics may be in trouble, each for a reason of its own.
+func TestARefusedTopicHidesNoOtherTrouble(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+	full := true
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		raw, _ := io.ReadAll(r.Body)
+		if full && strings.Contains(string(raw), `"Server"`) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return true
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"code":40301,"error":"forbidden"}`)
+		return true
+	}
+	s.p.ntfySend(ntfyNotice{Kind: ntfyKindAnnouncement, Title: "for everybody"})
+	s.p.ntfySend(ntfyReport)
+	for range 5 * 60 {
+		s.pass(s.p)
+		s.later(time.Minute)
+	}
+	require.Len(t, s.told, 2)
+	require.Contains(t, strings.Join(s.told, "\n"), "Notices to ntfy have not gone out for an hour.")
+	require.Contains(t, strings.Join(s.told, "\n"), "Announcements for ntfy have not gone out for an hour.")
+	require.Equal(t, ntfyStart.UnixMilli(), s.box().Trouble.Since)
+	require.Less(t, s.asked, 60, "the waits do not begin anew")
+
+	full = false
+	for range 60 {
+		s.pass(s.p)
+		s.later(time.Minute)
+	}
+	require.Nil(t, s.box().Trouble, "once ntfy has answered for both topics")
+	require.Len(t, s.box().Topics, 2)
+}
+
 // Something in front of ntfy may refuse one notice for what is in it. The
 // others are not to wait for that one.
 func TestOneNoticeThatNeverPassesHoldsUpNoOther(t *testing.T) {
@@ -665,6 +732,22 @@ func TestOneNoticeThatNeverPassesHoldsUpNoOther(t *testing.T) {
 		s.pass(s.p)
 		require.Equal(t, []string{"Our server: history cleanup", "Our server: third"}, s.titles())
 		require.Len(t, s.box().Items, 1)
+
+		// By now it is tried every quarter of an hour.
+		for tried := s.asked; ; tried = s.asked {
+			s.pass(s.p)
+			if s.box().Failures > len(ntfyWaits) && s.asked > tried {
+				break
+			}
+			s.later(time.Minute)
+		}
+		s.later(30 * time.Second)
+		s.p.ntfySend(ntfyNotice{Kind: ntfyKindInactive, Title: "fourth"})
+		s.pass(s.p)
+		require.Len(t, s.titles(), 2, "not within a minute of the last time")
+		s.later(30 * time.Second)
+		s.pass(s.p)
+		require.Equal(t, []string{"Our server: fourth"}, s.titles()[2:])
 	}
 }
 
@@ -913,11 +996,20 @@ func TestAClusterIsConnectedWhenOneOfItsServersIs(t *testing.T) {
 	require.Empty(t, s.titles(), "nothing is wrong")
 
 	connected(s.p, false)
+	both(4)
+	connected(s.p, true)
 	both(60)
+	require.Empty(t, s.titles(), "not for long enough, though the other never had it")
+
+	connected(s.p, false)
+	both(10)
 	require.Equal(t, []string{"Our server: No connection to the voice server"}, s.titles(), "told by one of them")
+	require.Contains(t, s.got[0]["message"], " for 5 minutes.", "not since that one started")
+	both(50)
 	connected(other, true)
 	both(60)
 	require.Equal(t, []string{"Our server: Connected to the voice server again"}, s.titles()[1:], "whichever has it now")
+	require.Contains(t, []any{"It took 58 minutes.", "It took 59 minutes.", "It took 60 minutes."}, s.got[1]["message"])
 	connected(s.p, true)
 	connected(other, false)
 	both(60)
@@ -940,6 +1032,12 @@ func TestEachServerOfAClusterHasItsOwnDisk(t *testing.T) {
 	s.minutes(s.p, 3)
 	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles(), "until that server is gone")
 	require.Equal(t, "How long it took is not known.", s.got[0]["message"])
+
+	seen(s.clock)
+	s.free = 6 << 30
+	s.minutes(s.p, 32)
+	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles()[1:], "this one is not full because the other was")
+	s.got = s.got[:1]
 
 	s.free = 1 << 30
 	seen(s.clock)
@@ -1044,19 +1142,21 @@ func TestADiskThatNeverAnswersHoldsUpNothing(t *testing.T) {
 	s.minutes(s.p, 10)
 	require.Len(t, s.titles(), 1)
 
-	answer, asked := make(chan struct{}), 0
+	answer, asked := make(chan struct{}), atomic.Int32{}
+	s.p.ntfys().diskWait = 10 * time.Millisecond
 	s.p.ntfys().freeSpace = func(string) (uint64, uint64, bool) {
-		asked++
+		asked.Add(1)
 		<-answer
 		return 50 << 30, 100 << 30, true
 	}
 	s.minutes(s.p, 6)
-	require.Equal(t, 1, asked, "one question at a time")
+	require.EqualValues(t, 1, asked.Load(), "one question at a time")
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	require.Equal(t, []string{"Our server: history cleanup"}, s.titles()[1:], "not over either, as nobody knows")
 
 	close(answer)
+	s.p.ntfys().diskWait = ntfyDiskWait
 	s.minutes(s.p, 1)
 	require.Equal(t, []string{"Our server: There is room on the disk again"}, s.titles()[2:])
 }
@@ -1285,6 +1385,45 @@ func TestOnlyTheServerThatTookANoticeTakesItBack(t *testing.T) {
 	code, _ = s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": id})
 	require.Equal(t, http.StatusOK, code)
 	require.Equal(t, []string{"/Server/" + id}, s.taken)
+}
+
+// An announcement that is sent again keeps its ID, whatever was saved since.
+func TestOneIDInTwoPlacesIsTakenBackInOne(t *testing.T) {
+	const id = "abcdefghijklmnopqrstuvwxyz"
+	s := newNtfyScene(t)
+	send := func(topic string) {
+		code, body := s.ask(http.MethodPost, "/send", "uid-admin", map[string]any{"title": "x", "topic": topic, "id": id})
+		require.Equal(t, http.StatusOK, code, body)
+	}
+	takeBack := func(topic string) {
+		code, body := s.ask(http.MethodPost, "/retract", "uid-admin", map[string]any{"id": id, "topic": topic})
+		require.Equal(t, http.StatusOK, code, body)
+	}
+	backs := func() []bool {
+		backs := []bool{}
+		for _, line := range s.state().Log {
+			backs = append(backs, line.Back != 0)
+		}
+		return backs
+	}
+
+	send("Server")
+	first := s.cfg.NtfyServer
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyServer = strings.Replace(first, "127.0.0.1", "localhost", 1) })
+	send("Server")
+	send("Members")
+	require.Len(t, s.state().Log, 3)
+
+	takeBack("Server")
+	require.Equal(t, []string{"/Server/" + id}, s.taken)
+	require.Equal(t, []bool{false, true, false}, backs(), "neither the other topic's nor the other server's")
+	takeBack("")
+	require.Equal(t, []string{"/Server/" + id, "/Members/" + id}, s.taken)
+	require.Equal(t, []bool{true, true, false}, backs())
+
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyServer = first })
+	takeBack("Server")
+	require.Equal(t, []bool{true, true, true}, backs(), "the first server still can")
 }
 
 // The answer to a notice may be lost on the way.

@@ -1900,5 +1900,5 @@ export const testNtfy = (): Promise<{results: NtfyTested[]}> =>
 export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}> =>
     requestJSON<{id: string}>('/api/v1/admin/ntfy/send', {method: 'POST', body: JSON.stringify(notice)});
 
-export const retractNtfy = (id: string): Promise<{ok: boolean}> =>
-    requestJSON<{ok: boolean}>('/api/v1/admin/ntfy/retract', {method: 'POST', body: JSON.stringify({id})});
+export const retractNtfy = (id: string, topic = ''): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/admin/ntfy/retract', {method: 'POST', body: JSON.stringify({id, topic})});

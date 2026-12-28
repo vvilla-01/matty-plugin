@@ -156,6 +156,11 @@ check('the last notices: where, who, what came of them, and which can be taken b
     assert.equal(canTakeBack({back: NOW}), false);
     assert.equal(ntfy.ntfyEntryNote({...entry, error: 'No.'}, NOW), 'Not sent: No.');
     assert.equal(canTakeBack({error: 'No.'}), false);
+    assert.match(CARD, /key=\{rowKey\(entry\)\}/, 'a row stays the same one when another comes above it');
+    assert.match(CARD, /retractNtfy\(entry\.id, entry\.topic\)/);
+    assert.equal(ntfy.ntfyTopicHint(status()), 'Empty is Server. Announcements go to Members.');
+    assert.equal(ntfy.ntfyTopicHint(status({announceTopic: 'Server'})), 'Empty is Server.');
+    assert.equal(ntfy.ntfyTopicHint(status({topic: '', adminsProblem: 'Enter a topic.'})), 'Enter one: the topic for the admins is missing or not valid. Announcements go to Members.');
 });
 
 check('a test to two topics says which of them failed', () => {

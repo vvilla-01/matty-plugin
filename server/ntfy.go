@@ -275,6 +275,10 @@ type ntfyItem struct {
 	At    int64 `json:"at"`
 	Next  int64 `json:"next,omitempty"`
 	Tries int   `json:"tries,omitempty"`
+
+	// Sending is that a server is at it. The mark of one that was stopped
+	// meanwhile stays, and does no harm: Next says when it is due all the same.
+	Sending bool `json:"sending,omitempty"`
 }
 
 // ntfyOutbox is what waits, the oldest first, and why. After a failure that
@@ -455,6 +459,7 @@ type ntfyRuntime struct {
 	pause     func(time.Duration)
 	every     time.Duration
 	freeSpace func(path string) (free, total uint64, ok bool)
+	diskWait  time.Duration
 }
 
 func (p *Plugin) ntfys() *ntfyRuntime {
@@ -467,6 +472,7 @@ func (p *Plugin) ntfys() *ntfyRuntime {
 			pause:     time.Sleep,
 			every:     ntfyEvery,
 			freeSpace: freeBytes,
+			diskWait:  ntfyDiskWait,
 		}
 	})
 
@@ -583,14 +589,12 @@ func (p *Plugin) ntfyTryNow(works bool) {
 		if len(box.Items) == 0 && box.Hold == 0 {
 			return false
 		}
-		now := p.ntfys().now()
 		box.Hold, box.Failures = 0, 0
 		if works {
 			box.Trouble = nil
 		}
 		for i := range box.Items {
-			// One that is being sent just now is left to it.
-			if box.Items[i].Next > now.Add(ntfyHeld).UnixMilli() {
+			if !box.Items[i].Sending {
 				box.Items[i].Next = 0
 			}
 		}
@@ -698,12 +702,10 @@ func (p *Plugin) ntfyKeepFresh() {
 		dropped = slices.Clone(box.Items[:over])
 		box.Items = box.Items[over:]
 
-		// Something new is a reason to try again, but not all the time.
-		now := r.now()
-		box.rightly(now)
-		if box.Hold != 0 && now.Sub(time.UnixMilli(box.Tried)) >= ntfyWaits[0] {
-			box.Hold = 0
-		}
+		// Something new is a reason to try again, but not within a minute of
+		// the last time.
+		box.rightly(r.now())
+		box.Hold = min(box.Hold, time.UnixMilli(box.Tried).Add(ntfyWaits[0]).UnixMilli())
 
 		return true
 	})
@@ -787,7 +789,7 @@ func (p *Plugin) ntfyClaim() (item ntfyItem, waiting, claimed bool) {
 			}
 		}
 		if box.Hold <= now.UnixMilli() && first >= 0 {
-			box.Items[first].Next = now.Add(ntfyHeld).UnixMilli()
+			box.Items[first].Next, box.Items[first].Sending = now.Add(ntfyHeld).UnixMilli(), true
 			item, claimed = box.Items[first], true
 		}
 
@@ -842,7 +844,7 @@ func (p *Plugin) ntfyLetGo(item ntfyItem) {
 	if _, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
 		for i := range box.Items {
 			if box.Items[i].ID == item.ID && box.Items[i].At == item.At {
-				box.Items[i].Next = 0
+				box.Items[i].Next, box.Items[i].Sending = 0, false
 				return true
 			}
 		}
@@ -860,14 +862,24 @@ func (p *Plugin) ntfySettle(item ntfyItem, tried ntfyTried) {
 	news, back := false, false
 	if _, err := changeNtfyDoc(p, kvNtfyOutbox, func(box *ntfyOutbox) bool {
 		news, back = false, false
-		if over || outcome.Status == http.StatusForbidden {
-			// ntfy has answered for this account, so nothing holds up the rest.
+		// ntfy has answered for this account, so nothing holds up the rest. A
+		// refusal of one topic says that only where no notice waits for another
+		// one: what is wrong with that may go on.
+		others := slices.ContainsFunc(box.Items, func(kept ntfyItem) bool {
+			other := cfg.ntfyFor(kept.Kind)
+
+			return other != whose && box.Topics[other] == nil
+		})
+		if over || (outcome.Status == http.StatusForbidden && !others) {
 			back = box.Trouble != nil
 			box.Failures, box.Hold, box.Trouble = 0, 0, nil
 		}
 
 		// One with the same ID that has come since is another notice.
 		i := slices.IndexFunc(box.Items, func(kept ntfyItem) bool { return kept.ID == item.ID && kept.At == item.At })
+		if i >= 0 {
+			box.Items[i].Sending = false
+		}
 		switch {
 		case over:
 			back = back || box.Topics[whose] != nil
@@ -919,14 +931,12 @@ func (p *Plugin) ntfySettle(item ntfyItem, tried ntfyTried) {
 // error or no answer at all to what is in it. The others then go before it, so
 // that it does not hold them up for a day.
 func ntfyMayBlame(outcome ntfy.Outcome) bool {
-	switch outcome.Status {
-	case 0:
+	if outcome.Status == 0 {
 		return outcome.Perhaps
-	case http.StatusUnauthorized, http.StatusTooManyRequests:
-		return false
-	default:
-		return true
 	}
+	account := outcome.Status == http.StatusUnauthorized || outcome.Status == http.StatusTooManyRequests
+
+	return !account
 }
 
 // ntfyNote lists a notice that is done with.

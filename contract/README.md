@@ -1616,7 +1616,7 @@ you do not know as it is.
 | --- | --- |
 | `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic?, error?}]}`, without `topic` for one that is not set up. |
 | `POST /admin/ntfy/send` `{"id"?, "title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead, not together with `email`, `call` or `notKept`; `id` is 26 letters and digits of your own making, the same when you send the same notice again; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
-| `POST /admin/ntfy/retract` `{"id"}` | Takes one in `log` back. `{ok: true}`. |
+| `POST /admin/ntfy/retract` `{"id","topic"?}` | Takes one in `log` back. `topic` says which, where one ID went to two topics. `{ok: true}`. |
 
 `400` says what about the notice cannot be sent, `404` is one that is not in the list any more, `409` that
 ntfy is off, not set up or did not take it, with ntfy's reason, or that another ntfy server took the notice, and

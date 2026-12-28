@@ -376,7 +376,8 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 	var request struct {
-		ID string `json:"id"`
+		ID    string `json:"id"`
+		Topic string `json:"topic"`
 	}
 	if !readNtfyJSON(w, r, &request) {
 		return
@@ -386,19 +387,28 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 		writeError(w, http.StatusServiceUnavailable, ntfyStoreText)
 		return
 	}
+	way, ok := p.ntfyMaySend(w, userID)
+	if !ok {
+		return
+	}
+
+	// An ID may be there more than once: an announcement keeps its own when it
+	// is sent again, and by then to another topic or server.
 	var sent ntfyLine
 	for _, line := range state.Log {
-		if line.ID == request.ID && line.ID != "" && line.Error == "" {
+		if line.ID == "" || line.ID != request.ID || line.Error != "" || (request.Topic != "" && line.Topic != request.Topic) {
+			continue
+		}
+		here := line.Server == way.server.Host() && line.Back == 0
+		if here || sent.ID == "" {
 			sent = line
+		}
+		if here {
 			break
 		}
 	}
 	if sent.Topic == "" {
 		writeError(w, http.StatusNotFound, ntfyGoneText)
-		return
-	}
-	way, ok := p.ntfyMaySend(w, userID)
-	if !ok {
 		return
 	}
 	if sent.Server != way.server.Host() {
@@ -407,7 +417,7 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 
-	outcome := p.ntfys().client.Retract(r.Context(), way.server, way.auth, sent.Topic, request.ID)
+	outcome := p.ntfys().client.Retract(r.Context(), way.server, way.auth, sent.Topic, sent.ID)
 	if outcome.Result != ntfy.Done {
 		writeError(w, http.StatusConflict, outcome.Words)
 		return
@@ -416,14 +426,15 @@ func (p *Plugin) handleNtfyRetract(w http.ResponseWriter, r *http.Request, userI
 	p.changeNtfyState(func(state *ntfyState) bool {
 		changed := false
 		for i := range state.Log {
-			if state.Log[i].ID == request.ID && state.Log[i].Error == "" {
-				state.Log[i].Back, changed = now, true
+			line := &state.Log[i]
+			if line.ID == sent.ID && line.Server == sent.Server && line.Topic == sent.Topic && line.Error == "" && line.Back == 0 {
+				line.Back, changed = now, true
 			}
 		}
 
 		return changed
 	})
-	p.API.LogInfo("A system admin took back a notice to ntfy", "user_id", userID, "id", request.ID)
+	p.API.LogInfo("A system admin took back a notice to ntfy", "user_id", userID, "id", sent.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

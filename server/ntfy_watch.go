@@ -179,7 +179,7 @@ func (p *Plugin) ntfyLookAtDisk(_ *configuration, told bool) ntfyFinding {
 		})
 	}
 
-	timer := time.NewTimer(ntfyDiskWait)
+	timer := time.NewTimer(r.diskWait)
 	defer timer.Stop()
 	select {
 	case room := <-d.asked:
@@ -260,13 +260,15 @@ func (p *Plugin) ntfyLook() {
 	now, here, cluster := r.now(), ntfyThisServer(), p.ntfyInCluster()
 	for _, thing := range ntfyWatchedThings {
 		open, told := watched.Troubles[thing.key]
-		found := thing.look(p, cfg, told)
+		// Whether this server speaks of the same thing as the one that told: a
+		// server of a cluster has its own disk. For another's it speaks once
+		// that server is gone.
+		same := thing.shared || !cluster || open.Server == here
+		mine := same || !open.watched(now)
+		found := thing.look(p, cfg, told && same)
 		if found.unsure {
 			continue
 		}
-		// Whether this server may say how it stands: a server of a cluster
-		// speaks for its own disk, and for another's once that one is gone.
-		mine := thing.shared || !cluster || open.Server == here || !open.watched(now)
 
 		switch {
 		case !found.used:
@@ -281,6 +283,11 @@ func (p *Plugin) ntfyLook() {
 			if !already {
 				since = now
 				w.wrong[thing.key] = now
+			}
+			if right := time.UnixMilli(watched.Right[thing.key]); thing.shared && cluster && !right.After(now) && since.Before(right.Add(ntfyRightEvery)) {
+				// This server may never have been the one with the connection.
+				// Another had it until then, so it was wrong only since.
+				since = right.Add(ntfyRightEvery)
 			}
 			if told && open.watched(now) {
 				if mine && !ntfyWithin(now, open.Seen, ntfyWatchEvery) {

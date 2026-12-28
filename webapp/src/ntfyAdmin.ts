@@ -170,6 +170,13 @@ export function ntfyEntryNote(entry: NtfyEntry, now: number): string {
 
 export const ntfyCanTakeBack = (entry: NtfyEntry, status: NtfyStatus): boolean => !entry.error && !entry.back && Boolean(entry.topic) && entry.server === status.host;
 
+// What an empty topic means under Write a notice.
+export function ntfyTopicHint(status: NtfyStatus): string {
+    const own = status.adminsProblem ? 'Enter one: the topic for the admins is missing or not valid.' : `Empty is ${status.topic}.`;
+
+    return status.announceTopic && status.announceTopic !== status.topic ? `${own} Announcements go to ${status.announceTopic}.` : own;
+}
+
 // Whether the card is to look again by itself, since how it stands may change
 // any minute: a new token, for one, looks the same as the old one here.
 export const ntfyMayChange = (status: NtfyStatus): boolean => status.on && status.waiting.length > 0;

@@ -105,7 +105,8 @@ same, and the card and the bot say which it is. A single notice that does not ge
 first.
 
 Something ntfy will never take, such as a notice it calls invalid, is not tried again and is listed on the
-card with the reason. Trouble whose notice was given up is told again if it is still there.
+card with the reason. Trouble whose notice waited a day in vain, or had to make room for others, is told
+again if it is still there.
 
 In a cluster one server sends each notice.
 
@@ -198,4 +199,4 @@ their fields.
 - `GET /api/v1/admin/ntfy`: how it stands, what waits and the last notices.
 - `POST /api/v1/admin/ntfy/test`: a test to each topic.
 - `POST /api/v1/admin/ntfy/send`: a notice.
-- `POST /api/v1/admin/ntfy/retract` `{"id"}`: takes one back.
+- `POST /api/v1/admin/ntfy/retract` `{"id","topic"?}`: takes one back.
