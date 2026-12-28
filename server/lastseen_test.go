@@ -576,9 +576,6 @@ func (s *seenScene) saveLastSeen(t *testing.T, on bool) {
 	t.Helper()
 	restoreNameRule(t)
 
-	s.api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{Plugins: map[string]map[string]any{
-		manifestID: {"lastseen": true},
-	}}}).Maybe()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Unset()
 	s.api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
 		cfg, ok := args.Get(0).(*configuration)

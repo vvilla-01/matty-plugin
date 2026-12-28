@@ -5,7 +5,7 @@ import {mattermostStore} from '../mattermost';
 import {PLUGIN_ID} from '../manifest';
 
 import type {SchemaSection, SchemaSetting} from './layout';
-import {isSet, valueOf} from './layout';
+import {valueOf} from './layout';
 
 // What Mattermost hands the settings page, gathered in one place.
 //
@@ -48,14 +48,11 @@ const listeners = new Set<() => void>();
 // this for a secret that is saved empty as well.
 const MASK = '*'.repeat(32);
 
-// Which secrets there is anything in: as the plugin's server says when the
-// page opens, and then as they are saved here.
+// Which secrets there is anything in, as the plugin's server last said.
 let held: Record<string, boolean> = {};
 
-// Secrets saved since the page opened. The page still holds the one that was
-// typed, and the configuration the asterisks: without this it would look
-// unsaved until the page is opened again.
-let savedSecrets: Record<string, unknown> = {};
+// How often that was asked: only the newest question's answer counts.
+let asked = 0;
 
 const last = (id: string): string => id.slice(id.lastIndexOf('.') + 1);
 
@@ -83,12 +80,6 @@ export function publish(section: string, elements: React.ReactNode): void {
         if (before && PROPS.every((name) => Object.is(before[name], given[name]))) {
             return;
         }
-        if (before && before.config !== given.config) {
-            savedSecrets = {...savedSecrets, [key]: given.value};
-            if (given.value !== MASK) {
-                held = {...held, [key]: isSet(given.value)};
-            }
-        }
         next[key] = Object.fromEntries(PROPS.map((name) => [name, given[name]])) as unknown as SettingProps;
         same = false;
     });
@@ -112,7 +103,6 @@ export function withdraw(section: string): void {
     const gone = bySection.get(section) || [];
     bySection.delete(section);
     if (bySection.size === 0) {
-        savedSecrets = {};
         held = {};
     }
     if (gone.length > 0) {
@@ -134,13 +124,35 @@ export function useSettings(): Settings {
 
 // Asks the plugin which secrets are saved. Without an answer, every one
 // Mattermost sends asterisks for is taken to be.
-export function learnSecrets(): void {
-    fetchSecretsSaved().then((answer) => {
-        if (bySection.size > 0) {
-            held = {...answer, ...held};
+function askSecrets(): void {
+    asked += 1;
+    const question = asked;
+    const learn = (answer: Record<string, boolean>) => {
+        if (question === asked && bySection.size > 0) {
+            held = answer;
             changed({...settings});
         }
-    }).catch(() => undefined);
+    };
+    fetchSecretsSaved().then(learn).catch(() => learn({}));
+}
+
+const AGAIN_MS = 2000;
+
+// The same whenever the configuration changed, here or in another window:
+// at once, and once more, as the plugin may be told of a change after the
+// page is.
+export function useSecrets(): void {
+    const config = Object.values(settings)[0]?.config;
+    const known = config !== undefined;
+    React.useEffect(() => {
+        if (!known) {
+            return undefined;
+        }
+        askSecrets();
+        const again = window.setTimeout(askSecrets, AGAIN_MS);
+
+        return () => window.clearTimeout(again);
+    }, [config, known]);
 }
 
 // ---- The words of plugin.json ----------------------------------------------
@@ -178,10 +190,6 @@ export function isUnsaved(setting: SchemaSetting, props: SettingProps | undefine
     if (!props || (setting.type === 'custom' && props.value === undefined)) {
         return false;
     }
-    const value = shownValue(setting, props);
-    if (setting.secret && value !== '' && savedSecrets[setting.key.toLowerCase()] === value) {
-        return false;
-    }
 
-    return value !== savedValue(setting, props);
+    return shownValue(setting, props) !== savedValue(setting, props);
 }

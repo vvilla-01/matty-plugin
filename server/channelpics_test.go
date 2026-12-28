@@ -624,19 +624,7 @@ func TestASettingsSaveMakesThePicturesBeLookedAtAgain(t *testing.T) {
 	// The Site URL, which the app check's rules are read with on every load.
 	api.On("GetConfig").Return(&model.Config{}).Maybe()
 
-	// Every setting saved, as the console stores them, so no manifest default
-	// fills anything in.
 	before := p.getConfiguration()
-	current, err := settingsMap(before)
-	require.NoError(t, err)
-	settings := map[string]any{}
-	for key, value := range current {
-		settings[strings.ToLower(key)] = value
-	}
-	api.On("GetUnsanitizedConfig").Return(&model.Config{PluginSettings: model.PluginSettings{
-		Plugins: map[string]map[string]any{manifestID: settings},
-	}})
-
 	require.NoError(t, p.OnConfigurationChange())
 	require.Equal(t, before, p.getConfiguration(), "nothing else moved")
 	require.Equal(t, pictureVersion(pngBytes), p.channelImageVersion(channelThumbKind, "videokey-watts", now))

@@ -135,23 +135,46 @@ const SecretControl: React.FC<ControlProps> = ({setting, props, value, off, labe
     const unsaved = isUnsaved(setting, props);
     const [replacing, setReplacing] = React.useState(false);
 
-    // Saved, or put back: the box is done with.
+    // Saved: the box is done with. Not when it was only emptied, to type
+    // something else.
     const before = React.useRef(unsaved);
+    const emptied = React.useRef(false);
     React.useEffect(() => {
-        if (before.current && !unsaved) {
+        if (before.current && !unsaved && !emptied.current) {
             setReplacing(false);
         }
         before.current = unsaved;
     }, [unsaved]);
 
-    const pill = (words: string, press: () => void, id?: string) => (
+    let face: 'saved' | 'removed' | 'box' = 'box';
+    if (!replacing && value !== '' && !unsaved) {
+        face = 'saved';
+    } else if (!replacing && value === '' && saved !== '') {
+        face = 'removed';
+    }
+
+    // A button that was pressed is gone with what it changed: the focus goes
+    // to what is there instead.
+    const root = React.useRef<HTMLDivElement>(null);
+    const pressed = React.useRef(false);
+    React.useEffect(() => {
+        if (pressed.current) {
+            pressed.current = false;
+            root.current?.querySelector<HTMLElement>('input, button')?.focus();
+        }
+    }, [face]);
+
+    // Without the setting's id: the setting's name would become the button's.
+    const pill = (words: string, press: () => void) => (
         <button
-            id={id}
             type='button'
             className='vntv-pill'
             aria-describedby={labelId}
             disabled={off}
-            onClick={press}
+            onClick={() => {
+                pressed.current = true;
+                press();
+            }}
         >{words}</button>
     );
     const keep = () => {
@@ -159,32 +182,40 @@ const SecretControl: React.FC<ControlProps> = ({setting, props, value, off, labe
         props.onChange(props.id, saved);
     };
 
-    if (value !== '' && !unsaved && !replacing) {
+    if (face === 'saved') {
         return (
-            <div className='vntv-console-secret'>
+            <div
+                ref={root}
+                className='vntv-console-secret'
+            >
                 <span className='vntv-console-said'>{'Saved'}</span>
-                {pill('Replace', () => setReplacing(true), props.id)}
+                {pill('Replace', () => setReplacing(true))}
                 {pill('Remove', () => props.onChange(props.id, ''))}
             </div>
         );
     }
-    if (value === '' && saved !== '' && !replacing) {
+    if (face === 'removed') {
         return (
-            <div className='vntv-console-secret'>
+            <div
+                ref={root}
+                className='vntv-console-secret'
+            >
                 <span className='vntv-console-said'>{'Removed once you save'}</span>
-                {pill('Keep it', keep, props.id)}
+                {pill('Keep it', keep)}
             </div>
         );
     }
 
     return (
-        <div className='vntv-console-secret'>
+        <div
+            ref={root}
+            className='vntv-console-secret'
+        >
             <input
                 id={props.id}
                 className='vntv-input'
                 type='password'
                 autoComplete='new-password'
-                autoFocus={replacing}
                 aria-labelledby={labelId}
                 aria-describedby={helpId}
                 placeholder={setting.placeholder}
@@ -193,7 +224,10 @@ const SecretControl: React.FC<ControlProps> = ({setting, props, value, off, labe
 
                 // Emptied again, the saved one stays: Remove is what takes
                 // it away.
-                onChange={(event) => props.onChange(props.id, event.target.value === '' ? saved : event.target.value)}
+                onChange={(event) => {
+                    emptied.current = event.target.value === '';
+                    props.onChange(props.id, emptied.current ? saved : event.target.value);
+                }}
             />
             {saved === '' ? null : pill('Keep the saved one', keep)}
         </div>

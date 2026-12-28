@@ -48,7 +48,7 @@
                         "key": "PublicSiteURL",
                         "display_name": "Public watch URL",
                         "type": "text",
-                        "help_text": "Broadcast Box's public page, used only for the panel's **Pop out**. Leave it blank unless you need that.\nOnly people who have linked a stream get **Pop out**. It goes through Matty, so no stream key is in what other browsers receive, but the page it opens has the key in its address, and that key keeps working after an unlink.\nLeave this blank, too, when Broadcast Box runs with `DISABLE_FRONTEND` or its public site is publish-only.",
+                        "help_text": "Broadcast Box's public page, used only for the panel's **Pop out**. The page it opens has the stream key in its address, so leave this blank unless you need it.\nOnly people who have linked a stream get **Pop out**. It goes through Matty, so no stream key is in what other browsers receive. A key somebody got this way keeps working after they are unlinked.\nLeave this blank, too, when Broadcast Box runs with `DISABLE_FRONTEND` or its public site is publish-only.",
                         "placeholder": "https://tv.example.com",
                         "default": ""
                     },
@@ -63,7 +63,7 @@
                         "key": "OfflineGraceChecks",
                         "display_name": "Missed checks before a badge comes off",
                         "type": "number",
-                        "help_text": "How many checks in a row a stream must be missing before it counts as over.\nIts live badge then comes off, its **What's on?** is taken down and its Clips recording stops. A check is one **Refresh interval**; the extra checks a save or somebody's click asks for do not count. This stops flicker when OBS reconnects.",
+                        "help_text": "How many checks in a row a stream must be missing before its live badge comes off and its Clips recording stops.\nIts **What's on?** is taken down then too. Its card in Live now goes at the first missed check. A check is one **Refresh interval**; the extra checks a save or somebody's click asks for do not count. This stops flicker when OBS reconnects.",
                         "default": 2
                     },
                     {
@@ -207,7 +207,7 @@
                         "key": "AutoLinkByUsername",
                         "display_name": "Match stream keys to usernames",
                         "type": "bool",
-                        "help_text": "Credits a stream to the person whose Mattermost username equals its stream key, with no setup.\nUsernames are self-service, so this is weaker than a token-verified link; leave it off if streamers unlock Matty with their bearer token. A match never unlocks the panel; only a bearer token or the **Access** list does.",
+                        "help_text": "Credits a stream to the person whose Mattermost username equals its stream key. Anybody can take a free username, so leave this off if streamers unlock Matty with their bearer token.\nA match never unlocks the panel; only a bearer token or the **Access** list does.",
                         "default": false
                     }
                 ]
@@ -247,7 +247,7 @@
             {
                 "key": "twitch",
                 "title": "Twitch",
-                "subtitle": "People who are live on Twitch, and one Twitch application for that and for looking up games.",
+                "subtitle": "People who are live on Twitch. The Client ID and Client Secret here also let **Look up movies, shows and games** search IGDB, whether this is on or off.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -299,7 +299,7 @@
                         "key": "MediaLookup",
                         "display_name": "Look up movies, shows and games",
                         "type": "bool",
-                        "help_text": "Lets the planning form find real titles, with cover art and a short profile. Browsers contact nobody for it: this server does.\n**Outside services:** the Mattermost server contacts TMDB (api.themoviedb.org, image.tmdb.org) for movies and shows, the Steam store (store.steampowered.com and its steamstatic.com image servers) for games and, with a Twitch application, IGDB (api.igdb.com, images.igdb.com, signed in through id.twitch.tv). Only when somebody searches while planning or saves a plan with a title, and to fetch those titles' pictures. Browsers never contact them for this (Show people live on Twitch, Show people's Steam status, Show people's Hytale names, the UnifiedPush push notifications and GitHub for **Look for updates** and for **Minimum Matty version** at the latest release are separate): the art is relayed.\n**Kept:** titles, descriptions and picture addresses in the Mattermost database for days or weeks; the pictures as **Remembered titles** describes.\nOff: no outside requests for lookups; beyond Broadcast Box and Mumble, Matty then contacts only Twitch, Steam, Hytale, the UnifiedPush push servers people's phones name and GitHub, each only while its own setting asks for it (**Show people live on Twitch**, **Show people's Steam status**, **Show people's Hytale names**, **Send push notifications to Matty**, and for GitHub **Look for updates** or **Minimum Matty version** at the latest release).",
+                        "help_text": "Lets the planning form find real titles, with cover art and a short profile. Browsers contact nobody for it: this server does.\n**Outside services:** the Mattermost server contacts TMDB (api.themoviedb.org, image.tmdb.org) for movies and shows, the Steam store (store.steampowered.com and its steamstatic.com image servers) for games and, with a Twitch application, IGDB (api.igdb.com, images.igdb.com, signed in through id.twitch.tv). Only when somebody searches while planning or saves a plan with a title, and to fetch those titles' pictures. The art is relayed through this server.\n**Kept:** titles, descriptions and picture addresses in the Mattermost database for days or weeks; the pictures as **Remembered titles** describes.\nOff: nothing is looked up. Whatever else contacts an outside service says so in its own setting.",
                         "default": false
                     },
                     {
@@ -329,7 +329,7 @@
                         "key": "EnableClips",
                         "display_name": "Let people clip streams",
                         "type": "bool",
-                        "help_text": "A ✂ on every playing stream keeps its last few minutes as a draft to trim, publish and share.\nMaking, upvoting and sharing clips is for people who have linked their stream with their bearer token; people let in under **Access** can watch them.\n**Recorded:** a rolling recording of every live stream, linked or not (never 24/7 channels), on this server's disk, through one extra playback session per stream to Broadcast Box over UDP. Broadcast Box's own pages count it as a viewer; Matty's do not.\n**In memory only:** which signed-in person has a playback session on which stream, to check who may clip. Never shown; forgotten 15 minutes after the session ends.\nStreamers who have linked their stream can switch clipping of it off and wipe what is held.\nOff stops recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them.",
+                        "help_text": "A ✂ on every playing stream keeps its last few minutes as a draft to trim, publish and share. For that, this server keeps a rolling recording of every live stream except 24/7 channels.\nMaking, upvoting and sharing clips is for people who have linked their stream with their bearer token; people let in under **Access** can watch them.\n**Recorded:** a rolling recording of every live stream, linked or not (never 24/7 channels), on this server's disk, through one extra playback session per stream to Broadcast Box over UDP. Broadcast Box's own pages count it as a viewer; Matty's do not.\n**In memory only:** which signed-in person has a playback session on which stream, to check who may clip. Never shown; forgotten 15 minutes after the session ends.\nStreamers who have linked their stream can switch clipping of it off and wipe what is held.\nOff stops recording at once; published clips stay until they expire, and kept clips stay longer while **Keep the 3 most upvoted clips** keeps them.",
                         "default": true
                     },
                     {
@@ -343,7 +343,7 @@
                         "key": "ClipShareChannel",
                         "display_name": "Channel for new clips",
                         "type": "text",
-                        "help_text": "As `team/channel`, using the names in the URL. Leave it blank for each team's main channel.\nThat is the channel every team starts with, **Town Square** unless you renamed it: that of the team of whoever made the clip, or of the oldest of their teams.",
+                        "help_text": "As `team/channel`, using the names in the URL. Leave it blank for the main channel of the oldest team the clip's maker is in.\nThe main channel is the one every team starts with, **Town Square** unless you renamed it.",
                         "placeholder": "myteam/town-square",
                         "default": ""
                     },
@@ -431,7 +431,7 @@
                         "key": "EnableVoice",
                         "display_name": "Show who is in voice",
                         "type": "bool",
-                        "help_text": "Shows who is in Mumble as one row at the top of the panel, gone while voice is empty.\n**Outside services:** the Mumble server. Besides Broadcast Box, this, the title lookups, **Show people live on Twitch**, **Show people's Steam status**, **Show people's Hytale names**, **Send push notifications to Matty** (the UnifiedPush push servers people's phones name) and GitHub, for **Look for updates** and for **Minimum Matty version** at the latest release, are the only outside connections Matty makes.",
+                        "help_text": "Shows who is in Mumble as one row at the top of the panel, gone while voice is empty.\n**Outside services:** the Mumble server.",
                         "default": false
                     },
                     {
@@ -563,7 +563,7 @@
                         "key": "VoiceTalkStatus",
                         "display_name": "Talking from Matty",
                         "type": "custom",
-                        "help_text": "Whether phones can reach the voice port, whether the Mumble server is connected, and how many people are talking from Matty.\nWhether the voice port is open, and with **Also take voice over TCP** on, whether its TCP port is; the addresses phones are given; whether the voice server is connected, and whether its certificate passed; how many people are talking from Matty now; the voice server's last refusal of one of them; and the lines of **Channels to show** that match no channel, match more than one, or are not used. Read from the server each time this page opens, or with Refresh."
+                        "help_text": "Whether the voice port is open on this server, whether the Mumble server is connected, and how many people are talking from Matty.\nIt cannot see a firewall or a router in between. It also shows, with **Also take voice over TCP** on, whether the TCP port is open; the addresses phones are given; whether the Mumble server's certificate passed; the Mumble server's last refusal of one of them; and the lines of **Channels to show** that match no channel, match more than one, or are not used. Read from the server each time this page opens, or with Refresh."
                     }
                 ]
             },
@@ -578,7 +578,7 @@
                         "key": "EnableSoundboard",
                         "display_name": "Let people play sounds into Mumble",
                         "type": "bool",
-                        "help_text": "People in Mumble get a soundboard in the panel, whose sounds play into the channel they are in.\nFor people who have linked their stream, opened from a speaker in the panel's footer bar: tiles, each an emoji over a short name. Matty's Mumble account then sends audio.\n**Needs:** **Show who is in voice**. Matty's Mumble account must not log in as SuperUser; it needs **Speak** in the channel it sits in and **Whisper** in your voice channels (Mumble gives both unless an ACL takes them away); and the server's bandwidth limit must allow 64 kbit/s.",
+                        "help_text": "People who have linked their stream and are in Mumble get a soundboard in the panel, whose sounds play into the channel they are in.\nIt opens from a speaker in the panel's footer bar: tiles, each an emoji over a short name. Matty's Mumble account then sends audio.\n**Needs:** **Show who is in voice**. Matty's Mumble account must not log in as SuperUser; it needs **Speak** in the channel it sits in and **Whisper** in your voice channels (Mumble gives both unless an ACL takes them away); and the server's bandwidth limit must allow 64 kbit/s.",
                         "default": false
                     },
                     {
@@ -614,7 +614,7 @@
                         "key": "EnableChatBridge",
                         "display_name": "Bridge Mumble chat",
                         "type": "bool",
-                        "help_text": "Relays text chat both ways between Mumble and a Mattermost channel.\nSwitch the Mumble side of any other bridge off first, or every message appears twice. Messages carry the sender's name in the text, because a plugin cannot post as somebody else.",
+                        "help_text": "Relays text chat both ways between Mumble and a Mattermost channel. Switch the Mumble side of any other bridge off first, or every message appears twice.\nMessages carry the sender's name in the text, because a plugin cannot post as somebody else.",
                         "default": false
                     },
                     {
@@ -727,7 +727,7 @@
             {
                 "key": "history",
                 "title": "History cleanup",
-                "subtitle": "Delete messages older than a number of days every night, pinned messages kept. Off until you switch it on, and then nothing is deleted until you count and confirm on the card below. There is no undo.",
+                "subtitle": "Deletes messages older than a number of days every night, once you have counted and confirmed on its card; there is no undo. Pinned messages are kept.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -839,7 +839,7 @@
                         "key": "KeepPictures",
                         "display_name": "Keep copies of pictures from other sites",
                         "type": "bool",
-                        "help_text": "This server fetches a picture from another site once and keeps a copy, so that site sees this server's address instead of everybody's.\nThe first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. Where there is no copy (a site that refuses, a picture that is too large), pictures load as they did before; to hide people's addresses then too, switch on Mattermost's own image proxy as well.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, always over https, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, nothing is asked at an address inside a private network, and nothing about who is looking is sent. If this server's names lead to Cloudflare or to an address on your own network, or its public address changes, read \"Pictures from other sites\" in docs/security.md first.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture.\nOff: nothing is fetched, and every copy is deleted.",
+                        "help_text": "Matty loads pictures from a copy this server keeps, so the other site sees this server's address, not people's. Browsers and Mattermost's own apps need two more steps, described below.\nThe first time somebody sees a picture from another site, this server fetches it and keeps a copy; everybody after that gets the copy. Where there is no copy (a site that refuses, a picture that is too large), pictures load as they did before; to hide people's addresses then too, switch on Mattermost's own image proxy as well.\n**Matty** on phones and computers uses the copies by itself. **Browsers** and Mattermost's own apps use them once Mattermost's own image proxy is on and your reverse proxy has the few lines in docs/pictures.md.\n**Outside services:** whatever public web site a posted picture is on, always over https, so anybody signed in decides which. Only GIF, PNG, JPEG and WebP pictures up to 20 MB are taken, nothing is asked at an address inside a private network, and nothing about who is looking is sent. If this server's names lead to Cloudflare or to an address on your own network, or its public address changes, read \"Pictures from other sites\" in docs/security.md first.\n**Kept:** on this server's disk (ceo.villa.matty/kept-pictures in the file storage directory), so Mattermost's File Storage System has to be Local file system. A copy is checked against its site again after an hour to 30 days, as the site asks, and goes when the site no longer has the picture.\nOff: nothing is fetched, and every copy is deleted.",
                         "default": false
                     },
                     {
@@ -922,7 +922,7 @@
             {
                 "key": "airtime",
                 "title": "Airtime and awards",
-                "subtitle": "Hours streamed and watched, the boards, medals, biggest fans and achievements.",
+                "subtitle": "Hours streamed, with their boards and medals; hours watched, biggest fans and achievements have switches of their own.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -1359,7 +1359,7 @@
                         "display_name": "Push servers on your own network",
                         "type": "longtext",
                         "placeholder": "ntfy.home.lan\n192.168.1.30:8080",
-                        "help_text": "Push servers with a private or local address that this server may reach. One host or host:port a line.\nNo https:// and no path. A push server that is not listed must be at a public internet address. A listed one may also be reached with plain http://. A line without a port means the usual one (443, or 80 for http://). A line that is not a host or host:port is left out, and the server log and the status below say which.",
+                        "help_text": "Push servers with a private or local address that this server may reach. One host or host:port a line.\nNo https:// and no path. A push server that is not listed must be at a public internet address. A listed one may also be reached with plain http://. A line without a port means the usual one (443, or 80 for http://). A line that is not a host or host:port is left out, and the server log and **Status** say which.",
                         "default": ""
                     },
                     {
@@ -1404,7 +1404,7 @@
                         "key": "Artwork",
                         "display_name": "Emblem, icon and ghost",
                         "type": "custom",
-                        "help_text": "Your own pictures for these three places: SVG, PNG, JPEG, GIF or WebP, up to 512 KB each.\nA picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
+                        "help_text": "Your own pictures for these three places: SVG, PNG, JPEG, GIF, WebP or AVIF, up to 512 KB each.\nA picture added or removed shows for everybody at once; one that replaces another shows on their next page load. The icon is also the channel-header button wherever there is no App Bar. The App Marketplace icon comes from the installed bundle; only a new bundle changes it."
                     },
                     {
                         "key": "NoSignalGhost",
@@ -1436,7 +1436,7 @@
             {
                 "key": "theme",
                 "title": "Theme",
-                "subtitle": "Put people on a Mattermost theme of your choosing, with code blocks to match.",
+                "subtitle": "New accounts start on a Mattermost theme of your choosing, and a button puts everybody else on it. Black code blocks have a switch of their own.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -1445,7 +1445,7 @@
                         "display_name": "Give people your theme",
                         "type": "bool",
                         "default": false,
-                        "help_text": "New accounts get your theme as they are created. Everybody else is left alone until you press **Apply to everyone now**."
+                        "help_text": "New accounts get your theme as they are created. Everybody else keeps theirs until you press **Apply to everyone now**, or until they log in if **Keep people on it** says so."
                     },
                     {
                         "key": "ThemeApply",
@@ -1488,7 +1488,7 @@
             {
                 "key": "updates",
                 "title": "Updates",
-                "subtitle": "Newer releases of Matty Plugin: finding them and installing them.",
+                "subtitle": "Tells the system admins when a newer Matty Plugin is out; one of them then installs it from here.",
                 "custom": true,
                 "fallback": true,
                 "settings": [

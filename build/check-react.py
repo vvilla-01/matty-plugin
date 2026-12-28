@@ -29,12 +29,11 @@ import re
 import sys
 
 # What Mattermost's own web app ships, by the min_server_version it applies to.
-# Read from github.com/mattermost/mattermost at the tags named in each row:
-# webapp/channels/package.json pins react and react-dom in dependencies and
-# @types/react and @types/react-dom in devDependencies, and
-# webapp/package-lock.json holds exactly one copy of each, at those versions.
-# What a released Mattermost hands its browsers says the same: React's version
-# is in the files under client/ of the release (reconcilerVersion).
+# React's version is in the files a released Mattermost hands its browsers,
+# under client/ of the release (reconcilerVersion), and at the release's tag in
+# github.com/mattermost/mattermost in webapp/channels/package.json. The types
+# leave nothing in a release: their versions here are the ones that go with
+# that React, of which only the major is compared.
 MATTERMOST = {
     '12.2.0': {
         'source': 'the client/ files of the releases 12.2.0 and 12.2.1',
@@ -104,7 +103,7 @@ for name in RUNTIME + TYPES:
     if name in RUNTIME and pinned != wanted:
         problems.append(f'webapp/package.json pins {name} to {pinned}; Mattermost {minimum} ships {wanted}')
     elif name in TYPES and major(pinned) != major(wanted):
-        problems.append(f'webapp/package.json pins {name} to {pinned}; Mattermost {minimum} checks with {wanted}')
+        problems.append(f'webapp/package.json pins {name} to {pinned}; Mattermost {minimum} runs React {major(wanted)}')
     elif installed(name) != pinned:
         problems.append(f'webapp/node_modules has {name} {installed(name)}, not {pinned}: run npm install in webapp')
 

@@ -313,13 +313,13 @@ the settings themselves, in sections:
 **Find a setting** above the tabs looks through every tab at once, by a setting's name and the line
 under it. Each setting says what it does in one line, and **More** has the rest.
 
-- A section whose switch is off shows that switch alone, with **Show the other … settings** under it.
+- Most sections whose switch is off show that switch alone, with **Show the other … settings** under it.
 - What is rarely needed is under **Advanced** at the end of its section.
 - A setting that only counts while another has a certain value shows only then.
 - What was changed and not saved says **Not saved yet**, and its tab has a dot. **Save** at the bottom
   is Mattermost's, and saves every tab at once.
-- Each tab, section and setting has an address of its own, in the page's own address bar, to send to
-  another admin.
+- Each tab has an address of its own, in the page's address bar, to send to another admin. For a section
+  or a setting, end it in `#` and its key, such as `#enablesteam`.
 
 **While the plugin is off, or can't start**, Mattermost draws the page itself: every setting in one long
 form, without the plugin's cards. It is there so that a setting that keeps the plugin from starting can
@@ -327,19 +327,14 @@ be put right.
 
 Each setting is also stored in Mattermost's configuration, under `PluginSettings.Plugins` →
 `ceo.villa.matty`, each key in lower case: `broadcastboxurl`, `pollintervalseconds` and so on.
-The plugin's own controls, next, are the exception: apart from the birthday list, which is saved
-with the page, they have no value there.
+The cards, next, are the exception: apart from the birthday list and the minimum Matty version, which
+are saved with the page, they have no value there.
 
-Twenty of the controls are the plugin's own rather than Mattermost's: the let-in list, the app
-check's results, the updates' status, the push notifications' status, the 24/7 pictures, the
-preview pictures in use, the artwork, the recorded airtime, the clips on the server, the birthday
-list, the Apply to everyone button, the remembered titles, the Twitch connections, the Steam
-connections, the Hytale connections, talking from Matty's status, the sounds on the server, the
-bot's picture, the settings file and the announcements. They share one look: a line saying what each holds, **No Save
-needed** on the sixteen that act at once rather than with the page's Save button (the birthday list
-is saved with the page, and the app check's results, the push notifications' status and talking
-from Matty's status only show), rows with a picture, pills,
-and a line under them for what was just done or what went wrong. Anything that cannot be
+Some rows are **cards**: a list, a status or buttons rather than a value, such as the let-in list, the
+app check's results, the artwork, the recorded airtime, the clips on the server, the birthday list, the
+Twitch connections, the sounds on the server and the settings file. They share one look: a line saying
+what each holds, **No Save needed** on those that act at once rather than with the page's Save button,
+rows with a picture, pills, and a line under them for what was just done or what went wrong. Anything that cannot be
 undone takes a second click: blocking somebody from clips or preview pictures, clearing a block list,
 deleting, wiping, clearing reports, removing a picture,
 resetting a score, forgetting, unlinking somebody's stream, disconnecting somebody's Twitch, Steam or

@@ -1,11 +1,11 @@
 import React from 'react';
 
 import {HelpLine} from './Help';
-import {ADVANCED, FEATURES, MASTERS, OVERVIEW, TABS, firstSentence, isSet, missing, search, sectionsOf, tabOf, viewOf, wordsOf} from './layout';
+import {ADVANCED, CONDITIONS, FEATURES, MASTERS, OVERVIEW, TABS, firstSentence, isSet, missing, search, sectionsOf, tabOf, viewOf, wordsOf} from './layout';
 import type {Feature, SchemaSection, SchemaSetting, Values} from './layout';
 import {Row, nameOf} from './Row';
 import {Switch} from './controls';
-import {isUnsaved, learnSecrets, sections as schemaSections, shownValue, useSettings} from './store';
+import {isUnsaved, sections as schemaSections, shownValue, useSecrets, useSettings} from './store';
 
 // System Console > Plugins > Matty: every setting of plugin.json on tabs, a
 // search over all of them, and an Overview with the switch of each feature.
@@ -14,12 +14,12 @@ import {isUnsaved, learnSecrets, sections as schemaSections, shownValue, useSett
 const START = 'BroadcastBoxURL';
 
 // What the System Console's own Find settings holds, when it is what brought
-// somebody here: the same search, then, over this page. Not when it only
-// names the plugin, or finds nothing here.
+// somebody here: the same search, then, over this page. Not when it is only
+// the beginning of the plugin's name, or finds nothing here.
 function sidebarSearch(schema: SchemaSection[]): string {
     const box = document.getElementById('adminSidebarFilter');
     const typed = box instanceof HTMLInputElement ? box.value.trim() : '';
-    if (typed.length < 3 || ['matty', 'plugin', 'plugins'].includes(typed.toLowerCase())) {
+    if (typed.length < 3 || ['matty', 'plugins'].some((name) => name.startsWith(typed.toLowerCase()))) {
         return '';
     }
 
@@ -77,6 +77,7 @@ const Needs: React.FC<NeedsProps> = ({feature, values, settingOf, go}) => {
 
 export const ConsolePage: React.FC = () => {
     const settings = useSettings();
+    useSecrets();
     const schema = schemaSections();
     const [goal, setGoal] = React.useState<Goal | null>(() => goalOf(window.location.hash, schema));
     const [tab, setTab] = React.useState(goal?.tab || OVERVIEW);
@@ -109,10 +110,13 @@ export const ConsolePage: React.FC = () => {
     const hits = search(schema, query);
     const count = [...hits.values()].reduce((sum, keys) => sum + keys.length, 0);
 
+    // The address says where the page is, to load again or to send.
+    const address = (name: string) => window.history.replaceState(window.history.state, '', `#${name.toLowerCase()}`);
+
     const show = (next: string) => {
         setQuery('');
         setTab(next);
-        window.history.replaceState(window.history.state, '', `#${next}`);
+        address(next);
 
         // The top of the tab, where the page was scrolled past it.
         const top = root.current?.getBoundingClientRect().top ?? 0;
@@ -130,26 +134,39 @@ export const ConsolePage: React.FC = () => {
             setOpened((current) => [...current, section.key]);
             setAdvanced((current) => [...current, section.key]);
             setGoal({tab: tabOf(section.key), section: section.key, setting: key});
+            address(key);
         }
     };
 
-    React.useEffect(learnSecrets, []);
-
-    // To the setting asked for, once it is on the page.
+    // To the setting asked for, once there are settings on the page: to the
+    // one it waits for where it is not in view, and to the top of its section
+    // where that is not either.
     React.useEffect(() => {
-        if (!goal || (goal.setting && !propsOf(goal.setting))) {
+        if (!goal || Object.keys(settings).length === 0) {
             return;
         }
         setGoal(null);
-        const selector = goal.setting ? `[data-setting="${goal.setting}"]` : `[data-section="${goal.section}"]`;
-        const row = goal.section ? root.current?.querySelector(selector) : null;
-        if (row) {
-            row.scrollIntoView({block: 'center'});
-            row.querySelector<HTMLElement>('.vntv-console-control :is(input, textarea, select, button):enabled')?.focus({preventScroll: true});
+        const page = root.current;
+        const section = page?.querySelector<HTMLElement>(`[data-section="${goal.section}"]`);
+        if (!goal.section || !section) {
+            return;
         }
+        const row = [goal.setting, CONDITIONS[goal.setting || '']?.setting].
+            map((key) => section.querySelector<HTMLElement>(`[data-setting="${key}"]:not([hidden])`)).
+            find(Boolean);
+        if (row) {
+            row.scrollIntoView({block: row.offsetHeight > window.innerHeight / 2 ? 'start' : 'center'});
+        } else {
+            section.scrollIntoView({block: 'start'});
+        }
+        (row || section).querySelector<HTMLElement>('.vntv-console-control :is(input, textarea, select, button):enabled')?.focus({preventScroll: true});
     }, [goal, settings]);
 
     const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
+        // Alt and an arrow is the browser's Back.
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return;
+        }
         const at = TABS.findIndex((candidate) => candidate.key === tab);
         const to = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1}[event.key];
         if (to !== undefined) {
@@ -172,12 +189,16 @@ export const ConsolePage: React.FC = () => {
         const row = (setting: SchemaSetting, isAdvanced: boolean) => {
             const inView = isAdvanced ? wide && view.advanced.includes(setting.key) : view.plain.includes(setting.key);
 
+            // One that is changed stays in view until it is saved: the dot on
+            // the tab says there is one.
+            const kept = isUnsaved(setting, propsOf(setting.key));
+
             return (
                 <Row
                     key={setting.key}
                     setting={setting}
                     props={propsOf(setting.key)}
-                    shown={searching ? hit.includes(setting.key) : here && inView}
+                    shown={searching ? hit.includes(setting.key) : here && (inView || kept)}
                     master={setting.key === master}
                 >
                     {setting.key === feature?.setting ? (
@@ -279,7 +300,7 @@ export const ConsolePage: React.FC = () => {
             {isSet(values(START)) ? null : (
                 <section className='vntv-console-section vntv-console-start'>
                     <h3 className='vntv-console-heading'>{'Start here'}</h3>
-                    <p className='vntv-console-sub'>{'Tell Matty where Broadcast Box is, and save. Then open Matty from the App Bar. Everybody, you included, unlocks it with the bearer token their streaming software publishes with.'}</p>
+                    <p className='vntv-console-sub'>{'Tell Matty where Broadcast Box is, and save. Then open Matty from the App Bar. Everybody, you included, unlocks it with the bearer token their streaming software publishes with, unless you let them in without one under Access.'}</p>
                     <button
                         type='button'
                         className='vntv-pill'

@@ -68,11 +68,27 @@ func TestEveryDefaultInTheManifestIsASettingOfThePlugin(t *testing.T) {
 	require.NotContains(t, defaults, "ClipsAdmin")
 }
 
+// loadAsMattermost is what Mattermost's LoadPluginConfiguration does with these
+// settings saved: the defaults of plugin.json, and over them what was saved,
+// whatever the casing it was saved under.
+func loadAsMattermost(t *testing.T, into any, saved map[string]any) {
+	t.Helper()
+
+	loaded := map[string]any{}
+	for key, value := range manifestDefaults(t) {
+		loaded[strings.ToLower(key)] = value
+	}
+	for key, value := range saved {
+		loaded[strings.ToLower(key)] = value
+	}
+	encoded, err := json.Marshal(loaded)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(encoded, into))
+}
+
 // A plugin on a server with these settings saved and nothing configured yet, as
-// on a plugin start. LoadPluginConfiguration answers as Mattermost's does: the
-// defaults of plugin.json, and over them what was saved, whatever the casing it
-// was saved under. GetPluginConfig hands back what was saved, with the secrets
-// hidden.
+// on a plugin start. GetPluginConfig hands back what was saved, with the
+// secrets hidden.
 func savedServerPlugin(t *testing.T, saved map[string]any) (*Plugin, *savedConfig) {
 	t.Helper()
 
@@ -89,18 +105,8 @@ func savedServerPlugin(t *testing.T, saved map[string]any) (*Plugin, *savedConfi
 
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
-	defaults := manifestDefaults(t)
 	api.On("LoadPluginConfiguration", mock.Anything).Run(func(args mock.Arguments) {
-		loaded := map[string]any{}
-		for key, value := range defaults {
-			loaded[strings.ToLower(key)] = value
-		}
-		for key, value := range saved {
-			loaded[strings.ToLower(key)] = value
-		}
-		encoded, err := json.Marshal(loaded)
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(encoded, args.Get(0)))
+		loadAsMattermost(t, args.Get(0), saved)
 	}).Return(nil)
 	// The Site URL, which the app check's rules are read with on every load.
 	api.On("GetConfig").Return(&model.Config{}).Maybe()

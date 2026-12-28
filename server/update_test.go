@@ -50,6 +50,8 @@ const (
 	testNewer    = "4.99.0"
 	testPlatform = "linux-amd64"
 	testProgram  = "server/dist/plugin-" + testPlatform
+
+	testMattermost = "12.2.1"
 )
 
 // ---------------------------------------------------------------- bundles
@@ -100,6 +102,7 @@ type bundleSpec struct {
 	version  string
 	signedAs string
 	id       string
+	minimum  string
 	keys     updateKeys
 	modes    map[string]int64
 	unlisted map[string][]byte
@@ -107,13 +110,13 @@ type bundleSpec struct {
 }
 
 func newerBundle(t *testing.T) bundleSpec {
-	return bundleSpec{version: testNewer, signedAs: testNewer, id: manifestID, keys: theUpdateKeys(t)}
+	return bundleSpec{version: testNewer, signedAs: testNewer, id: manifestID, minimum: testMattermost, keys: theUpdateKeys(t)}
 }
 
 // bundleFiles are a release's files, as make dist-linux lays them out.
 func bundleFiles(spec bundleSpec) map[string][]byte {
 	return map[string][]byte{
-		"plugin.json":         []byte(fmt.Sprintf(`{"id":%q,"version":%q,"server":{"executables":{%q:%q}},"webapp":{"bundle_path":"webapp/dist/main.js"}}`, spec.id, spec.version, testPlatform, testProgram)),
+		"plugin.json":         []byte(fmt.Sprintf(`{"id":%q,"version":%q,"min_server_version":%q,"server":{"executables":{%q:%q}},"webapp":{"bundle_path":"webapp/dist/main.js"}}`, spec.id, spec.version, spec.minimum, testPlatform, testProgram)),
 		"assets/icon.svg":     []byte("<svg/>"),
 		testProgram:           bytes.Repeat([]byte("the server "), 2000),
 		"webapp/dist/main.js": []byte("the panel"),
@@ -409,6 +412,7 @@ func (s *updateScene) nodeWith(on bool, change func(r *updateRuntime)) *Plugin {
 	}
 	api.ExpectedCalls = append(captured, api.ExpectedCalls[:len(api.ExpectedCalls)-len(captured)]...)
 
+	api.On("GetServerVersion").Return(testMattermost).Maybe()
 	api.On("GetConfig").Return(func() *model.Config {
 		s.lock.Lock()
 		defer s.lock.Unlock()
@@ -1686,6 +1690,11 @@ func TestABundleThatIsNotRightIsRefused(t *testing.T) {
 			spec.id = "com.example.other"
 			return spec
 		}, why: "The bundle's plugin.json is not ceo.villa.matty " + testNewer + "."},
+		"a newer Mattermost's": {bundle: func(t *testing.T) bundleSpec {
+			spec := newerBundle(t)
+			spec.minimum = "12.3.0"
+			return spec
+		}, why: "Matty Plugin " + testNewer + " needs Mattermost 12.3.0 or newer. Update Mattermost first."},
 		"a file nobody signed": {bundle: func(t *testing.T) bundleSpec {
 			spec := newerBundle(t)
 			spec.unlisted = map[string][]byte{"server/dist/evil-helper": []byte("not signed")}
@@ -1782,7 +1791,7 @@ func TestTheRepackIsWhatTheCheckSaw(t *testing.T) {
 	require.Equal(t, release.Signed, found.State, found.Reason)
 	manifest, err := release.ParseManifest(found.Manifest)
 	require.NoError(t, err)
-	programs, why := checkedPluginJSON(dir, manifest, testNewer)
+	programs, why := checkedPluginJSON(dir, manifest, testNewer, testMattermost)
 	require.Empty(t, why)
 	require.Equal(t, map[string]bool{testProgram: true}, programs)
 

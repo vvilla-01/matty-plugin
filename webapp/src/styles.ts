@@ -10348,10 +10348,11 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     display: none;
 }
 
+/* Flush with the console's header: what scrolls has a padding of 20px. */
 .vntv-console-bar {
     position: sticky;
     z-index: 3;
-    top: 0;
+    top: -20px;
     margin: -8px 0 0;
     padding: 8px 0 0;
     background: var(--vntv-console-ground, rgb(244, 244, 246));
@@ -10418,6 +10419,14 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     border: 1px solid var(--vntv-admin-rule);
     border-radius: 8px;
     background: rgb(var(--center-channel-bg-rgb, 255, 255, 255));
+}
+
+/* Moving back with Shift+Tab scrolls a control to the edge, which is under
+   the search and the tabs. */
+.vntv-console-section,
+.vntv-console-row,
+.vntv-console-section :is(input, textarea, select, button, a) {
+    scroll-margin-top: 120px;
 }
 
 .vntv-console-head {
@@ -10712,6 +10721,12 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
     .vntv-console-section {
         padding-right: 16px;
         padding-left: 16px;
+    }
+
+    .vntv-console-section,
+    .vntv-console-row,
+    .vntv-console-section :is(input, textarea, select, button, a) {
+        scroll-margin-top: 200px;
     }
 
     .vntv-console-groups {

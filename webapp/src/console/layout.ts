@@ -114,6 +114,12 @@ export const ADVANCED: Record<string, string[]> = {
     levels: ['LevelXPMin', 'LevelXPMax', 'LevelCooldownSeconds'],
 };
 
+// A card that also reports on settings of another section, and that switch of
+// theirs: while it is on, the card is in view with its own section's off.
+export const KEPT: Record<string, string> = {
+    VoiceTalkStatus: 'EnableVoice',
+};
+
 // A setting that does nothing while another one of its section stands as it
 // does: shown only while that one is on, or filled in (no values here), or
 // is one of the values named.
@@ -131,9 +137,7 @@ export const CONDITIONS: Record<string, Condition> = {
     HistoryChannels: {setting: 'HistoryScope', values: ['listed', 'except']},
     PreviewPictures: {setting: 'LivePreviews'},
     LevelAnnounceChannel: {setting: 'LevelAnnounce', values: ['named']},
-    Theme: {setting: 'EnableTheme'},
     ThemeApply: {setting: 'EnableTheme'},
-    ThemeTools: {setting: 'EnableTheme'},
 };
 
 // ---- Values ----------------------------------------------------------------
@@ -229,7 +233,7 @@ export function viewOf(section: SchemaSection, values: Values, opened: boolean):
     for (const {key} of section.settings) {
         if (key === master) {
             view.plain.push(key);
-        } else if (folds) {
+        } else if (folds && !(KEPT[key] && values(KEPT[key]) === true)) {
             view.folded.push(key);
         } else if (applies(key, values)) {
             (advanced.includes(key) ? view.advanced : view.plain).push(key);

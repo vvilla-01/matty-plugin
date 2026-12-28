@@ -215,6 +215,15 @@ check('a section whose switch is off is its switch, until it is opened', () => {
     assert.deepEqual(levels.advanced, page.ADVANCED.levels);
     assert.ok(!levels.plain.includes('LevelAnnounceChannel'));
 
+    // The voice card also reports on the Mumble connection, which works
+    // without talking: in view with it.
+    const talk = sectionOf('voicetalk');
+    assert.deepEqual(page.viewOf(talk, values(), false).plain, ['EnableVoiceTalk']);
+    assert.deepEqual(page.viewOf(talk, values({EnableVoice: true}), false).plain, ['EnableVoiceTalk', 'VoiceTalkStatus']);
+    for (const [key, other] of Object.entries(page.KEPT)) {
+        assert.ok(home.has(key) && home.has(other), `KEPT names ${key} and ${other}`);
+    }
+
     // A section without a switch folds nothing.
     assert.deepEqual(page.viewOf(sectionOf('panel'), values(), false).folded, []);
 });
@@ -226,6 +235,9 @@ check('a setting that depends on another shows with it', () => {
     assert.equal(page.applies('AppCheckOthers', values({AppCheck: 'show'})), false);
     assert.equal(page.applies('AppCheckOthers', values({AppCheck: 'require'})), true);
     assert.equal(page.applies('BannerText', values()), true);
+
+    // The theme can be pasted in and put on everybody with its switch off.
+    assert.deepEqual(page.viewOf(sectionOf('theme'), values(), false).plain.filter((key) => key.startsWith('Theme')), ['Theme', 'ThemeTools']);
 
     // One whose other setting this plugin.json does not have is shown.
     assert.equal(page.applies('BannerColor', () => undefined), true);
