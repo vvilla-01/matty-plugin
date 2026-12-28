@@ -62,6 +62,9 @@ stops. If the plugin cannot write to the storage directory, or Mattermost does n
 own file storage, files stay, and the card says so. The second is so after you change the directory: Mattermost
 goes on using the old one until it is restarted.
 
+Copies of [pictures from other sites](pictures.md#what-is-kept-and-for-how-long) that no message shows any
+more go once the night's runs are done, whatever **Files of deleted messages** says.
+
 ## The settings
 
 In **System Console > Plugins > Matty**, on the **Chat** tab, section **Database cleanup**:
@@ -107,8 +110,8 @@ works and is not worth it for a nightly trickle.
 - **The card** shows the last ten runs, with the reasons for whatever failed. The last 100 are kept.
 - **[ntfy](ntfy.md)**: one notice a night for this and History cleanup together, once both are done, when
   ntfy is set up and **Tell of the nightly cleanups** is on. It says how many messages, file records and
-  files went, how much space that freed on the disk, and whether anything failed. It names no message,
-  channel or person.
+  files went, how much space that freed on the disk, how many copies of pictures from other sites went
+  with them, and whether anything failed. It names no message, channel or person.
 - **The system admins** get a direct message from the plugin's bot after a night on which something failed,
   and not again until a night has gone well.
 - **The logs**: one line for each run in the server log, "Deleted messages were removed from the database",

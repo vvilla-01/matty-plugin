@@ -939,7 +939,7 @@ func (p *Plugin) purgeTick(ctx context.Context) {
 	if cfg.EnableDatabaseCleanup && p.purgeDatabaseProblem() == "" {
 		p.purgeNight(ctx, cfg, state)
 	}
-	p.reportCleanups()
+	p.reportCleanups(ctx)
 }
 
 // purgeNight is a run, when one may start now.

@@ -1305,7 +1305,7 @@ func TestWhatTheReportSaysOfARunThatStopped(t *testing.T) {
 		if cleanup != nil {
 			cleanups = append(cleanups, *cleanup)
 		}
-		notice := cleanupNotice([]purgeRecord{purge}, cleanups)
+		notice := cleanupNotice([]purgeRecord{purge}, cleanups, keptPicturesDropped{}, nil)
 
 		return notice.Title + "\n" + notice.Message
 	}
@@ -1382,7 +1382,7 @@ func TestNightsThatWereReportedAreNotReportedAgain(t *testing.T) {
 	s.at(night(8).AddDate(0, 0, 5))
 	_, err := s.p.changePurgeState(func(state *purgeState) { state.Reported = night(3).UnixMilli() })
 	require.NoError(t, err)
-	s.p.reportCleanups()
+	s.p.reportCleanups(context.Background())
 	require.Len(t, s.sent, 8, "all of them long past")
 	state, err := s.p.purgeStateNow()
 	require.NoError(t, err)
