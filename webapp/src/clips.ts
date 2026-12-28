@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {windowKind} from './away';
-import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, pictureTimes, renewBeforeRefusing, votedNow} from './clipLogic';
+import {cardNeedsFetch, cardRefreshDelay, heldTails, isDownloadAddress, nextTailEnd, pictureTimes, renewBeforeRefusing, shareOfPublished, votedNow} from './clipLogic';
 import type {CardEntry, CardFetch} from './clipLogic';
 import {
     ClipRequestError,
@@ -412,6 +412,7 @@ export function takeTailToRefocus(): string {
 
 const CHECK_EVERY_MS = 2000;
 const CHECK_FOR_MS = 60000;
+const SHARE_LOOKS = 3;
 let checkTimer = 0;
 
 function stopChecking(): void {
@@ -455,7 +456,7 @@ function lookForClip(ticket: number, id: string): void {
         fetchClip(id).then((clip) => {
             if (ticket === editorTicket) {
                 published(ticket, clip);
-                refreshDrafts();
+                learnShare(ticket, clip, SHARE_LOOKS);
             }
         }, (reason: unknown) => {
             if (ticket !== editorTicket) {
@@ -475,6 +476,29 @@ function lookForClip(ticket: number, id: string): void {
     };
 
     checkTimer = window.setTimeout(look, CHECK_EVERY_MS);
+}
+
+// Where the server shared that clip by itself, which the lost answer said too
+// and the published draft still does. Looked for again a time or two: the post
+// is made just after the clip is there, and the connection is a poor one. A
+// server that shares no new clips never says, and is not asked for longer.
+function learnShare(ticket: number, clip: Clip, looks: number): void {
+    refreshDrafts().then(() => {
+        if (ticket !== editorTicket) {
+            return;
+        }
+
+        const share = shareOfPublished(drafts, clip.id);
+        if (share.sharedTo || share.notShared) {
+            updateEditor(ticket, {clip: {...clip, ...share}});
+        } else if (looks > 1) {
+            window.setTimeout(() => {
+                if (ticket === editorTicket) {
+                    learnShare(ticket, clip, looks - 1);
+                }
+            }, CHECK_EVERY_MS);
+        }
+    });
 }
 
 // A publish that was being looked for, no longer looked for because the

@@ -61,6 +61,7 @@ type shareServer struct {
 	posters      map[string]map[string]bool
 	admins       map[string]bool
 	teams        map[string][]string
+	teamInfo     map[string]*model.Team
 	teamsFail    map[string]bool
 	groupFails   bool
 	onGetChannel func()
@@ -101,6 +102,7 @@ func newShareServer(t *testing.T, w *clipsWorld) *shareServer {
 		posters:   map[string]map[string]bool{},
 		admins:    map[string]bool{},
 		teams:     map[string][]string{},
+		teamInfo:  map[string]*model.Team{},
 		teamsFail: map[string]bool{},
 		bots:      map[string]*model.Bot{},
 		posts:     map[string]*model.Post{},
@@ -126,6 +128,8 @@ func newShareServer(t *testing.T, w *clipsWorld) *shareServer {
 	})
 
 	w.api.On("GetChannel", mock.Anything).Return(srv.getChannel)
+	w.api.On("GetChannelByName", mock.Anything, mock.Anything, false).Return(srv.getChannelByName)
+	w.api.On("GetChannelByNameForTeamName", mock.Anything, mock.Anything, false).Return(srv.getChannelByNameForTeamName)
 	w.api.On("GetChannelMember", mock.Anything, mock.Anything).Return(srv.getChannelMember)
 	w.api.On("HasPermissionToChannel", mock.Anything, mock.Anything, mock.Anything).Return(srv.hasPermissionToChannel)
 	w.api.On("GetChannelMembers", mock.Anything, mock.Anything, mock.Anything).Return(srv.getChannelMembers)
@@ -265,6 +269,40 @@ func (srv *shareServer) getChannel(channelID string) (*model.Channel, *model.App
 	return &copied, nil
 }
 
+// getChannelByName finds a channel by its team's id and its name, which an
+// archived one is not found by.
+func (srv *shareServer) getChannelByName(teamID, name string, _ bool) (*model.Channel, *model.AppError) {
+	srv.lock.Lock()
+	defer srv.lock.Unlock()
+
+	for _, channel := range srv.channels {
+		if channel.TeamId == teamID && channel.Name == name && channel.DeleteAt == 0 {
+			copied := *channel
+
+			return &copied, nil
+		}
+	}
+
+	return nil, notFound("GetChannelByName")
+}
+
+func (srv *shareServer) getChannelByNameForTeamName(teamName, name string, deleted bool) (*model.Channel, *model.AppError) {
+	srv.lock.Lock()
+	teamID := ""
+	for _, team := range srv.teamInfo {
+		if team.Name == teamName {
+			teamID = team.Id
+		}
+	}
+	srv.lock.Unlock()
+
+	if teamID == "" {
+		return nil, notFound("GetChannelByNameForTeamName")
+	}
+
+	return srv.getChannelByName(teamID, name, deleted)
+}
+
 func (srv *shareServer) getChannelMember(channelID, userID string) (*model.ChannelMember, *model.AppError) {
 	srv.lock.Lock()
 	defer srv.lock.Unlock()
@@ -358,7 +396,11 @@ func (srv *shareServer) getTeamsForUser(userID string) ([]*model.Team, *model.Ap
 
 	teams := []*model.Team{}
 	for _, teamID := range srv.teams[userID] {
-		teams = append(teams, &model.Team{Id: teamID})
+		team := &model.Team{Id: teamID}
+		if known, found := srv.teamInfo[teamID]; found {
+			*team = *known
+		}
+		teams = append(teams, team)
 	}
 
 	return teams, nil

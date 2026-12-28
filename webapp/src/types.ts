@@ -963,7 +963,8 @@ export type ClipState = 'starting' | 'ready' | 'failed' | 'unsupported' | 'full'
 // version changes whenever a clip, a title, a picture, a count or the ranking
 // of the kept clips does, so an open list knows to fetch again; newest is
 // when the newest clip was made. keepTop is true while Keep the 3 most
-// upvoted clips is on, and absent otherwise.
+// upvoted clips is on, and shareNew while publishing a clip also shares it in
+// the main chat; each is absent otherwise.
 export type ClipsInfo = {
     enabled: boolean;
     lengthSeconds: number;
@@ -972,6 +973,7 @@ export type ClipsInfo = {
     newest?: number;
     version?: string;
     keepTop?: boolean;
+    shareNew?: boolean;
 };
 
 // The end of a stream that went off ('ended') or dropped ('dropped'), held
@@ -1080,7 +1082,17 @@ export type Clip = {
     // the reader is linked, and its streamer has not turned them off. The
     // server works it out; Download shows only while it is true.
     canDownload?: boolean;
+
+    // Only in the answer to its publish, and on its published draft.
+    sharedTo?: ClipSharedTo;
+    notShared?: boolean;
 };
+
+// The post the server made of a new clip in the main chat, as whoever made
+// the clip. teamName is there for somebody in several teams, which each have a
+// channel of that name. A clip has notShared instead, true, when it was to be
+// posted and could not be, and neither while the server shares no new clips.
+export type ClipSharedTo = {postId: string; channelId: string; channelName: string; teamName?: string};
 
 // A shared clip's card: what a post in a channel shows a linked reader, and
 // nothing about who voted or what they may do (GET /clips/cards).
@@ -1123,6 +1135,8 @@ export type ClipDraft = {
     source: ClipSource;
     state: 'ready' | 'publishing' | 'published';
     clipId?: string;
+    sharedTo?: ClipSharedTo;
+    notShared?: boolean;
     createdAt: number;
     expiresAt: number;
     startAt: number;

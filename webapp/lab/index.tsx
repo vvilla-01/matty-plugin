@@ -2027,6 +2027,22 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 ))}
             </Row>
 
+            <Row label='New clips'>
+                {([true, false] as const).map((on) => (
+                    <button
+                        key={String(on)}
+                        type='button'
+                        className='lab-chip'
+                        aria-pressed={world.shareNewClips === on}
+                        title={on ? 'Share new clips in the main chat on, as it ships: a clip is posted in Town Square as it is published, and the editor says so before and after' :
+                            'Share new clips in the main chat off: a clip is posted nowhere until somebody presses Share'}
+                        onClick={() => change((current) => {
+                            current.shareNewClips = on;
+                        })}
+                    >{on ? 'shared by themselves' : 'not shared'}</button>
+                ))}
+            </Row>
+
             <Row label='Top clips'>
                 {([false, true] as const).map((on) => (
                     <button

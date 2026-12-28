@@ -170,7 +170,11 @@ poll. Saving a new **Broadcast Box URL** stops them too, and drops what they had
 
 **In Mattermost itself**, Clips' **Share** makes a post in a channel as the person who pressed it,
 after checking that they could have posted it themselves; edits that post's props when the clip
-expires or is deleted; and deletes a share again if it could not record it. Two hooks look at every
+expires or is deleted; and deletes a share again if it could not record it. While **Share new clips
+in the main chat** is on (it is by default), publishing a clip makes the same post by itself, as the
+person who published it, in the channel an admin names or else in Town Square. A shared clip's post
+carries its title, its streamer's and clipper's names and what the stream was tagged with, for
+everybody in that channel to read, locked or not; the video and picture stay behind the lock. Two hooks look at every
 post and every edit on the server while the plugin runs. With announcements or levels on (both off
 by default), the plugin's bot posts announcements in the channels an admin picks, and level-up
 messages, as an admin chooses, only to the person, in the channel and thread where they wrote, or in

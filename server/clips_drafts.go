@@ -170,6 +170,9 @@ type clipDraft struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// Once published, what became of sharing its clip in the main chat.
+	share clipMainShare
+
 	// The tombstone it becomes if the publish under way fails, rather than
 	// ready again: its owner was blocked, or Clips switched off, while it was
 	// being published. A publish that succeeds is a clip all the same, since
@@ -574,6 +577,7 @@ func (d *clipDraft) view(names clipNamer) draftView {
 	}
 	if d.state == draftPublished {
 		view.ClipID = d.clipID
+		view.clipMainShare = d.share
 	}
 	if d.source == clipSourceTail {
 		view.TailReason = d.capture.TailReason
@@ -1350,7 +1354,10 @@ func (p *Plugin) answerSettledDraft(w http.ResponseWriter, draft clipDraft, user
 			return true
 		}
 
-		writeJSON(w, http.StatusOK, reading.viewOf(entry, p.clipViewerOf(userID, key, now)))
+		writeJSON(w, http.StatusOK, publishedClipView{
+			clipView:      reading.viewOf(entry, p.clipViewerOf(userID, key, now)),
+			clipMainShare: draft.share,
+		})
 
 		return true
 	}
@@ -1466,6 +1473,8 @@ func (ds *clipDrafts) endPublish(id string, clipID string, now time.Time) (clipD
 //     draft captured, its tag included.
 //  8. Anything that fails in 7 undoes what this request did, and only that,
 //     and the draft is ready to play and publish again.
+//  9. The clip is shared in the main chat, while an admin has that on
+//     (clips_autoshare.go). Nothing that goes wrong there fails the publish.
 func (p *Plugin) handleDraftPublish(w http.ResponseWriter, r *http.Request, userID, key string) {
 	s := p.clips()
 	now := s.now()
@@ -1633,6 +1642,18 @@ func (p *Plugin) handleDraftPublish(w http.ResponseWriter, r *http.Request, user
 
 	p.API.LogInfo("A clip was published", "user_id", userID, "clip_id", draftID, "stream_handle", entry.Handle, "duration_ms", published.entry.DurationMs, "bytes", published.entry.Bytes, "lead_ms", published.entry.LeadMs)
 
+	// Last, once the clip is published whatever becomes of its post. A retry
+	// from here on is answered with the clip (answerSettledDraft), and so
+	// never posts it twice. The clock is read again: cutting the clip may
+	// have taken a while, and the minute in which Share does not post it a
+	// second time is counted from the post.
+	var share clipMainShare
+	p.safely("sharing a new clip in the main chat", func() {
+		share.SharedTo = p.sharePublishedClip(r.Context(), published.entry, cfg, s.now())
+	})
+	share.NotShared = cfg.ShareNewClips && share.SharedTo == nil
+	s.drafts.noteShare(draftID, share)
+
 	nowMS := now.UnixMilli()
 	reading := &clipReading{
 		doc:     published.doc,
@@ -1642,7 +1663,10 @@ func (p *Plugin) handleDraftPublish(w http.ResponseWriter, r *http.Request, user
 		counts:  s.verdictsFor(clipPeopleOf(published.doc), published.doc.Blocked).eligible,
 		names:   p.clipNamesNow(now),
 	}
-	writeJSON(w, http.StatusCreated, reading.viewOf(published.entry, p.clipViewerOf(userID, key, now)))
+	writeJSON(w, http.StatusCreated, publishedClipView{
+		clipView:      reading.viewOf(published.entry, p.clipViewerOf(userID, key, now)),
+		clipMainShare: share,
+	})
 }
 
 // publishedClip is what a publish made: the clip as written, and the document

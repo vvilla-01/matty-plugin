@@ -887,11 +887,33 @@ export function publishingStatus(lengthMs: number, slow: boolean): string {
 
 // After it is published: "“that jump” is in Clips until 31 Oct." until is the
 // day it goes, already in the reader's own words.
-export function publishedSentence(clip: NamedClip, until: string): string {
+//
+// Where the server posted it by itself is said too, with the team for somebody
+// in several, "… is in Clips until 31 Oct, and shared in Town Square (Work).",
+// and so is that it could not, which SHARES_NEW_NOTE had said it would.
+export function publishedSentence(clip: NamedClip & MainShare, until: string): string {
     const name = clipNameOf(clip);
+    const said = `${name.charAt(0).toUpperCase()}${name.slice(1)} is in Clips until ${until}`;
+    if (clip.sharedTo) {
+        const {channelName, teamName} = clip.sharedTo;
 
-    return `${name.charAt(0).toUpperCase()}${name.slice(1)} is in Clips until ${until}.`;
+        return `${said}, and shared in ${channelName}${teamName ? ` (${teamName})` : ''}.`;
+    }
+
+    return clip.notShared ? `${said}. It could not be shared in the main chat.` : `${said}.`;
 }
+
+// What the published draft of a clip still says of its sharing, for when the
+// answer to the publish was lost.
+export function shareOfPublished(drafts: Array<MainShare & {clipId?: string}>, clipId: string): MainShare {
+    const draft = drafts.find((candidate) => candidate.clipId === clipId);
+
+    return {sharedTo: draft?.sharedTo, notShared: draft?.notShared};
+}
+
+// Under the title in the editor, before anything is published, while the
+// server shares new clips by itself (snapshot.clips.shareNew).
+export const SHARES_NEW_NOTE = 'Publishing it also shares it in the main chat, as you.';
 
 // What a draft says under its picture when it is less than a press asks for:
 // the recording had not been going that long, or the stream's bitrate let
@@ -1486,6 +1508,9 @@ export function expiryTag(at: number, now: number): string | null {
 }
 
 type NamedClip = {title: string; streamer: CardPerson};
+
+// What became of sharing a new clip in the main chat (types.ts, Clip).
+type MainShare = {sharedTo?: {postId: string; channelId: string; channelName: string; teamName?: string}; notShared?: boolean};
 
 // A clip as a sentence names it: its title in quotes, or else whose stream
 // it is from.
