@@ -262,6 +262,11 @@
     "banners": {
       "version": "44136fa355b3678a"
     },
+    "pictures": {
+      "types": [
+        "image/webp"
+      ]
+    },
     "people": {
       "u-bob": {
         "awards": [

@@ -874,6 +874,10 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	case "/api/v1/admin/media/cache":
 		p.handleMediaCache(w, r, userID)
 
+	// How the AVIF test goes: see pictures_avif.go.
+	case "/api/v1/admin/pictures":
+		p.handleAdminPictures(w, r, userID)
+
 	// History cleanup in the System Console: see history_api.go.
 	case "/api/v1/admin/history":
 		p.handleHistoryStatus(w, r, userID)
@@ -1172,7 +1176,7 @@ func (p *Plugin) handleStreams(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if current == nil {
-		current = &snapshot{Streams: []apiStream{}, People: map[string]personView{}, Banners: p.banners().word()}
+		current = &snapshot{Streams: []apiStream{}, People: map[string]personView{}, Banners: p.banners().word(), Pictures: p.picturesWord()}
 	}
 	writeJSON(w, http.StatusOK, current)
 }

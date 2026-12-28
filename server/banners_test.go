@@ -217,7 +217,7 @@ func keysOf(people map[string]bannerEntry) []string {
 	return keys
 }
 
-// A JPEG, a PNG and an animated GIF are each kept and served back exactly.
+// A WebP, a JPEG, a PNG and an animated GIF are each kept and served back exactly.
 func TestBannersAreServedBackByteForByte(t *testing.T) {
 	s, dir := bannerScene(t)
 
@@ -225,6 +225,7 @@ func TestBannersAreServedBackByteForByte(t *testing.T) {
 		kind    string
 		picture []byte
 	}{
+		{bannerTypeWebP, stillWebP(t, 640, 200)},
 		{bannerTypeJPEG, bannerJPEG(t, 640, 200)},
 		{bannerTypePNG, bannerPNG(t, 640, 200)},
 		{bannerTypeGIF, bannerGIF(t, 640, 200)},
@@ -280,7 +281,12 @@ func TestBannerUploadRefusals(t *testing.T) {
 		{"a text file named as a picture", bannerTypePNG, []byte(strings.Repeat("not a picture at all ", 20))},
 		{"a PNG sent as a JPEG", bannerTypeJPEG, pngBanner},
 		{"a JPEG sent as a GIF", bannerTypeGIF, bannerJPEG(t, 300, 100)},
-		{"a type that is none of the three", "image/webp", pngBanner},
+		{"a PNG sent as a WebP", bannerTypeWebP, pngBanner},
+		{"a WebP sent as a JPEG", bannerTypeJPEG, stillWebP(t, 300, 100)},
+		{"a WebP that moves", bannerTypeWebP, movingWebP(t, 300, 100)},
+		{"a truncated WebP header", bannerTypeWebP, stillWebP(t, 300, 100)[:24]},
+		{"a WebP too short", bannerTypeWebP, stillWebP(t, 300, 63)},
+		{"a type that is none of the four", "image/avif", pngBanner},
 		{"no type at all", "", pngBanner},
 		{"a truncated header", bannerTypePNG, pngBanner[:20]},
 		{"a truncated GIF header", bannerTypeGIF, bannerGIF(t, 300, 100)[:12]},
@@ -307,6 +313,7 @@ func TestBannerUploadRefusals(t *testing.T) {
 		limit   int
 		userID  string
 	}{
+		{bannerTypeWebP, stillWebP(t, 300, 100), 2 << 20, bannerMember},
 		{bannerTypeJPEG, bannerJPEG(t, 300, 100), 2 << 20, bannerMember},
 		{bannerTypePNG, pngBanner, 2 << 20, bannerLetIn},
 		{bannerTypeGIF, bannerGIF(t, 300, 100), 8 << 20, bannerLinked},

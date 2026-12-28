@@ -41,6 +41,10 @@ const (
 	clipsFilesDir  = "clips"
 
 	clipVideoExt = ".mp4"
+
+	// Whatever the picture is: a WebP or a JPEG, by its own bytes. One name for
+	// both, so that a clip never has two pictures, and so that a server put
+	// back to a version from before WebP finds, counts and deletes them all.
 	clipThumbExt = ".jpg"
 
 	// Every file a write is still being made in starts with this, so nothing
@@ -51,8 +55,8 @@ const (
 	clipsDirMode  = 0o750
 	clipsFileMode = 0o600
 
-	// A clip's picture is a JPEG the browser made, refused over this size when
-	// it is uploaded. One read back bigger than this is not one VillaNET kept.
+	// A clip's picture is made by the browser or this server, and refused over
+	// this size when it is uploaded. One read back bigger than this is not one VillaNET kept.
 	maxClipThumbBytes = 200 << 10
 
 	// How much of a video goes into one write to Mattermost. Each write

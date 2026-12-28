@@ -212,6 +212,9 @@ var sectionDefaults = map[string]any{
 	"EnableProfileLooks": false,
 	"LookPictures":       false,
 
+	// Pictures
+	"TryAVIF": false,
+
 	// Pictures from other sites
 	"KeepPictures":        false,
 	"KeepPicturesGB":      2,

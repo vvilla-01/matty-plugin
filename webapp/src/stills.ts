@@ -1,4 +1,5 @@
 import {claimStill, uploadStill} from './client';
+import {makePicture} from './pictureMake';
 import {getSnapshot, snapshotAge, subscribe} from './store';
 import type {Stream} from './types';
 import {getWatching, MAX_WATCHING} from './watching';
@@ -28,10 +29,12 @@ import {WhepPlayer} from './whep';
 // would take this browser past the four decoders the panel allows itself.
 
 // The still that is sent: 16:9, cropped from the middle like the card crops
-// it, and big enough for a card on a high-density screen.
+// it, and big enough for a card on a high-density screen. A WebP where the
+// server takes one, and a JPEG otherwise.
 const STILL_WIDTH = 480;
 const STILL_HEIGHT = 270;
-const STILL_QUALITY = 0.72;
+const STILL_WEBP_QUALITY = 0.78;
+const STILL_JPEG_QUALITY = 0.72;
 
 // How often the list is looked over, when nothing else has prompted it.
 const TICK_MS = 5000;
@@ -387,8 +390,9 @@ function nextFrame(video: HTMLVideoElement): Promise<void> {
     });
 }
 
-// One frame, cropped from the middle to 16:9 and encoded as a JPEG. Null for a
-// frame that is all but black — a publisher between scenes, or nothing
+// One frame, cropped from the middle to 16:9 and encoded as a WebP or a JPEG
+// (pictureMake.ts). Null for a frame that is all but black — a publisher
+// between scenes, or nothing
 // decoded yet — which would only replace a good still with a worse one.
 //
 // Drawing a WebRTC <video> leaves the canvas readable: the stream comes from a
@@ -436,9 +440,7 @@ function grab(video: HTMLVideoElement): Promise<Blob | null> {
         return Promise.resolve(null);
     }
 
-    return new Promise((resolve) => {
-        canvas.toBlob((blob) => resolve(blob && blob.type === 'image/jpeg' ? blob : null), 'image/jpeg', STILL_QUALITY);
-    });
+    return makePicture(() => canvas, {takes: getSnapshot().pictures?.types, webp: STILL_WEBP_QUALITY, jpeg: STILL_JPEG_QUALITY});
 }
 
 // Whether a frame is all but black, judged from a thumbnail of it.

@@ -2,11 +2,13 @@
 // across the top of their profile in Matty (contract/README.md, "Profile
 // banners"). Imports nothing, so build/check-banner.mjs runs it as written.
 //
-// A still picture (JPEG or PNG) is cut here, in the browser, to three wide by
-// one high and sent as a JPEG of at most 1500 by 500, as Matty sends it. A
-// GIF is never re-encoded: it is sent whole, with the part chosen as its crop,
-// and Adjust changes the part of a GIF already set. Everything else the
-// server decides and says in its own sentences.
+// A still picture is cut here, in the browser, to three wide by one high and
+// sent at 1500 by 500 at most, as Matty sends it: as a WebP where the server
+// takes one, and a JPEG otherwise. So it may be anything a browser opens, an
+// AVIF too, which the server itself takes from nobody. A GIF is never
+// re-encoded: it is sent whole, with the part chosen as its crop, and Adjust
+// changes the part of a GIF already set. Everything else the server decides
+// and says in its own sentences.
 
 export const BANNER_HEADING = 'Profile banner';
 export const BANNER_CHOOSE = 'Choose a picture';
@@ -14,7 +16,7 @@ export const BANNER_ADJUST = 'Adjust';
 export const BANNER_REMOVE = 'Remove';
 
 // Under the band.
-export const BANNER_HINT = 'Shown across the top of your profile in Matty. A JPEG, a PNG or a GIF; a GIF keeps playing.';
+export const BANNER_HINT = 'Shown across the top of your profile in Matty. A WebP, a JPEG, a PNG, an AVIF or a GIF; only a GIF keeps playing.';
 
 // What Remove's first press changes it to, and what is said once it is gone.
 export const BANNER_REMOVE_ARMED = 'Click again to remove your banner';
@@ -22,14 +24,14 @@ export const BANNER_REMOVED = 'Your banner is removed.';
 export const BANNER_SAVED = 'Your banner is saved.';
 
 // What the file picker offers.
-export const BANNER_ACCEPT = 'image/jpeg,image/png,image/gif';
+export const BANNER_ACCEPT = 'image/webp,image/jpeg,image/png,image/avif,image/gif';
 
 // The server's limits (server/banners.go), and its words for a picture that
 // breaks them, said here too before anything is sent.
 export const BANNER_MAX_BYTES = 2 << 20;
 export const BANNER_GIF_MAX_BYTES = 8 << 20;
-export const BANNER_NOT_A_PICTURE = 'A banner must be a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side.';
-export const BANNER_TOO_LARGE = 'That picture is too large. A JPEG or a PNG can be up to 2 MB, and a GIF up to 8 MB.';
+export const BANNER_NOT_A_PICTURE = 'A banner must be a WebP, a JPEG, a PNG or a GIF, from 64 to 2400 pixels on each side.';
+export const BANNER_TOO_LARGE = 'That picture is too large. A still picture can be up to 2 MB, and a GIF up to 8 MB.';
 export const BANNER_GIF_TOO_TALL = 'This GIF is too tall to be a banner. Choose a wider one.';
 
 // The most a still is sent as, and the least it is sent high.
@@ -49,14 +51,14 @@ export const GIF_CROP_MIN_PART = 0.0502;
 
 export type BannerKind = 'still' | 'gif' | '';
 
-// A JPEG or a PNG is cut here; a GIF is sent as it is; anything else is not
-// a banner.
+// A still picture is cut here, and so is a WebP or an AVIF that moves, which
+// stops; a GIF is sent as it is; anything else is not a banner.
 export function bannerKindOf(type: string): BannerKind {
     if (type === 'image/gif') {
         return 'gif';
     }
 
-    return type === 'image/jpeg' || type === 'image/png' ? 'still' : '';
+    return ['image/webp', 'image/jpeg', 'image/png', 'image/avif'].includes(type) ? 'still' : '';
 }
 
 // The size a still is sent at, from the size of the part cut out of it in its

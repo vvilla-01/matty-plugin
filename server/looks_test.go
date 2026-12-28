@@ -617,6 +617,17 @@ func TestAPictureBehindAName(t *testing.T) {
 	require.Equal(t, still, served.Body.Bytes(), "byte for byte")
 	require.Equal(t, bannerTypeJPEG, served.Header().Get("Content-Type"))
 
+	// A WebP takes its place, and is one to everybody.
+	smaller := stillWebP(t, 600, 100)
+	saved = uploadLookPicture(s, bannerMember, bannerTypeWebP, smaller, "")
+	require.Equal(t, http.StatusCreated, saved.Code, saved.Body.String())
+	entry = lookList(t, s).People[bannerMember]
+	require.Equal(t, "webp", entry.Picture.Type)
+	require.Len(t, bannerNames(t, dir), 1)
+	served = s.serve(http.MethodGet, "/api/v1/look/picture?user="+bannerMember+"&v="+entry.Picture.V, sceneLocked, "", nil)
+	require.Equal(t, smaller, served.Body.Bytes())
+	require.Equal(t, bannerTypeWebP, served.Header().Get("Content-Type"))
+
 	// A GIF with the part to show, six by one, then another part.
 	animation := lookGIF(t, 300, 300, 4)
 	cropped := uploadLookPicture(s, bannerMember, bannerTypeGIF, animation, "?crop=0,0.4,1,0.1667")
@@ -662,6 +673,11 @@ func TestARowPicturesLimits(t *testing.T) {
 	kept(bannerTypeJPEG, lookJPEG(t, 600, 100), "", "600 by 100")
 	kept(bannerTypeJPEG, lookJPEG(t, 500, 100), "", "five by one")
 	kept(bannerTypeJPEG, lookJPEG(t, 300, 40), "", "seven and a half by one")
+	kept(bannerTypeWebP, stillWebP(t, 600, 100), "", "a WebP of 600 by 100")
+	refused(bannerTypeWebP, stillWebP(t, 300, 100), "", http.StatusBadRequest, codeBadImage, "a WebP of three by one")
+	refused(bannerTypeWebP, stillWebP(t, 720, 120), "", http.StatusBadRequest, codeBadImage, "a WebP over 600 by 100")
+	refused(bannerTypeWebP, movingWebP(t, 600, 100), "", http.StatusBadRequest, codeBadImage, "a WebP that moves")
+	refused(bannerTypeWebP, append(stillWebP(t, 600, 100), make([]byte, maxLookStillBytes)...), "", http.StatusRequestEntityTooLarge, codeTooLarge, "a WebP over 256 KiB")
 	refused(bannerTypeJPEG, lookJPEG(t, 300, 100), "", http.StatusBadRequest, codeBadImage, "three by one")
 	refused(bannerTypeJPEG, lookJPEG(t, 450, 100), "", http.StatusBadRequest, codeBadImage, "four and a half by one")
 	refused(bannerTypeJPEG, lookJPEG(t, 320, 40), "", http.StatusBadRequest, codeBadImage, "eight by one")

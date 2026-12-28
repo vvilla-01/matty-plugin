@@ -64,7 +64,8 @@ typed. On a narrow window the preview is under the form.
   side by side; a large picture; a small picture at the top right; and a footer with a small
   picture. Text, the words above the card and fields' values take Markdown and its links. Every part
   is optional, but a message or a card is needed.
-- **Pictures.** An `https` address, or **Upload**: PNG, JPEG, GIF or WebP, up to 2 MB. An uploaded
+- **Pictures.** An `https` address, or **Upload**: PNG, JPEG, GIF, WebP or AVIF, up to 2 MB as it is
+  sent: the browser makes an AVIF into a WebP, and a PNG or a JPEG too where that is clearly smaller. An uploaded
   picture is kept by the plugin and served from this server's own address, which needs the **Site
   URL** set (**Environment > Web Server**). Anybody who has its address can open it, signed in or
   not, as with a picture on any website. An uploaded picture stays while any announcement uses it,
