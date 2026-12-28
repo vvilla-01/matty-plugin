@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"hash"
 	"html"
 	"regexp"
 	"slices"
@@ -91,18 +92,11 @@ var (
 	anySpotify = useOf(useOfAny, "spotify")
 )
 
-func useOf(kind, name string) Use { return useOfName([]byte(kind + name)) }
+func useOf(kind, name string) Use {
+	one := reading{}
+	one.start(kind + name)
 
-func useOfName(name []byte) (use Use) {
-	quick := quickStart
-	for _, char := range name {
-		quick = quicker(quick, char)
-	}
-	sum := sha256.Sum256(name)
-	binary.BigEndian.PutUint64(use[:], quick)
-	copy(use[8:], sum[:])
-
-	return use
+	return one.use()
 }
 
 // The quick hash is FNV-1a, which grows by one character at a time.
@@ -142,7 +136,7 @@ func UseOf(address string) Use {
 		at += width
 	}
 
-	return useOfName(one.name)
+	return one.use()
 }
 
 // UsesIn calls found for what in text may be the address of a picture or of a
@@ -158,7 +152,7 @@ func UsesIn(text string, wanted func(quick uint64) bool, found func(Use)) {
 			if one.more {
 				one.more = false
 				if wanted(one.quick) {
-					found(useOfName(one.name))
+					found(one.use())
 				}
 			}
 		}
@@ -233,12 +227,36 @@ func counts(char byte) bool {
 
 // reading is an address that is being read.
 type reading struct {
-	name   []byte // what was read of it: a name to be hashed
+	name   []byte    // what was read of it and sum has not had yet
+	sum    hash.Hash // of what it had
 	quick  uint64
 	from   int // where what follows its host is in the text
 	length int
 	more   bool // since it was last looked at
 	within byte // the bracket or the quote that stands before it, or 0
+}
+
+// start makes the first part of a name what was read.
+func (r *reading) start(name string) {
+	*r = reading{name: append(r.name[:0], name...), sum: r.sum, quick: quickStart}
+	if r.sum == nil {
+		r.sum = sha256.New()
+	}
+	r.sum.Reset()
+	for _, char := range r.name {
+		r.quick = quicker(r.quick, char)
+	}
+}
+
+// use is what was read so far, hashed. An address can be asked for its use at
+// every character, so what was hashed once is not hashed again.
+func (r *reading) use() (use Use) {
+	r.sum.Write(r.name)
+	r.name = r.name[:0]
+	binary.BigEndian.PutUint64(use[:], r.quick)
+	copy(use[8:], r.sum.Sum(nil))
+
+	return use
 }
 
 // take reads one more character, and is false once this is longer than an
@@ -315,10 +333,8 @@ func (r *reading) begin(text string, at int) (host string) {
 	}
 	host = strings.ToLower(host)
 
-	*r = reading{name: append(append(append(r.name[:0], useOfAddress...), host...), 0), quick: quickStart, from: next, more: true, within: bracketAt(text, at)}
-	for _, char := range r.name {
-		r.quick = quicker(r.quick, char)
-	}
+	r.start(useOfAddress + host + "\x00")
+	r.from, r.more, r.within = next, true, bracketAt(text, at)
 
 	return host
 }
