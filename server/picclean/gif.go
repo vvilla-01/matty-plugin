@@ -7,9 +7,9 @@ import (
 
 // A GIF is a screen, and then frames and extensions, each a row of blocks of up
 // to 255 bytes that ends with an empty one (CompuServe, GIF89a). Kept are the
-// frames with their colors, their timing, and how often it plays. Comments, plain
-// text, which no program shows, what else programs left (XMP is one), and what
-// comes behind the end go.
+// frames with their colors, the timing of each, and how often it plays. Comments,
+// plain text, which no program shows, what else programs left (XMP is one), a
+// timing without a frame, and what comes behind the end go.
 
 const (
 	gifExtension = 0x21
@@ -20,22 +20,39 @@ const (
 	gifProgram = 0xFF
 )
 
-func cleanGIF(in *source, out *sink) error {
-	frames := 0
-	whole, err := cleanBlocks(in, out, &frames)
-	if errors.Is(err, errEnded) && frames > 0 {
-		err = nil
-	}
-	if err != nil || !whole {
-		return err
-	}
+type gifCleaner struct {
+	in  *source
+	out *sink
 
-	return out.put([]byte{gifEnd})
+	frames int
+	timing []byte // of the frame that comes
+
+	// How often it plays: where that was written, once it was. Of several, the
+	// last counts.
+	loops, first uint16
+	loopsAt      int64
 }
 
-// cleanBlocks is whether the file came to an end between two blocks, and not in
-// the middle of a frame.
-func cleanBlocks(in *source, out *sink, frames *int) (whole bool, err error) {
+func cleanGIF(in *source, out *sink) error {
+	c := &gifCleaner{in: in, out: out}
+	whole, err := c.clean()
+	if errors.Is(err, errEnded) && c.frames > 0 {
+		err = nil
+	}
+	if err == nil && whole {
+		err = out.put([]byte{gifEnd})
+	}
+	if err == nil && c.loops != c.first {
+		err = out.fix(c.loopsAt, binary.LittleEndian.AppendUint16(nil, c.loops))
+	}
+
+	return err
+}
+
+// clean is whether the file came to an end between two blocks, and not in the
+// middle of a frame.
+func (c *gifCleaner) clean() (whole bool, err error) {
+	in, out := c.in, c.out
 	screen, err := in.bytes(13)
 	if err != nil {
 		return false, err
@@ -58,21 +75,21 @@ func cleanBlocks(in *source, out *sink, frames *int) (whole bool, err error) {
 		switch kind {
 		case gifFrame:
 			before := out.written
-			err := gifCopyFrame(in, out)
+			err := c.frame()
 			if out.written > before {
-				*frames++
+				c.frames++
 			}
 			if err != nil {
 				return out.written == before, err
 			}
 		case gifExtension:
-			if err := gifExtended(in, out); err != nil {
+			if err := c.extension(); err != nil {
 				return true, err
 			}
 		default:
 			// The end, or something that is no block: the programs that show
 			// it stop here too.
-			if *frames == 0 {
+			if c.frames == 0 {
 				return false, ErrNotFollowed
 			}
 
@@ -90,14 +107,16 @@ func gifColors(packed byte) int64 {
 	return 3 << (packed&7 + 1)
 }
 
-func gifCopyFrame(in *source, out *sink) error {
+func (c *gifCleaner) frame() error {
+	in, out := c.in, c.out
 	place, err := in.bytes(9)
 	if err != nil {
 		return err
 	}
-	if err := out.put([]byte{gifFrame}, place); err != nil {
+	if err := out.put(c.timing, []byte{gifFrame}, place); err != nil {
 		return err
 	}
+	c.timing = nil
 	// The colors, and the size its codes begin with.
 	if err := out.copy(in, gifColors(place[8])+1); err != nil {
 		return err
@@ -119,9 +138,11 @@ func gifCopyFrame(in *source, out *sink) error {
 	}
 }
 
-// gifExtended writes a frame's timing and how often it all plays anew, from what
-// they say, and passes over every other extension.
-func gifExtended(in *source, out *sink) error {
+// extension holds back a frame's timing until the frame comes, and writes how
+// often it all plays: both anew, from what they say. It passes over every other
+// extension.
+func (c *gifCleaner) extension() error {
+	in := c.in
 	kind, err := in.byte()
 	if err != nil {
 		return err
@@ -150,9 +171,16 @@ func gifExtended(in *source, out *sink) error {
 
 	switch {
 	case kind == gifTiming && len(first) >= 4:
-		return out.put([]byte{gifExtension, gifTiming, 4}, first[:4], []byte{0})
+		// Three bits of the first byte are for later, and say nothing yet.
+		c.timing = []byte{gifExtension, gifTiming, 4, first[0] & 0x1F, first[1], first[2], first[3], 0}
 	case kind == gifProgram && looped && (string(first) == "NETSCAPE2.0" || string(first) == "ANIMEXTS1.0"):
-		return out.put([]byte{gifExtension, gifProgram, 11}, []byte("NETSCAPE2.0"),
+		c.loops = loops
+		if c.loopsAt != 0 {
+			return nil
+		}
+		c.first, c.loopsAt = loops, c.out.written+16
+
+		return c.out.put([]byte{gifExtension, gifProgram, 11}, []byte("NETSCAPE2.0"),
 			[]byte{3, 1, byte(loops), byte(loops >> 8), 0})
 	}
 

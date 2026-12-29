@@ -20,8 +20,9 @@ import (
 // from the picture's address with a secret of this server's, 256 random bits in
 // the plugin's key-value store. So the server finds the copy of an address
 // without a list of them, and somebody who has the files, a backup for one, and
-// a guess at what was posted can't see whether they are right, as they could
-// with a plain hash. The two names of a picture come of the secret in two ways:
+// a guess at what was posted can't tell by a name whether they are right, as they
+// could with a plain hash. (By the picture they can, if they load the address:
+// pictures are not encrypted.) The two names of a picture come of the secret in two ways:
 // the one in somebody's downloads is not the one on the disk.
 
 // kvKeptPicturesSecret is the secret. Without it the copies are of no use: they
@@ -142,9 +143,22 @@ func (p *Plugin) readKeptNames() {
 	}
 
 	k.lock.Lock()
-	defer k.lock.Unlock()
+	late := false
 	if k.names == nil {
+		late = names != nil && k.namesProblem != ""
 		k.names, k.namesProblem = names, problem
+	}
+	k.lock.Unlock()
+	if !late {
+		return
+	}
+
+	// What the start would have removed is still there.
+	if _, running := k.begin(); running {
+		go func() {
+			defer k.pending.Done()
+			p.safely("tidying the kept pictures", p.tidyPictureKeeper)
+		}()
 	}
 }
 

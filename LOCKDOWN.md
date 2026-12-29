@@ -175,8 +175,8 @@ one of this server's own that it can tell. A firewall that lets the Mattermost s
 named hosts stops this; leave the setting off behind one, since every new picture would otherwise come
 some seconds later than without it. What it keeps in its key-value store is the secret the copies' names are
 made with, 32 random bytes that don't change (`kept_pictures_secret`), and when it last looked which copies
-are in use (`kept_pictures_pass`). Without the secret the copies are of no use: the plugin removes them and
-fetches them again. See [Pictures from other sites](docs/pictures.md).
+are in use (`kept_pictures_pass`). Without the secret the copies are of no use to the plugin: it removes them
+and fetches them again. The pictures themselves are not encrypted. See [Pictures from other sites](docs/pictures.md).
 
 **In Mattermost itself**, Clips' **Share** makes a post in a channel as the person who pressed it,
 after checking that they could have posted it themselves; edits that post's props when the clip

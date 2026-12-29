@@ -118,6 +118,7 @@ func TestAPictureIsSavedUnderANameThatSaysNothing(t *testing.T) {
 	}
 	unchanged := s.ask(address, map[string]string{"If-None-Match": s.ask(address, nil).Header().Get("ETag")})
 	require.Equal(t, http.StatusNotModified, unchanged.Code)
+	require.True(t, names[unchanged.Header().Get("Content-Disposition")], "for a browser that has it without a name")
 }
 
 func TestTheSecretIsMadeOnceForEverybody(t *testing.T) {
@@ -162,10 +163,20 @@ func TestASecretThatCantBeReadIsNotMadeAnew(t *testing.T) {
 	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
 	secret := s.kv(kvKeptPicturesSecret)
 	k := s.p.pictureKeeper()
+	kept := filesIn(t, s.dir)
+
+	// And one from a site that comes on the list while the plugin is stopped.
+	moved := "https://media.example.com/by-way-of-another.gif"
+	s.web.set(moved, outsideAnswer{body: keptGIF, picture: picfetch.Picture{Via: []string{"cdn.example.net"}}})
+	require.Equal(t, http.StatusOK, s.ask(moved, nil).Code)
+	require.Len(t, filesIn(t, s.dir), 2)
 
 	s.faults.failRead(kvKeptPicturesSecret)
 	s.p.stopKeptPictures()
 	k.names, k.namesAgain = nil, time.Time{}
+	cfg := s.p.getConfiguration().Clone()
+	cfg.KeepPicturesExcept = "cdn.example.net"
+	s.p.setConfiguration(cfg)
 	s.start(s.p)
 	for range 3 {
 		s.requireNone(s.ask(somePic, nil))
@@ -175,16 +186,18 @@ func TestASecretThatCantBeReadIsNotMadeAnew(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, dropped)
 	}
-	require.Len(t, filesIn(t, s.dir), 1, "it stays")
+	require.Len(t, filesIn(t, s.dir), 2, "they stay")
 	require.Equal(t, secret, s.kv(kvKeptPicturesSecret))
 	require.Equal(t, 1, warningsAbout(s.p, "can't be kept"), "said once")
-	require.Equal(t, 1, s.web.count())
+	require.Equal(t, 2, s.web.count())
 
 	s.faults.healRead(kvKeptPicturesSecret)
 	require.Nil(t, s.p.picturesWordNow(), "not at once")
 	s.clock.advance(keptPicturesLookAgain)
 	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
-	require.Equal(t, 1, s.web.count(), "the copy that was there")
+	require.Equal(t, 2, s.web.count(), "the copy that was there")
+	s.settle()
+	require.Equal(t, kept, filesIn(t, s.dir), "what the start had to leave is removed now")
 
 	// One that can't be written down is not used either: the copies would be of
 	// no use to the next start.

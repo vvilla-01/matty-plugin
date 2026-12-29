@@ -114,9 +114,12 @@ says: it has none of its own.
   - This needs Mattermost on **PostgreSQL**. On any other database a copy goes by the other rules here.
     So it does while the messages cannot all be read: then no copy is removed, and the server log says
     why. A look that the server's end cut off is made up for a day later.
-- **Switching it off deletes every copy.** So does nothing else: if you go back to a version of the
-  plugin older than 4.12.0, or have Mattermost keep its files somewhere else, switch this off first, or
-  delete the folder yourself.
+- **Switching it off deletes every copy.** A version of the plugin older than 4.12.0 leaves them lying: if
+  you go back to one, or have Mattermost keep its files somewhere else, switch this off first, or delete the
+  folder yourself.
+- **Every copy also goes, and is fetched again when somebody looks**, when you go from 4.12.0 to a newer
+  version, or back to 4.12.0, which keeps pictures with everything in their files. So it does when the files
+  come to stand beside another database than the one they were made with: move or restore both together.
 
 A picture deleted at its site can therefore still be seen here until the copy is checked again. To be
 rid of the server's copy at once, add its site to the list and save. Whoever has seen the picture may
@@ -136,8 +139,8 @@ name it had at its site can say whose it is. **None of that is kept or handed ou
   texts, thumbnails, content credentials, and whatever is appended to the file. With them go the brighter
   version some phones add for HDR screens, so the picture shows as it does on an ordinary screen, and the
   short video in a "motion photo".
-- **A picture that can't be followed from its beginning to its end** isn't kept. One that only lacks its end
-  is, as far as it goes.
+- **A picture whose file is too broken to tell the picture from the rest** isn't kept. A JPEG, PNG or GIF that
+  only lacks its end is, as far as it goes; a WebP that breaks off within the picture isn't.
 - **Names.** Whoever saves such a picture in a browser gets a file with a name like
   `3f0c9a5be7d14c2a86b1f2e09d7c4a51.jpg`: 128 bits that nobody can guess, with nothing of the site, the
   address or the name it had there. It is the same for everybody who saves that picture here. The file on

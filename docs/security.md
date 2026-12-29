@@ -906,15 +906,16 @@ app decodes it, as it would have without this.
 the parts it takes to show the picture: the compressed picture as it is, and its size, colors, orientation and
 timing, which it writes anew. Everything else is left out, also what no list knows, so hidden data never
 reaches the disk: where and when a photo was taken, the camera, texts, comments, thumbnails, what is appended.
-A color profile is taken apart and put together from the numbers it takes, within 2 MB, or left out. This is
-the one place where something in the file is unpacked. Something that isn't built as its format says is
-refused rather than guessed at. [More about it](pictures.md#hidden-data-and-names), with what it doesn't
-cover: pictures without a copy, and what is in the picture itself.
+A color profile is taken apart and put together from the numbers it takes, or left out. This is the one place
+where something in the file is unpacked: once for a picture, up to 4 MB, and for two pictures at a time. A file
+that is broken where it has to be followed to tell the picture from the rest is refused; elsewhere, what
+doesn't belong there is left out, or the picture ends there. Text can still travel inside the packed data that
+draws the picture, where only unpacking it would show. [More about it](pictures.md#hidden-data-and-names),
+with what it doesn't cover: pictures without a copy, and what is in the picture itself.
 
 **What a reader gets.** The cleaned bytes, with the type they have, a name to save them under that says
 nothing, `nosniff`, a `Content-Security-Policy` that lets nothing run, and
-`Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in,
-and, where Mattermost is served over https, not for a request made by another site's page: only then
+`Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in, and, where Mattermost is served over https, not for a request made by another site's page: only then
 does a browser say whose page it is. Whether an address is not allowed, has nothing or is no picture,
 the refusal is the same sentence; a site that is too slow gives another, and how long an answer takes
 says something too (below). How long the answer may be held is the same for every copy, so it doesn't
@@ -937,8 +938,9 @@ looked at, makes room first.
 
 **What is written down.** A copy's name on the disk is 128 bits of an HMAC-SHA-256 of the picture's address,
 made with a secret of this server's: 256 random bits, in the plugin's key-value store as
-`kept_pictures_secret`. So the server finds the copy of an address, and somebody who has the files and a guess
-at an address can't check it. (In 4.12.0 the name was a hash without a secret: as long, but anybody who knew
+`kept_pictures_secret`. So the server finds the copy of an address, and neither the name nor what stands in
+front of the picture tells somebody who has only the files whether a guess at an address is right. The picture
+can, if they load that address and compare. (In 4.12.0 the name was a hash without a secret: as long, but anybody who knew
 the address could work it out.) The name a browser saves the picture under is made in the same way and is
 another one. In front of the picture, the file has what the server knows of the copy, encrypted (AES-256-GCM)
 with the same secret and always the same length: the name of the site and the IP address it was at, so that a

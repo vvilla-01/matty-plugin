@@ -6,9 +6,9 @@ import (
 )
 
 // A WebP is a RIFF file: chunks, each with its kind and its length (RFC 9649).
-// Kept are the picture, its transparency, its frames and how they play. EXIF but
-// for which way up it is, XMP, every chunk that isn't known, in a frame too, and
-// what comes behind the end go.
+// Kept are the picture and its transparency, or the frames and how they play, each
+// where it is looked for. EXIF but for which way up it is, XMP, every chunk that
+// isn't known or has no use, in a frame too, and what comes behind the end go.
 
 const (
 	webpHead = 12 // RIFF, the length of the rest, WEBP
@@ -24,8 +24,10 @@ type webpCleaner struct {
 	out  *sink
 	left int64 // of the file, by the length it says
 
-	extended, turned, drawn bool
-	flags                   byte
+	extended, drawn bool
+	colored         bool // it says that it has a color profile: without, programs use none
+	flags           byte
+	had             map[string]bool // which chunks there were that there can be one of
 
 	// odd is that the chunk being read has the byte behind it that makes its
 	// length even.
@@ -44,7 +46,7 @@ func cleanWebP(in *source, out *sink) error {
 		return err
 	}
 
-	c := &webpCleaner{in: in, out: out, left: int64(binary.LittleEndian.Uint32(head[4:])) - 4}
+	c := &webpCleaner{in: in, out: out, had: map[string]bool{}, left: int64(binary.LittleEndian.Uint32(head[4:])) - 4}
 	for first := true; ; first = false {
 		more, err := c.one(first)
 		if errors.Is(err, errEnded) && c.drawn {
@@ -92,20 +94,20 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 	case kind == "VP8X" && first:
 		return true, c.extend(length)
 
-	case (kind == "VP8 " || kind == "VP8L") && !c.drawn:
+	case (kind == "VP8 " || kind == "VP8L") && !c.moves() && !c.drawn:
 		// Without the extended header, the picture is all there is.
 		return c.extended, c.picture(kind, length)
 
-	case kind == "ALPH" && !c.drawn:
+	case kind == "ALPH" && !c.moves() && !c.drawn && c.flags&webpAlpha != 0 && c.first(kind):
 		return true, c.copy(kind, length)
 
-	case kind == "ANIM" && length == 6:
+	case kind == "ANIM" && c.moves() && !c.drawn && length == 6 && c.first(kind):
 		return true, c.copy(kind, length)
 
-	case kind == "ANMF" && c.flags&webpAnimation != 0:
+	case kind == "ANMF" && c.moves():
 		return true, c.frame(length)
 
-	case kind == "ICCP" && c.flags&webpProfile == 0 && length <= maxProfile:
+	case kind == "ICCP" && c.colored && length <= maxProfile && c.first(kind):
 		raw, err := c.data(length)
 		if err != nil {
 			return false, err
@@ -118,8 +120,7 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 
 		return true, c.put("ICCP", profile)
 
-	case kind == "EXIF" && !c.turned && length <= maxExif:
-		c.turned = true
+	case kind == "EXIF" && length <= maxExif && c.first(kind):
 		exif, err := c.data(length)
 		if err != nil {
 			return false, err
@@ -138,6 +139,18 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 	}
 
 	return true, c.skip(length)
+}
+
+// moves is whether it is an animation: its picture is in its frames then, and
+// nowhere else.
+func (c *webpCleaner) moves() bool { return c.flags&webpAnimation != 0 }
+
+// first is whether this is the first chunk of its kind.
+func (c *webpCleaner) first(kind string) bool {
+	had := c.had[kind]
+	c.had[kind] = true
+
+	return !had
 }
 
 // head reads the head of a chunk that is within left, and takes the whole of it
@@ -171,7 +184,7 @@ func (c *webpCleaner) extend(length int64) error {
 	if err != nil {
 		return err
 	}
-	c.extended, c.flags = true, header[0]&(webpAlpha|webpAnimation)
+	c.extended, c.colored, c.flags = true, header[0]&webpProfile != 0, header[0]&(webpAlpha|webpAnimation)
 
 	return c.put("VP8X", append(make([]byte, 4), header[4:]...))
 }
@@ -254,13 +267,13 @@ func (c *webpCleaner) frame(length int64) error {
 	// The frame's own, while the chunks in it have theirs.
 	odd := c.odd
 	left := length - place
-	drawn := false
+	drawn, sheer := false, false
 	for left >= 8 {
 		kind, inner, err := c.head(&left)
 		if err != nil {
 			return notHalf(err)
 		}
-		if drawn || kind != "ALPH" && kind != "VP8 " && kind != "VP8L" {
+		if drawn || kind != "VP8 " && kind != "VP8L" && (kind != "ALPH" || sheer) {
 			if err := c.skip(inner); err != nil {
 				return notHalf(err)
 			}
@@ -270,7 +283,12 @@ func (c *webpCleaner) frame(length int64) error {
 		if err := c.copy(kind, inner); err != nil {
 			return err
 		}
-		drawn = kind != "ALPH"
+		if drawn = kind != "ALPH"; !drawn {
+			// Programs use it even where the file says that nothing is
+			// transparent, and get the colors wrong.
+			sheer = true
+			c.flags |= webpAlpha
+		}
 	}
 	c.odd = odd
 	if err := c.skip(left); err != nil {

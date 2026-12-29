@@ -50,8 +50,8 @@ import (
 //   - what is kept is bounded in bytes and number, is served with headers that
 //     let it be nothing but a picture, and is never decoded here;
 //   - what is kept is the picture alone, without what else its file said of who
-//     made it, where and when (picclean), under a name that says nothing either
-//     (keep_pictures_names.go), which is also what a browser saves it as;
+//     made it, where and when (picclean), under a name that says nothing either,
+//     and a browser saves it under another such name (keep_pictures_names.go);
 //   - a refusal says that there is no copy, and never why.
 
 const (
@@ -752,13 +752,16 @@ func writeKeptPicture(w http.ResponseWriter, r *http.Request, file *os.File, hea
 	// For whoever wants to see where a picture came from (docs/pictures.md).
 	h.Set("X-Matty-Picture", "copy")
 
+	// Also where nothing changed: a browser can have it from before there were
+	// such names.
+	h.Set("Content-Disposition", `inline; filename="`+name+`"`)
+
 	if r.Header.Get("If-None-Match") == header.etag() {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
 	h.Set("Content-Type", header.Type)
-	h.Set("Content-Disposition", `inline; filename="`+name+`"`)
 	h.Set("Content-Length", strconv.FormatInt(header.Bytes, 10))
 	w.WriteHeader(http.StatusOK)
 

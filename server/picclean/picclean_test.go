@@ -257,20 +257,87 @@ func TestAdobesNoteOnColorsStaysWithoutItsVersion(t *testing.T) {
 
 func TestAProgressiveJPEGKeepsItsScans(t *testing.T) {
 	// Between the scans of one there are tables, and here comments too.
-	scan := []byte{0xFF, jpegSOS, 0, 8, 1, 1, 0, 0, 63, 0, 1, 2, 0xFF, 0, 3, 0xFF, 0xD3, 4}
+	scan := []byte{0xFF, jpegSOS, 0, 8, 1, 1, 0, 1, 63, 0, 1, 2, 0xFF, 0, 3, 0xFF, 0xD3, 4}
 	comment := []byte{0xFF, jpegCOM, 0, 8, 'S', 'e', 'c', 'r', 'e', 't'}
 	table := []byte{0xFF, jpegDHT, 0, 20, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7}
+	other := append(bytes.Clone(table[:21]), 8)
 	frame := []byte{0xFF, 0xC2, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0}
 	exif := append([]byte{0xFF, jpegAPP1, 0, 34}, append([]byte("Exif\x00\x00"), orientationOnly(3)...)...)
 	end := []byte{0xFF, jpegEOI}
 
-	join := func(parts ...[]byte) []byte { return bytes.Join(append([][]byte{{0xFF, 0xD8}}, parts...), nil) }
-	out := mustClean(t, join(frame, table, scan, comment, table, exif, scan, end, []byte("Secret")))
-	require.Equal(t, join(frame, table, scan, table, scan, end), out)
+	out := mustClean(t, joined(frame, table, scan, comment, other, exif, scan, end, []byte("Secret")))
+	require.Equal(t, joined(frame, table, scan, other, scan, end), out)
+
+	// A table that is there already isn't written again.
+	out = mustClean(t, joined(frame, table, scan, table, scan, end))
+	require.Equal(t, joined(frame, table, scan, scan, end), out)
 
 	// Fill bytes, and what stands where nothing may, are passed over.
-	out = mustClean(t, join(frame, []byte{1, 2, 0xFF, 0}, table, scan, []byte{0xFF, 0xFF}, comment, []byte{0xFF, 0xD0}, scan, []byte{0xFF, 0xFF}, end))
-	require.Equal(t, join(frame, table, scan, scan, end), out)
+	out = mustClean(t, joined(frame, []byte{1, 2, 0xFF, 0}, table, scan, []byte{0xFF, 0xFF}, comment, []byte{0xFF, 0xD0}, scan, []byte{0xFF, 0xFF}, end))
+	require.Equal(t, joined(frame, table, scan, scan, end), out)
+}
+
+// joined is a JPEG of parts, behind its start.
+func joined(parts ...[]byte) []byte {
+	return bytes.Join(append([][]byte{{0xFF, 0xD8}}, parts...), nil)
+}
+
+func jpegPart(marker byte, data ...byte) []byte {
+	return append([]byte{0xFF, marker, byte((len(data) + 2) >> 8), byte(len(data) + 2)}, data...)
+}
+
+func TestAJPEGKeepsTheTablesItsScansUse(t *testing.T) {
+	quantize := func(number, value byte) []byte { return append([]byte{number}, bytes.Repeat([]byte{value}, 64)...) }
+	codes := func(number, value byte) []byte {
+		return append(append([]byte{number, 0, 1}, make([]byte, 14)...), value)
+	}
+	// Three colors, the first with the tables 0 and the others with the tables 1.
+	header := []byte{8, 0, 8, 0, 8, 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1}
+	first, others := []byte{1, 1, 0, 0, 63, 0}, []byte{2, 2, 0x11, 3, 0x11, 0, 63, 0}
+	data, end := []byte{1, 2, 3}, []byte{0xFF, jpegEOI}
+	secret := bytes.Repeat([]byte("Secret!!"), 8)
+
+	carried := joined(
+		jpegPart(jpegDHT, codes(3, 'S')...), jpegPart(jpegDHT, codes(0x11, 7)...), jpegPart(jpegDHT, codes(1, 6)...),
+		jpegPart(jpegDQT, append([]byte{3}, secret...)...), jpegPart(jpegDQT, append([]byte{0}, secret...)...),
+		jpegPart(jpegDAC, []byte("\x00S\x01e\x02c\x03r\x10e\x11t")...), jpegPart(jpegDRI, 'S', 'e'),
+		jpegPart(jpegDQT, append(quantize(1, 1), quantize(0, 2)...)...),
+		jpegPart(0xC0, header...),
+		jpegPart(jpegDHT, append(codes(0, 4), codes(0x10, 5)...)...), jpegPart(jpegDRI, 0, 9), jpegPart(jpegDNL, 'S', 'e'),
+		jpegPart(jpegSOS, first...), data,
+		jpegPart(jpegDNL, 'S', 'e'), jpegPart(jpegDHT, codes(0x13, 'S')...), jpegPart(jpegDQT, append([]byte{2}, secret...)...),
+		jpegPart(jpegSOS, others...), data,
+		jpegPart(jpegDQT, append([]byte{1}, secret...)...), jpegPart(jpegDHT, codes(0, 'S')...), jpegPart(jpegDAC, []byte("\x00S")...), end)
+	require.Equal(t, joined(
+		jpegPart(jpegDQT, append(quantize(0, 2), quantize(1, 1)...)...),
+		jpegPart(0xC0, header...),
+		jpegPart(jpegDHT, append(codes(0, 4), codes(0x10, 5)...)...), jpegPart(jpegDRI, 0, 9),
+		jpegPart(jpegSOS, first...), data,
+		jpegPart(jpegDHT, append(codes(1, 6), codes(0x11, 7)...)...),
+		jpegPart(jpegSOS, others...), data, end), mustClean(t, carried))
+
+	// With arithmetic coding it is the other tables. A lossless one has no more
+	// than the first of each, and a progressive one what each scan is of.
+	arithmetic := jpegPart(jpegDAC, 0, 1, 0x10, 2, 1, 3)
+	huffman := jpegPart(jpegDHT, append(codes(0, 4), codes(0x10, 5)...)...)
+	one := func(kind byte) []byte { return jpegPart(kind, 8, 0, 8, 0, 8, 1, 1, 0x11, 0) }
+	for kind, tables := range map[byte][]byte{
+		0xC0: huffman, 0xC1: huffman, 0xC2: jpegPart(jpegDHT, codes(0, 4)...), 0xC3: jpegPart(jpegDHT, codes(0, 4)...),
+		0xC9: jpegPart(jpegDAC, 0, 1, 0x10, 2), 0xCA: jpegPart(jpegDAC, 0, 1), 0xCB: jpegPart(jpegDAC, 0, 1),
+	} {
+		scan := jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0)
+		require.Equal(t, joined(one(kind), tables, scan, data, end),
+			mustClean(t, joined(huffman, arithmetic, one(kind), scan, data, end)), "%X", kind)
+	}
+	for _, kind := range []byte{0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF} {
+		refused(t, joined(one(kind), jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0), data, end), "a frame no program shows")
+	}
+
+	// One that only says behind its first scan how high it is.
+	tall := jpegPart(0xC0, 8, 0, 0, 0, 8, 1, 1, 0x11, 0)
+	scan := jpegPart(jpegSOS, 1, 1, 0, 0, 63, 0)
+	require.Equal(t, joined(tall, scan, data, jpegPart(jpegDNL, 0, 8), scan, data, end),
+		mustClean(t, joined(tall, scan, data, jpegPart(jpegDNL, 0, 8), jpegPart(jpegDNL, 'S', 'e'), scan, data, jpegPart(jpegDNL, 'S', 'e'), end)))
 }
 
 func TestAJPEGCutShortEndsWhereItDoes(t *testing.T) {
@@ -296,9 +363,14 @@ func TestAJPEGThatCantBeFollowedIsRefused(t *testing.T) {
 		"a frame of nothing":                    {jpegSOF0, nil},
 		"a start within":                        {jpegSOI, []byte("Secret")},
 		"a marker nobody knows":                 {0xF1, []byte("Secret")},
-		"one that is left for later":            {jpegJPG, []byte("Secret")},
+		"one that is left for later":            {0xC8, []byte("Secret")},
 		"a scan before there is a frame":        {jpegSOS, []byte{1, 1, 0, 0, 63, 0}},
 		"arithmetic codes that aren't in pairs": {jpegDAC, []byte{1}},
+		"a table of a number there can't be":    {jpegDQT, append([]byte{4}, make([]byte, 64)...)},
+		"more codes than there can be":          {jpegDHT, append([]byte{0, 200, 57}, make([]byte, 14+257)...)},
+		"a second frame":                        {jpegSOF0, []byte("\x08\x00\x08\x00\x08\x01\x01\x11\x00")},
+		"a frame of too many colors":            {jpegSOF0, append([]byte{8, 0, 8, 0, 8, 5}, make([]byte, 15)...)},
+		"a picture in several sizes":            {0xDE, []byte("\x08\x00\x08\x00\x08\x01\x01\x11\x00")},
 	} {
 		refused(t, jpegWith(picture, "", more), why)
 	}
@@ -355,8 +427,14 @@ func pngWith(picture []byte, more ...chunk) []byte {
 
 func drawnPNG(t testing.TB) []byte {
 	t.Helper()
+
+	return drawnPNGOf(t, scenery(40, 30))
+}
+
+func drawnPNGOf(t testing.TB, picture image.Image) []byte {
+	t.Helper()
 	into := &bytes.Buffer{}
-	require.NoError(t, png.Encode(into, scenery(40, 30)))
+	require.NoError(t, png.Encode(into, picture))
 
 	return into.Bytes()
 }
@@ -414,6 +492,41 @@ func TestAnAnimatedPNGStaysAnimated(t *testing.T) {
 	require.Equal(t, was, is)
 }
 
+func TestAPNGKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
+	secret := func(length int) []byte { return bytes.Repeat([]byte("Secret"), length/6+1)[:length] }
+	control := secret(26)
+
+	// In a still picture there are no frames, however many it says there are.
+	picture := drawnPNG(t)
+	end := len(picture) - 12
+	behind := bytes.Join([][]byte{
+		picture[:end], pngChunk("acTL", secret(8)), pngChunk("fcTL", control), pngChunk("fdAT", secret(6000)), pngChunk("gAMA", secret(4)),
+		pngChunk("cHRM", secret(32)), pngChunk("tRNS", secret(6)), pngChunk("PLTE", secret(300)), pngChunk("iCCP", secret(60)), picture[end:],
+	}, nil)
+	require.Equal(t, picture, mustClean(t, behind))
+	require.Equal(t, picture, mustClean(t, pngWith(picture, chunk{"acTL", make([]byte, 8)}, chunk{"fcTL", control}, chunk{"fdAT", secret(60)},
+		chunk{"PLTE", secret(300)}, chunk{"tRNS", secret(256)}, chunk{"bKGD", secret(2)}, chunk{"sBIT", secret(4)})), "it has other colors")
+
+	// Of each there is one.
+	gamma, back := chunk{"gAMA", []byte{0, 0, 0xB1, 0x8F}}, chunk{"bKGD", make([]byte, 6)}
+	require.Equal(t, pngWith(picture, gamma, back), mustClean(t, pngWith(picture, gamma, chunk{"gAMA", secret(4)}, back, chunk{"bKGD", secret(6)})))
+
+	// In an animation a frame has one header, and nothing goes without a frame.
+	moves := func(all ...chunk) []byte {
+		out := bytes.Clone(picture[:33])
+		for _, one := range all {
+			out = append(out, pngChunk(one.kind, one.data)...)
+		}
+
+		return append(out, picture[end:]...)
+	}
+	says, frame := chunk{"acTL", []byte{0, 0, 0, 2, 0, 0, 0, 0}}, chunk{"fcTL", make([]byte, 26)}
+	idat, fdat := chunk{"IDAT", picture[41 : end-4]}, chunk{"fdAT", append([]byte{0, 0, 0, 2}, picture[41:end-4]...)}
+	stray := chunk{"fcTL", control}
+	require.Equal(t, moves(says, frame, idat, frame, fdat, fdat),
+		mustClean(t, moves(says, stray, chunk{"fdAT", secret(99)}, frame, idat, chunk{"fdAT", secret(99)}, stray, frame, fdat, fdat, stray, chunk{"tEXt", secret(9)})))
+}
+
 func TestAPNGCutShortEndsWhereItDoes(t *testing.T) {
 	picture := pngWith(drawnPNG(t), chunk{"tEXt", []byte("Author\x00Secret")})
 	at := bytes.Index(picture, []byte("IDAT"))
@@ -427,7 +540,9 @@ func TestAPNGCutShortEndsWhereItDoes(t *testing.T) {
 func TestAPNGThatCantBeFollowedIsRefused(t *testing.T) {
 	picture := drawnPNG(t)
 	refused(t, pngWith(picture, chunk{"SECR", []byte("Secret")}), "a chunk that has to be known")
-	refused(t, pngWith(picture, chunk{"PLTE", []byte("Secr")}), "colors that aren't in threes")
+	few := drawnPNGOf(t, image.NewPaletted(image.Rect(0, 0, 9, 9), color.Palette{color.Black, color.White}))
+	require.Equal(t, few, mustClean(t, few))
+	refused(t, pngWith(few, chunk{"PLTE", []byte("Secr")}), "colors that aren't in threes")
 	refused(t, pngWith(picture, chunk{"IHDR", picture[16:29]}), "a second header")
 	refused(t, pngWith(picture, chunk{"te\x00t", nil}), "no name for a chunk")
 	refused(t, append(append([]byte{}, picture[:8]...), picture[33:]...), "no header")
@@ -488,6 +603,15 @@ func TestWhatElseAGIFCanCarryGoes(t *testing.T) {
 	fat = strings.Replace(fat, timing, "\x21\xF9\x0A"+timing[3:7]+"Secret\x06Secret\x00", 1)
 	require.NotEqual(t, with, fat)
 	require.Equal(t, picture, mustClean(t, []byte(fat)))
+}
+
+func TestAGIFKeepsOneTimingForAFrame(t *testing.T) {
+	begin, frame := "GIF89a\x01\x00\x01\x00\x00\x00\x00", "\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01\x01\x00"
+	loops := "\x21\xFF\x0BNETSCAPE2.0\x03\x01\x07\x00\x00"
+	others := strings.Replace(loops, "\x07", "\x02", 1)
+	timing, stray := "\x21\xF9\x04\x05\x09\x00\x01\x00", "\x21\xF9\x04Secr\x00"
+	require.Equal(t, begin+loops+timing+frame+frame+timing+frame+";",
+		string(mustClean(t, []byte(begin+stray+others+stray+timing+frame+loops+frame+strings.Replace(timing, "\x05", "\xE5", 1)+frame+stray+stray+";"))))
 }
 
 func TestAGIFCutShortEndsWhereItDoes(t *testing.T) {
@@ -625,6 +749,27 @@ func TestWhatElseAWebPCanCarryGoes(t *testing.T) {
 	require.Equal(t, webpOf(clean, picture), mustClean(t, odd[:len(odd)-12]))
 }
 
+func TestAWebPKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
+	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
+	picture := still[1]
+	require.Contains(t, picture.kind, "VP8")
+	head := func(flags byte) chunk { return chunk{"VP8X", append([]byte{flags, 0, 0, 0}, still[0].data[4:]...)} }
+	secret := chunk{"ALPH", []byte("Secret")}
+	anim, alpha := chunk{"ANIM", []byte("Secret")}, chunk{"ALPH", []byte{0, 1, 2, 3}}
+
+	require.Equal(t, webpOf(head(0), picture), mustClean(t, webpOf(head(0), secret, anim, picture, secret)), "nothing is transparent")
+	require.Equal(t, webpOf(head(webpAlpha), alpha, picture), mustClean(t, webpOf(head(webpAlpha), alpha, secret, picture, secret)))
+
+	place := func(all ...chunk) chunk { return chunk{"ANMF", append(make([]byte, 16), riff(all...)...)} }
+	plays := chunk{"ANIM", make([]byte, 6)}
+	require.Equal(t, webpOf(head(webpAnimation), plays, place(picture), place(picture)),
+		mustClean(t, webpOf(head(webpAnimation), secret, picture, plays, anim, place(picture, secret), secret, place(picture), anim)))
+	// A frame's transparency is used whatever the file says, so it says so.
+	require.Equal(t, webpOf(head(webpAnimation|webpAlpha), plays, place(alpha, picture)),
+		mustClean(t, webpOf(head(webpAnimation), plays, place(alpha, secret, picture))))
+	refused(t, webpOf(head(webpAnimation), plays, picture), "an animation without a frame")
+}
+
 func TestAWebPThatCantBeFollowedIsRefused(t *testing.T) {
 	photo := mustClean(t, sample(t, "photo.webp"))
 	all := webpChunks(t, photo)
@@ -650,6 +795,7 @@ func profileOf(version byte, tags ...chunk) []byte {
 	head[8] = version
 	copy(head[12:], "mntrRGB XYZ \x07\xEA\x00\x0C\x00\x1D\x00\x0E\x00\x31\x00\x0EacspAPPL")
 	copy(head[48:], "SecrSecrSecrSecr")
+	copy(head[68:], "\x00\x00\xF6\xD6\x00\x01\x00\x00\x00\x00\xD3\x2D")
 	copy(head[80:], "SecretSecretSecret")
 
 	table := binary.BigEndian.AppendUint32(nil, uint32(len(tags))) //nolint:gosec // a test's
@@ -719,6 +865,60 @@ func TestAProfileKeepsItsColorsAndNotWhoseItIs(t *testing.T) {
 	}
 }
 
+func TestAProfilesStepsAreTakenApart(t *testing.T) {
+	number := func(at int) string { return string(binary.BigEndian.AppendUint32(nil, uint32(at))) } //nolint:gosec // a test's
+	gamma := "para\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00"
+	curve := "curv\x00\x00\x00\x00\x00\x00\x00\x01\x02\x00"
+	matrix := strings.Repeat("\x00\x01\x00\x00", 12)
+	table := "\x02\x03" + strings.Repeat("\x00", 14) + "\x01\x00\x00\x00" + strings.Repeat("\x07", 2*3*4) // of 2 colors to 4
+
+	// Of the device's 2 colors to 4, as if it were B2A, with something in every gap.
+	steps := func(sort, near, far string, gap string) string {
+		parts, places := "", ""
+		for _, one := range []string{near, matrix, near, table, far} {
+			places += number(32 + len(parts) + len(gap))
+			parts += gap + one
+		}
+
+		return sort + "\x00\x00\x00\x00\x02\x04\x00\x00" + places + parts
+	}
+	pad := "\x00\x00"
+	fat := steps("mBA ", gamma+curve+pad, strings.Repeat(curve+pad, 4), "SecretSecret")
+	lean := steps("mBA ", gamma+curve+pad, strings.Repeat(curve+pad, 4), "")
+	planted := strings.Replace(fat, "\x04\x00\x00", "\x04Se", 1)
+	planted = strings.Replace(planted, "\x02\x03\x00\x00", "\x02\x03Se", 1)
+	planted = strings.Replace(planted, "\x01\x00\x00\x00\x07", "\x01Sec\x07", 1)
+	planted = strings.ReplaceAll(planted, "curv\x00\x00\x00\x00", "curvSecr")
+	require.NotEqual(t, fat, planted)
+
+	xyz := chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}
+	is := cleanProfile(profileOf(4, xyz, chunk{"B2A0", []byte(planted + "Secret")}))
+	require.NotNil(t, is)
+	require.Equal(t, lean, string(tagsOf(t, is)["B2A0"]))
+	require.Equal(t, is, cleanProfile(is))
+
+	// The other way round, and with the two rows of curves the same.
+	other := "mAB \x00\x00\x00\x00\x02\x01\x00\x00" + number(44) + number(0) + number(44) + number(0) + number(0) + "SecretSecret" + gamma + "Secret"
+	is = cleanProfile(profileOf(4, xyz, chunk{"A2B0", []byte(other)}))
+	require.NotNil(t, is)
+	require.Equal(t, "mAB \x00\x00\x00\x00\x02\x01\x00\x00"+number(32)+number(0)+number(32)+number(0)+number(0)+gamma, string(tagsOf(t, is)["A2B0"]))
+
+	for why, element := range map[string]string{
+		"nothing in it":            "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + strings.Repeat("\x00", 20) + "Secret",
+		"no colors":                strings.Replace(lean, "\x02\x04", "\x00\x04", 1),
+		"more colors than can be":  strings.Replace(lean, "\x02\x04", "\x02\x40", 1),
+		"a curve that isn't there": strings.Replace(lean, "para", "Secr", 1),
+		"a table longer than it":   strings.Replace(lean, "\x02\x03\x00", "\xFF\xFF\x00", 1),
+		"a table of no places":     strings.Replace(lean, "\x02\x03\x00", "\x02\x00\x00", 1),
+		"numbers of three bytes":   strings.Replace(lean, "\x01\x00\x00\x00\x07", "\x03\x00\x00\x00\x07", 1),
+		"a step behind the end":    "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + number(4000) + lean[16:],
+		"a step in its own head":   "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + number(8) + lean[16:],
+		"cut short":                lean[:len(lean)-4],
+	} {
+		require.Nil(t, cleanProfile(profileOf(4, xyz, chunk{"B2A0", []byte(element)})), why)
+	}
+}
+
 func TestAProfileThatIsNoneIsLeftOut(t *testing.T) {
 	good := monitor(2)
 	require.Nil(t, cleanProfile(nil))
@@ -740,6 +940,25 @@ func TestAProfileThatIsNoneIsLeftOut(t *testing.T) {
 	} {
 		require.Nil(t, cleanProfile(profileOf(2, chunk{name, []byte(element)})), name)
 	}
+
+	// Nor do programs take one that is for another light, or whose table of what
+	// is in it leads nowhere.
+	other := bytes.Clone(good)
+	other[70] = 0xF3
+	require.Nil(t, cleanProfile(other))
+	other = bytes.Clone(good)
+	other[71], other[79] = 0, 0xFF
+	require.Equal(t, cleanProfile(good), cleanProfile(other), "a little off is none")
+	lost := profileOf(2, chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}, chunk{"what", []byte("Secret")})
+	require.NotNil(t, cleanProfile(lost))
+	lost[132+12+5] = 9
+	require.Nil(t, cleanProfile(lost))
+
+	// Some of it nobody looks at.
+	spared := cleanProfile(profileOf(2, chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}, chunk{"lumi", []byte("Secret Secret")}, chunk{"gamt", []byte("mft2Secret Secret")}))
+	require.NotNil(t, spared)
+	require.Len(t, tagsOf(t, spared), 3)
+	noneOf(t, spared, "Secret")
 
 	// Many names for the same large piece, each a byte further on.
 	names := []string{"A2B0", "A2B1", "A2B2", "B2A0", "B2A1", "B2A2", "gamt"}
@@ -793,6 +1012,19 @@ func TestEveryKindHasItsProfileCleaned(t *testing.T) {
 		require.Nil(t, only(t, all, jpegAPP2), why)
 	}
 
+	// Programs take the first that is whole.
+	second := bytes.Clone(was)
+	second[67]++
+	for _, behind := range [][]segment{
+		{icc(1, was[:half]), icc(2, was[half:])},
+		{icc(1, second[:half]), icc(2, second[half:])},
+		{{jpegAPP2, append([]byte("ICC_PROFILE\x00\x01\x01"), second...)}},
+	} {
+		out = mustClean(t, jpegWith(drawnJPEG(t), "", append([]segment{icc(1, was[:half]), icc(2, was[half:])}, behind...)...))
+		all, _ = segments(t, out)
+		require.Equal(t, "ICC_PROFILE\x00\x01\x01"+string(is), string(only(t, all, jpegAPP2)))
+	}
+
 	packed := bytes.NewBufferString("Secret profile\x00\x00")
 	writer := zlib.NewWriter(packed)
 	_, _ = writer.Write(was)
@@ -803,9 +1035,12 @@ func TestEveryKindHasItsProfileCleaned(t *testing.T) {
 	noneOf(t, found[1].data, "Secret")
 
 	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
-	webps := webpChunks(t, mustClean(t, webpOf(still[0], chunk{"ICCP", was}, still[1])))
-	require.Equal(t, chunk{"ICCP", is}, webps[1])
-	require.EqualValues(t, webpProfile, webps[0].data[0]&webpProfile)
+	head := chunk{"VP8X", bytes.Clone(still[0].data)}
+	head.data[0] = webpAlpha
+	require.Equal(t, webpOf(head, still[1]), mustClean(t, webpOf(head, chunk{"ICCP", was}, still[1])), "programs use none that it doesn't tell of")
+	head.data[0] |= webpProfile
+	require.Equal(t, webpOf(head, chunk{"ICCP", is}, still[1]), mustClean(t, webpOf(head, chunk{"ICCP", was}, chunk{"ICCP", was}, still[1])))
+	require.Equal(t, webpOf(head, still[1], chunk{"ICCP", is}), mustClean(t, webpOf(head, still[1], chunk{"ICCP", was})), "also behind the picture")
 }
 
 func TestALargeProfileGoesInParts(t *testing.T) {
@@ -955,6 +1190,11 @@ func TestPicturesOfVeryManyPiecesDontTakeLong(t *testing.T) {
 		"a GIF of blocks of a byte": repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02", "\x01\x01", "\x00;"),
 		"a GIF of comments":         repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x00", "\x21\xFE\x01S\x00", ";"),
 		"a WebP of frames":          many,
+		"a PNG of large profiles":   repeated(string(drawnPNG(t)[:33]), string(pngChunk("iCCP", packedProfile(largestProfile(false)))), string(pngChunk("IDAT", nil))),
+		"a PNG of small profiles":   repeated(string(drawnPNG(t)[:33]), string(pngChunk("iCCP", packedProfile(profileOf(2)))), string(pngChunk("IDAT", nil))),
+		"a PNG of timings":          repeated(string(drawnPNG(t)[:33])+string(pngChunk("acTL", []byte{0, 0, 0, 1, 0, 0, 0, 0})), string(pngChunk("fcTL", make([]byte, 26))), string(pngChunk("IDAT", nil))),
+		"a JPEG of tables":          repeated(jpegHead[:15], string(jpegPart(jpegDHT, make([]byte, 17)...)), jpegHead[15:]),
+		"a JPEG of tables in use":   repeated(jpegHead, string(jpegPart(jpegDRI, 0, 1))+jpegHead[15:]+string(jpegPart(jpegDRI, 0, 2))+jpegHead[15:], "\xFF\xD9"),
 	} {
 		into := io.NewOffsetWriter(scratch(t), 0)
 		begun := time.Now()
@@ -965,6 +1205,40 @@ func TestPicturesOfVeryManyPiecesDontTakeLong(t *testing.T) {
 		require.Less(t, took, 20*time.Second, name)
 		t.Logf("%-26s %8d bytes kept, %v", name, cleaned.Bytes, took.Round(time.Millisecond))
 	}
+}
+
+// largestProfile is one as large as can be, of nothing or of something.
+func largestProfile(something bool) []byte {
+	const numbers = (maxProfile - 1024) / 2
+	curve := binary.BigEndian.AppendUint32([]byte("curv\x00\x00\x00\x00"), numbers)
+	random := rand.New(rand.NewPCG(3, 5)) //nolint:gosec // a test's
+	for range numbers {
+		high := byte(0)
+		if something {
+			high = byte(random.Uint32()) //nolint:gosec // any number will do
+		}
+		curve = append(curve, high, 0)
+	}
+
+	return profileOf(2, chunk{"rTRC", curve})
+}
+
+func TestTheLargestProfileTakesLittle(t *testing.T) {
+	was := largestProfile(true)
+	require.Greater(t, len(was), maxProfile-1024)
+	picture := pngWith(drawnPNG(t), chunk{"iCCP", packedProfile(was)})
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	begun := time.Now()
+	out := mustClean(t, picture)
+	took := time.Since(begun)
+	runtime.ReadMemStats(&after)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("%v, %d MB", took, allocated>>20)
+	require.Equal(t, cleanProfile(was), unpackedProfile(chunks(t, out)[1].data))
+	require.Less(t, took, 5*time.Second)
+	require.Less(t, allocated, uint64(12*maxProfile))
 }
 
 func scratch(t testing.TB) *os.File {

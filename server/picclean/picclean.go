@@ -19,6 +19,7 @@ package picclean
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -42,9 +43,9 @@ const (
 	maxExif = 256 << 10
 )
 
-// File is where a cleaned picture goes. Some of a WebP's lengths come before
-// what they are the length of, and are put right once that is known: at counts
-// from where the picture begins.
+// File is where a cleaned picture goes. Some of what a WebP says of itself comes
+// before what it says it of, such as a length, and is put right once that is
+// known: at counts from where the picture begins. So is how often a GIF plays.
 type File interface {
 	io.Writer
 	io.WriterAt
@@ -56,7 +57,7 @@ type Cleaned struct {
 
 	// Sum names what is in it: the same for the same picture. It is the SHA-256
 	// of everything in the order it was written, and so not that of the file
-	// where a length was put right.
+	// where something was put right.
 	Sum [sha256.Size]byte
 }
 
@@ -148,11 +149,19 @@ func (s *source) fill(into []byte) error {
 	return s.ended(err)
 }
 
-// bytes reads n bytes into memory: the caller holds n to a bound of its own.
+// bytes reads n bytes into memory: the caller holds n to a bound of its own. Room
+// is only made for what comes, not for what a file says will.
 func (s *source) bytes(n int) ([]byte, error) {
-	read := make([]byte, n)
+	if n <= pieceBytes {
+		read := make([]byte, n)
 
-	return read, s.fill(read)
+		return read, s.fill(read)
+	}
+
+	read := &bytes.Buffer{}
+	_, err := io.CopyN(read, s.buffer, int64(n))
+
+	return read.Bytes(), s.ended(err)
 }
 
 func (s *source) skip(n int64) error {
