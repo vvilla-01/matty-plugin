@@ -42,6 +42,11 @@ const (
 	// inactivePace is the wait after each.
 	inactivePace = 200 * time.Millisecond
 
+	// inactiveStopWait is how long the plugin's end waits for the look under way.
+	// With purgeStopWait it has to stay well below the ten seconds Mattermost
+	// gives a plugin to end.
+	inactiveStopWait = 3 * time.Second
+
 	// inactiveMostLogged is how many accounts the log keeps, and
 	// inactiveMostTold how many a message names.
 	inactiveMostLogged = 500
@@ -87,6 +92,7 @@ type inactiveRuntime struct {
 
 	// What tests replace.
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
+	stopWait time.Duration
 	now      func() time.Time
 	wait     func(ctx context.Context, d time.Duration) bool
 	pause    func(d time.Duration)
@@ -96,6 +102,7 @@ type inactiveRuntime struct {
 func (p *Plugin) inactives() *inactiveRuntime {
 	p.inactiveOnce.Do(func() {
 		p.inactiveRuntimeState = &inactiveRuntime{
+			stopWait: inactiveStopWait,
 			schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
 				job, err := cluster.Schedule(api, inactiveJob, inactiveNextLook, run)
 				if err != nil {
@@ -154,7 +161,8 @@ func (p *Plugin) startInactive() {
 }
 
 // stopInactive is OnDeactivate's: a look under way stops before its next
-// account and is waited for.
+// account and is waited for, but not for long, as the job may be waiting for
+// another server's look.
 func (p *Plugin) stopInactive() {
 	r := p.inactives()
 	r.mu.Lock()
@@ -165,8 +173,8 @@ func (p *Plugin) stopInactive() {
 	if cancel != nil {
 		cancel()
 	}
-	if job != nil {
-		_ = job.Close()
+	if job != nil && !closeInTime(job, r.stopWait) {
+		p.API.LogInfo("Not waiting any longer for the look for inactive accounts to stop")
 	}
 }
 

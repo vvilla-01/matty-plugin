@@ -1263,3 +1263,26 @@ func TestAnAccountIsLookedAtAgainWhileThePluginStops(t *testing.T) {
 	require.Nil(t, account)
 	require.True(t, store.job)
 }
+
+// Another server's look can last longer than Mattermost waits for a plugin to
+// end, and the job that waits for it cannot be told to stop.
+func TestTheEndDoesNotWaitForAnotherServersLook(t *testing.T) {
+	p := &Plugin{}
+	api := &plugintest.API{}
+	api.On("LogInfo", "Not waiting any longer for the look for inactive accounts to stop").Return().Once()
+	p.SetAPI(api)
+	job := &fakePurgeJob{}
+	r := p.inactives()
+	r.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return job, nil }
+	p.startInactive()
+	p.stopInactive()
+	require.Equal(t, 1, job.closed)
+
+	job.hangs = make(chan struct{})
+	defer close(job.hangs)
+	r.stopWait = time.Millisecond
+	p.startInactive()
+	p.stopInactive()
+	api.AssertExpectations(t)
+	require.Less(t, purgeStopWait+inactiveStopWait, 8*time.Second)
+}
