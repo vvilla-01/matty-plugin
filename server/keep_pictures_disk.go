@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vvilla-01/matty-plugin/server/picfetch"
@@ -330,7 +331,9 @@ func keptHeaderAt(names *keptNames, path, name string) (*keptPictureHeader, erro
 }
 
 // clearKeptPictures removes every copy and every write that was left behind,
-// for the setting going off. The directory goes too once it is empty.
+// for the setting going off. The directory goes too once it is empty. It can be a
+// link to one of the admin's own, where every hour comes past here: what isn't
+// called what the plugin calls its files is left alone.
 func clearKeptPictures(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -342,7 +345,8 @@ func clearKeptPictures(dir string) error {
 
 	var first error
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
+		ours := mediaDiskNamePattern.MatchString(entry.Name()) || strings.HasPrefix(entry.Name(), clipTempPrefix)
+		if !entry.Type().IsRegular() || !ours {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) && first == nil {

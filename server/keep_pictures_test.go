@@ -1144,9 +1144,22 @@ func TestSwitchedOffALinkToAnotherDiskStays(t *testing.T) {
 	s.web.set(somePic, outsideAnswer{body: keptGIF})
 	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
 	require.Len(t, filesIn(t, elsewhere), 1)
+	theirs := []string{"holiday.txt", "holiday.pic"}
+	for _, name := range theirs {
+		require.NoError(t, os.WriteFile(filepath.Join(elsewhere, name), nil, 0o600))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(elsewhere, clipTempPrefix+"left"), nil, 0o600))
 
 	s.change(func(cfg *configuration) { cfg.KeepPictures = false })
-	require.Empty(t, filesIn(t, elsewhere))
+	for range 3 {
+		s.tidy()
+	}
+	left, err := os.ReadDir(elsewhere)
+	require.NoError(t, err)
+	require.Len(t, left, len(theirs), "what isn't the plugin's stays")
+	for _, name := range theirs {
+		require.FileExists(t, filepath.Join(elsewhere, name))
+	}
 	leads, err := os.Readlink(s.dir)
 	require.NoError(t, err)
 	require.Equal(t, elsewhere, leads)
