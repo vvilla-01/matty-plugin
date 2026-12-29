@@ -456,12 +456,15 @@ then makes it ("Making it…") and adds it ("Adding…"), and its new tile pulse
 
 **The sound is made in your browser.** It is decoded there, trimmed, faded in and out over 5 ms,
 levelled to the loudness a voice has in Mumble (−20 LUFS, as broadcasters measure it, then held under
-−1 dB at its loudest), and encoded to Opus, the codec Mumble speaks, at about 36 kbit/s in 20 ms
-packets, with more of it where the sound starts sharply and less where it dies away. A typical sound is
-a third smaller than up to 4.12.0, which sent a constant 40 kbit/s as Mumble's own client does; what is
-on the board already stays as it is, and is made smaller by adding it again from its file. Making a
-sound needs a browser whose WebCodecs can encode Opus at a constant bitrate too, which is used when the
-other would not fit: the Mattermost desktop app, Chrome or Edge 119 or later, Firefox 130 or later, or
+−1 dB at its loudest), and encoded to Opus, the codec Mumble speaks, at about 32 kbit/s in 20 ms
+packets, with more of it where the sound starts sharply and less where it dies away. That is about a
+quarter smaller than up to 4.12.0, which used a constant 40 kbit/s as Mumble's own client does, and
+more for a sound with silence in it. The encoder is told that it has music in front of it, which also
+keeps it from coding a chime as if it were speech, as it did. A sound whose sharpest packet would be
+too long for the server is made at 28 kbit/s, or, for one in six, at a constant 32. A browser that
+can't be told goes on making the constant 40. What is on the board already stays as it is, and is made
+smaller by adding it again from its file. Making a sound needs a browser whose WebCodecs
+can encode Opus at a constant bitrate too: the Mattermost desktop app, Chrome or Edge 119 or later, Firefox 130 or later, or
 Safari 26 or later. Elsewhere ADD says "This browser can’t make sounds." and names those, rather than
 sending something the server would refuse. Playing works in any browser.
 

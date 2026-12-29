@@ -12,7 +12,7 @@ import (
 //
 // VillaNET's server cannot encode Opus: gumble's codec needs cgo, and the
 // server is built without it. So the browser makes the Opus, with WebCodecs at
-// about 36 kbit/s in 20 ms mono frames, levelled to -20 LUFS by its own
+// about 32 kbit/s in 20 ms mono frames, levelled to -20 LUFS by its own
 // BS.1770 (loudness.ts), and the server checks every byte of what it is sent
 // before it keeps any of it:
 //
@@ -39,15 +39,12 @@ const (
 	maxSoundPackets = maxSoundMs/soundFrameMs + 1
 	minSoundPackets = 13 // 0.25 s, the shortest trim, makes 13
 
-	// Each packet at most 255 bytes, and at most 128 bytes on average over
-	// the sound: (128 + 32) × 50 × 8 = 64 kbit/s, under the 72 kbit/s an old
-	// Murmur configuration allows, which Murmur too counts over the last few
-	// seconds rather than for each packet. Up to 4.12.0 every packet was held
-	// to 128, which fits a constant 40 kbit/s (100 bytes each) but not a
-	// variable bitrate: that spends 160 or so on the one packet a sharp
-	// sound starts in, 60 on the rest, and is a third smaller in all.
-	maxSoundPacketBytes  = 255
-	meanSoundPacketBytes = 128
+	// Each packet at most 128 bytes: (128 + 32) × 50 × 8 = 64 kbit/s, under
+	// the 72 kbit/s an old Murmur configuration allows. A constant 40 kbit/s
+	// makes 100. Released apps refuse a longer one too when they play a sound
+	// back, so this cannot be raised for the variable bitrate, whose packets
+	// peak where a sound starts sharply: the panel goes lower where they do.
+	maxSoundPacketBytes = 128
 
 	// The packets section, decoded from the upload's base64: 301 × 130 is
 	// 39 130.
@@ -141,22 +138,11 @@ func parseSoundPackets(section []byte) ([][]byte, bool) {
 		at += length
 	}
 
-	if at != len(section) || !soundMeanOK(packets) {
+	if at != len(section) {
 		return nil, false
 	}
 
 	return packets, true
-}
-
-// soundMeanOK is whether a sound's packets are no more than
-// meanSoundPacketBytes each on average.
-func soundMeanOK(packets [][]byte) bool {
-	total := 0
-	for _, packet := range packets {
-		total += len(packet)
-	}
-
-	return total <= meanSoundPacketBytes*len(packets)
 }
 
 // encodeSoundPackets is parseSoundPackets the other way round.
@@ -207,7 +193,7 @@ type soundCheck struct {
 // the code to refuse with, and errDecoderPanic when the decoder panicked,
 // which the caller logs.
 func checkSoundPackets(packets [][]byte) (soundCheck, string, error) {
-	if len(packets) < minSoundPackets || len(packets) > maxSoundPackets || !soundMeanOK(packets) {
+	if len(packets) < minSoundPackets || len(packets) > maxSoundPackets {
 		return soundCheck{}, soundCodeBadSound, nil
 	}
 

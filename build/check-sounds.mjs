@@ -55,98 +55,130 @@ const board = (fields = {}) => ({
     ...fields,
 });
 
+// Your own sound started and nothing told since; and somebody else's.
+const mine = (own) => sound.toldPlay(sound.NO_WAITS, own, own.startedAt);
+const theirs = (until, from) => sound.toldBusy(sound.NO_WAITS, until, from);
+
 // ---- The tiles' state ----
 
 check('no board yet is ready, and draws nothing pressed', () => {
-    assert.deepEqual(sound.boardPhase(null, null, null, 1000), {kind: 'ready'});
-    assert.deepEqual(sound.boardPhase(board(), null, null, 1000), {kind: 'ready'});
+    assert.deepEqual(sound.boardPhase(null, sound.NO_WAITS, 1000), {kind: 'ready'});
+    assert.deepEqual(sound.boardPhase(board(), sound.NO_WAITS, 1000), {kind: 'ready'});
 });
 
 check('your own sound plays: the ring runs from 0 to 1 over its length, on the tile pressed', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000, channel: 'Lounge'};
-    assert.deepEqual(sound.boardPhase(board(), own, null, 1000), {kind: 'playing', id: 's1', done: 0});
-    assert.deepEqual(sound.boardPhase(board(), own, null, 2000), {kind: 'playing', id: 's1', done: 0.5});
-    assert.equal(sound.boardPhase(board(), own, null, 2999).done > 0.99, true);
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000});
+    assert.deepEqual(sound.boardPhase(board(), waits, 1000), {kind: 'playing', id: 's1', done: 0});
+    assert.deepEqual(sound.boardPhase(board(), waits, 2000), {kind: 'playing', id: 's1', done: 0.5});
+    assert.equal(sound.boardPhase(board(), waits, 2999).done > 0.99, true);
 });
 
 check('after your sound, the wait: the tile pressed counts whole seconds down, the share left drains from 1 to 0', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000, channel: 'Lounge'};
-    const start = sound.boardPhase(board(), own, null, 3000);
-    assert.equal(start.kind, 'cooldown');
-    assert.equal(start.id, 's1');
-    assert.equal(start.left, 1);
-    assert.equal(start.seconds, 10);
-    const mid = sound.boardPhase(board(), own, null, 8000);
-    assert.equal(mid.left, 0.5);
-    assert.equal(mid.seconds, 5);
-    assert.equal(sound.boardPhase(board(), own, null, 12001).seconds, 1, 'rounded up: never "ready in 0"');
-    assert.deepEqual(sound.boardPhase(board(), own, null, 13000), {kind: 'ready'});
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000});
+    assert.deepEqual(sound.boardPhase(board(), waits, 3000), {kind: 'cooldown', id: 's1', left: 1, seconds: 10});
+    assert.deepEqual(sound.boardPhase(board(), waits, 8000), {kind: 'cooldown', id: 's1', left: 0.5, seconds: 5});
+    assert.equal(sound.boardPhase(board(), waits, 12001).seconds, 1, 'rounded up: never "ready in 0"');
+    assert.deepEqual(sound.boardPhase(board(), waits, 13000), {kind: 'ready'});
 });
 
 check('a wait the server knows of from before the sheet opened is drawn over the cooldown the server says', () => {
-    const phase = sound.boardPhase(board({cooldownUntil: 6000}), null, null, 1000);
+    const phase = sound.boardPhase(board(), sound.toldWait(sound.NO_WAITS, 6000, 1000), 1000);
     assert.equal(phase.kind, 'cooldown');
     assert.equal(phase.id, '', 'no tile of yours to sweep');
     assert.equal(phase.left, 0.5, 'five of the ten seconds the board says waits are');
 });
 
 check('somebody else’s sound: busy, the bar emptying from when it was heard', () => {
-    const heard = {until: 5000, heardAt: 1000};
-    const start = sound.boardPhase(board(), null, heard, 1000);
-    assert.deepEqual(start, {kind: 'busy', left: 1});
-    assert.deepEqual(sound.boardPhase(board(), null, heard, 3000), {kind: 'busy', left: 0.5});
-    assert.deepEqual(sound.boardPhase(board(), null, heard, 5000), {kind: 'ready'});
-    assert.equal(sound.boardPhase(board({busyUntil: 4000}), null, null, 2000).kind, 'busy', 'the board’s own word for it too');
+    const waits = theirs(5000, 1000);
+    assert.deepEqual(sound.boardPhase(board(), waits, 1000), {kind: 'busy', left: 1});
+    assert.deepEqual(sound.boardPhase(board(), waits, 3000), {kind: 'busy', left: 0.5});
+    assert.deepEqual(sound.boardPhase(board(), waits, 5000), {kind: 'ready'});
 });
 
 check('a wait of one second is one second: ready again a second after the sound, not before', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 1260, cooldownUntil: 2260, channel: 'Lounge'};
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 1260, cooldownUntil: 2260});
     const quick = board({limits: {...board().limits, cooldownMs: 1000}});
-    assert.deepEqual(sound.boardPhase(quick, own, null, 1260), {kind: 'cooldown', id: 's1', left: 1, seconds: 1});
-    assert.equal(sound.boardPhase(quick, own, null, 2259).kind, 'cooldown');
-    assert.deepEqual(sound.boardPhase(quick, own, null, 2260), {kind: 'ready'});
+    assert.deepEqual(sound.boardPhase(quick, waits, 1260), {kind: 'cooldown', id: 's1', left: 1, seconds: 1});
+    assert.equal(sound.boardPhase(quick, waits, 2259).kind, 'cooldown');
+    assert.deepEqual(sound.boardPhase(quick, waits, 2260), {kind: 'ready'});
 });
 
-check('the server’s times are moved to this device’s clock, whichever way and however far it is off', () => {
-    for (const off of [-3600000, -900, 0, 900, 3600000]) {
-        const at = 5000000 + off;
-        const own = {id: 's1', ...sound.playHere({startedAt: 5000000 - 5, endsAt: 5000255, cooldownUntil: 5001255, channel: 'Lounge', now: 5000000}, at)};
-        const here = sound.boardHere(board({cooldownUntil: 0, busyUntil: 5000505, now: 5000000}), at);
-        assert.equal(here.cooldownUntil, 0, 'no wait stays no wait');
-        assert.equal(sound.boardPhase(here, own, null, at + 100).kind, 'playing', `${off}`);
-        assert.equal(sound.boardPhase(here, own, null, at + 300).kind, 'cooldown', `${off}`);
-        assert.equal(sound.boardPhase(here, own, null, at + 1255).kind, 'ready', `${off}`);
-        assert.equal(sound.boardPhase(here, null, null, at + 504).kind, 'busy', `${off}`);
-        assert.equal(sound.boardPhase(here, null, null, at + 505).kind, 'ready', `${off}`);
+// ---- What the server told, and when ----
+
+check('the server’s clock: the least late word tells it, a late one changes nothing, and a clock that was set is found out', () => {
+    let ahead = sound.clockAhead(null, 1000000, 5040);
+    assert.equal(ahead, 994960, 'the first word, which took 40 ms');
+    ahead = sound.clockAhead(ahead, 1001000, 6010, 5980);
+    assert.equal(ahead, 994990, 'a quicker one');
+    assert.equal(sound.clockAhead(ahead, 1002000, 9000), 994990, 'an event two seconds late');
+    assert.equal(sound.clockAhead(ahead, 1002000, 9000, 6900), 994990, 'an answer that took two seconds');
+    assert.equal(sound.clockAhead(ahead, 942100, 7110, 7090), 934990, 'the server’s clock set back a minute');
+    assert.equal(sound.clockAhead(ahead, 1062100, 7110, 7090), 1054990, 'and on');
+    for (const nothing of [undefined, null, 0, -1, NaN, '1000']) {
+        assert.equal(sound.clockAhead(ahead, nothing, 7000, 6900), ahead);
     }
-    assert.equal(sound.boardHere(board({busyUntil: 7000}), 90).busyUntil, 7000, 'an answer that does not say its time is left as it is');
+    assert.equal(sound.clockAhead(null, undefined, 7000), null);
 });
 
 check('a sound the server stops early is over then, with the wait from there; its own end is not taken for one', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 6000, cooldownUntil: 7000, channel: 'Lounge'};
-    assert.deepEqual(sound.cutShort(own, 3250), {...own, endsAt: 3000, cooldownUntil: 4000}, 'the event is 250 ms of quiet after the end');
-    assert.equal(sound.cutShort(own, 6250), own, 'told as it starts');
-    assert.equal(sound.cutShort(own, 6230), own, 'told as it ends, the last packet 20 ms before');
-    assert.equal(sound.cutShort(own, 1250), own, 'about the sound before it');
-    assert.equal(sound.cutShort(null, 3250), null);
+    const own = {id: 's1', startedAt: 1000, endsAt: 6000, cooldownUntil: 7000};
+    const waits = mine(own);
+    const cut = sound.toldBusy(waits, 3250, 3001);
+    assert.deepEqual(cut.own, {...own, endsAt: 3000, cooldownUntil: 4000}, 'the event is 250 ms of quiet after the end');
+    assert.equal(cut.wait.until, 4000);
+    assert.equal(sound.boardPhase(board(), cut, 3500).kind, 'cooldown');
+    assert.equal(sound.boardPhase(board(), cut, 4000).kind, 'ready');
+
+    // The event before the answer to the press, which was held up.
+    const early = sound.toldPlay(sound.toldBusy(sound.toldBusy(sound.NO_WAITS, 6250, 1000), 3250, 3001), own, 1001);
+    assert.deepEqual([early.own, early.wait.until], [cut.own, 4000]);
+
+    // The board alone says so, while the wait runs and once it is over.
+    assert.deepEqual(sound.toldWait(waits, 4000, 3500).own, cut.own);
+    assert.deepEqual(sound.toldWait(waits, 0, 4500).own, {...own, endsAt: 3500, cooldownUntil: 4500});
+    assert.equal(sound.boardPhase(board(), sound.toldWait(waits, 0, 4500), 4500).kind, 'ready');
+
+    for (const [until, said, why] of [
+        [6250, 1000, 'told as it starts'],
+        [6230, 5981, 'told as it ends, the last packet 20 ms before'],
+        [1250, 1001, 'about the sound before it'],
+        [900, 650, 'heard long after, once the line was back'],
+        [2000, 1000, 'a board that found it starting, and guessed a second'],
+    ]) {
+        assert.equal(sound.toldBusy(waits, until, said).own, own, why);
+        assert.equal(sound.toldPlay(sound.toldBusy(sound.NO_WAITS, until, said), own, 1000).own, own, why);
+    }
+    assert.equal(sound.toldWait(waits, 7000, 2000).own, own, 'the board says the same');
+    assert.equal(sound.toldBusy(sound.NO_WAITS, 3250, 3001).own, null);
+});
+
+check('of two words on the same thing the later one counts, whichever came last', () => {
+    const started = theirs(7510, 1260);
+    assert.equal(sound.toldBusy(started, 1250, 900), started, 'a board from before that sound');
+    assert.equal(sound.boardPhase(board(), sound.toldBusy(started, 1250, 900), 1700).kind, 'busy');
+    assert.equal(sound.toldBusy(started, 0, 2000).busy.until, 0, 'and one from after it was stopped');
+
+    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 4000};
+    const pressed = sound.toldPlay(sound.toldWait(sound.NO_WAITS, 8000, 990), own, 1000);
+    assert.equal(pressed.wait.until, 4000, 'the longest it could have been, told as it started, goes');
+    assert.equal(sound.toldWait(pressed, 0, 995), pressed, 'a board from before the press');
 });
 
 check('the bar runs on when its sound is heard of again, and starts full for another one', () => {
-    const first = {until: 3250, heardAt: 1000};
-    assert.deepEqual(sound.busyHeard(null, 3250, 1000), first);
-    assert.deepEqual(sound.busyHeard(first, 3255, 3005), {until: 3255, heardAt: 1000}, 'it has ended, and the quiet runs');
-    assert.deepEqual(sound.busyHeard(first, 2250, 2000), {until: 2250, heardAt: 1000}, 'stopped early');
-    assert.deepEqual(sound.busyHeard(first, 5000, 3240), {until: 5000, heardAt: 3240}, 'another, right behind it');
-    assert.deepEqual(sound.busyHeard(first, 9000, 8000), {until: 9000, heardAt: 8000}, 'and one much later');
-    assert.equal(sound.busyHeard(first, 0, 2000), null);
-    assert.equal(sound.busyHeard(first, 2000, 2000), null);
+    const first = theirs(3250, 1000);
+    const from = (waits) => waits.busy.from;
+    assert.equal(from(first), 1000);
+    assert.equal(from(sound.toldBusy(first, 3255, 3005)), 1000, 'it has ended, and the quiet runs');
+    assert.equal(from(sound.toldBusy(first, 2250, 2000)), 1000, 'stopped early');
+    assert.equal(from(sound.toldBusy(first, 5000, 3250)), 3250, 'another, right behind it');
+    assert.equal(from(sound.toldBusy(first, 9000, 8000)), 8000, 'and one much later');
 });
 
 check('the sheet is drawn again when a second passes or a state changes, not as a ring or a bar moves', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 5000, channel: 'Lounge'};
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 5000});
     const keys = [];
     for (let at = 1000; at <= 5000; at += 16) {
-        const key = sound.phaseKey(sound.boardPhase(board(), own, null, at));
+        const key = sound.phaseKey(sound.boardPhase(board(), waits, at));
         if (keys[keys.length - 1] !== key) {
             keys.push(key);
         }
@@ -158,16 +190,16 @@ check('the sheet is drawn again when a second passes or a state changes, not as 
 });
 
 check('Mumble saying no wins over everything, and the plugin’s own account unable is its own reason', () => {
-    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000, channel: 'Lounge'};
+    const waits = sound.toldBusy(mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000}), 9000, 1000);
     for (const why of ['muted', 'deafened', 'suppressed', 'not_registered', 'two_sessions', 'not_in_voice', 'bot_offline']) {
-        assert.deepEqual(sound.boardPhase(board({voice: {in: true, can: false, why}}), own, {until: 9000, heardAt: 0}, 2000), {kind: 'off', why}, why);
+        assert.deepEqual(sound.boardPhase(board({voice: {in: true, can: false, why}}), waits, 2000), {kind: 'off', why}, why);
     }
-    assert.deepEqual(sound.boardPhase(board({bot: {ok: false}}), null, null, 2000), {kind: 'off', why: 'bot_cannot'});
+    assert.deepEqual(sound.boardPhase(board({bot: {ok: false}}), waits, 2000), {kind: 'off', why: 'bot_cannot'});
 });
 
 check('an admin’s block turns the tiles and adding off, whatever Mumble says', () => {
-    assert.deepEqual(sound.boardPhase(board({blocked: true}), null, null, 2000), {kind: 'off', why: 'blocked'});
-    assert.deepEqual(sound.boardPhase(board({blocked: true, voice: {in: true, can: false, why: 'muted'}}), null, null, 2000), {kind: 'off', why: 'blocked'});
+    assert.deepEqual(sound.boardPhase(board({blocked: true}), sound.NO_WAITS, 2000), {kind: 'off', why: 'blocked'});
+    assert.deepEqual(sound.boardPhase(board({blocked: true, voice: {in: true, can: false, why: 'muted'}}), sound.NO_WAITS, 2000), {kind: 'off', why: 'blocked'});
     assert.equal(sound.canAddWhile('blocked'), false);
     assert.equal(sound.whyLine('blocked', 'Matty'), 'An admin has turned the soundboard off for you.');
     assert.equal(sound.refusalLine('blocked', 'Matty'), 'An admin has turned the soundboard off for you.');
@@ -307,19 +339,33 @@ check('a length reads in tenths of a second, and a name’s characters left are 
 // ---- Which browsers may make a sound ----
 
 check('a browser must know a constant bitrate: a config echoed without bitrateMode offers no add flow', () => {
-    assert.equal(sound.encoderSupported({supported: true, config: {bitrateMode: 'constant'}}), true);
-    assert.equal(sound.encoderSupported({supported: true, config: {}}), false, 'a browser that does not know bitrateMode drops it');
-    assert.equal(sound.encoderSupported({supported: true, config: {bitrateMode: 'variable'}}), false);
-    assert.equal(sound.encoderSupported({supported: false, config: {bitrateMode: 'constant'}}), false);
-    assert.equal(sound.encoderSupported(null), false);
-    assert.deepEqual(sound.ENCODER_CONFIG, {
-        codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 36000, bitrateMode: 'variable',
+    const takes = (answer) => sound.encoderTakes(answer, sound.CONSTANT_CONFIG);
+    assert.equal(takes({supported: true, config: {bitrateMode: 'constant'}}), true);
+    assert.equal(takes({supported: true, config: {bitrateMode: 'constant', opus: {signal: 'auto'}}}), true, 'one that echoes its defaults');
+    assert.equal(takes({supported: true, config: {}}), false, 'a browser that does not know bitrateMode drops it');
+    assert.equal(takes({supported: true, config: {bitrateMode: 'variable'}}), false);
+    assert.equal(takes({supported: false, config: {bitrateMode: 'constant'}}), false);
+    assert.equal(takes(null), false);
+    assert.deepEqual(sound.CONSTANT_CONFIG, {
+        codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 40000, bitrateMode: 'constant',
         opus: {frameDuration: 20000, complexity: 10},
     }, 'as build/wcprobe.html has them');
-    assert.deepEqual(sound.CONSTANT_CONFIG, {...sound.ENCODER_CONFIG, bitrate: 40000, bitrateMode: 'constant'}, 'what a sound falls back on');
     const encode = readFileSync(new URL('../webapp/src/soundEncode.ts', import.meta.url), 'utf8');
-    assert.match(encode, /isConfigSupported\(CONSTANT_CONFIG\)/, 'and what a browser is asked about');
-    assert.match(encode, /encode\(pcm, ENCODER_CONFIG\)\.catch\([\s\S]{0,40}\n\s+if \(!packetsFit\(packets\)\) \{\n\s+packets = await encode\(pcm, CONSTANT_CONFIG\);/);
+    assert.match(encode, /canMakeSounds = \(\): Promise<boolean> => canEncode\(CONSTANT_CONFIG\)/, 'what a browser is asked about');
+    assert.match(encode, /encoderTakes\(await AudioEncoder\.isConfigSupported\(config\), config\)/);
+});
+
+check('a sound is encoded as music at a variable bitrate, lower where a packet would be too long, and at a constant one after that', () => {
+    assert.deepEqual(sound.ENCODER_CONFIGS.map((config) => [config.bitrateMode, config.bitrate, config.opus.signal]), [
+        ['variable', 32000, 'music'], ['variable', 28000, 'music'], ['constant', 32000, 'music'], ['constant', 40000, undefined],
+    ]);
+    assert.equal(sound.ENCODER_CONFIGS.at(-1), sound.CONSTANT_CONFIG);
+    const [variable] = sound.ENCODER_CONFIGS;
+    assert.equal(sound.encoderTakes({supported: true, config: {bitrateMode: 'variable', opus: {signal: 'music'}}}, variable), true);
+    assert.equal(sound.encoderTakes({supported: true, config: {bitrateMode: 'variable', opus: {}}}, variable), false, 'a browser that cannot be told what it encodes keeps to the constant 40');
+    assert.equal(sound.encoderTakes({supported: true, config: {bitrateMode: 'variable'}}, variable), false);
+    const encode = readFileSync(new URL('../webapp/src/soundEncode.ts', import.meta.url), 'utf8');
+    assert.match(encode, /for \(const config of ENCODER_CONFIGS\) \{[\s\S]*?await canEncode\(config\) \? await encode\(pcm, config\)[\s\S]*?if \(packetsFit\(packets\)\) \{\n\s+return/);
 });
 
 check('a browser that cannot make a sound is told so wherever adding starts: the first step, and the empty board’s invitation', () => {
@@ -336,10 +382,10 @@ const packetsOf = (name) => fixture.fixtures[name].map((packet) => new Uint8Arra
 check('the fixture’s packets were made at the contract’s settings: supported, constant, 100 bytes each', () => {
     assert.equal(fixture.supported, true);
     assert.equal(fixture.bitrateMode, 'constant');
-    assert.equal(sound.encoderSupported({supported: fixture.supported, config: {bitrateMode: fixture.bitrateMode}}), true);
+    assert.equal(sound.encoderTakes({supported: fixture.supported, config: {bitrateMode: fixture.bitrateMode}}, sound.CONSTANT_CONFIG), true);
 });
 
-check('13 to 301 packets of at most 255 bytes, 128 on average, fit; a full 6.00 s trim is 301 packets and fits', () => {
+check('13 to 301 packets of at most 128 bytes fit; a full 6.00 s trim is 301 packets and fits', () => {
     assert.equal(packetsOf('full6s').length, 301);
     assert.equal(packetsOf('blip').length, 13);
     for (const name of ['tone1s', 'noise2s', 'blip', 'full6s', 'loud', 'quiet']) {
@@ -348,15 +394,13 @@ check('13 to 301 packets of at most 255 bytes, 128 on average, fit; a full 6.00 
     assert.equal(sound.MAX_PACKETS, 301);
 });
 
-check('12 packets, 302 packets, an empty packet, one of 256 bytes and more than 128 on average do not fit', () => {
+check('12 packets, 302 packets, an empty packet and one of 129 bytes do not fit', () => {
     const full = packetsOf('full6s');
     assert.equal(sound.packetsFit(packetsOf('blip').slice(0, 12)), false);
     assert.equal(sound.packetsFit([...full, full[0]]), false);
     assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(0)]), false);
-    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(256)]), false);
-    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(255)]), true);
-    assert.equal(sound.packetsFit(Array.from({length: 13}, () => new Uint8Array(128))), true);
-    assert.equal(sound.packetsFit(Array.from({length: 13}, (_, index) => new Uint8Array(index === 0 ? 129 : 128))), false);
+    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(129)]), false);
+    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(128)]), true);
 });
 
 check('the packets section is a big-endian count, then each length and its bytes, at most 40,000 bytes', () => {

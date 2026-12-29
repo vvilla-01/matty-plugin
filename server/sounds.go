@@ -755,10 +755,6 @@ type soundLimits struct {
 	Name       int   `json:"name"`
 	Left       int   `json:"left"`
 	CooldownMs int64 `json:"cooldownMs"`
-
-	// The most bytes a packet may have. A server that does not
-	// say, 4.12.0 or older, takes 128.
-	PacketBytes int `json:"packetBytes"`
 }
 
 type soundListResponse struct {
@@ -862,8 +858,6 @@ func (p *Plugin) handleSoundsList(w http.ResponseWriter, userID string) {
 			Name:       maxSoundName,
 			Left:       max(0, min(maxSoundsPerPerson-mine, maxSoundsInAll-len(doc.Entries))),
 			CooldownMs: int64(cfg.soundCooldownSeconds()) * 1000,
-
-			PacketBytes: maxSoundPacketBytes,
 		}
 		if !readable {
 			answer.Limits.Left = 0

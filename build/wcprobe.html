@@ -3,13 +3,15 @@
 <title>VillaNET WebCodecs probe</title>
 <pre id="out">running</pre>
 <script>
-// The panel's encoder settings (webapp/src/soundLogic.ts): what it asks for
-// first, and with ?constant what it falls back on, the only one until 4.12.0.
-const CONFIG = {codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 36000,
-    bitrateMode: 'variable', opus: {frameDuration: 20000, complexity: 10}};
-if (location.search === '?constant') {
-    Object.assign(CONFIG, {bitrate: 40000, bitrateMode: 'constant'});
-}
+// The panel's encoder settings (webapp/src/soundLogic.ts): what it tries
+// first, and with ?28000 what it goes on to when that does not fit. ?constant
+// was the only one until 4.12.0, and is left for a browser that cannot be told
+// that a sound is music.
+const asked = location.search.slice(1);
+const CONFIG = {codec: 'opus', sampleRate: 48000, numberOfChannels: 1,
+    bitrate: asked === 'constant' ? 40000 : Number(asked) || 32000,
+    bitrateMode: asked === 'constant' ? 'constant' : 'variable',
+    opus: {frameDuration: 20000, complexity: 10, ...(asked === 'constant' ? {} : {signal: 'music'})}};
 
 function seeded(seed) {
     let s = seed;
@@ -58,6 +60,7 @@ const base64 = (b) => btoa(String.fromCharCode(...b));
     const support = await AudioEncoder.isConfigSupported(CONFIG);
     out.supported = support.supported;
     out.bitrateMode = support.config && support.config.bitrateMode;
+    out.signal = support.config && support.config.opus && support.config.opus.signal;
 
     out.counts = {};
     for (const seconds of [0.25, 1, 5.99, 6]) {
@@ -82,7 +85,7 @@ const base64 = (b) => btoa(String.fromCharCode(...b));
 
     window.__probe = out;
     document.getElementById('out').textContent = JSON.stringify({counts: out.counts,
-        supported: out.supported, bitrateMode: out.bitrateMode}, null, 1);
+        supported: out.supported, bitrateMode: out.bitrateMode, signal: out.signal}, null, 1);
 })().catch((e) => {
     window.__probe = {error: String(e)};
     document.getElementById('out').textContent = 'ERR ' + e;

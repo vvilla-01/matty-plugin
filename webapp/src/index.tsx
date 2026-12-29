@@ -33,6 +33,7 @@ import {PlanLinkRoute} from './components/PlanLinkRoute';
 import {PlanPostCard} from './components/PlanPostCard';
 import {resetClips} from './clips';
 import {CLIP_POST_TYPE} from './clipLogic';
+import {now as clockNow} from './clock';
 import {forgetOwnAnswers} from './ownAnswers';
 import {forgetPlanLink} from './planLink';
 import {PLAN_POST_TYPE} from './planLogic';
@@ -457,7 +458,7 @@ export default class Plugin {
 
         // Somebody's sound starting or ending (soundboard.ts).
         registry.registerWebSocketEventHandler(SOUND_EVENT, (message: any) => {
-            heardSound(message?.data);
+            heardSound(message?.data, clockNow());
         });
 
         // Somebody's Steam status or Hytale name changed: read again, a

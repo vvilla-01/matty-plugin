@@ -2832,6 +2832,7 @@ check('index.tsx forgets what a hashtag search was told when its reader signs ou
 // ---- 3.2.0: what is told in the reader's own name (design/3.2.0.md 2.6) ----
 
 const own = await load('ownAnswers.ts');
+const soundLogic = await load('soundLogic.ts');
 const soundboard = await loadWith('soundboard.ts', {
     './soundLogic': ts.transpileModule(readFileSync(new URL('../webapp/src/soundLogic.ts', import.meta.url), 'utf8'), {
         compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020},
@@ -2850,22 +2851,69 @@ await checkAsync('own answers: one that arrives after its reader signed out is a
 });
 
 check('the soundboard: somebody’s sound heard from the event, in either shape, and forgotten at sign-out', () => {
+    const busy = () => soundboard.getWaits().busy.until - soundboard.serverTime(0);
     soundboard.heardSound({busyUntil: 5000}, 1000);
-    assert.deepEqual(soundboard.getSoundBusy(), {until: 5000, heardAt: 1000});
+    assert.deepEqual(soundboard.getWaits().busy, {until: 5000, from: 1000, said: 1000});
     soundboard.heardSound({payload: JSON.stringify({busyUntil: 7000})}, 2000);
-    assert.deepEqual(soundboard.getSoundBusy(), {until: 7000, heardAt: 2000});
+    assert.equal(busy(), 7000);
     soundboard.heardSound({busyUntil: 'soon'}, 3000);
-    assert.equal(soundboard.getSoundBusy().until, 7000, 'nonsense is ignored');
+    assert.equal(busy(), 7000, 'nonsense is ignored');
     soundboard.heardSound({busyUntil: 1004000, now: 1000000}, 3000);
-    assert.deepEqual(soundboard.getSoundBusy(), {until: 7000, heardAt: 3000}, 'four seconds from now, whatever this computer’s clock says');
+    assert.equal(busy(), 7000, 'four seconds from now, whatever this computer’s clock says');
     soundboard.heardSound({payload: JSON.stringify({busyUntil: 1005000, now: 1000000})}, 3000);
-    assert.equal(soundboard.getSoundBusy().until, 8000);
+    assert.equal(busy(), 8000);
     let told = 0;
-    const stop = soundboard.onSoundBusy(() => told++);
+    const stop = soundboard.onSounds(() => told++);
     soundboard.forgetSoundboard();
     stop();
-    assert.deepEqual(soundboard.getSoundBusy(), {until: 0, heardAt: 0});
+    assert.deepEqual(soundboard.getWaits(), {own: null, wait: {until: 0, said: 0}, busy: {until: 0, from: 0, said: 0}});
+    assert.equal(soundboard.serverTime(3000), 3000);
     assert.equal(told, 1);
+});
+
+check('the soundboard: a press, the board and the event together, on a computer whose clock is off', () => {
+    const board = (fields) => ({voice: {in: true, can: true, why: ''}, bot: {ok: true}, v: '1', cooldownUntil: 0, busyUntil: 0, sounds: [], ...fields});
+    for (const off of [-3600000, -900, 0, 900, 3600000]) {
+        soundboard.forgetSoundboard();
+        const at = 5000000 + off;
+        const phase = (after) => soundLogic.boardPhase(board(), soundboard.getWaits(), soundboard.serverTime(at + after)).kind;
+        soundboard.toldPress('s1', {startedAt: 5000000, endsAt: 5000260, cooldownUntil: 5001260, channel: 'Lounge', now: 5000005}, at - 20, at + 10);
+        soundboard.toldBoard(board({cooldownUntil: 5001260, busyUntil: 5000510, now: 5000100}), at + 90, at + 170);
+        assert.deepEqual([264, 266, 1264, 1265].map(phase), ['playing', 'cooldown', 'cooldown', 'ready'], `${off}: 5 ms after the server, as the quickest word was, and the slow board changes nothing`);
+    }
+
+    // A server that never says what time it has (4.12.0, gone back to under an
+    // open page): the wait is known from the press on.
+    for (const off of [-3600000, 0, 900, 3600000]) {
+        soundboard.forgetSoundboard();
+        const at = 5000000 + off;
+        soundboard.toldBoard(board({now: undefined}), at - 500, at - 480);
+        soundboard.toldPress('s1', {startedAt: 5000000, endsAt: 5000260, cooldownUntil: 5010260, channel: 'Lounge'}, at - 5, at + 10);
+        assert.equal(soundLogic.boardPhase(board(), soundboard.getWaits(), soundboard.serverTime(at + 5000)).kind, 'cooldown', `${off}`);
+    }
+
+    // The board is asked for again when an event says that it is not so.
+    soundboard.forgetSoundboard();
+    soundboard.toldPress('s1', {startedAt: 1000, endsAt: 6000, cooldownUntil: 7000, channel: 'Lounge', now: 1000}, 1000, 1000);
+    const stale = soundboard.getStale();
+    soundboard.heardSound({busyUntil: 6250, now: 1000}, 1010);
+    assert.equal(soundboard.getStale(), stale);
+    soundboard.heardSound({busyUntil: 3250, now: 3000}, 3010);
+    assert.equal(soundboard.getStale(), stale + 1, 'your sound was stopped early');
+    soundboard.heardSound({busyUntil: 900, now: 650}, 3020);
+    assert.equal(soundboard.getStale(), stale + 1, 'an older word, heard late, is none');
+
+    // Refused for a wait it did not know of.
+    soundboard.toldRefusal('cooldown', 2500, 5000);
+    assert.deepEqual(soundboard.getWaits().wait, {until: 7500, said: 5000});
+    soundboard.toldRefusal('muted', 0, 5100);
+    assert.equal(soundboard.getWaits().wait.until, 7500);
+
+    // The server's clock set back an hour: what was told before it goes.
+    soundboard.toldBoard(board({now: 3000000}), 5990, 6000);
+    soundboard.toldBoard(board({busyUntil: 1004000, now: 1000000}), 6990, 7000);
+    assert.equal(soundboard.getWaits().busy.until, 1004000);
+    soundboard.forgetSoundboard();
 });
 
 check('index.tsx forgets 3.2.0’s own answers, the soundboard and a plan link when a reader signs out, and when the plugin stops', () => {

@@ -6,7 +6,7 @@ import {Avatar} from '../src/components/Avatar';
 import {PostAwardBadges} from '../src/components/AwardBadges';
 import {PlanCardFace} from '../src/components/PlanPostCard';
 import {PLAN_POST_TYPE, planCardView} from '../src/planLogic';
-import {heardSound} from '../src/soundboard';
+import {forgetSoundboard, heardSound} from '../src/soundboard';
 import {nameNow} from '../src/name';
 import {setSnapshot} from '../src/store';
 import {viewerZone} from '../src/time';
@@ -237,7 +237,7 @@ function calmSounds(): void {
         }
         current.soundV += 1;
     });
-    heardSound({busyUntil: 0}, clockNow());
+    forgetSoundboard();
 }
 
 async function press(name: string): Promise<void> {

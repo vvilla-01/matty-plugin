@@ -1293,7 +1293,7 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
   "v": "bae69a016cd4",               // the board's version, as in the snapshot
   "blocked": true,                   // or absent: an admin has turned the soundboard off for this reader
   "sounds": [ { "id": "…", "name": "Doorbell", "emoji": { "kind": "system", "name": "bell", "unified": "1f514" }, "ms": 260, "owner": "Dave", "mine": true } ],
-  "limits": { "maxMs": 6000, "perPerson": 16, "total": 120, "name": 16, "left": 15, "cooldownMs": 10000, "packetBytes": 255 }
+  "limits": { "maxMs": 6000, "perPerson": 16, "total": 120, "name": 16, "left": 15, "cooldownMs": 10000 }
 }
 ```
 
@@ -1309,7 +1309,8 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
 - **Every time is by the server's clock**, and `now` is that clock as the answer was written: count from
   it (`cooldownUntil - now` from when the answer came), never from the device's own clock, which may be
   seconds off. Without `now` (4.12.0 and older) the `Date` header is the nearest there is, to a second,
-  and for an answer to a press `startedAt`, which is a few milliseconds before it.
+  and for an answer to a press `startedAt`, which is a few milliseconds before it. Answers and events
+  can overtake each other: of two words on the same thing, the one with the later `now` counts.
 
 | Read | For | Notes |
 | --- | --- | --- |
@@ -1320,9 +1321,7 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
 | `POST /sounds/remove-mine` | anybody signed in, the same meter | Removes every sound of the reader's. `{deleted}`, how many. |
 | `GET /sounds/audio?id=` | its owner, 60 a minute | One's own sound, to hear it alone: `application/octet-stream`, as `packets` below. It needs `X-Requested-With`, since it is asked for and not loaded. |
 
-A sound is Opus, one channel, in frames of 20 ms, 13 to 301 of them, each at most `limits.packetBytes`
-bytes, and at most 128 on average. Without `packetBytes` (4.12.0 and older) no frame may be over 128, which
-a variable bitrate goes past where a sound starts sharply; a client then encodes at a constant one. They are
+A sound is Opus, one channel, in frames of 20 ms, 13 to 301 of them, each at most 128 bytes. They are
 written as the number of frames in two bytes, the higher first, and then, for each frame, its length
 in two bytes and the frame. All of it is at most 40,000 bytes, and the whole request at most 80 KiB.
 The server decodes it and refuses one that is silent or too loud.

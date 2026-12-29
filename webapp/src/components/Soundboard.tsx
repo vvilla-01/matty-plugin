@@ -4,12 +4,12 @@ import {fetchSoundAudio, fetchSounds, playSound, removeMySounds, removeSound, So
 import {now as clockNow, onClockAdvance} from '../clock';
 import {composing} from '../keys';
 import {nameNow, useName} from '../name';
-import {askOwn} from '../ownAnswers';
+import {askOwn, ownGeneration} from '../ownAnswers';
 import {canHearSounds, canMakeSounds, playStored} from '../soundEncode';
 import type {Playing} from '../soundEncode';
-import {getSoundBusy, onSoundBusy} from '../soundboard';
-import {boardHere, boardPhase, busyHeard, canAddWhile, cutShort, emptyBoard, fullWords, nextIndex, noteOf, phaseKey, playHere, refusalLine, tileTitle, whyLine} from '../soundLogic';
-import type {BoardPhase, BusyHeard, OwnPlay} from '../soundLogic';
+import {getStale, getWaits, onSounds, serverTime, toldBoard, toldPress, toldRefusal} from '../soundboard';
+import {boardPhase, canAddWhile, emptyBoard, fullWords, nextIndex, noteOf, phaseKey, refusalLine, tileTitle, whyLine} from '../soundLogic';
+import type {BoardPhase} from '../soundLogic';
 import {useTwoClicks} from '../twoClicks';
 import type {Sound, SoundBoard} from '../types';
 
@@ -28,7 +28,7 @@ import {SheetHead} from './SheetHead';
 // when the board's version in the snapshot moves, and when the reader's own
 // row in the voice roster changes (muted, unmuted, gone); from the answer to a
 // press; and from the sound event, which says until when somebody's sound
-// plays (soundboard.ts). The tiles' state at any moment is soundLogic.ts's
+// plays. Who may play when is soundboard.ts's to know, from all three. The tiles' state at any moment is soundLogic.ts's
 // boardPhase. While something counts down, the ring, the sweep and the bar are
 // moved on every frame, by themselves; React draws the sheet again only when a
 // word or a tile's state changes. The server holds every rule; the grey tiles
@@ -279,15 +279,6 @@ type MenuPlace = {id: string; after: number; left: number; notch: number; byKey:
 
 const MENU_WIDTH = 188;
 
-// The sound event's word, as a hook: until when somebody's sound plays.
-function useSoundBusy(): {until: number; heardAt: number} {
-    const [busy, setBusy] = React.useState(getSoundBusy);
-
-    React.useEffect(() => onSoundBusy(() => setBusy(getSoundBusy())), []);
-
-    return busy;
-}
-
 // Where the focus goes when the control that had it has gone (ADD, the add
 // flow, a sound's choices, Delete all my sounds): to the tile with this id
 // once the board shows it, or else to whatever is at this place in the grid.
@@ -309,8 +300,8 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     // The last list there was: kept when Mumble goes, so the tiles stay on
     // screen, greyed, with the reason, rather than the sheet emptying.
     const [sounds, setSounds] = React.useState<Sound[] | null>(null);
-    const [own, setOwn] = React.useState<OwnPlay | null>(null);
-    const [heard, setHeard] = React.useState<BusyHeard | null>(null);
+    const waits = React.useSyncExternalStore(onSounds, getWaits);
+    const stale = React.useSyncExternalStore(onSounds, getStale);
     const [said, setSaid] = React.useState('');
 
     // What a screen reader is told, in one live region that is always in the
@@ -349,7 +340,6 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const listenTurn = React.useRef(0);
     const focusWish = React.useRef<FocusWish | null>(null);
     const focusInside = React.useRef(false);
-    const event = useSoundBusy();
 
     // Focus goes into the sheet as it opens, so Tab goes on to its tiles; the
     // footer gives it back to the tool when it closes.
@@ -406,9 +396,8 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             if (ask !== asked.current || !answer) {
                 return;
             }
-            const at = clockNow();
-            const here = boardHere(answer, at);
-            setBoard(here);
+            toldBoard(answer, askedAt, clockNow());
+            setBoard(answer);
 
             // Somebody in Mumble always gets the board, even an empty one; a
             // server that leaves an empty list out (3.2.0 did) must still let
@@ -418,10 +407,6 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             } else if (answer.voice?.in) {
                 setSounds([]);
             }
-
-            // A sound that started while the board was on its way is not on it.
-            setHeard((current) => busyHeard(current, here.busyUntil, at) ||
-                (current && current.heardAt >= askedAt && current.until > at ? current : null));
 
             // Last: a focus wish waiting for this answer must see the list it
             // brought.
@@ -434,38 +419,15 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
         });
     }, [tell]);
 
-    React.useEffect(load, [load, version, rosterKey]);
-
-    // The sound event: somebody's sound starts or ends. It is newer than what
-    // the board said, so the board's own word for that goes. One that is over
-    // already, or that ends your own sound early, asks for the board again, so
-    // the waits are the server's.
-    //
-    // An event from before the sheet opened, and over by then, says nothing:
-    // the board is asked for as it opens.
-    const ownNow = React.useRef(own);
-    ownNow.current = own;
-    const before = React.useRef(event);
-    React.useEffect(() => {
-        if (event.until === 0 || (event === before.current && event.until <= clockNow())) {
-            return;
-        }
-        setBoard((current) => (current && current.busyUntil > 0 ? {...current, busyUntil: 0} : current));
-        setHeard((current) => busyHeard(current, event.until, event.heardAt));
-        const cut = cutShort(ownNow.current, event.until);
-        if (cut !== ownNow.current) {
-            setOwn(cut);
-        }
-        if (cut !== ownNow.current || event.until <= clockNow()) {
-            load();
-        }
-    }, [event, load]);
+    // Asked again too when the sound event says that a sound is over already,
+    // or that the reader's own was stopped early.
+    React.useEffect(load, [load, version, rosterKey, stale]);
 
     // The clock, while something counts down. Every frame moves what moves;
     // the sheet itself is drawn again only when phaseKey says that a word or a
     // tile would change, and at once when the lab winds its clock.
     const [, redraw] = React.useReducer((count: number) => count + 1, 0);
-    const phase = boardPhase(board, own, heard, clockNow());
+    const phase = boardPhase(board, waits, serverTime(clockNow()));
     const drawn = phaseKey(phase);
     const counting = phase.kind === 'playing' || phase.kind === 'cooldown' || phase.kind === 'busy';
     const ring = React.useRef<SVGRectElement | null>(null);
@@ -480,7 +442,7 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
 
         let frame = 0;
         const tick = () => {
-            const next = boardPhase(board, own, heard, clockNow());
+            const next = boardPhase(board, waits, serverTime(clockNow()));
             if (phaseKey(next) === drawn) {
                 move(moving, next);
                 frame = window.requestAnimationFrame(tick);
@@ -491,10 +453,10 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
         frame = window.requestAnimationFrame(tick);
 
         return () => window.cancelAnimationFrame(frame);
-    }, [counting, drawn, board, own, heard, moving]);
+    }, [counting, drawn, board, waits, moving]);
 
     // Told once, for screen readers, as the wait starts.
-    const waitWords = phase.kind === 'cooldown' && phase.left > 0.9 ? `Ready again in ${phase.seconds} seconds.` : '';
+    const waitWords = phase.kind === 'cooldown' && phase.left > 0.9 ? `${noteOf(phase)}.` : '';
     React.useEffect(() => announce(waitWords), [waitWords, announce]);
 
     // One press at a time: a double click's second one would only be told to
@@ -502,28 +464,27 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const pressing = React.useRef(false);
     const channel = board?.voice.channel;
     const press = (sound: Sound) => {
-        if (pressing.current || boardPhase(board, own, heard, clockNow()).kind !== 'ready') {
+        const pressedAt = clockNow();
+        if (pressing.current || boardPhase(board, waits, serverTime(pressedAt)).kind !== 'ready') {
             return;
         }
 
+        const reader = ownGeneration();
         pressing.current = true;
         setSaid('');
         setMenu(null);
-        playSound(sound.id).then((answer) => {
+        playSound(sound.id).finally(() => {
             pressing.current = false;
-            setOwn({...playHere(answer, clockNow()), id: sound.id});
+        }).then((answer) => {
+            if (reader === ownGeneration()) {
+                toldPress(sound.id, answer, pressedAt, clockNow());
+            }
         }).catch((reason: unknown) => {
-            pressing.current = false;
-
-            // A wait the panel did not know of: said, and the tiles wait for
-            // it too, as the server will.
-            if (reason instanceof SoundRequestError && reason.retryAfterMs > 0) {
-                const now = clockNow();
-                if (reason.code === 'cooldown') {
-                    setBoard((current) => (current ? {...current, cooldownUntil: now + reason.retryAfterMs} : current));
-                } else if (reason.code === 'busy') {
-                    setHeard({until: now + reason.retryAfterMs, heardAt: now});
-                }
+            if (reader !== ownGeneration()) {
+                return;
+            }
+            if (reason instanceof SoundRequestError) {
+                toldRefusal(reason.code, reason.retryAfterMs, clockNow());
             }
             tell(refusalWords(reason, channel));
             load();
