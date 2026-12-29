@@ -543,32 +543,48 @@ func (p *Plugin) ntfyTellUpdate(version, page string) {
 // ntfyInactiveNotice is what a look for inactive accounts did, in numbers and
 // with no names, and whether there is anything to tell.
 func ntfyInactiveNotice(entries []inactiveEntry) (ntfyNotice, bool) {
-	gone, failed, days := 0, 0, 0
-	for _, entry := range entries {
-		switch {
-		case entry.Error == "":
-			gone, days = gone+1, entry.Days
-		case !entry.again:
-			failed++
-		}
-	}
+	o := inactiveOutcomeOf(entries)
+	gone, reset, notGone, notReset := len(o.Gone), len(o.Reset), len(o.NotGone), len(o.NotReset)
 
 	notice := ntfyNotice{Kind: ntfyKindInactive}
 	const who = "Who, and how to let somebody back in: System Console > Plugins > Matty > Inactive accounts."
 	switch {
 	case gone > 0:
 		notice.Title = historyPlural(gone, "inactive account", "inactive accounts") + " deactivated"
-		notice.Message = fmt.Sprintf("After %d days without activity. ", days)
-		if failed > 0 {
-			notice.Message += historyPlural(failed, "other", "others") + " could not be deactivated. "
+		notice.Message = fmt.Sprintf("After %d days without activity. ", o.Gone[0].Days)
+		if reset > 0 {
+			notice.Message += fmt.Sprintf("%s reset, after %d days. ", inactivePasswords(reset, "other was", "others were"), o.Reset[0].Days)
 		}
-		notice.Message += who
-	case failed > 0:
-		notice.Title = historyPlural(failed, "inactive account", "inactive accounts") + " could not be deactivated"
-		notice.Message = "It is tried again every day. " + who
+	case reset > 0:
+		notice.Title = inactivePasswordOf(reset) + historyPlural(reset, "inactive account", "inactive accounts") + " reset"
+		notice.Message = fmt.Sprintf("After %d days without activity. An account nobody uses for %d days is deactivated. ", o.Reset[0].Days, o.Reset[0].deactivateDays)
+	case notGone > 0:
+		notice.Title = historyPlural(notGone, "inactive account", "inactive accounts") + " could not be deactivated"
+		notice.Message = "It is tried again every day. "
+		notGone = 0
+	case notReset > 0:
+		notice.Title = inactivePasswordOf(notReset) + historyPlural(notReset, "inactive account", "inactive accounts") + " could not be reset"
+		notice.Message = "It is tried again every day. "
+		notReset = 0
 	default:
 		return notice, false
 	}
+	if notGone > 0 {
+		notice.Message += historyPlural(notGone, "other", "others") + " could not be deactivated. "
+	}
+	if notReset > 0 {
+		notice.Message += inactivePasswords(notReset, "other", "others") + " could not be reset. "
+	}
+	notice.Message += who
 
 	return notice, true
+}
+
+// inactivePasswordOf begins a title with "Password of " or "Passwords of ".
+func inactivePasswordOf(n int) string {
+	if n == 1 {
+		return "Password of "
+	}
+
+	return "Passwords of "
 }

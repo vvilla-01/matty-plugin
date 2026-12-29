@@ -1335,7 +1335,7 @@
             {
                 "key": "inactive",
                 "title": "Inactive accounts",
-                "subtitle": "Deactivates the accounts nobody has used for a number of days, and erases their passwords.",
+                "subtitle": "Resets the passwords of accounts nobody has used for a number of days, and deactivates the accounts later.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -1343,29 +1343,36 @@
                         "key": "EnableInactiveAccounts",
                         "display_name": "Deactivate inactive accounts",
                         "type": "bool",
-                        "help_text": "An account that goes unused has its password erased, is signed out everywhere and is deactivated.\n**Left alone:** system admins and bots, accounts with a personal access token or a connected app, which a program may be using, and accounts from LDAP.\n**To let somebody back in:** activate the account in System Console > Users: they choose a new password with \"Forgot your password?\", or you set one there.\nThe first account goes a day after this is switched on, the days are lowered or somebody is taken off the list, at the earliest. PostgreSQL only.",
+                        "help_text": "An account nobody uses has its password reset first, which signs it out everywhere, and is deactivated later.\n**Left alone:** system admins and bots, accounts with a personal access token or a connected app, which a program may be using, and accounts from LDAP.\n**After the reset:** the old password is gone. The owner chooses a new one with \"Forgot your password?\", or you set one in System Console > Users.\n**After it is deactivated:** activate the account in System Console > Users first, to let somebody back in.\nNothing is done in the first 24 hours after this is switched on, the days are lowered or somebody is taken off the list. PostgreSQL only.",
                         "default": false
                     },
                     {
                         "key": "InactiveDays",
-                        "display_name": "After this many days without activity",
+                        "display_name": "Reset the password after this many days",
                         "type": "number",
-                        "help_text": "Any app counts as activity: the web, the desktop, a phone, Matty.\nA new account counts from the day it was made, and one you activate again from that day. From 1 to 6 is taken as 7; blank or 0 is the default, 30.",
+                        "help_text": "Days without activity. Any app counts as activity: the web, the desktop, a phone, Matty.\nA new account counts from the day it was made, and one you activate again from that day. An account that signs in through GitLab, SAML or the like has no password here to reset. From 1 to 6 is taken as 7; blank or 0 is the default, 30.",
                         "default": 30
                     },
                     {
+                        "key": "InactiveDeactivateDays",
+                        "display_name": "Deactivate after this many days",
+                        "type": "number",
+                        "help_text": "Days without activity, counted from the last use like the ones above, not from the password reset.\nNever before the password is reset: with fewer days here, both happen together. From 1 to 6 is taken as 7; blank or 0 is the default, 60.",
+                        "default": 60
+                    },
+                    {
                         "key": "InactiveKeep",
-                        "display_name": "Never deactivate",
+                        "display_name": "Leave these accounts alone",
                         "type": "longtext",
                         "placeholder": "alice\nbob",
-                        "help_text": "Usernames, one a line. The owner of a bot belongs here.\nMattermost switches a bot off with its owner, unless its own settings say otherwise.",
+                        "help_text": "Usernames, one a line. They keep their password and are never deactivated. The owner of a bot belongs here.\nMattermost switches a bot off with its owner, unless its own settings say otherwise.",
                         "default": ""
                     },
                     {
                         "key": "InactiveAccounts",
-                        "display_name": "Who goes next",
+                        "display_name": "Who is next",
                         "type": "custom",
-                        "help_text": "The accounts that go first with the settings as saved, and the ones that went.\nShown while this is switched off, too. It changes nothing by itself."
+                        "help_text": "The accounts that come first with the settings as saved, and what was done last.\nShown while this is switched off, too. It changes nothing by itself."
                     }
                 ]
             },
@@ -1496,9 +1503,9 @@
                     },
                     {
                         "key": "NtfyInactive",
-                        "display_name": "Tell of deactivated accounts",
+                        "display_name": "Tell of inactive accounts",
                         "type": "bool",
-                        "help_text": "When unused accounts were deactivated, or could not be: how many, not who.",
+                        "help_text": "When unused accounts had their password reset or were deactivated, or could not be: how many, not who.",
                         "default": true
                     },
                     {

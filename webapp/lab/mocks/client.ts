@@ -3736,7 +3736,8 @@ export const fetchPurge = (): Promise<PurgeStatus> => answer(() => labPurge);
 // name on the list nobody has and one account that would not go.
 const labInactive: InactiveStatus = {
     on: true,
-    days: 30,
+    passwordDays: 30,
+    days: 60,
     accounts: 14,
     admins: 1,
     kept: 2,
@@ -3746,14 +3747,18 @@ const labInactive: InactiveStatus = {
     programs: 1,
     programNames: ['deploy'],
     due: 1,
+    passwordsDue: 1,
     atOnce: 200,
     next: [
-        {userId: 'uid-gone', username: 'gone', last: Date.UTC(2026, 10, 20, 18, 0), at: Date.UTC(2026, 11, 21, 12, 5)},
-        {userId: 'uid-rare', username: 'rare', last: Date.UTC(2026, 10, 28, 9, 0), at: Date.UTC(2026, 11, 28, 9, 0)},
+        {userId: 'uid-gone', username: 'gone', last: Date.UTC(2026, 9, 21, 18, 0), reset: true, at: Date.UTC(2026, 11, 21, 12, 5)},
+        {userId: 'uid-away', username: 'away', last: Date.UTC(2026, 10, 20, 18, 0), passwordAt: Date.UTC(2026, 11, 21, 12, 5), at: Date.UTC(2027, 0, 19, 18, 0)},
+        {userId: 'uid-rare', username: 'rare', last: Date.UTC(2026, 10, 28, 9, 0), passwordAt: Date.UTC(2026, 11, 28, 9, 0), at: Date.UTC(2027, 0, 27, 9, 0)},
+        {userId: 'uid-lab', username: 'lab', last: Date.UTC(2026, 10, 2, 9, 0), at: Date.UTC(2027, 0, 1, 9, 0)},
     ],
     log: [
-        {at: Date.UTC(2026, 11, 19, 4, 0), userId: 'uid-old', username: 'old', last: Date.UTC(2026, 10, 19, 4, 0), days: 30, password: true},
-        {at: Date.UTC(2026, 11, 18, 4, 0), userId: 'uid-stuck', username: 'stuck', last: Date.UTC(2026, 10, 1, 4, 0), days: 30, password: true, error: 'The database is busy.'},
+        {at: Date.UTC(2026, 11, 20, 4, 0), userId: 'uid-gone', username: 'gone', last: Date.UTC(2026, 9, 21, 18, 0), days: 30, passwordOnly: true, password: true},
+        {at: Date.UTC(2026, 11, 19, 4, 0), userId: 'uid-old', username: 'old', last: Date.UTC(2026, 9, 20, 4, 0), days: 60, password: true},
+        {at: Date.UTC(2026, 11, 18, 4, 0), userId: 'uid-stuck', username: 'stuck', last: Date.UTC(2026, 9, 1, 4, 0), days: 60, password: true, error: 'The database is busy.'},
     ],
     now: Date.UTC(2026, 11, 21, 12, 5),
 };

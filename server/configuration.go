@@ -223,12 +223,14 @@ type configuration struct {
 	EnableDatabaseCleanup bool
 	DatabaseCleanupDays   int
 
-	// Inactive accounts (inactive.go, docs/inactive.md). Whether accounts
-	// nobody has used for a number of days (at least 7) are deactivated, off
-	// unless an admin switches it on, and the usernames never deactivated,
+	// Inactive accounts (inactive.go, docs/inactive.md). Whether something is
+	// done to accounts nobody uses, off unless an admin switches it on; after
+	// how many days without use their password is erased, and after how many
+	// they are deactivated (at least 7 each); and the usernames left alone,
 	// one a line.
 	EnableInactiveAccounts bool
 	InactiveDays           int
+	InactiveDeactivateDays int
 	InactiveKeep           string
 
 	// Levels for chatting (levels.go), off unless an admin switches

@@ -160,8 +160,8 @@ use the default; on a server with a name of its own, that name stands where they
   days (7 by default) are removed from Mattermost's database for good every night, with their files; never a
   pinned one. Off by default; see [Database cleanup](database-cleanup.md).
 - **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
-  (30 by default) has its password erased and is deactivated; never a system admin's or a bot's. Off
-  by default; see [Inactive accounts](inactive.md).
+  has its password reset (after 30 by default) and is deactivated later (after 60); never a system admin's or
+  a bot's. Off by default; see [Inactive accounts](inactive.md).
 - **Notices to ntfy.** If an admin switches it on, the server tells its admins of new versions, trouble and
   nightly cleanups through the ntfy server they enter, and announcements can go there too. Off by default;
   see [Notices to ntfy](ntfy.md).
@@ -520,10 +520,11 @@ not mark `secret`.
 | More signing certificates | *(blank)* | SHA-256 digests of more signing certificates to accept besides Matty's own, one per line, colons and case ignored, for people here who run a build of their own: the certificate Android attests, the first in the app's signing history. |
 | More verified-boot keys | *(blank)* | Verified-boot key digests to accept for phones whose system is signed by a key their owner put in (a locked bootloader with a yellow boot screen), one per line. GrapheneOS's keys are built in. |
 | **Access › Inactive accounts** | | |
-| Deactivate inactive accounts | off | An account nobody has used for the days below has its password erased and is deactivated, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. The first goes a day after this is switched on, at the earliest. See [Inactive accounts](inactive.md). |
-| After this many days without activity | 30 | At least 7. |
-| Never deactivate | *(empty)* | Usernames, one a line. |
-| Who goes next | | The accounts that go first, when each was last used, and the ones that went. See [Who goes next](inactive.md#who-goes-next). |
+| Deactivate inactive accounts | off | An account nobody uses has its password reset, which signs it out everywhere, and is deactivated later, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. Nothing is done in the first 24 hours after this is switched on. See [Inactive accounts](inactive.md). |
+| Reset the password after this many days | 30 | Days without use, at least 7. |
+| Deactivate after this many days | 60 | Days without use, at least 7, and never before the password is reset. |
+| Leave these accounts alone | *(empty)* | Usernames, one a line. |
+| Who is next | | The accounts that come first, when each was last used, and what was done last. See [Who is next](inactive.md#who-is-next). |
 | **Notifications › Push notifications** | | |
 | Send push notifications to Matty | **off** | Lets anybody signed in register their Matty for push notifications, and sends each an end-to-end encrypted push, through the push server their UnifiedPush app names, whenever Mattermost decides to push to them. Needs Mattermost's own push notifications on (**System Console > Environment > Push Notification Server**). The server then contacts those push servers. See [Push notifications](push.md). |
 | Push servers on your own network | *(blank)* | Push servers on your LAN or this machine, one `host` or `host:port` a line, such as `ntfy.home.lan`; only these may be at a private address or use plain `http://`. See [Your own push server, and the list](push.md#your-own-push-server-and-the-list). |
@@ -538,7 +539,7 @@ not mark `secret`.
 | Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
 | User name | *(blank)* | Only for signing in with a password, which then goes above. |
 | File with the access token | *(blank)* | A file on the server the token is read from for every notice, for scripts that replace it. Its own name has to have `ntfy` in it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
-| Tell of new versions, of trouble, of the nightly cleanups, of deactivated accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
+| Tell of new versions, of trouble, of the nightly cleanups, of inactive accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
 | Tell of every start | off | Each time the plugin starts. |
 | Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
 | **Appearance › Name and artwork** | | |
@@ -689,8 +690,8 @@ pressing **Save** on that stale form would put every one of them straight back.
   delete no more. See [History cleanup](history.md#count-and-confirm).
 - **Database cleanup's run log.** It lives in the plugin's store. A server set up from the backup removes
   nothing for a day.
-- **Which inactive accounts were deactivated.** The list lives in the plugin's store. A server set up from
-  the backup deactivates nobody for a day.
+- **What was done to inactive accounts.** The list lives in the plugin's store. A server set up from the
+  backup resets and deactivates nobody for a day.
 - **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
   the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.

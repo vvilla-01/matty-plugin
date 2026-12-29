@@ -1207,6 +1207,25 @@ func TestDeactivatedAccountsAreCountedNotNamed(t *testing.T) {
 	require.Equal(t, "2 inactive accounts deactivated", notice.Title)
 	require.Equal(t, "After 30 days without activity. 1 other could not be deactivated. Who, and how to let somebody back in: System Console > Plugins > Matty > Inactive accounts.", notice.Message)
 
+	reset := func(names ...string) []inactiveEntry {
+		var entries []inactiveEntry
+		for _, name := range names {
+			entries = append(entries, inactiveEntry{Username: name, Days: 30, PasswordOnly: true, deactivateDays: 60})
+		}
+		return entries
+	}
+	notice, any = ntfyInactiveNotice(append(reset("yan", "xi"), inactiveEntry{Username: "zoe", Days: 60}, inactiveEntry{Username: "wes", PasswordOnly: true, Error: "zoe said no"}))
+	require.True(t, any)
+	require.Equal(t, "1 inactive account deactivated", notice.Title)
+	require.Equal(t, "After 60 days without activity. The passwords of 2 others were reset, after 30 days. The password of 1 other could not be reset. Who, and how to let somebody back in: System Console > Plugins > Matty > Inactive accounts.", notice.Message)
+
+	notice, any = ntfyInactiveNotice(reset("yan"))
+	require.True(t, any)
+	require.Equal(t, "Password of 1 inactive account reset", notice.Title)
+	require.Equal(t, "After 30 days without activity. An account nobody uses for 60 days is deactivated. Who, and how to let somebody back in: System Console > Plugins > Matty > Inactive accounts.", notice.Message)
+	notice, _ = ntfyInactiveNotice([]inactiveEntry{{Username: "xi", PasswordOnly: true, Error: "zoe said no"}})
+	require.Equal(t, "Password of 1 inactive account could not be reset", notice.Title)
+
 	notice, _ = ntfyInactiveNotice([]inactiveEntry{{Username: "xi", Error: "zoe said no"}})
 	require.Equal(t, "1 inactive account could not be deactivated", notice.Title)
 	require.NotContains(t, notice.Message, "zoe")

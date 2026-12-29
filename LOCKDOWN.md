@@ -192,8 +192,8 @@ reads Posts, Channels, Teams and FileInfo through Mattermost's own connection to
 for a number of days, never a pinned one, from Mattermost's tables for good, with SQL through the same
 connection, and their files from the storage directory. With
 **Deactivate inactive accounts** on (off by default), it erases the password of each account nobody
-has used for a number of days and deactivates it, never a system admin's or a bot's, tells the system
-admins who went, and reads Users, Bots, Status, Sessions, UserAccessTokens, OAuthAccessData,
+has used for a number of days and deactivates it later, never a system admin's or a bot's, tells the system
+admins what it did to whom, and reads Users, Bots, Status, Sessions, UserAccessTokens, OAuthAccessData,
 ChannelMembers and Posts through the same connection. While **Keep copies of pictures from other sites**
 is on (off by default) and the database is PostgreSQL, it reads the text of every message once a day
 through that connection, direct messages included, to see which copies are still in use: Posts,
