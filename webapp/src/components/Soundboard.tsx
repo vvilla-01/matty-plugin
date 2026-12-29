@@ -8,7 +8,7 @@ import {askOwn} from '../ownAnswers';
 import {canHearSounds, canMakeSounds, playStored} from '../soundEncode';
 import type {Playing} from '../soundEncode';
 import {getSoundBusy, onSoundBusy} from '../soundboard';
-import {boardPhase, canAddWhile, emptyBoard, fullWords, nextIndex, noteOf, refusalLine, tileTitle, whyLine} from '../soundLogic';
+import {boardHere, boardPhase, busyHeard, canAddWhile, cutShort, emptyBoard, fullWords, nextIndex, noteOf, phaseKey, playHere, refusalLine, tileTitle, whyLine} from '../soundLogic';
 import type {BoardPhase, BusyHeard, OwnPlay} from '../soundLogic';
 import {useTwoClicks} from '../twoClicks';
 import type {Sound, SoundBoard} from '../types';
@@ -29,8 +29,10 @@ import {SheetHead} from './SheetHead';
 // row in the voice roster changes (muted, unmuted, gone); from the answer to a
 // press; and from the sound event, which says until when somebody's sound
 // plays (soundboard.ts). The tiles' state at any moment is soundLogic.ts's
-// boardPhase, and the sheet ticks only while something counts down. The
-// server holds every rule; the grey tiles are a courtesy (7.15).
+// boardPhase. While something counts down, the ring, the sweep and the bar are
+// moved on every frame, by themselves; React draws the sheet again only when a
+// word or a tile's state changes. The server holds every rule; the grey tiles
+// are a courtesy (7.15).
 
 // The first time ever in a browser, the button carries the small red dot
 // until it is opened. Per browser, and wrapped: storage can throw.
@@ -108,9 +110,28 @@ function refusalWords(reason: unknown, channel?: string): string {
     return refusalLine('store', nameNow());
 }
 
+// The parts that move while something counts down: the ring round your own
+// sound, the sweep over it through your wait, and the bar under the head. At
+// most one of each is on screen.
+type Moving = {
+    ring: React.RefObject<SVGRectElement | null>;
+    sweep: React.RefObject<HTMLSpanElement | null>;
+    bar: React.RefObject<HTMLSpanElement | null>;
+};
+
+const ringOf = (phase: BoardPhase): string => `${phase.kind === 'playing' ? phase.done * 100 : 0} 100`;
+const leftOf = (phase: BoardPhase): number => (phase.kind === 'cooldown' || phase.kind === 'busy' ? phase.left : 0);
+
+function move(parts: Moving, phase: BoardPhase): void {
+    parts.ring.current?.style.setProperty('stroke-dasharray', ringOf(phase));
+    parts.sweep.current?.style.setProperty('--vntv-snd-left', String(leftOf(phase)));
+    parts.bar.current?.style.setProperty('transform', `scaleX(${leftOf(phase)})`);
+}
+
 type TileProps = {
     sound: Sound;
     phase: BoardPhase;
+    moving: Moving;
     tabbable: boolean;
     fresh: boolean;
     menuOpen: boolean;
@@ -129,13 +150,10 @@ type TileProps = {
 // a focused tile's context menu (Shift+F10, or the menu key), and a right
 // click opens them too. The ⋯ stays out of the tab order, so the grid keeps
 // one tab stop.
-const SoundTile: React.FC<TileProps> = ({sound, phase, tabbable, fresh, menuOpen, onPress, onKey, onFocus, onMenu}) => {
+const SoundTile: React.FC<TileProps> = ({sound, phase, moving, tabbable, fresh, menuOpen, onPress, onKey, onFocus, onMenu}) => {
     const inert = phase.kind !== 'ready';
     const playing = phase.kind === 'playing' && phase.id === sound.id;
     const pressed = phase.kind === 'cooldown' && phase.id === sound.id;
-    const progress = {
-        '--vntv-snd-left': phase.kind === 'cooldown' ? phase.left : 0,
-    } as React.CSSProperties;
 
     return (
         <div
@@ -155,7 +173,6 @@ const SoundTile: React.FC<TileProps> = ({sound, phase, tabbable, fresh, menuOpen
                 aria-disabled={inert ? true : undefined}
                 aria-keyshortcuts={sound.mine ? 'Shift+F10' : undefined}
                 title={tileTitle(sound)}
-                style={progress}
                 onClick={() => onPress(sound)}
                 onKeyDown={onKey}
                 onFocus={onFocus}
@@ -175,18 +192,21 @@ const SoundTile: React.FC<TileProps> = ({sound, phase, tabbable, fresh, menuOpen
                             aria-hidden={true}
                         >
                             <rect
+                                ref={moving.ring}
                                 x='1.5'
                                 y='1.5'
                                 width='97'
                                 height='97'
                                 pathLength={100}
-                                strokeDasharray={`${phase.kind === 'playing' ? phase.done * 100 : 0} 100`}
+                                style={{strokeDasharray: ringOf(phase)}}
                             />
                         </svg>
                     ) : null}
                     {pressed ? (
                         <span
+                            ref={moving.sweep}
                             className='vntv-snd-sweep'
+                            style={{'--vntv-snd-left': leftOf(phase)} as React.CSSProperties}
                             aria-hidden={true}
                         />
                     ) : null}
@@ -381,11 +401,14 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const load = React.useCallback(() => {
         asked.current += 1;
         const ask = asked.current;
+        const askedAt = clockNow();
         askOwn(fetchSounds).then((answer) => {
             if (ask !== asked.current || !answer) {
                 return;
             }
-            setBoard(answer);
+            const at = clockNow();
+            const here = boardHere(answer, at);
+            setBoard(here);
 
             // Somebody in Mumble always gets the board, even an empty one; a
             // server that leaves an empty list out (3.2.0 did) must still let
@@ -395,8 +418,10 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             } else if (answer.voice?.in) {
                 setSounds([]);
             }
-            const at = clockNow();
-            setHeard(answer.busyUntil > at ? {until: answer.busyUntil, heardAt: at} : null);
+
+            // A sound that started while the board was on its way is not on it.
+            setHeard((current) => busyHeard(current, here.busyUntil, at) ||
+                (current && current.heardAt >= askedAt && current.until > at ? current : null));
 
             // Last: a focus wish waiting for this answer must see the list it
             // brought.
@@ -411,24 +436,43 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
 
     React.useEffect(load, [load, version, rosterKey]);
 
-    // The sound event: somebody's sound starts or ends. Ending asks for the
-    // board again, so the waits are the server's.
+    // The sound event: somebody's sound starts or ends. It is newer than what
+    // the board said, so the board's own word for that goes. One that is over
+    // already, or that ends your own sound early, asks for the board again, so
+    // the waits are the server's.
+    //
+    // An event from before the sheet opened, and over by then, says nothing:
+    // the board is asked for as it opens.
+    const ownNow = React.useRef(own);
+    ownNow.current = own;
+    const before = React.useRef(event);
     React.useEffect(() => {
-        if (event.until === 0) {
+        if (event.until === 0 || (event === before.current && event.until <= clockNow())) {
             return;
         }
-        setHeard({until: event.until, heardAt: event.heardAt});
-        if (event.until <= clockNow()) {
+        setBoard((current) => (current && current.busyUntil > 0 ? {...current, busyUntil: 0} : current));
+        setHeard((current) => busyHeard(current, event.until, event.heardAt));
+        const cut = cutShort(ownNow.current, event.until);
+        if (cut !== ownNow.current) {
+            setOwn(cut);
+        }
+        if (cut !== ownNow.current || event.until <= clockNow()) {
             load();
         }
     }, [event, load]);
 
-    // The clock, while something counts down: a frame at a time, and at once
-    // when the lab winds its clock.
-    const [at, setAt] = React.useState(clockNow);
-    const phase = boardPhase(board, own, heard, at);
+    // The clock, while something counts down. Every frame moves what moves;
+    // the sheet itself is drawn again only when phaseKey says that a word or a
+    // tile would change, and at once when the lab winds its clock.
+    const [, redraw] = React.useReducer((count: number) => count + 1, 0);
+    const phase = boardPhase(board, own, heard, clockNow());
+    const drawn = phaseKey(phase);
     const counting = phase.kind === 'playing' || phase.kind === 'cooldown' || phase.kind === 'busy';
-    React.useEffect(() => onClockAdvance(() => setAt(clockNow())), []);
+    const ring = React.useRef<SVGRectElement | null>(null);
+    const sweep = React.useRef<HTMLSpanElement | null>(null);
+    const bar = React.useRef<HTMLSpanElement | null>(null);
+    const moving = React.useMemo<Moving>(() => ({ring, sweep, bar}), []);
+    React.useEffect(() => onClockAdvance(redraw), []);
     React.useEffect(() => {
         if (!counting) {
             return undefined;
@@ -436,30 +480,41 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
 
         let frame = 0;
         const tick = () => {
-            setAt(clockNow());
-            frame = window.requestAnimationFrame(tick);
+            const next = boardPhase(board, own, heard, clockNow());
+            if (phaseKey(next) === drawn) {
+                move(moving, next);
+                frame = window.requestAnimationFrame(tick);
+            } else {
+                redraw();
+            }
         };
         frame = window.requestAnimationFrame(tick);
 
         return () => window.cancelAnimationFrame(frame);
-    }, [counting]);
+    }, [counting, drawn, board, own, heard, moving]);
 
     // Told once, for screen readers, as the wait starts.
     const waitWords = phase.kind === 'cooldown' && phase.left > 0.9 ? `Ready again in ${phase.seconds} seconds.` : '';
     React.useEffect(() => announce(waitWords), [waitWords, announce]);
 
+    // One press at a time: a double click's second one would only be told to
+    // wait for the first.
+    const pressing = React.useRef(false);
     const channel = board?.voice.channel;
     const press = (sound: Sound) => {
-        if (phase.kind !== 'ready') {
+        if (pressing.current || boardPhase(board, own, heard, clockNow()).kind !== 'ready') {
             return;
         }
 
+        pressing.current = true;
         setSaid('');
         setMenu(null);
         playSound(sound.id).then((answer) => {
-            setOwn({...answer, id: sound.id});
-            setAt(clockNow());
+            pressing.current = false;
+            setOwn({...playHere(answer, clockNow()), id: sound.id});
         }).catch((reason: unknown) => {
+            pressing.current = false;
+
             // A wait the panel did not know of: said, and the tiles wait for
             // it too, as the server will.
             if (reason instanceof SoundRequestError && reason.retryAfterMs > 0) {
@@ -730,6 +785,7 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
             key={sound.id}
             sound={sound}
             phase={phase}
+            moving={moving}
             tabbable={index === Math.min(focusIndex, list.length - 1)}
             fresh={sound.id === freshId}
             menuOpen={menu?.id === sound.id}
@@ -805,7 +861,10 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
                 data-kind={barKind}
                 aria-hidden={true}
             >
-                <span style={{transform: `scaleX(${phase.kind === 'busy' || phase.kind === 'cooldown' ? phase.left : 0})`}}/>
+                <span
+                    ref={bar}
+                    style={{transform: `scaleX(${leftOf(phase)})`}}
+                />
             </div>
 
             {why ? (

@@ -585,7 +585,7 @@
                         "key": "SoundCooldownSeconds",
                         "display_name": "Wait between sounds (seconds)",
                         "type": "number",
-                        "help_text": "How long somebody waits after their sound ends before they can play another. 3 to 120.\nOnly one sound plays at a time, and at most 8 a minute in all, whatever this says.",
+                        "help_text": "How long somebody waits after their sound ends before they can play another. 1 to 120.\nOnly one sound plays at a time. The whole server plays at most 8 a minute, or as many as one person could with this wait when that is more: 60 with a wait of 1 second, 12 with 5.",
                         "default": 10
                     },
                     {

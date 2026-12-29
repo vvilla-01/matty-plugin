@@ -2832,7 +2832,11 @@ check('index.tsx forgets what a hashtag search was told when its reader signs ou
 // ---- 3.2.0: what is told in the reader's own name (design/3.2.0.md 2.6) ----
 
 const own = await load('ownAnswers.ts');
-const soundboard = await load('soundboard.ts');
+const soundboard = await loadWith('soundboard.ts', {
+    './soundLogic': ts.transpileModule(readFileSync(new URL('../webapp/src/soundLogic.ts', import.meta.url), 'utf8'), {
+        compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020},
+    }).outputText,
+});
 
 await checkAsync('own answers: one that arrives after its reader signed out is answered to nobody', async () => {
     let release;
@@ -2852,6 +2856,10 @@ check('the soundboard: somebody’s sound heard from the event, in either shape,
     assert.deepEqual(soundboard.getSoundBusy(), {until: 7000, heardAt: 2000});
     soundboard.heardSound({busyUntil: 'soon'}, 3000);
     assert.equal(soundboard.getSoundBusy().until, 7000, 'nonsense is ignored');
+    soundboard.heardSound({busyUntil: 1004000, now: 1000000}, 3000);
+    assert.deepEqual(soundboard.getSoundBusy(), {until: 7000, heardAt: 3000}, 'four seconds from now, whatever this computer’s clock says');
+    soundboard.heardSound({payload: JSON.stringify({busyUntil: 1005000, now: 1000000})}, 3000);
+    assert.equal(soundboard.getSoundBusy().until, 8000);
     let told = 0;
     const stop = soundboard.onSoundBusy(() => told++);
     soundboard.forgetSoundboard();

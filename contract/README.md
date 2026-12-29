@@ -1289,10 +1289,11 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
   "bot": { "ok": true },             // the plugin's own Mumble user is there to play them
   "cooldownUntil": 0,                // when this reader may play again, in ms
   "busyUntil": 0,                    // when the next sound may start, in ms
+  "now": 1790000000000,              // the server's clock as it answered, in ms (after 4.12.0)
   "v": "bae69a016cd4",               // the board's version, as in the snapshot
   "blocked": true,                   // or absent: an admin has turned the soundboard off for this reader
   "sounds": [ { "id": "…", "name": "Doorbell", "emoji": { "kind": "system", "name": "bell", "unified": "1f514" }, "ms": 260, "owner": "Dave", "mine": true } ],
-  "limits": { "maxMs": 6000, "perPerson": 16, "total": 120, "name": 16, "left": 15, "cooldownMs": 10000 }
+  "limits": { "maxMs": 6000, "perPerson": 16, "total": 120, "name": 16, "left": 15, "cooldownMs": 10000, "packetBytes": 255 }
 }
 ```
 
@@ -1303,24 +1304,34 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
   (`fixtures/sounds-not-in-voice.json`). An empty board is `[]`.
 - `emoji` is `{kind, name, unified?, id?}`: `system` with its code points, or `custom`, one of this
   server's own, with its id. `owner` is the name of whoever added the sound.
-- `limits.left` is how many more the reader may add.
+- `limits.left` is how many more the reader may add. `limits.cooldownMs` is the wait after one's own
+  sound, 1,000 to 120,000 as the admins set it (never under 3,000 up to 4.12.0).
+- **Every time is by the server's clock**, and `now` is that clock as the answer was written: count from
+  it (`cooldownUntil - now` from when the answer came), never from the device's own clock, which may be
+  seconds off. Without `now` (4.12.0 and older) the `Date` header is the nearest there is, to a second,
+  and for an answer to a press `startedAt`, which is a few milliseconds before it.
 
 | Read | For | Notes |
 | --- | --- | --- |
-| `POST /sounds/play?id=` | linked, in Mumble, 30 a minute | Plays a sound in the reader's channel. `{startedAt, endsAt, cooldownUntil, channel}`. A person who mutes, deafens, leaves or moves while it plays stops it. |
+| `POST /sounds/play?id=` | linked, in Mumble, 90 a minute (30 up to 4.12.0) | Plays a sound in the reader's channel. `{startedAt, endsAt, cooldownUntil, channel, now}`, `now` as above. A person who mutes, deafens, leaves or moves while it plays stops it. |
 | `POST /sounds` `{"name", "emoji": {"kind", "name"}, "packets"}` | linked, in Mumble, 20 an hour | Adds one. `201 {id}`. `packets` is base64 of the sound, below. |
 | `POST /sounds/edit?id=` `{"name"?, "emoji"?}` | its owner, in Mumble, 30 a minute | A new name, a new emoji, or both. `{ok: true}`. |
 | `POST /sounds/remove?id=` | its owner, whatever their access, 30 a minute | `{ok: true}`. |
 | `POST /sounds/remove-mine` | anybody signed in, the same meter | Removes every sound of the reader's. `{deleted}`, how many. |
 | `GET /sounds/audio?id=` | its owner, 60 a minute | One's own sound, to hear it alone: `application/octet-stream`, as `packets` below. It needs `X-Requested-With`, since it is asked for and not loaded. |
 
-A sound is Opus, one channel, in frames of 20 ms, 13 to 301 of them, each at most 128 bytes. They are
+A sound is Opus, one channel, in frames of 20 ms, 13 to 301 of them, each at most `limits.packetBytes`
+bytes, and at most 128 on average. Without `packetBytes` (4.12.0 and older) no frame may be over 128, which
+a variable bitrate goes past where a sound starts sharply; a client then encodes at a constant one. They are
 written as the number of frames in two bytes, the higher first, and then, for each frame, its length
 in two bytes and the frame. All of it is at most 40,000 bytes, and the whole request at most 80 KiB.
 The server decodes it and refuses one that is silent or too loud.
 
 The `sound` event tells everybody in voice when the next sound may start (`busyUntil`), and names no
-sound and no person.
+sound and no person. It comes as a sound starts and again as it ends, 250 ms of quiet included, with
+`now` as above. One that comes while the reader's own sound plays, with a `busyUntil` well before
+that sound's end, says that it was stopped early: it ended 250 ms before `busyUntil`, and the wait
+counts from there.
 
 | Code | Status | Means |
 | --- | --- | --- |
@@ -1329,7 +1340,7 @@ sound and no person.
 | `not_in_voice`, `muted`, `deafened`, `suppressed`, `not_registered` | 403 | Not in Mumble; muted there; deafened there; not allowed to speak in that channel; not a registered Mumble name. |
 | `two_sessions`, `moved` | 409 | In Mumble twice. Moved channel just as they pressed. |
 | `bot_offline`, `bot_cannot` | 503 | The plugin's own Mumble user is not connected. It may not speak there. |
-| `cooldown`, `busy`, `too_many` | 429, 409, 429 | The reader played one a moment ago. Another is playing. The whole server has played 8 this minute. `retryAfterMs` is there when it is known. |
+| `cooldown`, `busy`, `too_many` | 429, 409, 429 | The reader played one a moment ago. Another is playing. The whole server has played as many this minute as it may: 8, or as many as one person could with the wait that is set, when that is more (60 at a second). `retryAfterMs` is there when it is known. |
 | `gone`, `not_yours` | 410, 403 | The sound has been deleted. Somebody else added it. |
 | `bad_name`, `bad_emoji`, `bad_sound`, `too_loud`, `silent` | 400 | What was sent cannot be added, and the sentence says why. |
 | `yours_full`, `full` | 409 | The reader has 16. The board has 120. |

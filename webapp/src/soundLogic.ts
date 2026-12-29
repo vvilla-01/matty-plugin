@@ -37,6 +37,64 @@ export type BoardPhase =
 // board carries beside them rather than in voice.why.
 export type OffWhy = SoundWhy | 'blocked';
 
+// ---- The server's times on this device's clock ----
+
+// What the server says ends when is by the server's clock, and a computer's
+// own can be seconds or minutes from it: read as it stands, a wait of a
+// second would last as long as the clocks differ. So every answer says what
+// time the server had (now), and its times are moved to this device's clock
+// by when it came. What the answer took to get here is left in, so a tile is
+// never ready before the server is.
+export function timeHere(time: number, now: unknown, at: number): number {
+    return time > 0 && typeof now === 'number' && Number.isFinite(now) && now > 0 ? time + (at - now) : time;
+}
+
+export const boardHere = (board: SoundBoard, at: number): SoundBoard => ({
+    ...board,
+    cooldownUntil: timeHere(board.cooldownUntil, board.now, at),
+    busyUntil: timeHere(board.busyUntil, board.now, at),
+    now: at,
+});
+
+export const playHere = (play: SoundPlay, at: number): SoundPlay => ({
+    ...play,
+    startedAt: timeHere(play.startedAt, play.now, at),
+    endsAt: timeHere(play.endsAt, play.now, at),
+    cooldownUntil: timeHere(play.cooldownUntil, play.now, at),
+    now: at,
+});
+
+// The quiet after any sound, which the sound event's busyUntil includes.
+export const SOUND_GAP_MS = 250;
+
+// Your own sound once the sound event has told when the next may start: as it
+// is, or, when the server stopped it early (you muted, left or moved while it
+// played), over at that moment, with the wait counted from there. A tenth of a
+// second either way is the packets' and the network's, not a sound cut short.
+export function cutShort(own: OwnPlay | null, until: number): OwnPlay | null {
+    const ended = until - SOUND_GAP_MS;
+    if (!own || ended <= own.startedAt || ended > own.endsAt - 100) {
+        return own;
+    }
+
+    return {...own, endsAt: ended, cooldownUntil: ended + (own.cooldownUntil - own.endsAt)};
+}
+
+// That a sound plays until then, told at this moment, or null when it is over.
+// A later word on the sound the panel knew of (it has ended, or was stopped
+// early) leaves where its bar started as it was, so the bar runs on and does
+// not fill up again. Another sound would be longer than that by more than the
+// quiet.
+export function busyHeard(before: BusyHeard | null, until: number, at: number): BusyHeard | null {
+    if (until <= at) {
+        return null;
+    }
+
+    const same = before !== null && before.until > at && until < before.until + SOUND_GAP_MS;
+
+    return {until, heardAt: same ? before.heardAt : at};
+}
+
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
 
 // In order: an admin's block, which no change in Mumble undoes; then Mumble
@@ -87,6 +145,22 @@ export function boardPhase(board: SoundBoard | null, own: OwnPlay | null, busy: 
 
     return {kind: 'ready'};
 }
+
+// What of a phase is drawn as words, tiles and colours, and so by React: all
+// but how far a ring, a sweep or the bar has run, which the sheet moves by
+// itself on every frame.
+export const phaseKey = (phase: BoardPhase): string => {
+    switch (phase.kind) {
+    case 'playing':
+        return `playing ${phase.id}`;
+    case 'cooldown':
+        return `cooldown ${phase.id} ${phase.seconds}`;
+    case 'off':
+        return `off ${phase.why}`;
+    default:
+        return phase.kind;
+    }
+};
 
 // The sheet's line under SOUNDBOARD, while the tiles can be pressed or are
 // only waiting (7.14). The reasons they are off are whyLine's.
@@ -312,32 +386,39 @@ export const emptyBoard = (name: string): string => `No sounds yet. Add the firs
 
 // ---- Making a sound in the browser (7.2) ----
 
-// The encoder's settings: Mumble's own client default, 40 kbit/s in 20 ms
-// frames, mono, at a constant bitrate, which gives packets of 100 bytes.
+// The encoder's settings: 36 kbit/s in 20 ms frames, mono, at a variable
+// bitrate, which spends bytes where the sound has something in it: about 65 a
+// packet, a third less than the constant 40 kbit/s used until 4.12.0, for the
+// same sound.
 export const ENCODER_CONFIG = {
     codec: 'opus',
     sampleRate: 48000,
     numberOfChannels: 1,
-    bitrate: 40000,
-    bitrateMode: 'constant',
+    bitrate: 36000,
+    bitrateMode: 'variable',
     opus: {frameDuration: 20000, complexity: 10},
 };
 
-// Only where WebCodecs encodes Opus at a constant bitrate (Chromium 119 and the
-// desktop app, Firefox 130, Safari 26). A browser that does not know
-// bitrateMode drops it from the config it echoes, and would quietly encode at
-// a variable bitrate, making packets up to 165 bytes that the server refuses;
-// so supported alone is not enough.
+// Mumble's own client default, 100 bytes a packet: for an encoder whose
+// variable bitrate makes packets the server would refuse.
+export const CONSTANT_CONFIG = {...ENCODER_CONFIG, bitrate: 40000, bitrateMode: 'constant'};
+
+// Only where WebCodecs encodes Opus at a constant bitrate too, whose packets
+// always fit (Chromium 119 and the desktop app, Firefox 130, Safari 26). A
+// browser that does not know bitrateMode drops it from the config it echoes,
+// and what its packets are is anybody's guess; so supported alone is not
+// enough.
 export function encoderSupported(answer: {supported?: boolean; config?: {bitrateMode?: string}} | null | undefined): boolean {
     return Boolean(answer && answer.supported === true && answer.config && answer.config.bitrateMode === 'constant');
 }
 
 // The server's bounds (7.8): 13 packets (a quarter of a second) to 301 (six
-// seconds, and one more for the encoder's delay), each 1 to 128 bytes, no more
-// than 40,000 bytes in all.
+// seconds, and one more for the encoder's delay), each 1 to 255 bytes and no
+// more than 128 on average, no more than 40,000 bytes in all.
 export const MIN_PACKETS = 13;
 export const MAX_PACKETS = SOUND_MAX_MS / 20 + 1;
-export const MAX_PACKET_BYTES = 128;
+export const MAX_PACKET_BYTES = 255;
+export const MEAN_PACKET_BYTES = 128;
 export const MAX_SECTION_BYTES = 40000;
 
 // Whether the encoder's packets are ones the server will take. Checked before
@@ -348,6 +429,10 @@ export function packetsFit(packets: Uint8Array[]): boolean {
         return false;
     }
     if (packets.some((packet) => packet.length < 1 || packet.length > MAX_PACKET_BYTES)) {
+        return false;
+    }
+
+    if (packets.reduce((sum, packet) => sum + packet.length, 0) > MEAN_PACKET_BYTES * packets.length) {
         return false;
     }
 

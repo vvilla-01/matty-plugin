@@ -9,6 +9,8 @@
 // the reader's own name (ownAnswers.ts). No React here, so check-away.mjs can
 // load it.
 
+import {timeHere} from './soundLogic';
+
 type Listener = () => void;
 
 let busy = {until: 0, heardAt: 0};
@@ -18,33 +20,35 @@ export function getSoundBusy(): {until: number; heardAt: number} {
     return busy;
 }
 
-// The sound event's data, {"busyUntil": ms}, when the page heard it; or the
-// same as a JSON string under "payload", the way the streams event carries
-// the snapshot.
-function busyUntilOf(data: unknown): unknown {
+// The sound event's data, {"busyUntil": ms, "now": ms}, both by the server's
+// clock, when the page heard it; or the same as a JSON string under "payload",
+// the way the streams event carries the snapshot.
+type SoundEvent = {busyUntil?: unknown; now?: unknown; payload?: unknown};
+
+function soundEventOf(data: unknown): SoundEvent {
     if (typeof data !== 'object' || data === null) {
-        return undefined;
+        return {};
     }
 
-    const fields = data as {busyUntil?: unknown; payload?: unknown};
+    const fields = data as SoundEvent;
     if (typeof fields.payload === 'string') {
         try {
-            return busyUntilOf(JSON.parse(fields.payload));
+            return soundEventOf(JSON.parse(fields.payload));
         } catch {
-            return undefined;
+            return {};
         }
     }
 
-    return fields.busyUntil;
+    return fields;
 }
 
 export function heardSound(data: unknown, now = Date.now()): void {
-    const until = busyUntilOf(data);
+    const {busyUntil: until, now: serverNow} = soundEventOf(data);
     if (typeof until !== 'number' || !Number.isFinite(until) || until < 0) {
         return;
     }
 
-    busy = {until, heardAt: now};
+    busy = {until: timeHere(until, serverNow, now), heardAt: now};
     Array.from(listeners).forEach((listener) => listener());
 }
 

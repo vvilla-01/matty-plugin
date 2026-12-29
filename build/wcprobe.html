@@ -3,9 +3,13 @@
 <title>VillaNET WebCodecs probe</title>
 <pre id="out">running</pre>
 <script>
-// The contract's encoder settings (§7.2 step 1.4).
-const CBR = {codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 40000,
-    bitrateMode: 'constant', opus: {frameDuration: 20000, complexity: 10}};
+// The panel's encoder settings (webapp/src/soundLogic.ts): what it asks for
+// first, and with ?constant what it falls back on, the only one until 4.12.0.
+const CONFIG = {codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 36000,
+    bitrateMode: 'variable', opus: {frameDuration: 20000, complexity: 10}};
+if (location.search === '?constant') {
+    Object.assign(CONFIG, {bitrate: 40000, bitrateMode: 'constant'});
+}
 
 function seeded(seed) {
     let s = seed;
@@ -13,12 +17,19 @@ function seeded(seed) {
 }
 
 // tone: 440 Hz. noise: seeded noise under a 3 Hz envelope, speech-like in rhythm.
+// clap: a burst of noise that dies away, out of silence, four times a second: a
+// variable bitrate spends most on the packet each begins in.
 function signal(kind, seconds, amplitude) {
     const n = Math.round(seconds * 48000);
     const pcm = new Float32Array(n);
     const rnd = seeded(1);
     for (let i = 0; i < n; i++) {
         const t = i / 48000;
+        if (kind === 'clap') {
+            const since = (t + 0.15) % 0.25;
+            pcm[i] = t < 0.1 ? 0 : amplitude * (rnd() * 2 - 1) * Math.exp(-since * 40);
+            continue;
+        }
         pcm[i] = kind === 'tone' ?
             amplitude * Math.sin(2 * Math.PI * 440 * t) :
             amplitude * (rnd() * 2 - 1) * Math.abs(Math.sin(2 * Math.PI * 3 * t));
@@ -32,7 +43,7 @@ async function encode(pcm) {
         output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); packets.push(b); },
         error: (e) => { packets.error = String(e); },
     });
-    encoder.configure(CBR);
+    encoder.configure(CONFIG);
     encoder.encode(new AudioData({format: 'f32-planar', sampleRate: 48000, numberOfFrames: pcm.length,
         numberOfChannels: 1, timestamp: 0, data: pcm}));
     await encoder.flush();
@@ -44,7 +55,7 @@ const base64 = (b) => btoa(String.fromCharCode(...b));
 
 (async () => {
     const out = {ua: navigator.userAgent};
-    const support = await AudioEncoder.isConfigSupported(CBR);
+    const support = await AudioEncoder.isConfigSupported(CONFIG);
     out.supported = support.supported;
     out.bitrateMode = support.config && support.config.bitrateMode;
 
@@ -64,6 +75,7 @@ const base64 = (b) => btoa(String.fromCharCode(...b));
         ['full6s', 'noise', 6, 0.15],     // must be 301 packets
         ['loud', 'tone', 1, 0.9],         // -4.6
         ['quiet', 'tone', 1, 0.0005],     // -69.7
+        ['claps', 'clap', 2, 0.8],
     ]) {
         out.fixtures[name] = (await encode(signal(kind, seconds, amplitude))).map(base64);
     }

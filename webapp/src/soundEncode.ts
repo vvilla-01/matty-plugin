@@ -1,7 +1,7 @@
 import {clipVideoURL} from './client';
 import {levelled, RATE} from './loudness';
 import {isDesktopApp} from './mattermost';
-import {atLeastShortest, ENCODER_CONFIG, encoderSupported, packetSection, packetsFit, readPackets, SOUND_MAX_MS, toBase64} from './soundLogic';
+import {atLeastShortest, CONSTANT_CONFIG, ENCODER_CONFIG, encoderSupported, packetSection, packetsFit, readPackets, SOUND_MAX_MS, toBase64} from './soundLogic';
 
 // The browser's half of a sound (design/3.2.0.md 7.2, and Victor's answer to
 // question 10): whether this browser can make one at all, a file's, a clip's
@@ -10,8 +10,9 @@ import {atLeastShortest, ENCODER_CONFIG, encoderSupported, packetSection, packet
 // same decoded 48 kHz mono sound, so the server cannot tell them apart.
 //
 // The plugin's server cannot encode Opus (gumble's codec needs cgo, and the build
-// has none), so the browser does: WebCodecs' AudioEncoder at Mumble's own
-// client default, 40 kbit/s at a constant bitrate in 20 ms frames, mono.
+// has none), so the browser does: WebCodecs' AudioEncoder at 36 kbit/s and a
+// variable bitrate in 20 ms frames, mono, or, where that gives packets the
+// server would refuse, at Mumble's own client default, a constant 40 kbit/s.
 // Loudness is levelled first (loudness.ts), so every sound on the board is
 // about as loud as every other.
 //
@@ -76,8 +77,8 @@ export class SoundMakeError extends Error {
 }
 
 // Only where WebCodecs encodes Opus at a constant bitrate (Chromium 119 and
-// the desktop app, Firefox 130, Safari 26): a browser that quietly encoded at
-// a variable one would make packets the server refuses (7.2 step 1.4).
+// the desktop app, Firefox 130, Safari 26): it is what a sound falls back on
+// when the variable one does not fit (7.2 step 1.4).
 export async function canMakeSounds(): Promise<boolean> {
     const {AudioEncoder, AudioData} = codecs();
     if (!AudioEncoder || !AudioData) {
@@ -85,7 +86,7 @@ export async function canMakeSounds(): Promise<boolean> {
     }
 
     try {
-        return encoderSupported(await AudioEncoder.isConfigSupported(ENCODER_CONFIG));
+        return encoderSupported(await AudioEncoder.isConfigSupported(CONSTANT_CONFIG));
     } catch {
         return false;
     }
@@ -300,7 +301,7 @@ export function prepared(decoded: Decoded, inMs: number, outMs: number): Float32
 // Any trouble inside the encoder is the browser's: WebCodecs closes an
 // encoder that errs and rejects its flush with the same error, so that is
 // caught here and said as such, never left to read as the store failing.
-async function encode(pcm: Float32Array): Promise<Uint8Array[]> {
+async function encode(pcm: Float32Array, config: typeof ENCODER_CONFIG): Promise<Uint8Array[]> {
     const {AudioEncoder, AudioData} = codecs();
     if (!AudioEncoder || !AudioData) {
         throw new SoundMakeError('browser');
@@ -321,7 +322,7 @@ async function encode(pcm: Float32Array): Promise<Uint8Array[]> {
                 failed = reason;
             },
         });
-        encoder.configure(ENCODER_CONFIG);
+        encoder.configure(config);
         data = new AudioData({format: 'f32-planar', sampleRate: RATE, numberOfFrames: pcm.length, numberOfChannels: 1, timestamp: 0, data: pcm});
         encoder.encode(data);
         await encoder.flush();
@@ -359,7 +360,10 @@ export async function makeSound(decoded: Decoded, inMs: number, outMs: number): 
         throw new SoundMakeError('silent');
     }
 
-    const packets = await encode(pcm);
+    let packets = await encode(pcm, ENCODER_CONFIG).catch((): Uint8Array[] => []);
+    if (!packetsFit(packets)) {
+        packets = await encode(pcm, CONSTANT_CONFIG);
+    }
     if (!packetsFit(packets)) {
         throw new SoundMakeError('browser');
     }

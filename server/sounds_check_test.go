@@ -14,9 +14,10 @@ import (
 )
 
 // Checking a sound before it is kept (design/3.2.0.md §7.8). The fixtures are
-// real packets from the browsers' own encoders, made in B0 by the probe page
-// (build/wcprobe.html) in headless Chrome and Firefox at the contract's
-// settings: 40 kbit/s CBR, 20 ms frames, mono.
+// real packets from the browsers' own encoders, made by the probe page
+// (build/wcprobe.html) in headless Chrome and Firefox, 20 ms frames, mono: at a
+// constant 40 kbit/s, as the panel made them until 4.12.0 and still does where
+// it must, and in Chrome at the 36 kbit/s and variable bitrate it uses now.
 
 type soundFixtureFile struct {
 	UA          string              `json:"ua"`
@@ -29,13 +30,19 @@ type soundFixtureFile struct {
 func soundFixtures(t testing.TB, browser string) map[string][][]byte {
 	t.Helper()
 
-	raw, err := os.ReadFile("testdata/sound-" + browser + "-40k.json")
+	return soundFixturesOf(t, browser+"-40k", "constant")
+}
+
+func soundFixturesOf(t testing.TB, name, mode string) map[string][][]byte {
+	t.Helper()
+
+	raw, err := os.ReadFile("testdata/sound-" + name + ".json")
 	require.NoError(t, err)
 
 	var file soundFixtureFile
 	require.NoError(t, json.Unmarshal(raw, &file))
 	require.True(t, file.Supported)
-	require.Equal(t, "constant", file.BitrateMode)
+	require.Equal(t, mode, file.BitrateMode)
 
 	fixtures := map[string][][]byte{}
 	for name, encoded := range file.Fixtures {
@@ -77,6 +84,38 @@ func TestHonestSoundsFromBothBrowsersPass(t *testing.T) {
 	}
 }
 
+// Since after 4.12.0 the panel encodes at a variable bitrate: smaller in all, with a
+// few packets over the 128 bytes that were the most until then.
+func TestSoundsAtAVariableBitratePassAndAreSmaller(t *testing.T) {
+	fixtures := soundFixturesOf(t, "chromium-36k-variable", "variable")
+	constant := soundFixtures(t, "chromium")
+
+	for name, ms := range map[string]int64{"tone1s": 1020, "noise2s": 2020, "blip": 260, "claps": 2020} {
+		parsed, ok := parseSoundPackets(encodeSoundPackets(fixtures[name]))
+		require.True(t, ok, name)
+
+		longest, total := 0, 0
+		for _, packet := range parsed {
+			longest, total = max(longest, len(packet)), total+len(packet)
+		}
+		require.Greater(t, longest, 128, "%s: refused until 4.12.0", name)
+		if before := constant[name]; before != nil {
+			require.Less(t, total, 95*len(before), "%s: 100 bytes a packet before", name)
+		}
+
+		checked, code, err := checkSoundPackets(parsed)
+		require.NoError(t, err)
+		require.Empty(t, code, name)
+		require.Equal(t, ms, checked.ms, name)
+		require.InDelta(t, -21, checked.level, 4, name)
+	}
+
+	_, code, _ := checkSoundPackets(fixtures["loud"])
+	require.Equal(t, soundCodeTooLoud, code)
+	_, code, _ = checkSoundPackets(fixtures["quiet"])
+	require.Equal(t, soundCodeSilent, code)
+}
+
 // Each row of §7.8's table, one by one.
 func TestEveryRowOfTheUploadTableIsRefused(t *testing.T) {
 	tone := soundFixtures(t, "chromium")["tone1s"]
@@ -112,8 +151,23 @@ func TestEveryRowOfTheUploadTableIsRefused(t *testing.T) {
 	}
 	_, ok = parseSoundPackets(encodeSoundPackets(withPacket(5, []byte{})))
 	require.False(t, ok, "an empty packet")
-	_, ok = parseSoundPackets(encodeSoundPackets(withPacket(5, make([]byte, 129))))
-	require.False(t, ok, "a packet of 129 bytes")
+	_, ok = parseSoundPackets(encodeSoundPackets(withPacket(5, make([]byte, 255))))
+	require.True(t, ok, "a packet of 255 bytes among small ones")
+	_, ok = parseSoundPackets(encodeSoundPackets(withPacket(5, make([]byte, 256))))
+	require.False(t, ok, "a packet of 256 bytes")
+
+	// All of them long would be more than Mumble may let through.
+	even := make([][]byte, 13)
+	for i := range even {
+		even[i] = make([]byte, meanSoundPacketBytes)
+	}
+	_, ok = parseSoundPackets(encodeSoundPackets(even))
+	require.True(t, ok, "128 bytes each")
+	even[3] = make([]byte, meanSoundPacketBytes+1)
+	_, ok = parseSoundPackets(encodeSoundPackets(even))
+	require.False(t, ok, "more than 128 on average")
+	_, code, _ := checkSoundPackets(even)
+	require.Equal(t, soundCodeBadSound, code, "by the check itself too")
 
 	section := encodeSoundPackets(tone)
 	_, ok = parseSoundPackets(append(section, 0))

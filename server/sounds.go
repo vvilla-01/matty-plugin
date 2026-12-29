@@ -755,6 +755,10 @@ type soundLimits struct {
 	Name       int   `json:"name"`
 	Left       int   `json:"left"`
 	CooldownMs int64 `json:"cooldownMs"`
+
+	// The most bytes a packet may have. A server that does not
+	// say, 4.12.0 or older, takes 128.
+	PacketBytes int `json:"packetBytes"`
 }
 
 type soundListResponse struct {
@@ -762,8 +766,12 @@ type soundListResponse struct {
 	Bot           soundBotView   `json:"bot"`
 	CooldownUntil int64          `json:"cooldownUntil"`
 	BusyUntil     int64          `json:"busyUntil"`
-	V             string         `json:"v"`
-	Blocked       bool           `json:"blocked,omitempty"`
+
+	// The server's clock as it answers, which the two times are told by: a
+	// device whose own clock is off counts from it.
+	Now     int64  `json:"now"`
+	V       string `json:"v"`
+	Blocked bool   `json:"blocked,omitempty"`
 	// Never omitempty: an empty board must come as [], so the panel can tell
 	// "nobody has added a sound yet" (the invitation to add the first) from
 	// "no board for you" (null, for somebody not in Mumble). With omitempty an
@@ -812,6 +820,7 @@ func (p *Plugin) handleSoundsList(w http.ResponseWriter, userID string) {
 		Bot:           soundBotView{OK: read.botOK},
 		CooldownUntil: millisOrZero(cooldownUntil),
 		BusyUntil:     millisOrZero(busyUntil),
+		Now:           now.UnixMilli(),
 		V:             st.version(),
 	}
 	if read.code == soundCodeTwoSessions || !read.in {
@@ -853,6 +862,8 @@ func (p *Plugin) handleSoundsList(w http.ResponseWriter, userID string) {
 			Name:       maxSoundName,
 			Left:       max(0, min(maxSoundsPerPerson-mine, maxSoundsInAll-len(doc.Entries))),
 			CooldownMs: int64(cfg.soundCooldownSeconds()) * 1000,
+
+			PacketBytes: maxSoundPacketBytes,
 		}
 		if !readable {
 			answer.Limits.Left = 0

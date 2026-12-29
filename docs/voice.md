@@ -426,8 +426,9 @@ sees it come and go, and shouts the sound into your channel from there.
   sheet says "Ready again in 7 seconds". Only one sound plays on the whole server at a time, then a
   quarter of a second of quiet; while somebody else's plays a thin bar in the theme's accent empties
   under the head and the sheet says "Another sound is playing." Nothing ever queues. At most 8 sounds a minute play on
-  the server in all, and somebody pressing faster than the panel allows is held to 30 presses a
-  minute. Presses sent at the same moment, from one person in several tabs or from five people, give
+  the server in all, or as many as one person could play with the wait an admin has set, when that is
+  more: 60 with a wait of 1 second, 30 with 2, 12 with 5. Somebody pressing faster than the panel
+  allows is held to 90 presses a minute. Presses sent at the same moment, from one person in several tabs or from five people, give
   exactly one sound.
 - **Two sessions are one too many.** Somebody whom the plugin finds in Mumble twice is told to leave one
   before they can play. It can only happen through **Names that differ**, since Mumble never lets
@@ -455,9 +456,12 @@ then makes it ("Making it…") and adds it ("Adding…"), and its new tile pulse
 
 **The sound is made in your browser.** It is decoded there, trimmed, faded in and out over 5 ms,
 levelled to the loudness a voice has in Mumble (−20 LUFS, as broadcasters measure it, then held under
-−1 dB at its loudest), and encoded to Opus, the codec Mumble speaks, at 40 kbit/s in 20 ms packets,
-exactly what Mumble's own client sends. That needs a browser whose WebCodecs can encode Opus at a
-constant bitrate: the Mattermost desktop app, Chrome or Edge 119 or later, Firefox 130 or later, or
+−1 dB at its loudest), and encoded to Opus, the codec Mumble speaks, at about 36 kbit/s in 20 ms
+packets, with more of it where the sound starts sharply and less where it dies away. A typical sound is
+a third smaller than up to 4.12.0, which sent a constant 40 kbit/s as Mumble's own client does; what is
+on the board already stays as it is, and is made smaller by adding it again from its file. Making a
+sound needs a browser whose WebCodecs can encode Opus at a constant bitrate too, which is used when the
+other would not fit: the Mattermost desktop app, Chrome or Edge 119 or later, Firefox 130 or later, or
 Safari 26 or later. Elsewhere ADD says "This browser can’t make sounds." and names those, rather than
 sending something the server would refuse. Playing works in any browser.
 

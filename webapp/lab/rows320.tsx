@@ -227,6 +227,7 @@ function calmSounds(): void {
         current.soundWhy = '';
         current.soundBotOk = true;
         current.soundCooldownUntil = 0;
+        current.soundCooldownMs = 10000;
         current.soundBusyUntil = 0;
         current.soundEncoder = 'constant';
         current.soundAddAnswer = '';

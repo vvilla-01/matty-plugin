@@ -6,8 +6,8 @@ import (
 )
 
 // The soundboard's gate (design/3.2.0.md §7.5, §7.6): one sound at a time on
-// the server, a wait for each person after their own sound ends, and eight
-// sounds a minute in all.
+// the server, a wait for each person after their own sound ends, and so many
+// sounds a minute in all, which goes by that wait (soundsAMinute).
 //
 // Every press is admitted here, under one mutex, with nothing else held, and
 // the whole decision is made before the lock is released: this person's wait,
@@ -20,16 +20,16 @@ import (
 // A press admitted here that then fails before its first packet is on the
 // wire is undone: the gate is freed, the person's wait goes back to what it
 // was, and the server-wide token is given back. A sound that plays ends here,
-// which frees the gate after a quarter of a second of quiet and corrects the
-// person's wait to the sound's real end. No other code reads or writes these
+// which frees the gate after a quarter of a second of quiet and, for a sound
+// cut short, brings the person's wait forward to the sound's real end. No other code reads or writes these
 // fields.
 
 const (
 	// The quiet after any sound before the next may start.
 	soundGapAfter = 250 * time.Millisecond
 
-	// Sounds a minute, server-wide.
-	soundsPerMinute = 8
+	// Sounds a minute, server-wide, however long the wait is set to.
+	soundsPerMinuteLeast = 8
 
 	// What the gate says while a sound is admitted but not yet started:
 	// long enough for the start, short enough to be worth asking again.
@@ -46,8 +46,10 @@ const (
 type soundGate struct {
 	lock sync.Mutex
 
-	// The server-wide eight a minute, one bucket keyed "".
-	global *rateLimiter
+	// The server-wide sounds a minute, one bucket keyed "", and how many
+	// that is: made again when the wait's setting changes it.
+	global    *rateLimiter
+	perMinute int
 
 	// Whose sound is admitted or playing, "" when none is; and once it has
 	// started, when it will end.
@@ -61,9 +63,24 @@ type soundGate struct {
 	cooldownUntil map[string]time.Time
 }
 
+// soundsAMinute is how many sounds may play in a minute on the whole server,
+// given how long each person waits after theirs: as many as one person could
+// play with that wait, and never under eight. So the cap still ends a flood
+// from many people at a long wait, but an admin who asks for a wait of a
+// second gets one: with eight a minute whatever the setting said, the ninth
+// sound was refused half a minute in.
+func soundsAMinute(cooldown time.Duration) int {
+	if cooldown <= 0 {
+		return soundsPerMinuteLeast
+	}
+
+	return max(soundsPerMinuteLeast, int(time.Minute/cooldown))
+}
+
 func newSoundGate() *soundGate {
 	return &soundGate{
-		global:        newRateLimiter(soundsPerMinute, time.Minute),
+		global:        newRateLimiter(soundsPerMinuteLeast, time.Minute),
+		perMinute:     soundsPerMinuteLeast,
 		cooldownUntil: map[string]time.Time{},
 	}
 }
@@ -96,6 +113,14 @@ func (g *soundGate) busyLeft(now time.Time) time.Duration {
 func (g *soundGate) cooldownLeft(userID string, now time.Time) time.Duration {
 	until, waiting := g.cooldownUntil[userID]
 	if g.inFlight == userID {
+		// Admitted a moment ago and not yet started: the end is not known,
+		// and what admit put down is the longest it could be. Said to a
+		// second tab or a double click, that would keep somebody waiting
+		// seconds after a short sound; soon they can ask again.
+		if g.playingUntil.IsZero() {
+			return soundStartingRetry
+		}
+
 		return max(until.Sub(now), time.Millisecond)
 	}
 	if waiting && until.After(now) {
@@ -134,6 +159,9 @@ func (g *soundGate) admit(userID string, now time.Time, cooldown time.Duration) 
 	}
 	if left := g.busyLeft(now); left > 0 {
 		return gateTicket{}, soundCodeBusy, left
+	}
+	if perMinute := soundsAMinute(cooldown); perMinute != g.perMinute {
+		g.global, g.perMinute = newRateLimiter(float64(perMinute), time.Minute), perMinute
 	}
 	if !g.global.allowAt("", now) {
 		return gateTicket{}, soundCodeTooMany, max(g.global.wait("", now), time.Millisecond)
@@ -188,7 +216,9 @@ func (g *soundGate) started(ticket gateTicket, endsAt time.Time, cooldown time.D
 }
 
 // ended frees the gate after a sound, early or not: a quarter of a second of
-// quiet for everybody, and the person's wait from the real end.
+// quiet for everybody, and the person's wait from the real end. Never later
+// than started said it would be: the presser was told that moment, and with a
+// last packet a few milliseconds late, a press at it would be refused.
 func (g *soundGate) ended(ticket gateTicket, now time.Time, cooldown time.Duration) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
@@ -199,7 +229,10 @@ func (g *soundGate) ended(ticket gateTicket, now time.Time, cooldown time.Durati
 	}
 
 	g.busyUntil = now.Add(soundGapAfter)
-	g.cooldownUntil[ticket.userID] = now.Add(cooldown)
+	until := now.Add(cooldown)
+	if told, waiting := g.cooldownUntil[ticket.userID]; !waiting || until.Before(told) {
+		g.cooldownUntil[ticket.userID] = until
+	}
 }
 
 // state is when this person's wait ends and when the server's next sound may

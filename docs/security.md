@@ -363,7 +363,7 @@ What that produced, beyond the fixes themselves:
   plain-letter name, not muted, deafened or suppressed (and registered, with **Only registered Mumble
   users**), and the plugin's own session must be able to speak; the player reads it all again before the
   first packet and before every one after, so a mute, a move or a departure stops the sound. The
-  cooldown, the one-sound-at-a-time gate and the 8 a minute are taken under one lock, so any number of
+  cooldown, the one-sound-at-a-time gate and the sounds a minute are taken under one lock, so any number of
   tabs or scripts pressing at once get one sound. An upload is strict JSON of at most 80 KB, every
   packet's size and header are checked, every packet is decoded (a decoder that crashes is caught,
   answered as a bad sound and logged, never a stopped plugin), the decoded sound is held to a loudness
@@ -400,8 +400,8 @@ What that produced, beyond the fixes themselves:
   at once. Clips: drafts 5 per 10 minutes, publishing 10 an hour, upvotes 20 a minute, shares 10 per
   10 minutes, and every other clip write — deleting, a draft's picture, reporting, the streamer's
   switch and wipe, and an admin's actions — 30 a minute; from 3.2.1, download tickets 10 per 10
-  minutes. From 3.2.0: award choices 10 a minute, plan shares 10 per 10 minutes, sound presses 30 a minute (and 8 sounds a minute for the
-  whole server), sound uploads 20 an hour, renaming and deleting sounds 30 a minute, and a sound's
+  minutes. From 3.2.0: award choices 10 a minute, plan shares 10 per 10 minutes, sound presses 30 a minute, 90 after 4.12.0 (and for the
+  whole server 8 sounds a minute, or, after 4.12.0, as many as one person could play with the wait an admin has set, when that is more: 60 at a second), sound uploads 20 an hour, renaming and deleting sounds 30 a minute, and a sound's
   audio 60 a minute. From 4.1.0: push registrations 6 per 10 minutes (one the server already holds,
   or one it was sent less than 10 seconds before, costs nothing, and taking one back is never
   metered) and test pushes 3 a minute. None of these is

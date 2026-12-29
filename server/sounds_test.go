@@ -223,6 +223,9 @@ func TestContractSounds(t *testing.T) {
 	s.setKV(kvSounds, encoded)
 	require.NoError(t, s.p.readSounds(true))
 
+	at := time.UnixMilli(1_790_000_000_000)
+	s.p.sounds().now = func() time.Time { return at }
+
 	in := s.serve(http.MethodGet, "/api/v1/sounds", sceneLinked, "", nil)
 	require.Equal(t, http.StatusOK, in.Code, in.Body.String())
 	contractFixture(t, "sounds.json", in.Body.Bytes())

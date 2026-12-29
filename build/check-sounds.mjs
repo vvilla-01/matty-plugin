@@ -99,6 +99,64 @@ check('somebody else’s sound: busy, the bar emptying from when it was heard', 
     assert.equal(sound.boardPhase(board({busyUntil: 4000}), null, null, 2000).kind, 'busy', 'the board’s own word for it too');
 });
 
+check('a wait of one second is one second: ready again a second after the sound, not before', () => {
+    const own = {id: 's1', startedAt: 1000, endsAt: 1260, cooldownUntil: 2260, channel: 'Lounge'};
+    const quick = board({limits: {...board().limits, cooldownMs: 1000}});
+    assert.deepEqual(sound.boardPhase(quick, own, null, 1260), {kind: 'cooldown', id: 's1', left: 1, seconds: 1});
+    assert.equal(sound.boardPhase(quick, own, null, 2259).kind, 'cooldown');
+    assert.deepEqual(sound.boardPhase(quick, own, null, 2260), {kind: 'ready'});
+});
+
+check('the server’s times are moved to this device’s clock, whichever way and however far it is off', () => {
+    for (const off of [-3600000, -900, 0, 900, 3600000]) {
+        const at = 5000000 + off;
+        const own = {id: 's1', ...sound.playHere({startedAt: 5000000 - 5, endsAt: 5000255, cooldownUntil: 5001255, channel: 'Lounge', now: 5000000}, at)};
+        const here = sound.boardHere(board({cooldownUntil: 0, busyUntil: 5000505, now: 5000000}), at);
+        assert.equal(here.cooldownUntil, 0, 'no wait stays no wait');
+        assert.equal(sound.boardPhase(here, own, null, at + 100).kind, 'playing', `${off}`);
+        assert.equal(sound.boardPhase(here, own, null, at + 300).kind, 'cooldown', `${off}`);
+        assert.equal(sound.boardPhase(here, own, null, at + 1255).kind, 'ready', `${off}`);
+        assert.equal(sound.boardPhase(here, null, null, at + 504).kind, 'busy', `${off}`);
+        assert.equal(sound.boardPhase(here, null, null, at + 505).kind, 'ready', `${off}`);
+    }
+    assert.equal(sound.boardHere(board({busyUntil: 7000}), 90).busyUntil, 7000, 'an answer that does not say its time is left as it is');
+});
+
+check('a sound the server stops early is over then, with the wait from there; its own end is not taken for one', () => {
+    const own = {id: 's1', startedAt: 1000, endsAt: 6000, cooldownUntil: 7000, channel: 'Lounge'};
+    assert.deepEqual(sound.cutShort(own, 3250), {...own, endsAt: 3000, cooldownUntil: 4000}, 'the event is 250 ms of quiet after the end');
+    assert.equal(sound.cutShort(own, 6250), own, 'told as it starts');
+    assert.equal(sound.cutShort(own, 6230), own, 'told as it ends, the last packet 20 ms before');
+    assert.equal(sound.cutShort(own, 1250), own, 'about the sound before it');
+    assert.equal(sound.cutShort(null, 3250), null);
+});
+
+check('the bar runs on when its sound is heard of again, and starts full for another one', () => {
+    const first = {until: 3250, heardAt: 1000};
+    assert.deepEqual(sound.busyHeard(null, 3250, 1000), first);
+    assert.deepEqual(sound.busyHeard(first, 3255, 3005), {until: 3255, heardAt: 1000}, 'it has ended, and the quiet runs');
+    assert.deepEqual(sound.busyHeard(first, 2250, 2000), {until: 2250, heardAt: 1000}, 'stopped early');
+    assert.deepEqual(sound.busyHeard(first, 5000, 3240), {until: 5000, heardAt: 3240}, 'another, right behind it');
+    assert.deepEqual(sound.busyHeard(first, 9000, 8000), {until: 9000, heardAt: 8000}, 'and one much later');
+    assert.equal(sound.busyHeard(first, 0, 2000), null);
+    assert.equal(sound.busyHeard(first, 2000, 2000), null);
+});
+
+check('the sheet is drawn again when a second passes or a state changes, not as a ring or a bar moves', () => {
+    const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 5000, channel: 'Lounge'};
+    const keys = [];
+    for (let at = 1000; at <= 5000; at += 16) {
+        const key = sound.phaseKey(sound.boardPhase(board(), own, null, at));
+        if (keys[keys.length - 1] !== key) {
+            keys.push(key);
+        }
+    }
+    assert.deepEqual(keys, ['playing s1', 'cooldown s1 2', 'cooldown s1 1', 'ready']);
+    assert.equal(sound.phaseKey({kind: 'off', why: 'muted'}), 'off muted');
+    const sheet = readFileSync(new URL('../webapp/src/components/Soundboard.tsx', import.meta.url), 'utf8');
+    assert.match(sheet, /if \(phaseKey\(next\) === drawn\) \{\n\s+move\(moving, next\);/);
+});
+
 check('Mumble saying no wins over everything, and the plugin’s own account unable is its own reason', () => {
     const own = {id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000, channel: 'Lounge'};
     for (const why of ['muted', 'deafened', 'suppressed', 'not_registered', 'two_sessions', 'not_in_voice', 'bot_offline']) {
@@ -248,16 +306,20 @@ check('a length reads in tenths of a second, and a name’s characters left are 
 
 // ---- Which browsers may make a sound ----
 
-check('only a constant bitrate counts: a config echoed without bitrateMode offers no add flow', () => {
+check('a browser must know a constant bitrate: a config echoed without bitrateMode offers no add flow', () => {
     assert.equal(sound.encoderSupported({supported: true, config: {bitrateMode: 'constant'}}), true);
     assert.equal(sound.encoderSupported({supported: true, config: {}}), false, 'a browser that does not know bitrateMode drops it');
     assert.equal(sound.encoderSupported({supported: true, config: {bitrateMode: 'variable'}}), false);
     assert.equal(sound.encoderSupported({supported: false, config: {bitrateMode: 'constant'}}), false);
     assert.equal(sound.encoderSupported(null), false);
     assert.deepEqual(sound.ENCODER_CONFIG, {
-        codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 40000, bitrateMode: 'constant',
+        codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 36000, bitrateMode: 'variable',
         opus: {frameDuration: 20000, complexity: 10},
-    }, 'the contract’s settings, as build/wcprobe.html has them');
+    }, 'as build/wcprobe.html has them');
+    assert.deepEqual(sound.CONSTANT_CONFIG, {...sound.ENCODER_CONFIG, bitrate: 40000, bitrateMode: 'constant'}, 'what a sound falls back on');
+    const encode = readFileSync(new URL('../webapp/src/soundEncode.ts', import.meta.url), 'utf8');
+    assert.match(encode, /isConfigSupported\(CONSTANT_CONFIG\)/, 'and what a browser is asked about');
+    assert.match(encode, /encode\(pcm, ENCODER_CONFIG\)\.catch\([\s\S]{0,40}\n\s+if \(!packetsFit\(packets\)\) \{\n\s+packets = await encode\(pcm, CONSTANT_CONFIG\);/);
 });
 
 check('a browser that cannot make a sound is told so wherever adding starts: the first step, and the empty board’s invitation', () => {
@@ -277,7 +339,7 @@ check('the fixture’s packets were made at the contract’s settings: supported
     assert.equal(sound.encoderSupported({supported: fixture.supported, config: {bitrateMode: fixture.bitrateMode}}), true);
 });
 
-check('13 to 301 packets of at most 128 bytes fit; a full 6.00 s trim is 301 packets and fits', () => {
+check('13 to 301 packets of at most 255 bytes, 128 on average, fit; a full 6.00 s trim is 301 packets and fits', () => {
     assert.equal(packetsOf('full6s').length, 301);
     assert.equal(packetsOf('blip').length, 13);
     for (const name of ['tone1s', 'noise2s', 'blip', 'full6s', 'loud', 'quiet']) {
@@ -286,13 +348,15 @@ check('13 to 301 packets of at most 128 bytes fit; a full 6.00 s trim is 301 pac
     assert.equal(sound.MAX_PACKETS, 301);
 });
 
-check('12 packets, 302 packets, an empty packet and one of 129 bytes do not fit', () => {
+check('12 packets, 302 packets, an empty packet, one of 256 bytes and more than 128 on average do not fit', () => {
     const full = packetsOf('full6s');
     assert.equal(sound.packetsFit(packetsOf('blip').slice(0, 12)), false);
     assert.equal(sound.packetsFit([...full, full[0]]), false);
     assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(0)]), false);
-    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(129)]), false);
-    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(128)]), true);
+    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(256)]), false);
+    assert.equal(sound.packetsFit([...packetsOf('blip'), new Uint8Array(255)]), true);
+    assert.equal(sound.packetsFit(Array.from({length: 13}, () => new Uint8Array(128))), true);
+    assert.equal(sound.packetsFit(Array.from({length: 13}, (_, index) => new Uint8Array(index === 0 ? 129 : 128))), false);
 });
 
 check('the packets section is a big-endian count, then each length and its bytes, at most 40,000 bytes', () => {

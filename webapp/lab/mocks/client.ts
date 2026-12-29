@@ -3295,7 +3295,7 @@ export const sharePlan = (id: string, channelId: string): Promise<{postId: strin
 // ---- The soundboard (design/3.2.0.md 7.9 and 7.11), as the server answers ----
 // Its rules repeated: linked people in Mumble only, while it is on and they
 // are not blocked; a press refused while Mumble says no, while they wait, or
-// while anybody's sound plays; ten seconds after their own. Timed by the
+// while anybody's sound plays; so long after their own. Timed by the
 // lab's clock, so the Soundboard row's states can wind it.
 
 export class SoundRequestError extends Error {
@@ -3314,7 +3314,6 @@ export class SoundRequestError extends Error {
     }
 }
 
-const SOUND_COOLDOWN_MS = 10000;
 const SOUND_LIMITS = {perPerson: 16, total: 120};
 
 // The soundboard's own gate (soundGate): the access gate first, then the
@@ -3387,13 +3386,13 @@ export const playSound = (id: string): Promise<SoundPlay> => soundCall(() => {
     }
 
     const endsAt = at + sound.ms;
-    const cooldownUntil = endsAt + SOUND_COOLDOWN_MS;
+    const cooldownUntil = endsAt + world.soundCooldownMs;
     change((current) => {
         current.soundCooldownUntil = cooldownUntil;
         current.soundBusyUntil = endsAt;
     });
 
-    return {startedAt: at, endsAt, cooldownUntil, channel: world.soundChannel};
+    return {startedAt: at, endsAt, cooldownUntil, channel: world.soundChannel, now: at};
 });
 
 // The upload checked as the server checks it: the section's shape and
