@@ -97,11 +97,15 @@ export function ntfyHead(status: NtfyStatus): string {
 }
 
 const SIGN_IN: Record<NtfyStatus['signIn'], string> = {
-    file: 'The access token comes from the file',
+    file: 'The access token comes from the file under Advanced',
     token: 'The access token comes from the setting',
     password: 'Signed in with a user name and a password',
     none: 'Sent without signing in',
 };
+
+// An address that only leads somewhere on the network it is used in, with or
+// without a port.
+const OWN_NETWORK = /^((10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+|\[f[cd][0-9a-f:]+\])(:\d+)?$/;
 
 // The card's lines, top to bottom.
 export function ntfyLines(status: NtfyStatus): NtfyLine[] {
@@ -129,7 +133,10 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
         lines.push({text: `${plural(status.waiting.length, 'notice waits', 'notices wait')}, and ${status.waiting.length === 1 ? 'is' : 'are'} tried again for a day.`, tone: 'plain'});
     }
     if (status.host && status.plain) {
-        lines.push({text: `The address is http://, so the access token and the notices travel unencrypted to ${status.host}. That is only all right on a network you trust.`, tone: 'warning'});
+        // It keeps nothing from going out, so on one's own network it is said
+        // without alarm. That it works is not said beside an error.
+        const works = lines.every((line) => line.tone !== 'error');
+        lines.push({text: `${works ? 'An http:// address works, but the' : 'The address is http://, so the'} access token and the notices travel unencrypted to ${status.host}. That is all right on a network you trust.`, tone: OWN_NETWORK.test(status.host) ? 'quiet' : 'warning'});
     }
     if (status.host && status.topic) {
         const announcements = status.announceTopic && status.announceTopic !== status.topic ? `, announcements to ${status.announceTopic}` : '';

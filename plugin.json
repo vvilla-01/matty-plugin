@@ -1453,7 +1453,7 @@
                         "key": "NtfyServer",
                         "display_name": "ntfy server",
                         "type": "text",
-                        "help_text": "The address of the ntfy server, such as https://ntfy.example.com or https://ntfy.sh.\nOnly the address: the topic goes below. It may be on your own network. Plain http works too, but then the access token and the notices travel there unencrypted. After a change to another server, change the access token too: it goes to whichever server is entered here.",
+                        "help_text": "The address of the ntfy server, such as https://ntfy.example.com or https://ntfy.sh.\nOnly the address: the topic goes below. It may be on your own network. Plain http works too, but then the access token and the notices travel there unencrypted. After a change to another server, change the access token too: it goes to whichever server is entered here, also when it comes from a file.",
                         "placeholder": "https://ntfy.example.com",
                         "default": ""
                     },
@@ -1476,7 +1476,7 @@
                         "display_name": "Access token",
                         "type": "text",
                         "secret": true,
-                        "help_text": "An access token of the ntfy account that publishes. Empty if the topic needs none.\nntfy's web app makes one under Account > Access tokens, or its server with \"ntfy token add\". It begins with tk_. Give the account only the right to write to the topics above. With a user name below, this is that account's password instead.",
+                        "help_text": "An access token of the ntfy account that publishes. Empty if the topic needs none, or if the token is in a file.\nWhile the file under Advanced is there, its token is used, whatever is entered here. To send without signing in, empty that setting too. ntfy's web app makes one under Account > Access tokens, or its server with \"ntfy token add\". It begins with tk_. Give the account only the right to write to the topics above. With a user name below, this is that account's password instead.",
                         "default": ""
                     },
                     {
@@ -1490,9 +1490,8 @@
                         "key": "NtfyTokenFile",
                         "display_name": "File with the access token",
                         "type": "text",
-                        "help_text": "A file on this server that the access token is read from, for scripts that replace the token. Empty if there is none.\nThe whole path, such as /etc/matty/ntfy-token. The file's own name has to have ntfy in it. The file holds the token alone or a line NTFY_TOKEN=…, and Mattermost's own user account has to be allowed to read it. It is read again for every notice, so a new token counts from the moment it is written, with no save and no restart. While a file is set, the token and the user name above are not used. In a cluster, every server needs the file.",
-                        "placeholder": "/etc/matty/ntfy-token",
-                        "default": ""
+                        "help_text": "A file on this server that the access token is read from, for scripts that replace the token. Empty for none.\nThe whole path. The file's own name, or that of the folder it is in, has to have ntfy in it. The file holds the token alone or a line NTFY_TOKEN=…, and Mattermost's own user account has to be allowed to read it. It is read again for every notice, so a new token counts from the moment it is written, with no save and no restart.\nWhile there is a file, the token and the user name above are not used. /etc/ntfy/credentials.conf is entered to begin with, and is the only one that may be missing: the token above is used then. The folder has to be open to that user account as well, or the file counts as missing. In a cluster, every server needs the file.",
+                        "default": "/etc/ntfy/credentials.conf"
                     },
                     {
                         "key": "NtfyUpdates",

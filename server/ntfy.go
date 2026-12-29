@@ -179,18 +179,35 @@ func (c *configuration) ntfyWayNow() (ntfyWay, error) {
 	if err != nil {
 		return ntfyWay{}, err
 	}
-	way := ntfyWay{server: server, auth: ntfy.Auth{User: c.NtfyUsername, Secret: c.NtfyToken}}
-	if c.NtfyTokenFile != "" {
-		// The file or nothing: a token left in the setting would hide that
-		// the file is not read.
-		token, err := ntfy.ReadTokenFile(c.NtfyTokenFile)
-		if err != nil {
-			return ntfyWay{}, err
-		}
-		way.auth = ntfy.Auth{Secret: token}
+	auth, _, err := c.ntfySignIn(ntfy.StandardTokenFile)
+	if err != nil {
+		return ntfyWay{}, err
 	}
 
-	return way, nil
+	return ntfyWay{server: server, auth: auth}, nil
+}
+
+// ntfySignIn is who notices go out as, and how, in the words of ntfyStatus.
+//
+// With a token file it is the file or nothing: a token left in the setting
+// would hide that the file is not read. The standard one is in the setting
+// without anybody having put it there, so it alone may be missing.
+func (c *configuration) ntfySignIn(standard string) (auth ntfy.Auth, how string, err error) {
+	if c.NtfyTokenFile != "" && (c.NtfyTokenFile != standard || ntfy.TokenFileThere(standard)) {
+		token, err := ntfy.ReadTokenFile(c.NtfyTokenFile)
+
+		return ntfy.Auth{Secret: token}, "file", err
+	}
+
+	auth = ntfy.Auth{User: c.NtfyUsername, Secret: c.NtfyToken}
+	switch {
+	case auth.User != "":
+		return auth, "password", nil
+	case auth.Secret != "":
+		return auth, "token", nil
+	default:
+		return auth, "none", nil
+	}
 }
 
 const (

@@ -526,6 +526,38 @@ func TestANewTokenInTheFileCountsAtOnce(t *testing.T) {
 	s.nothingSecretIsLogged()
 }
 
+// The path the setting has to begin with says nothing until there is a file.
+func TestTheStandardTokenFileMayBeMissing(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "ntfy")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	standard := filepath.Join(folder, "credentials.conf")
+	signIn := func(cfg configuration, wantHow string, want ntfy.Auth, wantErr error) {
+		t.Helper()
+		auth, how, err := cfg.ntfySignIn(standard)
+		require.Equal(t, wantErr, err)
+		require.Equal(t, wantHow, how)
+		require.Equal(t, want, auth)
+	}
+	typed := configuration{NtfyTokenFile: standard, NtfyToken: ntfyTestToken}
+	password := configuration{NtfyTokenFile: standard, NtfyUsername: "ann", NtfyToken: "pass"}
+
+	signIn(configuration{NtfyTokenFile: standard}, "none", ntfy.Auth{}, nil)
+	signIn(typed, "token", ntfy.Auth{Secret: ntfyTestToken}, nil)
+	signIn(password, "password", ntfy.Auth{User: "ann", Secret: "pass"}, nil)
+	signIn(configuration{NtfyTokenFile: folder + "/other.conf", NtfyToken: ntfyTestToken}, "file", ntfy.Auth{}, ntfy.ErrTokenMissing)
+
+	require.NoError(t, os.WriteFile(standard, []byte("NTFY_TOKEN=\""+ntfyRotatedToken+"\"\n"), 0o600))
+	for _, cfg := range []configuration{{NtfyTokenFile: standard}, typed, password} {
+		signIn(cfg, "file", ntfy.Auth{Secret: ntfyRotatedToken}, nil)
+	}
+	signIn(configuration{NtfyToken: ntfyTestToken}, "token", ntfy.Auth{Secret: ntfyTestToken}, nil)
+
+	require.NoError(t, os.WriteFile(standard, []byte("NTFY_TOKEN=\n"), 0o600))
+	signIn(typed, "file", ntfy.Auth{}, ntfy.ErrTokenNone)
+
+	require.Equal(t, ntfy.StandardTokenFile, manifestDefaults(t)["NtfyTokenFile"])
+}
+
 func TestASaveTriesWhatWaits(t *testing.T) {
 	s := newNtfyScene(t)
 	s.token = ntfyRotatedToken
