@@ -289,17 +289,12 @@ async function soundState(which: SoundState): Promise<string> {
         await press('Airhorn');
         advanceClock(which === 'playing' ? 960 : 2400 + 3000);
         break;
-    case 'busy': {
+    case 'busy':
         holdClock(true);
-        const until = clockNow() + 2600;
-        change((current) => {
-            current.soundBusyUntil = until;
-        });
-        heardSound({busyUntil: until}, clockNow());
+        othersSound(2600);
         await pause(300);
         advanceClock(1560);
         break;
-    }
     case 'muted':
         change((current) => {
             current.voice = current.voice.map((person) => (person.userId === ME_ID ? {...person, muted: true} : person));
@@ -555,7 +550,7 @@ function othersSound(ms: number): void {
     change((current) => {
         current.soundBusyUntil = until;
     });
-    heardSound({busyUntil: until}, clockNow());
+    heardSound({busyUntil: until, cooldownUntil: getWorld().soundCooldownUntil, now: clockNow()}, clockNow());
 }
 
 // ---- @names (8.7) ----
