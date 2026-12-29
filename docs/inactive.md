@@ -11,6 +11,9 @@ An account that nobody uses is closed in two steps:
 You can change both numbers. Both count from the day the account was last used, so with these numbers the
 second step comes 30 days after the first.
 
+**The owner is warned 7 days before each step**, in a direct message from the plugin's bot. See
+[The warning](#the-warning), also for when Mattermost sends an email about it.
+
 **It is off by default**, and nothing is done in the first 24 hours after you switch it on. Use them to read
 [Who is next](#who-is-next) and to put people on the list **Leave these accounts alone**.
 
@@ -22,14 +25,48 @@ second step comes 30 days after the first.
    the same job as a random one that nobody knows. Every device is signed out.
 2. **It is deactivated**, as in **System Console > Users**.
 
-Its messages, its channels and what the plugin keeps of it stay. Neither Mattermost nor the plugin sends its
-owner anything about it.
+Its messages, its channels and what the plugin keeps of it stay. The warning before each step is all its
+owner gets: neither Mattermost nor the plugin tells them when it is done.
 
 An account that has gone unused for more than the second number of days when you switch this on has both
-done at once.
+done at once, 7 days after its owner was warned.
 
 An account that signs in through GitLab, SAML or the like has no password in Mattermost: it only is
 deactivated. If your sign-in service decides which accounts are active, it may activate it again.
+
+## The warning
+
+Seven days before the password is reset, the plugin's bot sends the account's owner a direct message: on which
+day that happens, that opening the chat before then is enough to keep the account as it is, and when the
+account is deactivated otherwise. Seven days before the deactivation it sends another, which says how to
+choose a new password in time. An account without a password here gets only the second. When the two steps
+lie so close together that both warnings would go out before the first step, they are one message.
+
+**Nobody is locked out before the day their warning named.** So an account that is overdue when you switch this
+on has its seven days from the warning, which goes out after the first 24 hours. The owner is warned again
+when a higher number of days makes the step come more than a day later than the warning said. They are also
+when the server was away for more than a day and was not back by the day that was named, but only once. After an
+outage that long, nobody who was warned before it is locked out in the first 12 hours.
+
+**Whoever opens the chat has come back**, so somebody who stays away learns of the message only outside of it:
+
+- **By email.** Mattermost sends an email about a direct message from the bot as about any other, with its text
+  in it. That needs **Enable Email Notifications** on in **System Console > Site Configuration >
+  Notifications** and a mail server set up in **Environment > SMTP**. The card says so when the first is off or
+  the second has not been filled in; whether the mail server takes the emails, it cannot say. Where **Email
+  Notification Contents** is set to generic, on a server with a licence, the email only says that the bot wrote.
+  Nobody gets one who has switched off email notifications in their own settings, has muted the bot's messages,
+  or was set to **Do Not Disturb** or **Out of Office** when they left. Nor does anybody whose address is not
+  verified, on a server that requires that.
+- **On a phone** that is still signed in, as a notification like any other, from Mattermost's own app or
+  [from Matty](push.md).
+
+A phone's app may fetch the message by itself when its notification comes in. Mattermost can take that for
+activity of the owner, and then the account's days start again.
+
+A message that cannot be sent is tried again every day, with the same day in it, and holds nothing up. The
+system admins are not told of the warnings. The card shows who had theirs, up to 200 of them, and the server log
+has a line for each ("Warned the owner of an inactive account").
 
 ## Coming back
 
@@ -91,6 +128,8 @@ In **System Console > Plugins > Matty**, section **Inactive accounts**:
 | Deactivate inactive accounts | off | Switches it on. Switching it off and on again starts the first 24 hours again. |
 | Reset the password after this many days | 30 | Days without use. From 1 to 6 is taken as 7; blank or 0 is the default, 30. Lowering it starts the first 24 hours again. |
 | Deactivate after this many days | 60 | Days without use, counted from the last use too. From 1 to 6 is taken as 7; blank or 0 is the default, 60. An account is never deactivated before its password is reset: with fewer days here than above, both are done together after the days above. Lowering it starts the first 24 hours again. |
+| Warn the owner first | on | Whether the bot sends [the warning](#the-warning). Switching it off starts the first 24 hours again. The days that warnings have named already are kept. |
+| Days of warning | 7 | How many days before each step. Never more than half of the days until the reset, so with 7 days until then it is 3. Blank or 0 is the default, 7. |
 | Leave these accounts alone | *(empty)* | Usernames, one a line. Lines starting with `#` are ignored. Taking somebody off the list starts the first 24 hours again. |
 | Who is next | | The card: see below. |
 
@@ -98,14 +137,16 @@ It needs Mattermost on **PostgreSQL**. On any other database nothing is done, an
 
 Matty Plugin 4.12.0 had one number of days, after which it did both. After an update from it, that number is
 when the password is reset, and accounts are deactivated after 60 days, or after that number if it is more
-than 60. An account that Mattermost refuses to deactivate kept its password in 4.12.0, and loses it now.
+than 60. An account that Mattermost refuses to deactivate kept its password in 4.12.0, and loses it now. 4.12.0
+warned nobody. After an update from it the warnings are on, and the accounts that were about to go have
+their days from the warning.
 
 ## Who is next
 
 The card goes by the settings as saved, also while the feature is switched off. It shows:
 
-- the accounts that come first, when each was last used, and when its password is reset and when it is
-  deactivated if it is not used before then;
+- the accounts that come first, when each was last used, when its owner was or is warned, and when its
+  password is reset and when it is deactivated if it is not used before then;
 - how many accounts are left alone, the ones a program may be using, and names on the list that no
   active account has;
 - the last ten accounts that were deactivated, the last ten whose password was reset, and every one for
@@ -115,8 +156,8 @@ It changes nothing by itself.
 
 ## When it runs
 
-- It looks every half hour, on one server of a cluster, and resets or deactivates at most 200 accounts each
-  time.
+- It looks every half hour, on one server of a cluster, and warns of, resets or deactivates at most 200
+  accounts each time.
 - Right before each account it reads again when that account was last used, so somebody who has just
   come back is left alone.
 - The first 24 hours are hours in which the server ran: an outage in them makes them longer.
@@ -124,10 +165,10 @@ It changes nothing by itself.
   deactivated either. One that Mattermost refuses to deactivate, because of something in its profile, stays
   active without a password.
 
-After each look that did something, the plugin's bot sends every system admin a direct message with the
-names. An account for which it did not work is named once, until somebody has used it again. With
-[notices to ntfy](ntfy.md) on, how many it was goes there too, with no names. The last 500 are kept in the
-plugin's store. Each one is also in the server log ("Erased the password of an inactive account",
+After each look that reset or deactivated something, the plugin's bot sends every system admin a direct
+message with the names. An account for which it did not work is named once, until somebody has used it
+again. With [notices to ntfy](ntfy.md) on, how many it was goes there too, with no names. The last 500 are
+kept in the plugin's store. Each one is also in the server log ("Erased the password of an inactive account",
 "Deactivated an inactive account") and, where that is set up, in Mattermost's audit log as
 `mattyResetInactivePassword` or `mattyDeactivateInactive`.
 

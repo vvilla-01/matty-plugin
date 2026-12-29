@@ -1594,7 +1594,8 @@ does it. It is answered with the settings as saved, also while `on` is `false`.
 
 ### Inactive accounts
 
-Accounts nobody has used: their passwords erased after a number of days, and deactivated after more.
+Accounts nobody has used: their passwords erased after a number of days, and deactivated after more. Their
+owners are warned some days before each, in a direct message from the plugin's bot.
 `docs/inactive.md` says what counts as using one. `GET /admin/inactive` only reads: the settings
 decide, and the server does it. It is answered with the settings as saved, also while `on` is `false`.
 
@@ -1602,14 +1603,15 @@ decide, and the server does it. It is answered with the settings as saved, also 
 | --- | --- |
 | `on`, `now` | The setting is on. The server's clock. |
 | `passwordDays`, `days`, `daysSet?` | After how many days without use an account's password is erased, and after how many it is deactivated, never fewer. `daysSet` is what the setting says of the latter when that is fewer. |
+| `warnDays`, `mailOff?` | How many days before either the owner is warned, `0` for not at all, and why Mattermost sends no emails about messages, so that somebody who stays away learns of the warning only on a phone that is still signed in: `notifications`, its switch for them is off, or `server`, it has no mail server. |
 | `problem?`, `unread?` | Why it cannot work here, and why this could not be read just now, which says nothing of what the server does. Sentences. With either, only `log` is filled in below. |
-| `startsAt?` | When the first account may be touched, while that is still to come: a day after it was switched on, the days were lowered or somebody was taken off the list. |
+| `startsAt?` | When the first account may be touched or its owner warned, while that is still to come: a day after it was switched on, the days were lowered, the warnings were switched off or somebody was taken off the list. |
 | `lookedAt?` | When the server last looked, while it is on and that is more than two hours ago. It should look every half hour. |
 | `accounts`, `admins`, `kept`, `ldap` | How many accounts may be deactivated, and how many are left alone as system admins, as named on the list and because LDAP decides over them. |
 | `renamed`, `unknown` | `{from, to}` of each account on the list whose username is another by now, and names on the list that no active account has. |
 | `programs`, `programNames` | How many would be due, but are left alone because they have an access token that works or a connected app, and the first ten usernames. |
-| `due`, `passwordsDue`, `atOnce` | How many are deactivated at the first look that touches anybody (while off, the one a day from now), how many only have their password erased then, and the most accounts that one look touches. |
-| `next` | The accounts that come first: `{userId, username, last, passwordAt?, reset?, at}`, with when it was last used, when its password is erased, while it has one here, or that this was done, and when it is deactivated, if it is not used before then. |
+| `due`, `passwordsDue`, `warningsDue`, `atOnce` | How many are deactivated at the first look that touches anybody (while off, the one a day from now), how many only have their password erased then, how many of the others have their owner warned then, and the most accounts that one look touches. |
+| `next` | The accounts that come first, among them everybody who is due or has been warned, up to 200: `{userId, username, last, passwordAt?, reset?, at, warnedAt?, warnAt?, warnFailed?}`, with when it was last used, when its password is erased, while it has one here, or that this was done, and when it is deactivated, if it is not used before then. `warnedAt` is when its owner was warned of what comes next. Without it, `warnAt` is when they are, and `warnFailed` that it was tried and did not work. |
 | `log` | The last ten that were deactivated, the last ten whose password was erased, and every one for which that did not work and still is to be done, newest first: `{at, userId, username, last, days, passwordOnly?, password, error?}`. `passwordOnly` says that it was not to be deactivated yet, `password` that it had one here, which was erased, and `error` why what was to be done was not. |
 
 ### Notices to ntfy

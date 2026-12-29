@@ -142,6 +142,7 @@ export const CONDITIONS: Record<string, Condition> = {
     ChannelAchievements: {setting: 'EnableAchievements'},
     ClipShareChannel: {setting: 'ShareNewClips'},
     EnableBiggestFans: {setting: 'TopWatchers'},
+    InactiveWarnDays: {setting: 'InactiveWarn'},
     HistoryChannels: {setting: 'HistoryScope', values: ['listed', 'except']},
     PreviewPictures: {setting: 'LivePreviews'},
     LevelAnnounceChannel: {setting: 'LevelAnnounce', values: ['named']},
