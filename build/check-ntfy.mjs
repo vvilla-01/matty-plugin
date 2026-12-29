@@ -142,6 +142,9 @@ check('an address over http to another machine is a warning', () => {
     const line = ntfy.ntfyLines(status({plain: true})).find((l) => l.tone === 'warning');
     assert.match(line.text, /unencrypted to ntfy\.example\.com/);
     assert.match(line.text, /^An http:\/\/ address works/, 'nobody is to think that it does not');
+    const troubled = ntfy.ntfyLines(status({plain: true, trouble: {since: 1, words: 'The ntfy server cannot be reached.'}}));
+    assert.ok(troubled.some((l) => l.tone === 'warning' && l.text.startsWith('The address is http://')));
+    assert.ok(!troubled.some((l) => l.text.includes('works')), 'that it works is not said beside an error');
     const tone = (host) => ntfy.ntfyLines(status({plain: true, host})).find((l) => l.text.includes('unencrypted')).tone;
     for (const host of ['10.0.0.7', '172.16.4.2:2586', '172.31.4.2', '192.168.1.20:2586', '[fd00::7]:2586']) {
         assert.equal(tone(host), 'quiet', `${host} is on their own network`);

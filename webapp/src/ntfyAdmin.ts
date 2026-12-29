@@ -134,8 +134,9 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
     }
     if (status.host && status.plain) {
         // It keeps nothing from going out, so on one's own network it is said
-        // without alarm.
-        lines.push({text: `An http:// address works, but the access token and the notices travel unencrypted to ${status.host}. That is all right on a network you trust.`, tone: OWN_NETWORK.test(status.host) ? 'quiet' : 'warning'});
+        // without alarm. That it works is not said beside an error.
+        const works = lines.every((line) => line.tone !== 'error');
+        lines.push({text: `${works ? 'An http:// address works, but the' : 'The address is http://, so the'} access token and the notices travel unencrypted to ${status.host}. That is all right on a network you trust.`, tone: OWN_NETWORK.test(status.host) ? 'quiet' : 'warning'});
     }
     if (status.host && status.topic) {
         const announcements = status.announceTopic && status.announceTopic !== status.topic ? `, announcements to ${status.announceTopic}` : '';
