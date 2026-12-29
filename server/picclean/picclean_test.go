@@ -334,6 +334,18 @@ func TestAJPEGKeepsTheTablesItsScansUse(t *testing.T) {
 	some, more, rest := jpegPart(jpegSOS, 1, 1, 0, 0, 0, 1), jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0x10), jpegPart(jpegSOS, 1, 1, 0, 1, 63, 0x10)
 	require.Equal(t, joined(one(0xC2), jpegPart(jpegDHT, codes(0, 4)...), some, data, more, data, jpegPart(jpegDHT, codes(0x10, 5)...), rest, data, end),
 		mustClean(t, joined(one(0xC2), huffman, some, data, jpegPart(jpegDHT, codes(0, 'S')...), more, data, rest, data, end)))
+	// And a scan names no table that it has no use for: it isn't there.
+	three := []byte{8, 0, 8, 0, 8, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0}
+	named := func(ones, begins, ends, bits byte) []byte { return jpegPart(jpegSOS, 1, 1, ones, begins, ends, bits) }
+	both := joined(jpegPart(0xC2, three...), jpegPart(jpegDHT, append(append(codes(2, 4), codes(0x13, 5)...), codes(3, 'S')...)...))
+	require.Equal(t, joined(jpegPart(0xC2, three...),
+		jpegPart(jpegDHT, codes(2, 4)...), named(0x20, 0, 0, 1), data, jpegPart(jpegDHT, codes(0x13, 5)...), named(0x03, 1, 63, 0), data,
+		named(0, 0, 0, 0x10), data, named(0x03, 1, 63, 0x10), data, end),
+		mustClean(t, bytes.Join([][]byte{
+			both, named(0x23, 0, 0, 1), data, named(0x23, 1, 63, 0), data, named(0x23, 0, 0, 0x10), data, named(0x33, 1, 63, 0x10), data, end,
+		}, nil)))
+	require.Equal(t, joined(one(0xC3), jpegPart(jpegDHT, codes(2, 4)...), named(0x20, 1, 0, 0), data, end),
+		mustClean(t, joined(one(0xC3), jpegPart(jpegDHT, codes(2, 4)...), named(0x23, 1, 0, 0), data, end)))
 	for _, kind := range []byte{0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF} {
 		refused(t, joined(one(kind), jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0), data, end), "a frame no program shows")
 	}
@@ -522,17 +534,22 @@ func TestAPNGKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 	gamma, back := chunk{"gAMA", []byte{0, 0, 0xB1, 0x8F}}, chunk{"bKGD", make([]byte, 6)}
 	require.Equal(t, pngWith(picture, gamma, back), mustClean(t, pngWith(picture, gamma, chunk{"gAMA", secret(4)}, back, chunk{"bKGD", secret(6)})))
 
-	// What is said of a palette's colors stands behind them, and there are no
-	// more of those than the picture's numbers can name.
+	// What is said of a palette's colors stands behind them, and nothing is said
+	// of those the picture's numbers can't name.
 	eight := image.NewPaletted(image.Rect(0, 0, 9, 9), color.Palette{color.Black, color.White, color.Transparent})
 	drawn := drawnPNGOf(t, eight)
 	all := chunks(t, drawn)
 	require.Equal(t, "IHDR PLTE tRNS IDAT IEND", kinds(all))
 	require.EqualValues(t, 2, all[0].data[8], "bits, for four colors")
-	few := chunk{"PLTE", append(bytes.Clone(all[1].data), 1, 2, 3)}
-	behindThem := []chunk{all[2], {"bKGD", []byte{1}}, all[3], all[4]}
-	require.Equal(t, pngOf(append([]chunk{all[0], few}, behindThem...)...),
-		mustClean(t, pngOf(append([]chunk{all[0], {"tRNS", secret(3)}, {"bKGD", secret(1)}, {"PLTE", append(bytes.Clone(few.data), secret(300)...)}}, behindThem...)...)))
+	four, clearness := append(bytes.Clone(all[1].data), 1, 2, 3), append(bytes.Clone(all[2].data), 4)
+	require.Len(t, four, 4*3)
+	require.Len(t, clearness, 4)
+	of := func(before []chunk, more, still []byte) []byte {
+		return pngOf(append(append([]chunk{all[0]}, before...), chunk{"PLTE", append(bytes.Clone(four), more...)},
+			chunk{"tRNS", append(bytes.Clone(clearness), still...)}, chunk{"bKGD", []byte{1}}, all[3], all[4])...)
+	}
+	require.Equal(t, of(nil, make([]byte, 300), make([]byte, 90)), mustClean(t, of([]chunk{{"tRNS", secret(3)}, {"bKGD", secret(1)}}, secret(300), secret(90))))
+	require.Equal(t, of(nil, nil, nil), mustClean(t, of(nil, nil, nil)))
 
 	// In an animation a frame has one header, and nothing goes without a frame.
 	moves := func(all ...chunk) []byte {

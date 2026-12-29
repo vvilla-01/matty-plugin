@@ -281,12 +281,21 @@ func (c *pngCleaner) small(kind string, length uint32) error {
 			return nil
 		}
 	case "PLTE":
-		// No more colors than its numbers can name.
-		data = data[:min(len(data), 3<<min(c.depth, 8))]
+		clear(data[min(len(data), 3*c.nameable()):])
+	case "tRNS":
+		if c.colors == pngPalette {
+			clear(data[min(len(data), c.nameable()):])
+		}
 	}
 
 	return c.put(kind, data)
 }
+
+// nameable is how many colors of a palette the picture's numbers can name. What
+// is said of others is of no use, and zeros take its place. Its length stays: some
+// programs show no picture that says of more colors than it has how clear they
+// are, and with fewer colors it could come to that.
+func (c *pngCleaner) nameable() int { return 1 << min(c.depth, 8) }
 
 func (c *pngCleaner) putTiming() error {
 	if c.timing == nil {
