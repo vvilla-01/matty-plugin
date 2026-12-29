@@ -212,17 +212,10 @@ func (p *Plugin) handleNtfy(w http.ResponseWriter, r *http.Request, userID strin
 func (p *Plugin) ntfyStatusNow() (ntfyStatus, error) {
 	cfg := p.getConfiguration()
 	status := ntfyStatus{
-		On: cfg.EnableNtfy, SignIn: "none", Topic: cfg.NtfyTopic, AnnounceTopic: cfg.NtfyAnnounceTopic,
+		On: cfg.EnableNtfy, Topic: cfg.NtfyTopic, AnnounceTopic: cfg.NtfyAnnounceTopic,
 		Waiting: []ntfyWaiting{}, Log: []ntfyShown{}, Now: p.ntfys().now().UnixMilli(),
 	}
-	switch {
-	case cfg.NtfyTokenFile != "":
-		status.SignIn = "file"
-	case cfg.NtfyUsername != "":
-		status.SignIn = "password"
-	case cfg.NtfyToken != "":
-		status.SignIn = "token"
-	}
+	_, status.SignIn, _ = cfg.ntfySignIn(ntfy.StandardTokenFile)
 	if server, err := ntfy.ParseServer(cfg.NtfyServer); err == nil {
 		status.Host = server.Host()
 		_, status.Plain = plainHTTPElsewhere(server.URL())
