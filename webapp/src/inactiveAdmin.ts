@@ -61,9 +61,10 @@ export type InactiveStatus = {
     daysSet?: number;
 
     // How many days before either their owners are warned, 0 for not at all,
-    // and whether Mattermost sends no emails about messages.
+    // and why Mattermost sends no emails about messages: its switch for them is
+    // off, or it has no mail server.
     warnDays: number;
-    mailOff?: boolean;
+    mailOff?: 'notifications' | 'server';
 
     // When the first account may be touched, while that is still to come.
     startsAt?: number;
@@ -206,7 +207,8 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
         lines.push({text: `The setting says to deactivate after ${status.daysSet} days, but that is never done before the password is reset. So both are done after ${status.days} days.`, tone: 'plain'});
     }
     if (status.mailOff) {
-        lines.push({text: 'Mattermost sends no emails about messages on this server, so somebody who stays away learns of the warning only on a phone that is still signed in. That is "Enable Email Notifications" in System Console > Site Configuration > Notifications.', tone: 'warning'});
+        const where = status.mailOff === 'server' ? 'No mail server is set up in System Console > Environment > SMTP.' : '"Enable Email Notifications" is off in System Console > Site Configuration > Notifications.';
+        lines.push({text: `Mattermost sends no emails about messages on this server, so somebody who stays away learns of the warning only on a phone that is still signed in. ${where}`, tone: 'warning'});
     }
     if (status.lookedAt) {
         lines.push({text: `The last look was on ${inactiveMoment(status.lookedAt)}, and there should be one every half hour. The server's log may say why.`, tone: 'warning'});

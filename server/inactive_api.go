@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sort"
 	"time"
+
+	"github.com/mattermost/mattermost/server/public/model"
 )
 
 // The card of Inactive accounts in the System Console (docs/inactive.md): who
@@ -23,12 +25,17 @@ const (
 	inactiveSettledMost   = 2000
 
 	// The card names this many of the ones that come first and of the ones a
-	// program may be using, and everybody who is due, up to so many. Of the
-	// log it shows the newest who went, the newest whose password was erased,
-	// and every failure that still stands.
+	// program may be using, and everybody who is due or has been warned, up to
+	// so many. Of the log it shows the newest who went, the newest whose
+	// password was erased, and every failure that still stands.
 	inactiveShown    = 10
 	inactiveDueShown = 200
 	inactiveLogShown = 10
+
+	// Why Mattermost sends no emails about messages: its switch is off, or it
+	// has no mail server.
+	inactiveMailNotifications = "notifications"
+	inactiveMailServer        = "server"
 )
 
 // inactiveStatus is the card's view.
@@ -49,10 +56,11 @@ type inactiveStatus struct {
 	DaysSet      int `json:"daysSet,omitempty"`
 
 	// WarnDays is how many days before either their owners are warned, 0 for
-	// not at all. MailOff is that Mattermost sends no emails about messages,
-	// so that somebody who stays away sees the warning only on a phone.
-	WarnDays int  `json:"warnDays"`
-	MailOff  bool `json:"mailOff,omitempty"`
+	// not at all. MailOff is why Mattermost sends no emails about messages,
+	// one of the inactiveMail words, so that somebody who stays away sees the
+	// warning only on a phone.
+	WarnDays int    `json:"warnDays"`
+	MailOff  string `json:"mailOff,omitempty"`
 
 	// StartsAt is when the first account may be touched, in milliseconds,
 	// while that is still to come.
@@ -155,7 +163,7 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 		status.DaysSet = set
 	}
 	if server := p.API.GetConfig(); status.WarnDays > 0 && server != nil {
-		status.MailOff = !inactiveSetting(server.EmailSettings.SendEmailNotifications)
+		status.MailOff = inactiveMailOff(&server.EmailSettings)
 	}
 	state, _, err := p.inactiveStateNow()
 	if status.Problem == "" {
@@ -175,6 +183,21 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 	}
 
 	return status
+}
+
+// inactiveMailOff is why Mattermost sends no emails about messages, "" when it
+// should. One whose mail server is still the one Mattermost fills in has none:
+// Mattermost says the same of itself when it cannot send an invitation.
+func inactiveMailOff(settings *model.EmailSettings) string {
+	server, port := settings.SMTPServer, settings.SMTPPort
+	switch {
+	case !inactiveSetting(settings.SendEmailNotifications):
+		return inactiveMailNotifications
+	case server == nil || *server == "" || (*server == model.EmailSMTPDefaultServer && port != nil && *port == model.EmailSMTPDefaultPort):
+		return inactiveMailServer
+	}
+
+	return ""
 }
 
 // inactiveLogOf is what the card shows of the log: the newest who went, the
@@ -249,7 +272,7 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 		case row.warnDue(first):
 			status.WarningsDue++
 		}
-		if i < inactiveShown || (row.due(first) && i < inactiveDueShown) {
+		if i < inactiveShown || ((row.due(first) || row.Warning.At != 0) && i < inactiveDueShown) {
 			status.Next = append(status.Next, inactiveNextOf(row, first))
 		}
 	}

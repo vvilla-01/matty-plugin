@@ -112,9 +112,12 @@ check('the warnings: how many days before, and whose come at the next look', () 
 });
 
 check('a server that sends no emails about messages is a warning', () => {
-    const s = status({warnDays: 7, mailOff: true});
-    assert.equal(texts(s).length, 1);
-    assert.equal(tone(s, 'Mattermost sends no emails about messages on this server, '), 'warning');
+    for (const [mailOff, why] of [['notifications', ' "Enable Email Notifications" is off in System Console > Site Configuration > Notifications.'], ['server', ' No mail server is set up in System Console > Environment > SMTP.']]) {
+        const s = status({warnDays: 7, mailOff});
+        assert.equal(texts(s).length, 1);
+        assert.equal(tone(s, 'Mattermost sends no emails about messages on this server, '), 'warning');
+        assert.ok(texts(s)[0].endsWith(why));
+    }
 });
 
 check('fewer days until an account is deactivated than until its password is reset: it says what is done', () => {

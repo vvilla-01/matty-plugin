@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/stretchr/testify/require"
 )
 
@@ -524,14 +525,56 @@ func TestWarningsAfterAnUpdate(t *testing.T) {
 	require.Equal(t, []string{"uid-carol"}, s.warnings())
 }
 
+// An empty address of a mail server, like a switch that is off, gets to a
+// plugin as nil.
+func TestWhenMattermostHasNoMailServer(t *testing.T) {
+	on, word := true, model.NewPointer[string]
+	for _, c := range []struct {
+		server, port *string
+		want         string
+	}{
+		{word("mail.example.org"), word("25"), ""},
+		{word("localhost"), word("25"), ""},
+		{word("localhost"), nil, ""},
+		{word("mail.example.org"), word("10025"), ""},
+		{word("localhost"), word("10025"), "server"},
+		{word(""), word("25"), "server"},
+		{nil, nil, "server"},
+	} {
+		require.Equal(t, c.want, inactiveMailOff(&model.EmailSettings{SendEmailNotifications: &on, SMTPServer: c.server, SMTPPort: c.port}))
+	}
+}
+
+// Everybody who has been warned is in sight until their day, so that an admin
+// can still put somebody on the list.
+func TestTheCardShowsEverybodyWhoWasWarned(t *testing.T) {
+	s := inactiveWarnedSteps(t)
+	for i := range 2*inactiveShown + 3 {
+		s.lastUsed(fmt.Sprintf("uid-%02d", i), fmt.Sprintf("person%02d", i), 40)
+	}
+	for i := range inactiveShown {
+		s.lastUsed(fmt.Sprintf("uid-new%02d", i), fmt.Sprintf("new%02d", i), 1)
+	}
+	require.Len(t, s.status().Next, 2*inactiveShown+3, "due")
+	s.goOn(inactiveJobEvery)
+	require.Len(t, s.warnings(), 2*inactiveShown+3)
+	next := s.status().Next
+	require.Len(t, next, 2*inactiveShown+3)
+	for _, row := range next {
+		require.NotZero(t, row.WarnedAt, row.Username)
+	}
+}
+
 func TestTheCardSaysWhenNoEmailsGoOut(t *testing.T) {
 	s := inactiveWarnedSteps(t)
-	require.False(t, s.status().MailOff)
-	s.mailOff = true
-	require.True(t, s.status().MailOff)
+	require.Empty(t, s.status().MailOff)
+	s.mailOff = inactiveMailServer
+	require.Equal(t, "server", s.status().MailOff)
+	s.mailOff = inactiveMailNotifications
+	require.Equal(t, "notifications", s.status().MailOff)
 	s.configure(func(c *configuration) { c.InactiveWarn = false })
 	status := s.status()
-	require.False(t, status.MailOff, "nobody is warned")
+	require.Empty(t, status.MailOff, "nobody is warned")
 	raw, err := json.Marshal(status)
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"warnDays":0`)

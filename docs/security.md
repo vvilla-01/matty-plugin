@@ -274,8 +274,10 @@ What that produced, beyond the fixes themselves:
   UserAccessTokens, ChannelMembers and Posts, in the same way: SELECT only, on the main database server,
   every value a parameter, never a token, and of a password only whether there is one. It erases an account's
   password, which signs it out everywhere, and later deactivates it, both only through the plugin API. Its owner
-  is told some days before each in a direct message, which asks for nothing but opening the chat and holds no
-  link. System admins' own accounts are left alone, and they are told what was done to whom. See [Inactive accounts](inactive.md).
+  is told some days before each in a direct message. It holds no link, and asks for nothing but opening the
+  chat or, once the password has been reset, choosing a new one with "Forgot your password?" on the sign-in
+  page. System admins' own accounts are left alone, and they are told what was done to whom. See
+  [Inactive accounts](inactive.md).
 - **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
   off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic

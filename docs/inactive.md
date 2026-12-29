@@ -51,7 +51,9 @@ again.
 
 - **By email.** Mattermost sends an email about a direct message from the bot as about any other, with its text
   in it. That needs **Enable Email Notifications** on in **System Console > Site Configuration >
-  Notifications** and a mail server set up in **Environment > SMTP**. The card says so when the first is off.
+  Notifications** and a mail server set up in **Environment > SMTP**. The card says so when the first is off or
+  the second has not been filled in; whether the mail server takes the emails, it cannot say. Where **Email
+  Notification Contents** is set to generic, on a server with a licence, the email only says that the bot wrote.
   Nobody gets one who has switched off email notifications in their own settings, has muted the bot's messages,
   or was set to **Do Not Disturb** or **Out of Office** when they left. Nor does anybody whose address is not
   verified, on a server that requires that.
@@ -62,8 +64,8 @@ A phone's app may fetch the message by itself when its notification comes in. Ma
 activity of the owner, and then the account's days start again.
 
 A message that cannot be sent is tried again every day, with the same day in it, and holds nothing up. The
-system admins are not told of the warnings. The card shows who had theirs, and the server log has a line for
-each ("Warned the owner of an inactive account").
+system admins are not told of the warnings. The card shows who had theirs, up to 200 of them, and the server log
+has a line for each ("Warned the owner of an inactive account").
 
 ## Coming back
 

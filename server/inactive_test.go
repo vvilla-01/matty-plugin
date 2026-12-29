@@ -64,7 +64,7 @@ type inactiveScene struct {
 	tokens   bool            // whether the server takes access tokens
 	told     []string        // to the admins
 	warned   []string        // to the owners, each with whose it is
-	mailOff  bool
+	mailOff  string          // as in inactiveStatus
 	audits   []*model.AuditRecord
 	onWait   func()
 	onRead   func(id string) // as an account, or with "" everybody's, is read
@@ -83,7 +83,7 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 	api.On("GetConfig").Return(func() *model.Config {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		database, tokens, mails := s.database, s.tokens, !s.mailOff
+		database, tokens, mails := s.database, s.tokens, s.mailOff != inactiveMailNotifications
 		cfg := &model.Config{}
 		cfg.SqlSettings.DriverName = &database
 		if tokens { // a false never gets here, as in life
@@ -91,6 +91,10 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 		}
 		if mails {
 			cfg.EmailSettings.SendEmailNotifications = &mails
+		}
+		cfg.EmailSettings.SMTPServer, cfg.EmailSettings.SMTPPort = model.NewPointer("mail.example.org"), model.NewPointer("25")
+		if s.mailOff == inactiveMailServer {
+			cfg.EmailSettings.SMTPServer, cfg.EmailSettings.SMTPPort = model.NewPointer(model.EmailSMTPDefaultServer), model.NewPointer(model.EmailSMTPDefaultPort)
 		}
 
 		return cfg
