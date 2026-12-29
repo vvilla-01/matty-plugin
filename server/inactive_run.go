@@ -17,8 +17,10 @@ import (
 // Erasing passwords and deactivating (docs/inactive.md).
 //
 // A cluster job looks every half hour. Nobody is touched until a day after the
-// feature is switched on, the days are lowered or somebody is taken off the
-// list. Then each account that has gone unused for the first number of days is
+// feature is switched on, the days are lowered, the warnings are switched off or
+// somebody is taken off the list. Then the owners of the accounts whose turn
+// comes in some days are warned (inactive_warn.go), and each account that has
+// gone unused for the first number of days is
 // read again on the master and, if that still holds, has its password erased;
 // one that has gone unused for the second number is deactivated as well. Both
 // go through the plugin API. Each is recorded there and then, and the system
@@ -36,8 +38,8 @@ const (
 
 	inactiveJobEvery = 30 * time.Minute
 
-	// inactiveMost is how many accounts one look does something to. The next
-	// goes on from there.
+	// inactiveMost is how many accounts one look does something to, a warning
+	// included. The next goes on from there.
 	inactiveMost = 200
 
 	// inactivePace is the wait after each.
@@ -265,13 +267,19 @@ func changeStored[T any](p *Plugin, key string, pause func(time.Duration), chang
 // access token counts only where the server takes them.
 func (p *Plugin) inactiveAccountsNow(ctx context.Context, store inactiveStore, id string) ([]inactiveAccount, error) {
 	accounts, err := store.accounts(ctx, id, p.inactives().now().UnixMilli())
-	if cfg := p.API.GetConfig(); cfg != nil && cfg.ServiceSettings.EnableUserAccessTokens != nil && !*cfg.ServiceSettings.EnableUserAccessTokens {
+	if cfg := p.API.GetConfig(); cfg != nil && !inactiveSetting(cfg.ServiceSettings.EnableUserAccessTokens) {
 		for i := range accounts {
 			accounts[i].Token = false
 		}
 	}
 
 	return accounts, err
+}
+
+// inactiveSetting is a switch of Mattermost's own settings. One that is off
+// comes to a plugin as nil: gob sends no pointer to a false.
+func inactiveSetting(on *bool) bool {
+	return on != nil && *on
 }
 
 // inactiveLooked reads everybody's account and brings the state up to now
@@ -291,7 +299,7 @@ func (p *Plugin) inactiveLooked(ctx context.Context, cfg *configuration) (inacti
 
 	now := r.now().UnixMilli()
 	state, err := p.changeInactiveState(func(state *inactiveState) {
-		state.look(cfg.EnableInactiveAccounts, cfg.inactiveDays(), cfg.inactiveDeactivateDays(), now)
+		state.look(cfg.EnableInactiveAccounts, cfg.inactiveDays(), cfg.inactiveDeactivateDays(), cfg.inactiveWarnDays(), now)
 		if read && readErr == nil {
 			state.keep(accounts, inactiveKept(cfg.InactiveKeep), now)
 		}
@@ -304,8 +312,8 @@ func (p *Plugin) inactiveLooked(ctx context.Context, cfg *configuration) (inacti
 }
 
 // inactiveConfigured is a save of the settings, so that switching the feature
-// off and on, lowering the days or taking somebody off the list starts the
-// day's wait there and then.
+// off and on, lowering the days, switching the warnings off or taking somebody
+// off the list starts the day's wait there and then.
 func (p *Plugin) inactiveConfigured() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -351,7 +359,7 @@ func (p *Plugin) inactiveSettled(ctx context.Context, store inactiveStore, rows 
 }
 
 // inactiveStill reads an account again, and is whether something is to be done
-// to it now.
+// to it now, or its owner warned.
 func (p *Plugin) inactiveStill(ctx context.Context, store inactiveStore, id string, limits inactiveLimits, state *inactiveState) (inactiveRow, bool, error) {
 	now := p.inactives().now().UnixMilli()
 	accounts, err := p.inactiveAccountsNow(ctx, store, id)
@@ -360,7 +368,7 @@ func (p *Plugin) inactiveStill(ctx context.Context, store inactiveStore, id stri
 	}
 
 	rows, err := p.inactiveSettled(ctx, store, inactiveCensusOf(accounts, limits, state, now).Rows, limits, state, now)
-	if err != nil || len(rows) != 1 || rows[0].ID != id || rows[0].next() > now {
+	if err != nil || len(rows) != 1 || rows[0].ID != id || !rows[0].due(now) {
 		return inactiveRow{}, false, err
 	}
 
@@ -395,9 +403,13 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 	defer func() { p.tellInactive(entries) }()
 
 	var gone, reset []string
+	warned := 0
 	journal := &inactiveJournal{}
 	for _, row := range inactiveCensusOf(accounts, cfg.inactiveLimits(), &state, now).Rows {
-		if row.next() > now || len(entries) >= inactiveMost || ctx.Err() != nil || !sameInactive(cfg, p.getConfiguration()) {
+		if !row.due(now) {
+			continue
+		}
+		if len(entries)+warned >= inactiveMost || ctx.Err() != nil || !sameInactive(cfg, p.getConfiguration()) {
 			break
 		}
 		still, goes, err := p.inactiveStill(ctx, store, row.ID, cfg.inactiveLimits(), &state)
@@ -408,6 +420,12 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 			break
 		}
 		if !goes {
+			continue
+		}
+		if still.next() > r.now().UnixMilli() {
+			if warned++; !p.warnInactive(still, cfg.inactiveLimits(), &state) || !r.wait(ctx, inactivePace) {
+				break
+			}
 			continue
 		}
 
@@ -438,6 +456,7 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 	if _, err := p.changeInactiveState(func(state *inactiveState) {
 		for _, id := range gone {
 			delete(state.Tried, id)
+			delete(state.Warned, id)
 		}
 		for _, id := range reset {
 			if tried, ok := state.Tried[id]; ok {
@@ -450,29 +469,35 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 	}
 }
 
-// dealWithInactive erases an account's password and, when it is time for that
-// too, deactivates it. The attempt is noted first, and it does not begin when
-// it cannot be, or when since the look began the wait has started again or the
-// account has been put on the list. So one
-// that fails is tried again in a day, and the password's going is not taken for
-// its owner coming back.
-func (p *Plugin) dealWithInactive(store inactiveStore, row inactiveRow, cfg *configuration, look *inactiveState) (inactiveEntry, bool) {
-	at := p.inactives().now()
+// beginInactive notes in the state that something is about to be done to an
+// account. It must not be when that cannot be noted, or when since the look
+// began the wait has started again or the account has been put on the list.
+func (p *Plugin) beginInactive(id string, look *inactiveState, note func(*inactiveState)) bool {
 	stale := false
 	_, err := p.changeInactiveState(func(state *inactiveState) {
-		if stale = state.Since != look.Since || state.Kept[row.ID] != ""; stale {
-			return
+		if stale = state.Since != look.Since || state.Kept[id] != ""; !stale {
+			note(state)
 		}
+	})
+	if err != nil {
+		p.API.LogWarn("Could not note that something is being done to an inactive account, so it was not", "user_id", id, "error", err.Error())
+	}
+
+	return err == nil && !stale
+}
+
+// dealWithInactive erases an account's password and, when it is time for that
+// too, deactivates it. The attempt is noted first. So one that fails is tried
+// again in a day, and the password's going is not taken for its owner coming
+// back.
+func (p *Plugin) dealWithInactive(store inactiveStore, row inactiveRow, cfg *configuration, look *inactiveState) (inactiveEntry, bool) {
+	at := p.inactives().now()
+	if !p.beginInactive(row.ID, look, func(state *inactiveState) {
 		if state.Tried == nil {
 			state.Tried = map[string]inactiveAttempt{}
 		}
 		state.Tried[row.ID] = inactiveAttempt{At: at.Add(inactiveMargin).UnixMilli(), Last: row.Last}
-	})
-	if err != nil {
-		p.API.LogWarn("Could not note that something is being done to an inactive account, so it was not", "user_id", row.ID, "error", err.Error())
-		return inactiveEntry{}, false
-	}
-	if stale {
+	}) {
 		return inactiveEntry{}, false
 	}
 
