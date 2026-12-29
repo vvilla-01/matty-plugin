@@ -11,7 +11,8 @@ import (
 // isn't known or has no use, in a frame too, and what comes behind the end go.
 
 const (
-	webpHead = 12 // RIFF, the length of the rest, WEBP
+	webpHead  = 12 // RIFF, the length of the rest, WEBP
+	webpPlays = 6  // what an ANIM says: the color behind it all, and how often it plays
 
 	webpProfile   = 0x20
 	webpAlpha     = 0x10
@@ -25,7 +26,7 @@ type webpCleaner struct {
 	left int64 // of the file, by the length it says
 
 	extended, drawn bool
-	colored         bool // it says that it has a color profile: without, programs use none
+	colored, turned bool // it says that it has a color profile, or EXIF: without, programs use none
 	flags           byte
 	had             map[string]bool // which chunks there were that there can be one of
 
@@ -105,10 +106,23 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 	case kind == "ALPH" && !c.moves() && !c.drawn && c.flags&webpAlpha != 0 && c.first(kind):
 		return true, c.copy(kind, length)
 
-	case kind == "ANIM" && c.moves() && !c.drawn && length == 6 && c.first(kind):
-		return true, c.copy(kind, length)
+	case kind == "ANIM" && c.moves() && !c.drawn && length >= webpPlays && c.first(kind):
+		plays, err := c.in.bytes(webpPlays)
+		if err != nil {
+			return false, err
+		}
+		if err := c.skip(length - webpPlays); err != nil {
+			return false, err
+		}
+
+		return true, c.put(kind, plays)
 
 	case kind == "ANMF" && c.moves():
+		if !c.had["ANIM"] {
+			// No program shows it.
+			return false, ErrNotFollowed
+		}
+
 		return true, c.frame(length)
 
 	case kind == "ICCP" && c.colored && length <= maxProfile && c.first(kind):
@@ -137,7 +151,9 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 		if orientation == upright {
 			return true, nil
 		}
-		c.flags |= webpExif
+		if c.turned {
+			c.flags |= webpExif
+		}
 
 		return true, c.put("EXIF", orientationOnly(orientation))
 	}
@@ -188,7 +204,8 @@ func (c *webpCleaner) extend(length int64) error {
 	if err != nil {
 		return err
 	}
-	c.extended, c.colored, c.flags = true, header[0]&webpProfile != 0, header[0]&(webpAlpha|webpAnimation)
+	c.extended, c.flags = true, header[0]&(webpAlpha|webpAnimation)
+	c.colored, c.turned = header[0]&webpProfile != 0, header[0]&webpExif != 0
 
 	return c.put("VP8X", append(make([]byte, 4), header[4:]...))
 }
@@ -256,21 +273,23 @@ func (c *webpCleaner) picture(kind string, length int64) error {
 // frame takes one of an animation: where it goes and for how long, and then
 // chunks as in a file, of which the picture's stay.
 func (c *webpCleaner) frame(length int64) error {
-	const place = 16
-	if length < place {
+	const head = 16
+	if length < head {
 		return ErrNotFollowed
 	}
-	begins := c.out.written
-	if err := c.out.put([]byte("ANMF"), webpLength(length)); err != nil {
-		return err
-	}
-	if err := c.out.copy(c.in, place); err != nil {
+	place, err := c.in.bytes(head)
+	if err != nil {
 		return notHalf(err)
+	}
+	place[head-1] &= 0x03 // six bits of the last are for later, and say nothing yet
+	begins := c.out.written
+	if err := c.out.put([]byte("ANMF"), webpLength(length), place); err != nil {
+		return err
 	}
 
 	// The frame's own, while the chunks in it have theirs.
 	odd := c.odd
-	left := length - place
+	left := length - head
 	drawn, sheer := false, false
 	for left >= 8 {
 		kind, inner, err := c.head(&left)

@@ -132,20 +132,22 @@ A picture file can hold more than the picture: where a photo was taken and when,
 number, the name of whoever made it, the programs it went through, a small older version of itself. And the
 name it had at its site can say whose it is. **None of that is kept or handed out.**
 
-- **What stays in a copy** is the picture as it was compressed, with what it takes to show it: its size, its
-  colors, which way up it goes, and the timing of an animation. Nothing is compressed again, so it looks the
-  same. Of a color profile the numbers stay, and its name, maker, date and texts go.
+- **What stays in a copy** is the picture as it was compressed, with what it takes to show it: its size and its
+  dots to the inch, its colors, which way up it goes, and the timing of an animation. Nothing is compressed
+  again, so it looks the same. Of a color profile the numbers stay, and its name, maker, date and texts go.
 - **What goes** is everything else, whether it is known or not: Exif with the location, XMP, IPTC, comments,
-  texts, thumbnails, content credentials, and whatever is appended to the file. With them go the brighter
-  version some phones add for HDR screens, so the picture shows as it does on an ordinary screen, and the
-  short video in a "motion photo".
+  texts, thumbnails, content credentials, and whatever stands behind the picture's end. With them go the
+  brighter version some phones add for HDR screens, so the picture shows as it does on an ordinary screen, and
+  the short video in a "motion photo". A JPEG whose Exif asks for it to be shown smaller than it is shows at its
+  full size.
 - **A picture whose file is too broken to tell the picture from the rest** isn't kept. A JPEG, PNG or GIF that
   only lacks its end is, as far as it goes; a WebP that breaks off within the picture isn't.
 - **Names.** Whoever saves such a picture in a browser gets a file with a name like
   `3f0c9a5be7d14c2a86b1f2e09d7c4a51.jpg`: 128 bits that nobody can guess, with nothing of the site, the
   address or the name it had there. It is the same for everybody who saves that picture here. The file on
   this server's disk has another such name. Both are worked out from the picture's address with a secret
-  only this server has, so knowing the address doesn't give the name.
+  only this server has, so knowing the address doesn't give the name. Whoever is signed in here and asks for
+  the picture gets the first one with it, and nobody gets the second.
 - **What the server notes about a copy**, such as the name of the site it came from, is encrypted in the
   file. The picture itself is not.
 
@@ -155,7 +157,8 @@ have copies only, make `@mattermost_image` in the lines of step 3 answer `return
 you leave alone, and those that can't be copied, are then missing there.
 
 It finds what is beside the picture, not what somebody has worked into the picture itself: a face, a sign, a
-watermark. Pictures people attach to a message are not copies, and nothing here changes them.
+watermark, or a text hidden on purpose among the packed data that draws it. Pictures people attach to a
+message are not copies, and nothing here changes them.
 
 Copies that 4.12.0 made still have all of it. The first start of a newer version removes them, and each is
 fetched again, clean, when somebody next looks at it. One whose site no longer has it is gone.

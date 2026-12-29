@@ -330,6 +330,10 @@ func TestAJPEGKeepsTheTablesItsScansUse(t *testing.T) {
 		require.Equal(t, joined(one(kind), tables, scan, data, end),
 			mustClean(t, joined(huffman, arithmetic, one(kind), scan, data, end)), "%X", kind)
 	}
+	// Of a progressive one's first numbers, more bits need no codes.
+	some, more, rest := jpegPart(jpegSOS, 1, 1, 0, 0, 0, 1), jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0x10), jpegPart(jpegSOS, 1, 1, 0, 1, 63, 0x10)
+	require.Equal(t, joined(one(0xC2), jpegPart(jpegDHT, codes(0, 4)...), some, data, more, data, jpegPart(jpegDHT, codes(0x10, 5)...), rest, data, end),
+		mustClean(t, joined(one(0xC2), huffman, some, data, jpegPart(jpegDHT, codes(0, 'S')...), more, data, rest, data, end)))
 	for _, kind := range []byte{0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF} {
 		refused(t, joined(one(kind), jpegPart(jpegSOS, 1, 1, 0, 0, 0, 0), data, end), "a frame no program shows")
 	}
@@ -374,6 +378,12 @@ func TestAJPEGThatCantBeFollowedIsRefused(t *testing.T) {
 		"a picture in several sizes":            {0xDE, []byte("\x08\x00\x08\x00\x08\x01\x01\x11\x00")},
 	} {
 		refused(t, jpegWith(picture, "", more), why)
+	}
+	header, scan := jpegPart(0xC0, 8, 0, 8, 0, 8, 1, 1, 0x11, 0), jpegPart(jpegSOS, 1, 1, 0, 0, 63, 0)
+	require.NotNil(t, mustClean(t, joined(header, scan, []byte{1, 0xFF, 0, 2, 0xFF, 0xD0, 3, 0xFF, 0xFF, 0xD1, 4})))
+	for _, b := range []byte{0x01, 0x02, 0x4F, 0xBF} {
+		refused(t, joined(header, scan, []byte{1, 0xFF, 0xD0, 2, 0xFF, b, 3, 0xFF, 0xD1, 4, 0xFF, jpegEOI}), "broken in the middle")
+		refused(t, joined(header, scan, []byte{1, 0xFF, b, 0xFF, 0xFF}), "and nothing behind it")
 	}
 	refused(t, []byte{0xFF, 0xD8, 0xFF, 0xD9}, "no picture")
 	refused(t, []byte{0xFF, 0xD8, 0xFF, jpegCOM, 0, 1}, "a length that can't be")
@@ -512,6 +522,18 @@ func TestAPNGKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 	gamma, back := chunk{"gAMA", []byte{0, 0, 0xB1, 0x8F}}, chunk{"bKGD", make([]byte, 6)}
 	require.Equal(t, pngWith(picture, gamma, back), mustClean(t, pngWith(picture, gamma, chunk{"gAMA", secret(4)}, back, chunk{"bKGD", secret(6)})))
 
+	// What is said of a palette's colors stands behind them, and there are no
+	// more of those than the picture's numbers can name.
+	eight := image.NewPaletted(image.Rect(0, 0, 9, 9), color.Palette{color.Black, color.White, color.Transparent})
+	drawn := drawnPNGOf(t, eight)
+	all := chunks(t, drawn)
+	require.Equal(t, "IHDR PLTE tRNS IDAT IEND", kinds(all))
+	require.EqualValues(t, 2, all[0].data[8], "bits, for four colors")
+	few := chunk{"PLTE", append(bytes.Clone(all[1].data), 1, 2, 3)}
+	behindThem := []chunk{all[2], {"bKGD", []byte{1}}, all[3], all[4]}
+	require.Equal(t, pngOf(append([]chunk{all[0], few}, behindThem...)...),
+		mustClean(t, pngOf(append([]chunk{all[0], {"tRNS", secret(3)}, {"bKGD", secret(1)}, {"PLTE", append(bytes.Clone(few.data), secret(300)...)}}, behindThem...)...)))
+
 	// In an animation a frame has one header, and nothing goes without a frame.
 	moves := func(all ...chunk) []byte {
 		out := bytes.Clone(picture[:33])
@@ -561,6 +583,15 @@ func TestAPNGThatCantBeFollowedIsRefused(t *testing.T) {
 	broken = pngWith(picture, chunk{"gAMA", []byte{0, 0, 1, 1}})
 	broken[44]++
 	require.Equal(t, picture, mustClean(t, broken))
+}
+
+func pngOf(all ...chunk) []byte {
+	out := []byte(pngSignature)
+	for _, one := range all {
+		out = append(out, pngChunk(one.kind, one.data)...)
+	}
+
+	return out
 }
 
 // ---- GIF ----
@@ -616,6 +647,16 @@ func TestAGIFKeepsOneTimingForAFrame(t *testing.T) {
 	timing, stray := "\x21\xF9\x04\x05\x09\x00\x01\x00", "\x21\xF9\x04Secr\x00"
 	require.Equal(t, begin+loops+timing+frame+frame+timing+frame+";",
 		string(mustClean(t, []byte(begin+stray+others+stray+timing+frame+loops+frame+strings.Replace(timing, "\x05", "\xE5", 1)+frame+stray+stray+";"))))
+}
+
+func TestAGIFHasNothingInItsSpareBits(t *testing.T) {
+	begin, codes := "GIF89a\x01\x00\x01\x00\x00\x00\x00", "\x02\x01\x01\x00"
+	frame := func(packed byte, colors string) string {
+		return "\x2C\x00\x00\x00\x00\x01\x00\x01\x00" + string([]byte{packed}) + colors + codes
+	}
+	timing := func(packed, clear byte) string { return "\x21\xF9\x04" + string([]byte{packed, 9, 0, clear}) + "\x00" }
+	require.Equal(t, begin+timing(4, 0)+frame(0x40, "")+timing(5, 1)+frame(0xE0, "sixsix")+";",
+		string(mustClean(t, []byte(begin+timing(4, 'S')+frame(0x7F, "")+timing(5, 1)+frame(0xF8, "sixsix")+";"))))
 }
 
 func TestAGIFCutShortEndsWhereItDoes(t *testing.T) {
@@ -768,6 +809,25 @@ func TestAWebPKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 
 	place := func(all ...chunk) chunk { return chunk{"ANMF", append(make([]byte, 16), riff(all...)...)} }
 	plays := chunk{"ANIM", make([]byte, 6)}
+	refused(t, webpOf(head(webpAnimation), place(picture)), "it doesn't say how it plays")
+	refused(t, webpOf(head(webpAnimation), chunk{"ANIM", make([]byte, 4)}, place(picture)), "nor there")
+	refused(t, webpOf(head(webpAnimation), place(picture), plays), "nor in time")
+	for _, more := range []string{"Secret", "Secret!"} {
+		require.Equal(t, webpOf(head(webpAnimation), plays, place(picture)),
+			mustClean(t, webpOf(head(webpAnimation), chunk{"ANIM", append(make([]byte, 6), more...)}, place(picture))), "as much as programs read")
+	}
+	spare := place(picture)
+	spare.data[15] = 0xFE
+	of := place(picture)
+	of.data[15] = 2
+	require.Equal(t, webpOf(head(webpAnimation), plays, of), mustClean(t, webpOf(head(webpAnimation), plays, spare)))
+
+	// Where the file doesn't say that it has EXIF, not every program looks.
+	turned := chunk{"EXIF", orientationOnly(3)}
+	require.Equal(t, webpOf(head(0), picture, turned), mustClean(t, webpOf(head(0), picture, turned)))
+	require.Equal(t, webpOf(head(webpExif), picture, turned), mustClean(t, webpOf(head(webpExif), picture, turned)))
+	require.Equal(t, webpOf(head(0), picture), mustClean(t, webpOf(head(webpExif), picture)))
+
 	require.Equal(t, webpOf(head(webpAnimation), plays, place(picture), place(picture)),
 		mustClean(t, webpOf(head(webpAnimation), secret, picture, plays, anim, place(picture, secret), secret, place(picture), anim)))
 	// A frame's transparency is used whatever the file says, so it says so.
@@ -1023,6 +1083,16 @@ func TestAProfileKeepsWhatIsReadOfIt(t *testing.T) {
 	three := simpleTable(3, 3)
 	require.Equal(t, "A2B0 bTRC bXYZ cprt desc gTRC gXYZ rTRC rXYZ", names(screen(2, chunk{"A2B0", three}, chunk{"B2A0", three}, chunk{"B2A1", three},
 		chunk{"kTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")}, chunk{"gamt", []byte("Secret Secret")}, chunk{"lumi", []byte("Secret Secret")})))
+
+	// Of its header, what it is for and what it is a version of.
+	version := screen(4)
+	copy(version[9:], "\x30SS")
+	for said, is := range map[uint32]uint32{0: 0, 1: 1, 3: 3, 4: 0, 0x53530001: 0} {
+		binary.BigEndian.PutUint32(version[64:], said)
+		out := cleaned(version)
+		require.Equal(t, []byte{4, 0x30, 0, 0}, out[8:12])
+		require.Equal(t, is, binary.BigEndian.Uint32(out[64:]))
+	}
 
 	// Programs take none with a broken way back, even if they don't go there.
 	require.Nil(t, cleaned(screen(2, chunk{"B2A1", three[:99]})))

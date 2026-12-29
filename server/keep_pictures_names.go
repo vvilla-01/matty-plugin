@@ -147,6 +147,10 @@ func (p *Plugin) readKeptNames() {
 	if k.names == nil {
 		late = names != nil && k.namesProblem != ""
 		k.names, k.namesProblem = names, problem
+		if late && k.problem == "" {
+			// What the log says next is something else.
+			k.told = false
+		}
 	}
 	k.lock.Unlock()
 	if !late {

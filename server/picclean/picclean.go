@@ -19,7 +19,6 @@ package picclean
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -150,18 +149,22 @@ func (s *source) fill(into []byte) error {
 }
 
 // bytes reads n bytes into memory: the caller holds n to a bound of its own. Room
-// is only made for what comes, not for what a file says will.
+// is made as they come, not for all that a file says will.
 func (s *source) bytes(n int) ([]byte, error) {
-	if n <= pieceBytes {
-		read := make([]byte, n)
-
-		return read, s.fill(read)
+	read := make([]byte, min(n, pieceBytes))
+	if err := s.fill(read); err != nil {
+		return nil, err
+	}
+	for had := len(read); had < n; had = len(read) {
+		more := make([]byte, min(n, 32*had))
+		copy(more, read)
+		if err := s.fill(more[had:]); err != nil {
+			return nil, err
+		}
+		read = more
 	}
 
-	read := &bytes.Buffer{}
-	_, err := io.CopyN(read, s.buffer, int64(n))
-
-	return read.Bytes(), s.ended(err)
+	return read, nil
 }
 
 func (s *source) skip(n int64) error {

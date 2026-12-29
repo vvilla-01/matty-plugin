@@ -113,12 +113,17 @@ func (c *gifCleaner) frame() error {
 	if err != nil {
 		return err
 	}
+	colors := gifColors(place[8])
+	if colors == 0 {
+		place[8] &= 0x40 // whether its lines are in order: the rest is about its colors
+	}
+	place[8] &^= 0x18 // for later
 	if err := out.put(c.timing, []byte{gifFrame}, place); err != nil {
 		return err
 	}
 	c.timing = nil
 	// The colors, and the size its codes begin with.
-	if err := out.copy(in, gifColors(place[8])+1); err != nil {
+	if err := out.copy(in, colors+1); err != nil {
 		return err
 	}
 	for {
@@ -173,6 +178,9 @@ func (c *gifCleaner) extension() error {
 	case kind == gifTiming && len(first) >= 4:
 		// Three bits of the first byte are for later, and say nothing yet.
 		c.timing = []byte{gifExtension, gifTiming, 4, first[0] & 0x1F, first[1], first[2], first[3], 0}
+		if first[0]&1 == 0 {
+			c.timing[6] = 0 // which color is transparent, and none is
+		}
 	case kind == gifProgram && looped && (string(first) == "NETSCAPE2.0" || string(first) == "ANIMEXTS1.0"):
 		c.loops = loops
 		if c.loopsAt != 0 {

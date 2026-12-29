@@ -31,6 +31,8 @@ const (
 	profileHead     = 128
 	profileMostTags = 200
 
+	profileMostIntent = 3
+
 	// profileMostColors is how many colors a table can lead from or to.
 	profileMostColors = 15
 
@@ -43,7 +45,7 @@ const (
 // without a table for the way back (B2A), but for the one of a press, which says
 // how dark its black is.
 var profileTags = map[string]string{
-	"wtpt": "XYZ ", "bkpt": "XYZ ", "lumi": "XYZ ",
+	"wtpt": "XYZ ",
 	"rXYZ": "XYZ ", "gXYZ": "XYZ ", "bXYZ": "XYZ ",
 	"rTRC": "curvpara", "gTRC": "curvpara", "bTRC": "curvpara", "kTRC": "curvpara",
 	"chad": "sf32",
@@ -51,10 +53,6 @@ var profileTags = map[string]string{
 	"A2B0": "mft1mft2mAB ", "A2B1": "mft1mft2mAB ", "A2B2": "mft1mft2mAB ",
 	"B2A0": "mft1mft2mBA ", "B2A1": "mft1mft2mBA ", "B2A2": "mft1mft2mBA ",
 }
-
-// profileSpare is what programs that show pictures don't look at. One that is
-// broken is left out, and the rest stays.
-var profileSpare = map[string]bool{"bkpt": true, "lumi": true}
 
 // profileSpaces is how many colors there are in what a picture's profile can be
 // for.
@@ -132,9 +130,6 @@ func rebuiltProfile(profile []byte, spaces []string) []byte {
 		if element != nil && !profileTableFits(name, element, profileSpaces[space]) {
 			element = nil
 		}
-		if element == nil && profileSpare[name] {
-			continue
-		}
 		if element == nil {
 			return nil
 		}
@@ -207,11 +202,13 @@ func (b *profileBuilder) build(old []byte) []byte {
 	head := profileHead + 4 + 12*len(b.tags)
 	built := make([]byte, profileHead, head+len(b.data))
 	binary.BigEndian.PutUint32(built, uint32(head+len(b.data))) //nolint:gosec // never past maxProfile and a little
-	copy(built[8:12], old[8:12])                                // the version
+	copy(built[8:10], old[8:10])                                // the version
 	copy(built[12:24], old[12:24])                              // for what, from which numbers to which
 	copy(built[24:36], []byte{7, 208, 0, 1, 0, 1})              // the first day of 2000
 	copy(built[36:40], "acsp")
-	copy(built[64:68], old[64:68]) // what to keep when a color can't be shown
+	if intent := binary.BigEndian.Uint32(old[64:]); intent <= profileMostIntent {
+		built[67] = byte(intent) // what to keep when a color can't be shown
+	}
 	for i, white := range profileWhite {
 		binary.BigEndian.PutUint32(built[68+4*i:], uint32(white)) //nolint:gosec // it is a small number
 	}

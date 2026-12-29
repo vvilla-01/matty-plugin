@@ -908,14 +908,15 @@ app decodes it, as it would have without this.
 **What is left out of a copy.** The server goes through the file once, as it comes in, and writes down only
 the parts it takes to show the picture: the compressed picture as it is, and its size, colors, orientation and
 timing, which it writes anew. Everything else is left out, also what no list knows, so hidden data never
-reaches the disk: where and when a photo was taken, the camera, texts, comments, thumbnails, what is appended.
-A color profile is taken apart and put together from the numbers it takes, or left out. This is the one place
-where something in the file is unpacked: once for a picture, up to 4 MB, and for two pictures at a time. A file
-that is broken where it has to be followed to tell the picture from the rest is refused; elsewhere, what
-doesn't belong there is left out, or the picture ends there. Somebody who wants to can still hide text inside
-the packed data that draws the picture, and in the tables that unpack it or say what its colors are: only
-drawing it would tell. [More about it](pictures.md#hidden-data-and-names), with what it doesn't cover: pictures
-without a copy, and what is in the picture itself.
+reaches the disk: where and when a photo was taken, the camera, texts, comments, thumbnails, what stands behind
+the picture's end. A color profile is taken apart and put together from the numbers it takes, or left out. This
+is the one place where something in the file is unpacked: once for a picture, up to 4 MB, and for two pictures
+at a time. A file that is broken where it has to be followed to tell the picture from the rest is refused; elsewhere, what
+doesn't belong there is left out, or the picture ends there. Somebody who wants to can still hide text: inside
+the packed data that draws the picture or directly behind it, before the mark that ends the picture or in a
+JPEG without one, and in tables that unpack it or say what its colors are, where some entries may have no use.
+To find that takes drawing the picture. [More about it](pictures.md#hidden-data-and-names), with what it
+doesn't cover: pictures without a copy, and what is in the picture itself.
 
 **What a reader gets.** The cleaned bytes, with the type they have, a name to save them under that says
 nothing, `nosniff`, a `Content-Security-Policy` that lets nothing run, and

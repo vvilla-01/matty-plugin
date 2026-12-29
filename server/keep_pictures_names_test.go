@@ -215,6 +215,29 @@ func TestASecretThatCantBeReadIsNotMadeAnew(t *testing.T) {
 	require.Equal(t, made, s.kv(kvKeptPicturesSecret))
 }
 
+// The log says each of two reasons in a row for not keeping any.
+func TestWhatIsInTheWayBehindTheSecretIsSaidToo(t *testing.T) {
+	s := newKeeperScene(t)
+	s.p.stopKeptPictures()
+	k := s.p.pictureKeeper()
+	k.names, k.namesAgain = nil, time.Time{}
+	s.faults.failRead(kvKeptPicturesSecret)
+	s.start(s.p)
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	s.requireNone(s.ask(somePic, nil))
+	require.Equal(t, 1, warningsAbout(s.p, "can't be kept"))
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(s.dir), 0o700))
+	require.NoError(t, os.WriteFile(s.dir, nil, 0o600))
+	s.faults.healRead(kvKeptPicturesSecret)
+	for range 3 {
+		s.clock.advance(keptPicturesLookAgain)
+		s.requireNone(s.ask(somePic, nil))
+	}
+	require.Equal(t, 2, warningsAbout(s.p, "can't be kept"))
+	require.Equal(t, 1, warningsAbout(s.p, "will not take a write"))
+}
+
 func TestNoSecretIsMadeWhileTheSettingIsOff(t *testing.T) {
 	s := newKeeperScene(t)
 	k := s.p.pictureKeeper()

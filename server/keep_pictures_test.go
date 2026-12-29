@@ -1135,6 +1135,23 @@ func TestSwitchedOffEveryCopyGoes(t *testing.T) {
 	require.Equal(t, 2, s.web.count())
 }
 
+// The admin can have put them on another disk, by a link.
+func TestSwitchedOffALinkToAnotherDiskStays(t *testing.T) {
+	s := newKeeperScene(t)
+	elsewhere := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Dir(s.dir), 0o700))
+	require.NoError(t, os.Symlink(elsewhere, s.dir))
+	s.web.set(somePic, outsideAnswer{body: keptGIF})
+	require.Equal(t, http.StatusOK, s.ask(somePic, nil).Code)
+	require.Len(t, filesIn(t, elsewhere), 1)
+
+	s.change(func(cfg *configuration) { cfg.KeepPictures = false })
+	require.Empty(t, filesIn(t, elsewhere))
+	leads, err := os.Readlink(s.dir)
+	require.NoError(t, err)
+	require.Equal(t, elsewhere, leads)
+}
+
 func TestWhatWasFetchedUnderOtherSettingsIsNotKept(t *testing.T) {
 	s := newKeeperScene(t)
 	s.web.set(somePic, outsideAnswer{body: keptGIF})

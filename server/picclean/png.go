@@ -84,6 +84,7 @@ type pngCleaner struct {
 	out *sink
 
 	colors byte
+	depth  byte            // how many bits each of its numbers has
 	drawn  bool            // the picture has begun
 	had    map[string]bool // which chunks there were that there can be one of
 
@@ -145,6 +146,10 @@ func (c *pngCleaner) one(kind string, length uint32) error {
 	if small, found := pngSmall[kind]; found {
 		least, most := small(c.colors)
 		fits := most > 0 && length >= least && length <= most && (kind != "PLTE" || length%3 == 0)
+		if c.colors == pngPalette && (kind == "tRNS" || kind == "bKGD") {
+			// They are about the colors, and nothing before there are any.
+			fits = fits && c.had["PLTE"]
+		}
 		switch {
 		case fits && !c.drawn && !c.had[kind]:
 			return c.small(kind, length)
@@ -248,7 +253,7 @@ func (c *pngCleaner) header(length uint32) error {
 	if data == nil {
 		return ErrNotFollowed
 	}
-	c.colors = data[9]
+	c.depth, c.colors = data[8], data[9]
 	switch c.colors {
 	case pngGray, pngColor, pngPalette, pngGrayAlpha, pngColorAlpha:
 		return c.put("IHDR", data)
@@ -270,10 +275,14 @@ func (c *pngCleaner) small(kind string, length uint32) error {
 		return nil
 	}
 	c.had[kind] = true
-	if kind == "acTL" {
+	switch kind {
+	case "acTL":
 		if c.frames = binary.BigEndian.Uint32(data); c.frames == 0 {
 			return nil
 		}
+	case "PLTE":
+		// No more colors than its numbers can name.
+		data = data[:min(len(data), 3<<min(c.depth, 8))]
 	}
 
 	return c.put(kind, data)

@@ -349,7 +349,10 @@ func clearKeptPictures(dir string) error {
 			first = err
 		}
 	}
-	_ = os.Remove(dir)
+	if itself, err := os.Lstat(dir); err == nil && itself.IsDir() {
+		// Not a link that leads to another disk: that is the admin's.
+		_ = os.Remove(dir)
+	}
 
 	return first
 }

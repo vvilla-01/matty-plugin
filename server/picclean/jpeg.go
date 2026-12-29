@@ -284,10 +284,12 @@ func (c *jpegCleaner) putQuantization() error {
 // putCodes writes the tables a scan with header is unpacked with.
 func (c *jpegCleaner) putCodes(header []byte) error {
 	parts, begins, ends := header[1:len(header)-3], header[len(header)-3], header[len(header)-2]
+	again := header[len(header)-1]>>4 != 0
 	first, others := true, true
 	switch c.frame & 3 {
 	case 2: // progressive: some of the coefficients at a time
-		first, others = begins == 0, ends != 0
+		// More of the first one is single bits, without codes.
+		first, others = begins == 0 && !again, ends != 0
 	case 3: // lossless: there are no others
 		others = false
 	}
@@ -397,7 +399,13 @@ func (c *jpegCleaner) scan(header []byte) (byte, error) {
 				return 0, err
 			}
 		}
-		if b != 0 && (b < jpegRST0 || b > jpegRST7) {
+		switch {
+		case b == 0, b >= jpegRST0 && b <= jpegRST7:
+		case b < jpegSOF0:
+			// Broken data, and not the scan's end: there can be more of the
+			// picture behind it.
+			return 0, ErrNotFollowed
+		default:
 			return b, nil
 		}
 		if err := c.out.put([]byte{0xFF, b}); err != nil {
