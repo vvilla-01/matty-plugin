@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vvilla-01/matty-plugin/server/picfetch"
@@ -20,20 +21,25 @@ import (
 //
 //	<FileSettings.Directory>/ceo.villa.matty/kept-pictures/<32 hex>.pic
 //
-// The rules are media_disk.go's, and so are some of the functions: a name that
-// is only ever a hash, one file with its header inside, a write put aside and
-// renamed into place, and nothing opened that is not a regular file. Two
-// things differ. A picture here may be large, so it goes from the site to the
-// disk and from the disk to whoever asks in pieces, and is never whole in
-// memory; its header is therefore a block of one size, written once the rest
-// is known. And the address is never written down, only its hash and the
-// site's name: an address can hold a token that opens the picture.
+// The rules are media_disk.go's, and so are some of the functions: a name of one
+// form, one file with its header inside, a write put aside and renamed into place,
+// and nothing opened that is not a regular file. Two things differ. A picture
+// here may be large, so it goes from the site to the disk and from the disk to
+// whoever asks in pieces, and is never whole in memory; its header is therefore a
+// block of one size, written once the rest is known. And neither the name nor the
+// file says where the picture is from, but to this server: the name is made with
+// a secret, and the header sealed with it (keep_pictures_names.go). The address is
+// not even in there, only its hash and the site's name, as it can hold a token
+// that opens the picture.
 
 const (
 	keptPicturesDir = "kept-pictures"
 
-	// The first bytes name the layout. Another layout is another name.
-	keptPictureMagic = "VNKEPT1\n"
+	// The first bytes name the layout, and what was done to the picture before it
+	// was kept. Another of either is another name, and what has none of today's is
+	// removed and fetched again: with 1, pictures were kept as their sites sent
+	// them, and their headers could be read.
+	keptPictureMagic = "VNKEPT2\n"
 
 	// keptPictureHead is how much of the file is its header, padded out.
 	keptPictureHead = 4096
@@ -97,13 +103,12 @@ func (h *keptPictureHeader) etag() string {
 	return `"` + h.Sum[:32] + `"`
 }
 
-func keptPictureName(key string) string {
-	return key[:32] + mediaDiskExt
-}
+// encodeKeptHeader is header as it stands at the beginning of its file.
+func encodeKeptHeader(names *keptNames, header keptPictureHeader) ([]byte, error) {
+	room := keptPictureHead - len(keptPictureMagic) - names.sealedMore()
 
-func encodeKeptHeader(header keptPictureHeader) ([]byte, error) {
 	encoded, err := json.Marshal(header)
-	if err == nil && len(keptPictureMagic)+len(encoded) > keptPictureHead {
+	if err == nil && len(encoded) > room {
 		// Only what its site calls the picture can be this long, and that is
 		// a convenience: without it, the whole picture is asked for again.
 		header.ETag, header.Modified = "", ""
@@ -112,22 +117,26 @@ func encodeKeptHeader(header keptPictureHeader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(keptPictureMagic)+len(encoded) > keptPictureHead {
+	if len(encoded) > room {
 		return nil, errKeptPictureTorn
 	}
 
-	block := bytes.Repeat([]byte{' '}, keptPictureHead)
-	copy(block, keptPictureMagic)
-	copy(block[len(keptPictureMagic):], encoded)
+	// Of one length, whatever it says.
+	padded := bytes.Repeat([]byte{' '}, room)
+	copy(padded, encoded)
 
-	return block, nil
+	return append([]byte(keptPictureMagic), names.seal(padded, names.file(header.Key))...), nil
 }
 
 // decodeKeptHeader reads a header as if a stranger wrote it: name and size are
 // the file's.
-func decodeKeptHeader(block []byte, name string, size int64) (*keptPictureHeader, error) {
-	encoded, found := bytes.CutPrefix(block, []byte(keptPictureMagic))
+func decodeKeptHeader(names *keptNames, block []byte, name string, size int64) (*keptPictureHeader, error) {
+	sealed, found := bytes.CutPrefix(block, []byte(keptPictureMagic))
 	if !found || len(block) != keptPictureHead {
+		return nil, errKeptPictureTorn
+	}
+	encoded, err := names.open(sealed, name)
+	if err != nil {
 		return nil, errKeptPictureTorn
 	}
 
@@ -141,7 +150,7 @@ func decodeKeptHeader(block []byte, name string, size int64) (*keptPictureHeader
 			return nil, errKeptPictureTorn
 		}
 	}
-	if keptPictureName(header.Key) != name || len(header.uses()) == 0 || header.Bytes <= 0 || header.Bytes > maxKeptPictureBytes ||
+	if names.file(header.Key) != name || len(header.uses()) == 0 || header.Bytes <= 0 || header.Bytes > maxKeptPictureBytes ||
 		size != keptPictureHead+header.Bytes || header.At <= 0 || header.Until < header.At {
 		return nil, errKeptPictureTorn
 	}
@@ -155,9 +164,9 @@ func decodeKeptHeader(block []byte, name string, size int64) (*keptPictureHeader
 // openKeptPicture is a copy opened for reading, at the picture's first byte,
 // or nil. The file is the caller's to close. One that is no whole copy of this
 // address is removed.
-func openKeptPicture(dir, key string) (*os.File, *keptPictureHeader) {
-	name := keptPictureName(key)
-	path := filepath.Join(dir, name)
+func openKeptPicture(at keptPlace, key string) (*os.File, *keptPictureHeader) {
+	name := at.names.file(key)
+	path := filepath.Join(at.dir, name)
 
 	// Looked at first and compared once open: never a link or a pipe, and
 	// never a file swapped in between.
@@ -175,7 +184,7 @@ func openKeptPicture(dir, key string) (*os.File, *keptPictureHeader) {
 		return nil, nil
 	}
 
-	header, err := readKeptHeader(file, name, info.Size())
+	header, err := readKeptHeader(at.names, file, name, info.Size())
 	if err == nil && header.Key != key {
 		err = errKeptPictureTorn
 	}
@@ -193,7 +202,7 @@ func openKeptPicture(dir, key string) (*os.File, *keptPictureHeader) {
 
 // readKeptHeader reads the header and the picture's first bytes, which have to
 // be of the kind the header says, and leaves file at the picture.
-func readKeptHeader(file *os.File, name string, size int64) (*keptPictureHeader, error) {
+func readKeptHeader(names *keptNames, file *os.File, name string, size int64) (*keptPictureHeader, error) {
 	block := make([]byte, keptPictureHead)
 	if _, err := io.ReadFull(file, block); err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
@@ -203,7 +212,7 @@ func readKeptHeader(file *os.File, name string, size int64) (*keptPictureHeader,
 		return nil, err
 	}
 
-	header, err := decodeKeptHeader(block, name, size)
+	header, err := decodeKeptHeader(names, block, name, size)
 	if err != nil {
 		return nil, err
 	}
@@ -231,8 +240,8 @@ func markKeptPictureUsed(file *os.File, now time.Time) {
 }
 
 // dropKeptPicture removes the copy of one address.
-func dropKeptPicture(dir, key string) {
-	path := filepath.Join(dir, keptPictureName(key))
+func dropKeptPicture(at keptPlace, key string) {
+	path := filepath.Join(at.dir, at.names.file(key))
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
 		_ = os.Remove(path)
 	}
@@ -242,8 +251,8 @@ func dropKeptPicture(dir, key string) {
 // place that is now left alone, and what stands past the limits, least recently
 // used first. It answers how much is left. A copy that nobody looks at is not
 // asked about again, and so is past use in its time.
-func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
-	pictures, err := scanPictures(dir)
+func tidyKeptPictures(at keptPlace, now time.Time, except picfetch.Except, maxBytes int64, maxEntries int) (left int, bytes int64, err error) {
+	pictures, err := scanPictures(at.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, 0, nil
 	}
@@ -253,10 +262,10 @@ func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxByte
 
 	kept := pictures[:0]
 	for _, picture := range pictures {
-		path := filepath.Join(dir, picture.name)
+		path := filepath.Join(at.dir, picture.name)
 
 		stays := true
-		header, err := keptHeaderAt(path, picture.name)
+		header, err := keptHeaderAt(at.names, path, picture.name)
 		switch {
 		case errors.Is(err, errKeptPictureTorn):
 			stays = false
@@ -279,7 +288,7 @@ func tidyKeptPictures(dir string, now time.Time, except picfetch.Except, maxByte
 		if left <= maxEntries && bytes <= maxBytes {
 			break
 		}
-		if removedOrGone(filepath.Join(dir, picture.name)) {
+		if removedOrGone(filepath.Join(at.dir, picture.name)) {
 			left--
 			bytes -= picture.size
 		}
@@ -296,7 +305,7 @@ func removedOrGone(path string) bool {
 
 // keptHeaderAt is one file's header. Only a name scanPictures gave, so a
 // regular file when it looked.
-func keptHeaderAt(path, name string) (*keptPictureHeader, error) {
+func keptHeaderAt(names *keptNames, path, name string) (*keptPictureHeader, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -318,11 +327,13 @@ func keptHeaderAt(path, name string) (*keptPictureHeader, error) {
 		return nil, fs.ErrNotExist
 	}
 
-	return readKeptHeader(file, name, info.Size())
+	return readKeptHeader(names, file, name, info.Size())
 }
 
 // clearKeptPictures removes every copy and every write that was left behind,
-// for the setting going off. The directory goes too once it is empty.
+// for the setting going off. The directory goes too once it is empty. It can be a
+// link to one of the admin's own, where every hour comes past here: what isn't
+// called what the plugin calls its files is left alone.
 func clearKeptPictures(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -334,14 +345,18 @@ func clearKeptPictures(dir string) error {
 
 	var first error
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
+		ours := mediaDiskNamePattern.MatchString(entry.Name()) || strings.HasPrefix(entry.Name(), clipTempPrefix)
+		if !entry.Type().IsRegular() || !ours {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) && first == nil {
 			first = err
 		}
 	}
-	_ = os.Remove(dir)
+	if itself, err := os.Lstat(dir); err == nil && itself.IsDir() {
+		// Not a link that leads to another disk: that is the admin's.
+		_ = os.Remove(dir)
+	}
 
 	return first
 }

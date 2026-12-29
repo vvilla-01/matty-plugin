@@ -232,10 +232,10 @@ func (s *shownCopies) settle() {
 	}
 }
 
-// keptPicturesNow is every copy in dir.
-func keptPicturesNow(dir string) (*shownCopies, error) {
+// keptPicturesNow is every copy there is.
+func keptPicturesNow(at keptPlace) (*shownCopies, error) {
 	copies := newShownCopies()
-	pictures, err := scanPictures(dir)
+	pictures, err := scanPictures(at.dir)
 	if os.IsNotExist(err) {
 		return copies, nil
 	}
@@ -243,7 +243,7 @@ func keptPicturesNow(dir string) (*shownCopies, error) {
 		return nil, err
 	}
 	for _, picture := range pictures {
-		header, err := keptHeaderAt(filepath.Join(dir, picture.name), picture.name)
+		header, err := keptHeaderAt(at.names, filepath.Join(at.dir, picture.name), picture.name)
 		if err != nil {
 			// Gone meanwhile, or the tidy's to remove.
 			continue
@@ -285,14 +285,14 @@ func (l picturesPass) within(now time.Time, limit time.Duration) bool {
 
 // inUse is what fetches and where to, or nil while there are no copies to look
 // for.
-func (k *pictureKeeper) inUse() (client pictureFetcher, dir string) {
+func (k *pictureKeeper) inUse() (client pictureFetcher, at keptPlace) {
 	k.lock.Lock()
 	defer k.lock.Unlock()
-	if !k.started || k.path == "" {
-		return nil, ""
+	if !k.started || k.path == "" || k.names == nil {
+		return nil, keptPlace{}
 	}
 
-	return k.client, k.path
+	return k.client, keptPlace{dir: k.path, names: k.names}
 }
 
 // dropUnusedPictures removes the copies of pictures that no message shows any
@@ -310,7 +310,7 @@ func (p *Plugin) dropUnusedPictures(ctx context.Context) (dropped keptPicturesDr
 		return dropped, ctx.Err()
 	}
 
-	client, dir := k.inUse()
+	client, at := k.inUse()
 	if client == nil {
 		return dropped, nil
 	}
@@ -318,7 +318,7 @@ func (p *Plugin) dropUnusedPictures(ctx context.Context) (dropped keptPicturesDr
 		return dropped, nil
 	}
 
-	copies, err := keptPicturesNow(dir)
+	copies, err := keptPicturesNow(at)
 	if err == nil && len(copies.all) == 0 {
 		return dropped, nil
 	}
@@ -342,7 +342,7 @@ func (p *Plugin) dropUnusedPictures(ctx context.Context) (dropped keptPicturesDr
 		if ctx.Err() != nil {
 			break
 		}
-		if bytes, gone := k.dropUnused(client, dir, one); gone {
+		if bytes, gone := k.dropUnused(client, at, one); gone {
 			dropped.Pictures++
 			dropped.Bytes += bytes
 		}
@@ -422,7 +422,7 @@ func (p *Plugin) lookForPictures(ctx context.Context, copies *shownCopies) error
 
 // dropUnused removes a copy that was looked for and that nothing shows, unless
 // it was looked at, or is another one, since then.
-func (k *pictureKeeper) dropUnused(client pictureFetcher, dir string, one *shownCopy) (bytes int64, gone bool) {
+func (k *pictureKeeper) dropUnused(client pictureFetcher, at keptPlace, one *shownCopy) (bytes int64, gone bool) {
 	if one.shown() {
 		return 0, false
 	}
@@ -433,12 +433,12 @@ func (k *pictureKeeper) dropUnused(client pictureFetcher, dir string, one *shown
 		return 0, false
 	}
 
-	path := filepath.Join(dir, one.name)
+	path := filepath.Join(at.dir, one.name)
 	info, err := os.Lstat(path)
 	if err != nil || !info.ModTime().Equal(one.used) {
 		return 0, false
 	}
-	header, err := keptHeaderAt(path, one.name)
+	header, err := keptHeaderAt(at.names, path, one.name)
 	if err != nil || header.Key != one.key || header.At != one.at {
 		return 0, false
 	}

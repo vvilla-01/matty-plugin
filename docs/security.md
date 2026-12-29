@@ -902,12 +902,25 @@ SVG, a page or anything packed. At most 20 MB and 30 seconds; one that brings le
 seconds is given up, and so is one that takes 1 MB more on the way than the picture and a quarter of it.
 A picture that its site, or a redirect that leads to it, marks as private or not to be stored is not
 copied. One whose end can't be told from a connection that broke off is asked for again after an hour.
-It is never decoded here, only copied, so a picture made to break a decoder has none to break on the
-server. Everybody's app decodes it, as it would have without this.
+It is never decoded here, so a picture made to break a decoder has none to break on the server. Everybody's
+app decodes it, as it would have without this.
 
-**What a reader gets.** The bytes, with the type they have, `nosniff`, a `Content-Security-Policy`
-that lets nothing run, and `Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in,
-and, where Mattermost is served over https, not for a request made by another site's page: only then
+**What is left out of a copy.** The server goes through the file once, as it comes in, and writes down only
+the parts it takes to show the picture: the compressed picture as it is, and its size, colors, orientation and
+timing, which it writes anew. Everything else is left out, also what no list knows, so hidden data never
+reaches the disk: where and when a photo was taken, the camera, texts, comments, thumbnails, what stands behind
+the picture's end. A color profile is taken apart and put together from the numbers it takes, or left out. This
+is the one place where something in the file is unpacked: once for a picture, up to 4 MB, and for two pictures
+at a time. A file that is broken where it has to be followed to tell the picture from the rest is refused; elsewhere, what
+doesn't belong there is left out, or the picture ends there. Somebody who wants to can still hide text: inside
+the packed data that draws the picture or directly behind it, before the mark that ends the picture or in a
+JPEG without one, and in tables that unpack it or say what its colors are, where some entries may have no use.
+To find that takes drawing the picture. [More about it](pictures.md#hidden-data-and-names), with what it
+doesn't cover: pictures without a copy, and what is in the picture itself.
+
+**What a reader gets.** The cleaned bytes, with the type they have, a name to save them under that says
+nothing, `nosniff`, a `Content-Security-Policy` that lets nothing run, and
+`Cross-Origin-Resource-Policy: same-origin`. Only for somebody signed in, and, where Mattermost is served over https, not for a request made by another site's page: only then
 does a browser say whose page it is. Whether an address is not allowed, has nothing or is no picture,
 the refusal is the same sentence; a site that is too slow gives another, and how long an answer takes
 says something too (below). How long the answer may be held is the same for every copy, so it doesn't
@@ -928,10 +941,19 @@ any of these the app loads the picture as it did before. The copies stay within 
 (GB)**, and none is made while the disk is nearly full. What one person has fetched, and nobody else
 looked at, makes room first.
 
-**What is written down.** Copies are named by a hash of the address. The file says the site's name and
-the IP address it was at, so that a copy can be told when either comes on the list, and not the
-picture's address, which can hold a token. The plugin's log never has an address. Mattermost's has:
-its own image proxy writes down each picture it could not fetch.
+**What is written down.** A copy's name on the disk is 128 bits of an HMAC-SHA-256 of the picture's address,
+made with a secret of this server's: 256 random bits, in the plugin's key-value store as
+`kept_pictures_secret`. So the server finds the copy of an address, and neither the name nor what stands in
+front of the picture tells somebody who has only the files whether a guess at an address is right. The picture
+can, if they load that address and compare. (In 4.12.0 the name was a hash without a secret: as long, but anybody who knew
+the address could work it out.) The name a browser saves the picture under is made in the same way and is
+another one. In front of the picture, the file has what the server knows of the copy, encrypted (AES-256-GCM)
+with the same secret and always the same length: the name of the site and the IP address it was at, so that a
+copy can be told when either comes on the list, hashes of the address, and times. The address itself, which
+can hold a token, is in none of it. Whoever has the database and the files has all of this; whoever has only
+the files has the pictures, which are not encrypted, and roughly when each came and was last looked at. The
+plugin's log never has an address. Mattermost's has: its own image proxy writes down each picture it could not
+fetch.
 
 **Which messages show a picture** is not written down anywhere. To remove the copies that none shows any
 more, the plugin goes through the text of all messages in Mattermost's database once a day, those of
@@ -989,8 +1011,8 @@ What remains, and is so by design:
 **Mattermost's own image proxy is not held to any of this.** Browsers need it on to use the copies
 ([how](pictures.md#switching-it-on)), and it is then asked for everything the plugin refuses, from the
 same machine and under Mattermost's rules. It refuses private addresses, but not this server's own
-public one, it asks over http, on any port and at addresses given as numbers, it has no limits, and it
-knows nothing of **Sites to leave alone**.
+public one, it asks over http, on any port and at addresses given as numbers, it has no limits, it takes no
+hidden data out of a picture, and it knows nothing of **Sites to leave alone**.
 
 - **It hands back what it finds, not only asks for it.** Whatever your reverse proxy or router shows at
   your public address to a request from the inside and not to one from outside, any member can read

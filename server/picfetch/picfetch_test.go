@@ -22,14 +22,47 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/vvilla-01/matty-plugin/server/picclean"
 )
 
 const (
 	gifBytes  = "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
-	pngBytes  = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
-	jpegBytes = "\xff\xd8\xff\xe0\x00\x10JFIF\x00"
-	webpBytes = "RIFF\x24\x00\x00\x00WEBPVP8 "
+	pngBytes  = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x00IDAT5\xaf\x06\x1e\x00\x00\x00\x00IEND\xaeB`\x82"
+	jpegBytes = "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00picture\xff\xd9"
+	webpBytes = "RIFF\x14\x00\x00\x00WEBPVP8 \x07\x00\x00\x00picture\x00"
+
+	// webpMoves says that there is an animation in it, of one frame.
+	webpMoves = "RIFF\x48\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+		"ANIM\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00ANMF\x1c\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8 \x04\x00\x00\x00data"
 )
+
+// gifOpen is a GIF up to where its picture begins, and gifOf one of size bytes.
+var gifOpen = gifBytes[:len(gifBytes)-5]
+
+func gifOf(size int) string {
+	return gifOpen + gifBlocks(size-len(gifOpen)-2) + "\x00;"
+}
+
+// gifBlocks is n bytes of a GIF's picture, two at the least.
+func gifBlocks(n int) string {
+	blocks := strings.Builder{}
+	for n > 0 {
+		block := min(n, 256)
+		if n-block == 1 {
+			block--
+		}
+		blocks.WriteString(string([]byte{byte(block - 1)}) + strings.Repeat("x", block-1)) //nolint:gosec // never past 255
+		n -= block
+	}
+
+	return blocks.String()
+}
+
+// kept is where a test has a picture put.
+type kept struct{ bytes.Buffer }
+
+func (k *kept) WriteAt(with []byte, at int64) (int, error) { return copy(k.Bytes()[at:], with), nil }
 
 // web is every site there is, on this machine: by name and path, over http
 // and https alike.
@@ -126,7 +159,7 @@ func parsed(t *testing.T, raw string) Address {
 
 func fetch(t *testing.T, c *Client, raw string) (Picture, string, error) {
 	t.Helper()
-	var into bytes.Buffer
+	var into kept
 	picture, err := c.Fetch(context.Background(), parsed(t, raw), Asking{}, &into)
 
 	return picture, into.String(), err
@@ -147,7 +180,7 @@ func TestAPictureIsCopiedAsItIs(t *testing.T) {
 		require.NoError(t, err, scheme)
 		require.Equal(t, gifBytes, got)
 		require.Equal(t, Picture{
-			Type: "image/gif", Bytes: int64(len(gifBytes)), Sum: sha256.Sum256([]byte(gifBytes)),
+			Type: "image/gif", Cleaned: picclean.Cleaned{Bytes: int64(len(gifBytes)), Sum: sha256.Sum256([]byte(gifBytes))},
 			ETag: `"one"`, Modified: "Mon, 28 Dec 2026 12:00:00 GMT", Fresh: 10 * time.Minute, HasFresh: true,
 			Reached: []netip.Addr{netip.MustParseAddr("127.0.0.1")}, Read: picture.Read,
 		}, picture)
@@ -199,9 +232,10 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 		require.Equal(t, text, got)
 		require.False(t, picture.Moves)
 	}
-	w.pages["example.com/x"] = body("image/webp", "RIFF\x24\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00")
-	moving, _, err := fetch(t, c, "https://example.com/x")
+	w.pages["example.com/x"] = body("image/webp", webpMoves)
+	moving, got, err := fetch(t, c, "https://example.com/x")
 	require.NoError(t, err)
+	require.Equal(t, webpMoves, got)
 	require.True(t, moving.Moves)
 
 	for name, text := range map[string]string{
@@ -235,10 +269,46 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotPicture)
 }
 
+// What else is in a picture's file is picclean's to know. Here it is that it
+// goes no further, and what is told of the picture is of what is left.
+func TestOnlyThePictureIsWritten(t *testing.T) {
+	w := newWeb(t)
+	c := w.client(Options{})
+	exif := "\xff\xe1\x00\x0eExif\x00\x00Secret"
+	w.pages["example.com/photo"] = body("image/jpeg", jpegBytes[:2]+exif+jpegBytes[2:]+"SecretVideo")
+	picture, got, err := fetch(t, c, "https://example.com/photo")
+	require.NoError(t, err)
+	require.Equal(t, jpegBytes, got)
+	require.EqualValues(t, len(jpegBytes), picture.Bytes)
+	require.Equal(t, sha256.Sum256([]byte(jpegBytes)), picture.Sum)
+	require.Greater(t, picture.Read, int64(len(jpegBytes)+len(exif)), "and what it cost is what came")
+
+	// Where it can't be told from the picture, there is none.
+	for _, text := range []string{jpegBytes[:12], pngBytes[:30], webpBytes[:18], "GIF89a\x01\x00\x01\x00\x00\x00\x00;", jpegBytes[:2] + "\xff\xf5\x00\x08Secret" + jpegBytes[2:]} {
+		w.pages["example.com/photo"] = body("image/jpeg", text)
+		_, _, err = fetch(t, c, "https://example.com/photo")
+		require.Equal(t, ErrNotPicture, err, "%q", text)
+	}
+}
+
+// A picture that has come to its end is not waited for any longer.
+func TestWhatComesBehindAPictureIsNotReadToItsEnd(t *testing.T) {
+	w := newWeb(t)
+	w.pages["example.com/photo"] = func(out http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(out, jpegBytes+strings.Repeat("x", sniffBytes))
+		out.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}
+	_, got, err := fetch(t, w.client(Options{}), "https://example.com/photo")
+	require.NoError(t, err)
+	require.Equal(t, jpegBytes, got)
+}
+
 func TestAPicturePastTheLimitIsLeft(t *testing.T) {
 	w := newWeb(t)
 	c := w.client(Options{MaxBytes: 1000})
-	exact := gifBytes + strings.Repeat("x", 1000-len(gifBytes))
+	exact := gifOf(1000)
+	require.Len(t, exact, 1000)
 
 	w.pages["example.com/fits"] = body("image/gif", exact)
 	_, got, err := fetch(t, c, "https://example.com/fits")
@@ -246,16 +316,16 @@ func TestAPicturePastTheLimitIsLeft(t *testing.T) {
 	require.Equal(t, exact, got)
 
 	// Said up front, nothing is read.
-	w.pages["example.com/says"] = body("image/gif", exact+"x")
+	w.pages["example.com/says"] = body("image/gif", gifOf(1001))
 	_, got, err = fetch(t, c, "https://example.com/says")
 	require.ErrorIs(t, err, ErrTooLarge)
 	require.Empty(t, got)
 
 	// Not said, and without an end: no more than one byte past the limit.
 	w.pages["example.com/endless"] = func(out http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(out, gifBytes)
+		_, _ = io.WriteString(out, gifOpen)
 		for r.Context().Err() == nil {
-			if _, err := io.WriteString(out, strings.Repeat("x", 4096)); err != nil {
+			if _, err := io.WriteString(out, gifBlocks(4096)); err != nil {
 				return
 			}
 			out.(http.Flusher).Flush()
@@ -275,6 +345,7 @@ func TestWhatComesOverTheNetworkIsBoundedToo(t *testing.T) {
 	w := newWeb(t)
 	site := w.https.TLS
 	var sent atomic.Int64
+	large := gifOf(1 << 20)
 	go func() {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -284,8 +355,8 @@ func TestWhatComesOverTheNetworkIsBoundedToo(t *testing.T) {
 		conn = tls.Server(conn, site)
 		_, _ = conn.Read(make([]byte, 4096))
 		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
-		for i := range 1 << 20 {
-			if _, err := io.WriteString(conn, "1\r\n"+gifBytes[i%len(gifBytes):][:1]+"\r\n"); err != nil {
+		for i := range large {
+			if _, err := io.WriteString(conn, "1\r\n"+large[i:i+1]+"\r\n"); err != nil {
 				return
 			}
 			sent.Add(1)
@@ -318,7 +389,7 @@ func TestWhatComesOverTheNetworkIsTold(t *testing.T) {
 	w := newWeb(t)
 	large := strings.Repeat("x", 300<<10)
 	w.pages["example.com/page"] = body("text/html", large)
-	w.pages["example.com/large"] = body("image/gif", gifBytes+large)
+	w.pages["example.com/large"] = body("image/gif", gifOf(len(large)+1000))
 	w.pages["example.com/there"] = to("https://example.com/large", http.StatusFound)
 	c := w.client(Options{MaxBytes: 1 << 20})
 
@@ -337,7 +408,7 @@ func TestAnAnswerCutShortIsNoPicture(t *testing.T) {
 	w := newWeb(t)
 	w.pages["example.com/cut"] = func(out http.ResponseWriter, _ *http.Request) {
 		out.Header().Set("Content-Length", "5000")
-		_, _ = io.WriteString(out, gifBytes)
+		_, _ = io.WriteString(out, gifOf(5000)[:3000])
 	}
 
 	_, _, err := fetch(t, w.client(Options{}), "https://example.com/cut")
@@ -378,9 +449,9 @@ func TestAnAnswerWithoutAnEndIsNotTrustedLong(t *testing.T) {
 func TestASlowAnswerIsGivenUp(t *testing.T) {
 	w := newWeb(t)
 	w.pages["example.com/slow"] = func(out http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(out, gifBytes)
+		_, _ = io.WriteString(out, gifOpen)
 		for range 200 {
-			_, _ = io.WriteString(out, "x")
+			_, _ = io.WriteString(out, gifBlocks(2))
 			out.(http.Flusher).Flush()
 			select {
 			case <-r.Context().Done():
@@ -402,16 +473,17 @@ func TestASlowAnswerIsGivenUp(t *testing.T) {
 
 	// A large picture on a slow line comes through.
 	w.pages["example.com/large"] = func(out http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(out, gifBytes)
+		_, _ = io.WriteString(out, gifOpen)
 		for range 10 {
-			_, _ = io.WriteString(out, strings.Repeat("x", paceBytes))
+			_, _ = io.WriteString(out, gifBlocks(paceBytes))
 			out.(http.Flusher).Flush()
 			time.Sleep(50 * time.Millisecond)
 		}
+		_, _ = io.WriteString(out, "\x00;")
 	}
 	_, got, err := fetch(t, w.client(Options{timeout: time.Minute, pace: 100 * time.Millisecond}), "https://example.com/large")
 	require.NoError(t, err)
-	require.Len(t, got, len(gifBytes)+10*paceBytes)
+	require.Len(t, got, len(gifOpen)+10*paceBytes+2)
 }
 
 func TestWhatAnAnswerMeans(t *testing.T) {
@@ -455,7 +527,7 @@ func TestTheSiteIsAskedWhetherThePictureStillStands(t *testing.T) {
 	}
 	c := w.client(Options{})
 
-	var into bytes.Buffer
+	var into kept
 	picture, err := c.Fetch(context.Background(), parsed(t, "https://example.com/a.gif"), Asking{ETag: `"one"`, Modified: "then"}, &into)
 	require.NoError(t, err)
 	require.True(t, picture.Same)
@@ -486,7 +558,7 @@ func TestASiteThatWantsNoCopyIsNotCopied(t *testing.T) {
 		require.ErrorIs(t, err, ErrNotForKeeping, header)
 		require.Empty(t, got)
 
-		_, err = c.Fetch(context.Background(), parsed(t, "https://example.com/x"), Asking{ETag: `"one"`}, io.Discard)
+		_, err = c.Fetch(context.Background(), parsed(t, "https://example.com/x"), Asking{ETag: `"one"`}, &kept{})
 		require.ErrorIs(t, err, ErrNotForKeeping, header)
 
 		// A page that stands there for the moment says it of itself.
@@ -1108,4 +1180,5 @@ func TestAWriteThatFailsEndsTheFetch(t *testing.T) {
 
 type brokenWriter struct{}
 
-func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+func (brokenWriter) Write([]byte) (int, error)          { return 0, errors.New("disk full") }
+func (brokenWriter) WriteAt([]byte, int64) (int, error) { return 0, errors.New("disk full") }

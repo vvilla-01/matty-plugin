@@ -465,7 +465,7 @@ not mark `secret`.
 | Keep deleted messages for (days) | 7 | Counted from the delete. At least 1. |
 | What is removed | | When the next run is and what it removes, what is left alone, and the last ten runs. |
 | **Chat › Pictures from other sites** | | |
-| Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system. Browsers need two things more. See [Pictures from other sites](pictures.md). |
+| Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system, without the hidden data in the file and under a name that says nothing. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
 | Sites to leave alone | *(blank)* | One a line, each with everything under it, or an IP address or network. Never fetched or kept here. GIPHY's rules are a reason to list it: see [GIPHY](pictures.md#giphy). |
 | **Chat › Picture format** | | |

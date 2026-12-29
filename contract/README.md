@@ -1144,8 +1144,11 @@ its site over https either way.
   is not said); `503 unavailable` is that the server is busy, or that this person has asked for as many
   pictures as one may for now, whether or not there is a copy of this one. A client remembers neither:
   the server does, and answers the next time without asking the site.
-- **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, exactly as the site sent it, so a
-  GIF stays animated, with an `ETag` and `Cache-Control: private, max-age=3600`. For a GIF of GIPHY's it
+- **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, with an `ETag` and
+  `Cache-Control: private, max-age=3600`. The picture is as the site has it, so a GIF stays animated; from
+  the release after 4.12.0, what the file holds besides (where a photo was taken, texts, thumbnails) is left
+  out, and `Content-Disposition` has a name to save it under that says nothing about its source. A client
+  that lets people save such a picture uses that name, or a random one, and never the address's. For a GIF of GIPHY's it
   is GIPHY's own animated WebP of the same clip, where there is one.
   `X-Matty-Picture: copy` marks it, and a client takes nothing else for a copy. Its kind is what
   `Content-Type` and its bytes say, whatever the address ends in: for an address that ends in `.gif` it
