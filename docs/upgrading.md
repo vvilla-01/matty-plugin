@@ -13,7 +13,8 @@ apps go on working, with the new sounds too, and any of the three can be updated
 - **Inactive accounts** go in two steps now, where an admin has switched this on: the password is reset after
   the days you had set, and the account is deactivated after 60, or after the days you had set if that is
   more. The plugin's bot warns the owner in a direct message 7 days before each. Accounts that are due
-  already have those days from the warning. See [Inactive accounts](inactive.md).
+  already have those days from the warning. The first warnings go out within half an hour of the upgrade; for
+  none, switch the feature off before upgrading. See [Inactive accounts](inactive.md).
 - **ntfy's access token** comes from `/etc/ntfy/credentials.conf` where Mattermost can read that file and
   **File with the access token** was never changed, in place of the token or password in the settings. It
   goes to the ntfy server already entered, from the first notice after the upgrade. If the file is for
@@ -22,24 +23,27 @@ apps go on working, with the new sounds too, and any of the three can be updated
   [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script).
 - **Pictures from other sites** are cleaned before they are kept: where a photo was taken, the camera and
   other hidden data go, and the copies have random names. The copies 4.12.0 made are removed at the first
-  start, and each is fetched again when somebody next looks at it. See
+  start, and each is fetched again when somebody next looks at it. One whose site no longer has it is gone. See
   [Hidden data and names](pictures.md#hidden-data-and-names).
 - **GIFs from GIPHY** are kept and served as GIPHY's own WebP, about a third of the size. Where browsers get
   the copies as well, Matty Plasma up to 0.41.0 shows a link in place of these GIFs, so update it first. See
   [GIPHY](pictures.md#giphy).
 - **The soundboard** keeps to the wait that is set, down to 1 second. If yours is set to 1 or 2 seconds, it was
-  3 until now. The whole server may play more than 8 sounds a minute where the wait is under 8 seconds. New
-  sounds are about a quarter smaller. Those already there stay as they are.
+  3 until now. The whole server may play more than 8 sounds a minute where the wait is under 7 seconds, up to 60
+  with a wait of 1. New sounds are about a quarter smaller. Those already there stay as they are.
+- **The panel emblem** under **Name and artwork** also shows large on the TV home of Matty Plasma 0.43.0.
 
 **No contract change.** Everything is an addition to revision 4: `now` in the soundboard's answers and in
-its event, `cooldownUntil` in that event, and more in `GET /admin/inactive`.
+its event, `cooldownUntil` in that event, a name to save the file under on `GET /picture`, and more in
+`GET /admin/inactive`.
 
 **Going back to 4.12.0:**
 
-- **Inactive accounts**: 4.12.0 knows one number of days and warns nobody. It deactivates accounts, and erases
-  their passwords, after the days you have for the reset. Raise that number first, or switch it off.
-- **ntfy**: enter a file with `ntfy` in its own name, or the token. 4.12.0 does not take
-  `/etc/ntfy/credentials.conf`.
+- **Inactive accounts**: switch this off and save first. 4.12.0 knows one number of days and warns nobody:
+  within half an hour it would erase the password of everybody past the days for the reset and deactivate
+  them, also people whose warning named a later day. Switched on again there, it waits 24 hours first.
+- **ntfy**: empty **File with the access token** and save first, and enter the token itself. 4.12.0 does not take
+  `/etc/ntfy/credentials.conf`, and with that path in the setting it sends nothing at all.
 - **Pictures from other sites**: the copies are removed and made again, with everything in their files.
 - **The soundboard's wait** counts as 3 seconds again where it is set to less.
 

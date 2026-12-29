@@ -117,6 +117,7 @@ If a script replaces your ntfy tokens, let the plugin read the token from a file
 access token**, which is under **Advanced** in the section, names `/etc/ntfy/credentials.conf` to begin with, and
 the plugin uses that file as soon as it is there. Another file is entered in its place, by its whole path. On a
 server whose settings were saved with 4.12.0 the setting can be empty, and stays so: enter the path there once.
+Before going back to 4.12.0, empty it and save: with this path in it, 4.12.0 sends nothing.
 
 The plugin reads the file for every notice, so a new token counts from the moment it is written: no save, no
 restart, no Mattermost sign-in for the script. What could not be sent with the old token goes out with the new
