@@ -908,8 +908,8 @@ type Plugin struct {
 	lent              lentDB
 	purgeRuntimeState *purgeRuntime
 
-	// Inactive accounts: the job that resets their passwords and deactivates
-	// them, made on first use.
+	// Inactive accounts: the job that warns their owners, resets their
+	// passwords and deactivates them, made on first use.
 	// See inactive_run.go.
 	inactiveOnce         sync.Once
 	inactiveRuntimeState *inactiveRuntime
@@ -1524,9 +1524,10 @@ func (p *Plugin) OnConfigurationChange() error {
 			p.goSafely("noting since when deleted messages are removed", p.purgeConfigured)
 		}
 
-		// Inactive accounts: switched on, with fewer days or with somebody
-		// taken off the list, nobody is touched for a day from now. On its own
-		// goroutine, since it reads the accounts from the database.
+		// Inactive accounts: switched on, with fewer days, without the
+		// warnings or with somebody taken off the list, nobody is touched
+		// for a day from now. On its own goroutine, since it reads the
+		// accounts from the database.
 		if cfg.EnableInactiveAccounts || (previous != nil && previous.EnableInactiveAccounts) {
 			p.goSafely("noting since when inactive accounts are dealt with", p.inactiveConfigured)
 		}

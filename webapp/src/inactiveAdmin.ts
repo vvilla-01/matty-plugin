@@ -17,6 +17,12 @@ export type InactiveNext = {
 
     // When it is deactivated.
     at: number;
+
+    // When its owner was warned of what comes next. Before that, when they
+    // are, and whether that was tried and did not work.
+    warnedAt?: number;
+    warnAt?: number;
+    warnFailed?: boolean;
 };
 
 export type InactiveEntry = {
@@ -54,6 +60,11 @@ export type InactiveStatus = {
     days: number;
     daysSet?: number;
 
+    // How many days before either their owners are warned, 0 for not at all,
+    // and whether Mattermost sends no emails about messages.
+    warnDays: number;
+    mailOff?: boolean;
+
     // When the first account may be touched, while that is still to come.
     startsAt?: number;
 
@@ -78,10 +89,11 @@ export type InactiveStatus = {
     programNames: string[];
 
     // How many are deactivated at the first look that touches anybody, how
-    // many only have their password reset then, and the most accounts that one
-    // look touches.
+    // many only have their password reset then, how many of the others have
+    // their owner warned, and the most accounts that one look touches.
     due: number;
     passwordsDue: number;
+    warningsDue: number;
     atOnce: number;
     next: InactiveNext[];
     log: InactiveEntry[];
@@ -112,11 +124,12 @@ export function inactiveHead(status: InactiveStatus): string {
     if (status.startsAt) {
         return 'Nothing is done to unused accounts yet.';
     }
+    const warned = status.warnDays > 0 ? ` Their owners are warned ${plural(status.warnDays, 'day', 'days')} before.` : '';
     if (status.passwordDays >= status.days) {
-        return `Unused accounts lose their password and are deactivated after ${status.days} days.`;
+        return `Unused accounts lose their password and are deactivated after ${status.days} days.${warned}`;
     }
 
-    return `Unused accounts lose their password after ${status.passwordDays} days and are deactivated after ${status.days}.`;
+    return `Unused accounts lose their password after ${status.passwordDays} days and are deactivated after ${status.days}.${warned}`;
 }
 
 const named = (names: string[], all: number): string => {
@@ -125,9 +138,13 @@ const named = (names: string[], all: number): string => {
     return all > names.length ? `${list} and ${all - names.length} more` : list;
 };
 
-// What is done to the accounts that are due: "1 account is deactivated and the
-// passwords of 3 others are reset". Empty when none is due.
-function inactiveDone({due, passwordsDue}: InactiveStatus, be: (n: number) => string): string {
+// "one", "one and two" or "one, two and three".
+const listed = (parts: string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
+// What is done to the accounts that are due: "1 account is deactivated, the
+// passwords of 3 others are reset and the owners of 2 others are warned". Empty
+// when none is due.
+function inactiveDone({due, passwordsDue, warningsDue}: InactiveStatus, be: (n: number) => string): string {
     const done: string[] = [];
     if (due > 0) {
         done.push(`${plural(due, 'account', 'accounts')} ${be(due)} deactivated`);
@@ -136,8 +153,12 @@ function inactiveDone({due, passwordsDue}: InactiveStatus, be: (n: number) => st
         const whose = due > 0 ? plural(passwordsDue, 'other', 'others') : plural(passwordsDue, 'account', 'accounts');
         done.push(`the ${passwordsDue === 1 ? 'password' : 'passwords'} of ${whose} ${be(passwordsDue)} reset`);
     }
+    if (warningsDue > 0) {
+        const whose = done.length > 0 ? plural(warningsDue, 'other', 'others') : plural(warningsDue, 'account', 'accounts');
+        done.push(`the ${warningsDue === 1 ? 'owner' : 'owners'} of ${whose} ${be(warningsDue)} warned`);
+    }
 
-    return done.join(' and ');
+    return listed(done);
 }
 
 const isOrAre = (n: number): string => (n === 1 ? 'is' : 'are');
@@ -152,11 +173,11 @@ function inactiveDueLine(status: InactiveStatus): string {
     }
 
     const done = inactiveDone(status, isOrAre);
-    const inTurns = status.due + status.passwordsDue > atOnce ? `, ${atOnce} accounts every half hour` : '';
+    const inTurns = status.due + status.passwordsDue + status.warningsDue > atOnce ? `, ${atOnce} accounts every half hour` : '';
     if (status.startsAt) {
         const then = done === '' ? 'Nobody is due by then' : `Then ${done}, if not used before${inTurns}`;
 
-        return `Nothing is done to any account before ${inactiveMoment(status.startsAt)}, a day after this was switched on, the days were lowered or somebody was taken off the list. ${then}.`;
+        return `Nothing is done to any account before ${inactiveMoment(status.startsAt)}, a day after this was switched on, the days were lowered, the warnings were switched off or somebody was taken off the list. ${then}.`;
     }
 
     return done === '' ? '' : `At the next look, within half an hour, ${done}${inTurns}.`;
@@ -184,6 +205,9 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
     if (status.daysSet) {
         lines.push({text: `The setting says to deactivate after ${status.daysSet} days, but that is never done before the password is reset. So both are done after ${status.days} days.`, tone: 'plain'});
     }
+    if (status.mailOff) {
+        lines.push({text: 'Mattermost sends no emails about messages on this server, so somebody who stays away does not learn of the warning. That is "Enable Email Notifications" in System Console > Site Configuration > Notifications.', tone: 'warning'});
+    }
     if (status.lookedAt) {
         lines.push({text: `The last look was on ${inactiveMoment(status.lookedAt)}, and there should be one every half hour. The server's log may say why.`, tone: 'warning'});
     }
@@ -208,8 +232,7 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
         alone.push(`${status.ldap} from LDAP`);
     }
     if (alone.length > 0) {
-        const last = alone.pop();
-        lines.push({text: `Left alone: ${alone.length > 0 ? `${alone.join(', ')} and ` : ''}${last}.`, tone: 'quiet'});
+        lines.push({text: `Left alone: ${listed(alone)}.`, tone: 'quiet'});
     }
 
     return lines;
@@ -226,16 +249,25 @@ export function inactiveNextTitle(status: InactiveStatus): string {
     return `${when.charAt(0).toUpperCase()}${when.slice(1)}:`;
 }
 
-// An account that comes first: "@bob: last used 29 Nov 2026, password reset on
-// 29 Dec 2026, deactivated on 28 Jan 2027."
+// An account that comes first: "@bob: last used 29 Nov 2026, was warned on 22
+// Dec 2026, password reset on 29 Dec 2026, deactivated on 28 Jan 2027."
 export function inactiveNextLine(next: InactiveNext, status: InactiveStatus): string {
     const when = (at: number): string => (at <= status.now ? 'at the next look' : `on ${inactiveDay(at)}`);
 
-    let what = `deactivated ${when(next.at)}`;
+    let warned = '';
+    if (next.warnedAt) {
+        warned = `was warned on ${inactiveDay(next.warnedAt)}, `;
+    } else if (next.warnFailed) {
+        warned = 'could not be warned yet, ';
+    } else if (next.warnAt) {
+        warned = `warned ${when(next.warnAt)}, `;
+    }
+
+    let what = `${warned}deactivated ${when(next.at)}`;
     if (next.passwordAt && next.passwordAt >= next.at) {
-        what = `password reset and account ${what}`;
+        what = `${warned}password reset and account deactivated ${when(next.at)}`;
     } else if (next.passwordAt) {
-        what = `password reset ${when(next.passwordAt)}, ${what}`;
+        what = `${warned}password reset ${when(next.passwordAt)}, deactivated ${when(next.at)}`;
     } else if (next.reset) {
         what = `password was reset, ${what}`;
     }
@@ -271,5 +303,5 @@ export function inactiveLogLine(entry: InactiveEntry, status: InactiveStatus): s
 // The settings as saved, in one string: the card reads the server's view
 // again when it changes, so a Save shows at once.
 export function inactiveSavedKey(settings: Record<string, unknown> | undefined): string {
-    return JSON.stringify(['enableinactiveaccounts', 'inactivedays', 'inactivedeactivatedays', 'inactivekeep'].map((key) => settings?.[key] ?? null));
+    return JSON.stringify(['enableinactiveaccounts', 'inactivedays', 'inactivedeactivatedays', 'inactivewarn', 'inactivewarndays', 'inactivekeep'].map((key) => settings?.[key] ?? null));
 }

@@ -1343,7 +1343,7 @@
                         "key": "EnableInactiveAccounts",
                         "display_name": "Deactivate inactive accounts",
                         "type": "bool",
-                        "help_text": "An account nobody uses has its password reset first, which signs it out everywhere, and is deactivated later.\n**Left alone:** system admins and bots, accounts with a personal access token or a connected app, which a program may be using, and accounts from LDAP.\n**After the reset:** the old password is gone. The owner chooses a new one with \"Forgot your password?\", or you set one in System Console > Users.\n**After it is deactivated:** activate the account in System Console > Users first, to let somebody back in.\nNothing is done in the first 24 hours after this is switched on, the days are lowered or somebody is taken off the list. PostgreSQL only.",
+                        "help_text": "An account nobody uses has its password reset first, which signs it out everywhere, and is deactivated later.\n**Left alone:** system admins and bots, accounts with a personal access token or a connected app, which a program may be using, and accounts from LDAP.\n**After the reset:** the old password is gone. The owner chooses a new one with \"Forgot your password?\", or you set one in System Console > Users.\n**After it is deactivated:** activate the account in System Console > Users first, to let somebody back in.\nNothing is done in the first 24 hours after this is switched on, the days are lowered, the warnings are switched off or somebody is taken off the list. PostgreSQL only.",
                         "default": false
                     },
                     {
@@ -1359,6 +1359,20 @@
                         "type": "number",
                         "help_text": "Days without activity, counted from the last use like the ones above, not from the password reset.\nNever before the password is reset: with fewer days here, both happen together. From 1 to 6 is taken as 7; blank or 0 is the default, 60.",
                         "default": 60
+                    },
+                    {
+                        "key": "InactiveWarn",
+                        "display_name": "Warn the owner first",
+                        "type": "bool",
+                        "help_text": "The bot sends the owner a direct message before the password is reset, and another before the account is deactivated.\nOpening the chat counts as using the account, so somebody who stays away learns of the message only from an email or a push notification. Mattermost sends the email when \"Enable Email Notifications\" is on in System Console > Site Configuration > Notifications and a mail server is set up, unless the owner has switched their emails off. An account that is overdue already has its days from the warning on.",
+                        "default": true
+                    },
+                    {
+                        "key": "InactiveWarnDays",
+                        "display_name": "Days of warning",
+                        "type": "number",
+                        "help_text": "How many days before the reset, and before the deactivation, the bot sends its message.\nAt most half of the days until the reset. Blank or 0 is the default, 7.",
+                        "default": 7
                     },
                     {
                         "key": "InactiveKeep",

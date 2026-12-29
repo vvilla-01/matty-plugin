@@ -10,12 +10,13 @@ import (
 
 // Inactive accounts (docs/inactive.md): an account nobody has used for a
 // number of days has its password erased, and after more days without use is
-// deactivated. Off until an admin switches it on.
+// deactivated. Its owner is warned some days before each. Off until an admin
+// switches it on.
 //
 // This file holds the settings as the feature reads them, what counts as
 // using an account, and how long it has been. All of it is pure: the database
-// reads are in inactive_store.go, the job in inactive_run.go and the System
-// Console's route in inactive_api.go.
+// reads are in inactive_store.go, the job in inactive_run.go, the warnings in
+// inactive_warn.go and the System Console's route in inactive_api.go.
 
 const (
 	inactiveDefaultDays           = 30
@@ -23,9 +24,10 @@ const (
 	inactiveMinDays               = 7
 	inactiveMaxDays               = 36500
 
-	// inactiveWait is how long after it is switched on, the days are lowered
-	// or somebody is taken off the list the first account may be touched:
-	// time to read the card, and to put somebody on the list.
+	// inactiveWait is how long after it is switched on, the days are lowered,
+	// the warnings are switched off or somebody is taken off the list the
+	// first account may be touched, or its owner warned: time to read the
+	// card, and to put somebody on the list.
 	inactiveWait = 24 * time.Hour
 
 	// inactiveAway is how long the job may go without a look before the
@@ -68,16 +70,30 @@ func inactiveDaysOf(days, usual int) int {
 	return min(max(days, inactiveMinDays), inactiveMaxDays)
 }
 
-// inactiveLimits are the two numbers of days in milliseconds.
+// inactiveLimits are the numbers of days in milliseconds: until the password is
+// erased, until the account is deactivated, and how long before either its
+// owner is warned, 0 for not at all.
 type inactiveLimits struct {
 	Password   int64
 	Deactivate int64
+	Warn       int64
 }
 
 func (c *configuration) inactiveLimits() inactiveLimits {
 	day := (24 * time.Hour).Milliseconds()
 
-	return inactiveLimits{Password: int64(c.inactiveDays()) * day, Deactivate: int64(c.inactiveDeactivateDays()) * day}
+	return inactiveLimits{
+		Password:   int64(c.inactiveDays()) * day,
+		Deactivate: int64(c.inactiveDeactivateDays()) * day,
+		Warn:       int64(c.inactiveWarnDays()) * day,
+	}
+}
+
+// unwarned are the same days with nobody warned.
+func (l inactiveLimits) unwarned() inactiveLimits {
+	l.Warn = 0
+
+	return l
 }
 
 // notesLastSeen is whether this server notes when people were last on
@@ -244,9 +260,12 @@ type inactiveState struct {
 	// Since is when the wait before anybody is touched began, 0 while
 	// switched off. Days and DeactivateDays are what the days were at the
 	// last look; 4.12.0 had only the first, and deactivated after those.
+	// WarnDays is how many days ahead people were warned then, 0 for not at
+	// all.
 	Since          int64 `json:"since,omitempty"`
 	Days           int   `json:"days,omitempty"`
 	DeactivateDays int   `json:"deactivateDays,omitempty"`
+	WarnDays       int   `json:"warnDays,omitempty"`
 
 	// Looked is when the last look was, and Gaps the times without one.
 	Looked int64         `json:"looked,omitempty"`
@@ -255,6 +274,10 @@ type inactiveState struct {
 	// Tried is the last thing done to each account that is active still: its
 	// password erased, or an attempt that has not gone through.
 	Tried map[string]inactiveAttempt `json:"tried,omitempty"`
+
+	// Warned is the last warning of each account that is active still and has
+	// not been used since.
+	Warned map[string]inactiveWarning `json:"warned,omitempty"`
 
 	// Kept is the accounts the list protects, by id, with the name each has
 	// on it. So one that changes its username stays protected, and one taken
@@ -284,9 +307,9 @@ func (s *inactiveState) leavesAlone(account inactiveAccount) bool {
 }
 
 // look brings the state up to now.
-func (s *inactiveState) look(on bool, days, deactivateDays int, now int64) {
+func (s *inactiveState) look(on bool, days, deactivateDays, warnDays int, now int64) {
 	if !on {
-		s.Since, s.Days, s.DeactivateDays, s.Looked = 0, 0, 0, 0
+		s.Since, s.Days, s.DeactivateDays, s.WarnDays, s.Looked = 0, 0, 0, 0, 0
 		return
 	}
 
@@ -301,10 +324,10 @@ func (s *inactiveState) look(on bool, days, deactivateDays int, now int64) {
 	}
 	s.Gaps = gaps
 
-	if s.Since == 0 || s.Since > now || days < s.Days || deactivateDays < max(s.Days, s.DeactivateDays) {
+	if s.Since == 0 || s.Since > now || days < s.Days || deactivateDays < max(s.Days, s.DeactivateDays) || (warnDays == 0 && s.WarnDays > 0) {
 		s.Since = now
 	}
-	s.Days, s.DeactivateDays = days, deactivateDays
+	s.Days, s.DeactivateDays, s.WarnDays = days, deactivateDays, warnDays
 
 	if s.Looked != 0 && now-s.Looked > inactiveAway.Milliseconds() {
 		s.Gaps = append(s.Gaps, inactiveGap{From: s.Looked, To: now})
@@ -370,9 +393,10 @@ func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int
 	return renamed, unknown
 }
 
-// remember brings Programs and Tried up to now. What was done to an account is
-// forgotten when it is not active any more, is left alone by now, or has been
-// used since, so that it starts afresh and a failure long after is a new one.
+// remember brings Programs, Tried and Warned up to now. What was done to an
+// account is forgotten when it is not active any more, is left alone by now, or
+// has been used since, so that it starts afresh and a failure long after is a
+// new one. So is the warning its owner had, when it was used or is not active.
 func (s *inactiveState) remember(accounts map[string]inactiveAccount, now int64) {
 	for id, tried := range s.Tried {
 		account, active := accounts[id]
@@ -395,6 +419,13 @@ func (s *inactiveState) remember(accounts map[string]inactiveAccount, now int64)
 		}
 	}
 	s.Programs = programs
+
+	// Being left alone for a while takes back nothing of what a warning said.
+	for id, warning := range s.Warned {
+		if account, active := accounts[id]; !active || s.lastUsed(account) > warning.Last {
+			delete(s.Warned, id)
+		}
+	}
 }
 
 // starts is when the first account may go: a day of running after Since.
@@ -427,19 +458,29 @@ type inactiveRow struct {
 	Last         int64
 	PasswordAt   int64
 	DeactivateAt int64
+
+	// WarnAt is when its owner is warned next, 0 for not again. Warning is
+	// the last one that still holds.
+	WarnAt  int64
+	Warning inactiveWarning
 }
 
 func inactiveRowOf(account inactiveAccount, last int64, limits inactiveLimits, state *inactiveState, now int64) inactiveRow {
+	idle := inactiveIdle(last, now, state.Gaps)
+	row := inactiveRow{inactiveAccount: account, Last: last, DeactivateAt: now + limits.Deactivate - idle}
+	if account.ownPassword() {
+		row.PasswordAt = now + limits.Password - idle
+	}
+	row.warnFirst(limits.Warn, state, now)
+
 	earliest := now
 	if tried, ok := state.Tried[account.ID]; ok && !tried.Reset {
 		earliest = max(now, tried.At+inactiveRetry.Milliseconds())
 	}
-
-	idle := inactiveIdle(last, now, state.Gaps)
-	row := inactiveRow{inactiveAccount: account, Last: last, DeactivateAt: max(earliest, now+limits.Deactivate-idle)}
-	if account.ownPassword() {
-		row.PasswordAt = max(earliest, now+limits.Password-idle)
+	if row.PasswordAt != 0 {
+		row.PasswordAt = max(row.PasswordAt, earliest)
 	}
+	row.DeactivateAt = max(row.DeactivateAt, row.PasswordAt, earliest)
 
 	return row
 }
@@ -453,11 +494,21 @@ func (r inactiveRow) next() int64 {
 	return r.DeactivateAt
 }
 
+// due is whether something is to be done to the account by then, or its owner
+// warned.
+func (r inactiveRow) due(by int64) bool {
+	return r.next() <= by || r.warnDue(by)
+}
+
+func (r inactiveRow) warnDue(by int64) bool {
+	return r.WarnAt != 0 && r.WarnAt <= by
+}
+
 // inactiveCensus is every account looked at, and what became of it.
 type inactiveCensus struct {
 	// Rows may be deactivated, the ones to do something to first first.
 	// Programs would be among them, and are left alone because a program may
-	// be using them.
+	// be using them, so that nobody is warned.
 	Rows     []inactiveRow
 	Programs []inactiveRow
 
@@ -482,7 +533,7 @@ func inactiveCensusOf(accounts []inactiveAccount, limits inactiveLimits, state *
 		case account.fromLDAP():
 			census.LDAP++
 		case account.usedByProgram():
-			census.Programs = append(census.Programs, row)
+			census.Programs = append(census.Programs, inactiveRowOf(account, row.Last, limits.unwarned(), state, now))
 		default:
 			census.Rows = append(census.Rows, row)
 		}

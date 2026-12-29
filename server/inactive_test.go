@@ -40,6 +40,7 @@ type fakeInactivePerson struct {
 	PostedAt  int64
 	ViewedAt  int64
 	Email     string
+	Zone      string
 	Password  string // Mattermost's column; the account read says whether it is empty
 	Remote    bool
 	DeletedAt int64
@@ -61,7 +62,9 @@ type inactiveScene struct {
 	refuse   map[string]bool // refused, and nothing done
 	fail     map[string]bool // done, and an error all the same
 	tokens   bool            // whether the server takes access tokens
-	told     []string
+	told     []string        // to the admins
+	warned   []string        // to the owners, each with whose it is
+	mailOff  bool
 	audits   []*model.AuditRecord
 	onWait   func()
 	onRead   func(id string) // as an account, or with "" everybody's, is read
@@ -80,10 +83,15 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 	api.On("GetConfig").Return(func() *model.Config {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		database, tokens := s.database, s.tokens
+		database, tokens, mails := s.database, s.tokens, !s.mailOff
 		cfg := &model.Config{}
 		cfg.SqlSettings.DriverName = &database
-		cfg.ServiceSettings.EnableUserAccessTokens = &tokens
+		if tokens { // a false never gets here, as in life
+			cfg.ServiceSettings.EnableUserAccessTokens = &tokens
+		}
+		if mails {
+			cfg.EmailSettings.SendEmailNotifications = &mails
+		}
 
 		return cfg
 	}).Maybe()
@@ -98,7 +106,7 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 		}
 		person := s.people[userID]
 
-		return &model.User{Id: model.NewId(), Username: person.Username, Email: person.Email, CreateAt: person.CreateAt, UpdateAt: person.UpdateAt, Locale: "en"}, nil
+		return &model.User{Id: model.NewId(), Username: person.Username, Email: person.Email, CreateAt: person.CreateAt, UpdateAt: person.UpdateAt, Locale: "en", Timezone: model.StringMap{"useAutomaticTimezone": "true", "automaticTimezone": person.Zone}}, nil
 	}).Maybe()
 	api.On("UpdateUserAuth", mock.Anything, mock.Anything).Return(func(userID string, auth *model.UserAuth) (*model.UserAuth, *model.AppError) {
 		require.Equal(t, &model.UserAuth{}, auth, "it stays an account with a password of its own")
@@ -113,14 +121,31 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 		})
 	}).Maybe()
 	api.On("GetUsers", mock.Anything).Return([]*model.User{{Id: inactiveAdmin, Username: "victor", Roles: "system_user system_admin"}}, (*model.AppError)(nil)).Maybe()
-	api.On("GetDirectChannel", "uid-bot", inactiveAdmin).Return(&model.Channel{Id: "dm-bot-victor"}, (*model.AppError)(nil)).Maybe()
-	api.On("CreatePost", mock.Anything).Return(func(post *model.Post) *model.Post {
+	api.On("GetDirectChannel", "uid-bot", mock.Anything).Return(func(_, other string) (*model.Channel, *model.AppError) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.told = append(s.told, post.Message)
+		if s.refuse["open "+other] {
+			return nil, model.NewAppError("fake", "open was refused", nil, "", http.StatusForbidden)
+		}
 
-		return post
-	}, (*model.AppError)(nil)).Maybe()
+		return &model.Channel{Id: "dm-" + other}, nil
+	}).Maybe()
+	api.On("CreatePost", mock.Anything).Return(func(post *model.Post) (*model.Post, *model.AppError) {
+		require.Equal(t, "uid-bot", post.UserId)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		to := strings.TrimPrefix(post.ChannelId, "dm-")
+		switch {
+		case s.refuse["write "+to]:
+			return nil, model.NewAppError("fake", "write was refused", nil, "", http.StatusInternalServerError)
+		case to == inactiveAdmin:
+			s.told = append(s.told, post.Message)
+		default:
+			s.warned = append(s.warned, to+": "+post.Message)
+		}
+
+		return post, nil
+	}).Maybe()
 	api.On("LogAuditRec", mock.Anything).Run(func(args mock.Arguments) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -1190,7 +1215,7 @@ func TestIdleTimeLeavesOutTheGapsItSpans(t *testing.T) {
 
 	state := inactiveState{Since: 1, Days: 30, Looked: 1}
 	for i := range inactiveMostGaps + 20 {
-		state.look(true, 30, 60, int64(i+1)*3*time.Hour.Milliseconds())
+		state.look(true, 30, 60, 7, int64(i+1)*3*time.Hour.Milliseconds())
 	}
 	require.Len(t, state.Gaps, inactiveMostGaps, "the oldest make room")
 }

@@ -2,8 +2,9 @@
 // browser: the lines it shows for what the server sends (off, waiting out the
 // first day, on, a database it cannot work with, a read that failed, no look
 // for hours, somebody on the list renamed or not there, accounts a program
-// may be using), who is next, when their password is reset and when they are
-// deactivated, what was done last and what could not be, and reading the server
+// may be using, a server that sends no emails), who is next, when they are
+// warned, when their password is reset and when they are deactivated, what was
+// done last and what could not be, and reading the server
 // again when the saved settings change. And that the settings' help says what
 // the server does.
 //
@@ -24,6 +25,7 @@ const SETTINGS = read('webapp/src/adminSettings.ts');
 const RULES = read('server/inactive.go');
 const API = read('server/inactive_api.go');
 const RUN = read('server/inactive_run.go');
+const WARN = read('server/inactive_warn.go');
 const SECTION = JSON.parse(read('plugin.json')).settings_schema.sections.find((s) => s.key === 'inactive');
 
 const out = ts.transpileModule(SOURCE, {
@@ -46,8 +48,8 @@ function check(name, run) {
 const NOW = Date.UTC(2026, 11, 28, 12, 0);
 const DAY = 24 * 60 * 60 * 1000;
 const status = (more) => ({
-    on: true, passwordDays: 30, days: 60, accounts: 0, admins: 0, kept: 0, ldap: 0, renamed: [], unknown: [],
-    programs: 0, programNames: [], due: 0, passwordsDue: 0, atOnce: 200, next: [], log: [], now: NOW, ...more,
+    on: true, passwordDays: 30, days: 60, warnDays: 0, accounts: 0, admins: 0, kept: 0, ldap: 0, renamed: [], unknown: [],
+    programs: 0, programNames: [], due: 0, passwordsDue: 0, warningsDue: 0, atOnce: 200, next: [], log: [], now: NOW, ...more,
 });
 const texts = (s) => inactive.inactiveLines(s).map((line) => line.text);
 const tone = (s, start) => inactive.inactiveLines(s).find((line) => line.text.startsWith(start))?.tone;
@@ -97,6 +99,22 @@ check('on: what is done at the next look, if anything', () => {
     assert.deepEqual(texts(status({due: 100, passwordsDue: 100})), ['At the next look, within half an hour, 100 accounts are deactivated and the passwords of 100 others are reset.']);
     assert.deepEqual(texts(status({due: 100, passwordsDue: 101})), ['At the next look, within half an hour, 100 accounts are deactivated and the passwords of 101 others are reset, 200 accounts every half hour.']);
     assert.match(RUN, /inactiveJobEvery = 30 \* time\.Minute/, 'the job looks every half hour');
+});
+
+check('the warnings: how many days before, and whose come at the next look', () => {
+    assert.equal(inactive.inactiveHead(status({warnDays: 7})), 'Unused accounts lose their password after 30 days and are deactivated after 60. Their owners are warned 7 days before.');
+    assert.equal(inactive.inactiveHead(status({warnDays: 1, passwordDays: 90, days: 90})), 'Unused accounts lose their password and are deactivated after 90 days. Their owners are warned 1 day before.');
+    assert.deepEqual(texts(status({warningsDue: 1})), ['At the next look, within half an hour, the owner of 1 account is warned.']);
+    assert.deepEqual(texts(status({passwordsDue: 1, warningsDue: 2})), ['At the next look, within half an hour, the password of 1 account is reset and the owners of 2 others are warned.']);
+    assert.deepEqual(texts(status({due: 2, passwordsDue: 1, warningsDue: 198})), ['At the next look, within half an hour, 2 accounts are deactivated, the password of 1 other is reset and the owners of 198 others are warned, 200 accounts every half hour.']);
+    assert.deepEqual(texts(status({on: false, warningsDue: 3})), ['This is off. If you switched it on now, the owners of 3 accounts would be warned tomorrow, if not used before then.']);
+    assert.ok(texts(status({startsAt: NOW + DAY, warningsDue: 1}))[0].endsWith(' Then the owner of 1 account is warned, if not used before.'));
+});
+
+check('a server that sends no emails about messages is a warning', () => {
+    const s = status({warnDays: 7, mailOff: true});
+    assert.equal(texts(s).length, 1);
+    assert.equal(tone(s, 'Mattermost sends no emails about messages on this server, '), 'warning');
 });
 
 check('fewer days until an account is deactivated than until its password is reset: it says what is done', () => {
@@ -157,6 +175,12 @@ check('who is next: when they were last here, and what becomes of them when', ()
     assert.equal(line({passwordAt: undefined, reset: true}), `@bob: last used ${day(last)}, password was reset, deactivated on ${day(NOW + (31 * DAY))}.`);
     assert.equal(line({passwordAt: undefined}), `@bob: last used ${day(last)}, deactivated on ${day(NOW + (31 * DAY))}.`);
 
+    assert.equal(line({warnAt: NOW}), `@bob: last used ${day(last)}, warned at the next look, password reset on ${day(NOW + DAY)}, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({warnedAt: NOW - DAY}), `@bob: last used ${day(last)}, was warned on ${day(NOW - DAY)}, password reset on ${day(NOW + DAY)}, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({warnAt: NOW + DAY, warnFailed: true}), `@bob: last used ${day(last)}, could not be warned yet, password reset on ${day(NOW + DAY)}, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({warnedAt: NOW - DAY, passwordAt: NOW, at: NOW}), `@bob: last used ${day(last)}, was warned on ${day(NOW - DAY)}, password reset and account deactivated at the next look.`);
+    assert.equal(line({passwordAt: undefined, reset: true, warnAt: NOW + (24 * DAY)}), `@bob: last used ${day(last)}, password was reset, warned on ${day(NOW + (24 * DAY))}, deactivated on ${day(NOW + (31 * DAY))}.`);
+
     assert.equal(inactive.inactiveNextTitle(status({accounts: 1, next: [bob]})), 'If they are not used before then:');
     assert.equal(inactive.inactiveNextTitle(status({accounts: 40, next: [bob]})), 'First of 40 accounts, if they are not used before then:');
     assert.equal(inactive.inactiveNextTitle(status({on: false, accounts: 1, next: [bob]})), 'If this were on and they are not used before then:');
@@ -181,10 +205,10 @@ check('what was done last, and what could not be', () => {
 });
 
 check('a save that changes one of the settings reads the server again', () => {
-    const saved = {enableinactiveaccounts: true, inactivedays: 30, inactivedeactivatedays: 60, inactivekeep: 'bob'};
+    const saved = {enableinactiveaccounts: true, inactivedays: 30, inactivedeactivatedays: 60, inactivewarn: true, inactivewarndays: 7, inactivekeep: 'bob'};
     const key = inactive.inactiveSavedKey(saved);
     assert.equal(inactive.inactiveSavedKey({...saved, name: 'other'}), key);
-    for (const change of [{enableinactiveaccounts: false}, {inactivedays: 31}, {inactivedeactivatedays: 61}, {inactivekeep: ''}]) {
+    for (const change of [{enableinactiveaccounts: false}, {inactivedays: 31}, {inactivedeactivatedays: 61}, {inactivewarn: false}, {inactivewarndays: 8}, {inactivekeep: ''}]) {
         assert.notEqual(inactive.inactiveSavedKey({...saved, ...change}), key);
     }
     assert.equal(inactive.inactiveSavedKey(undefined), inactive.inactiveSavedKey({}));
@@ -208,13 +232,18 @@ check('the card knows every field the server sends', () => {
     }
 });
 
-check('off by default, 30 and 60 days, and the help says what the server does with a small number', () => {
+check('off by default, 30 and 60 days with a warning 7 days before each, and the help says what the server does with a small number', () => {
     assert.equal(setting('EnableInactiveAccounts').default, false);
     assert.equal(setting('InactiveDays').default, 30);
     assert.match(RULES, /inactiveDefaultDays\s+= 30\n/);
     assert.equal(setting('InactiveDeactivateDays').default, 60);
     assert.match(RULES, /inactiveDefaultDeactivateDays = 60\n/);
     assert.match(RULES, /inactiveMinDays\s+= 7\n/);
+    assert.equal(setting('InactiveWarn').default, true);
+    assert.equal(setting('InactiveWarnDays').default, 7);
+    assert.match(WARN, /inactiveDefaultWarnDays = 7\n/);
+    assert.match(WARN, /min\(days, c\.inactiveDays\(\)\/2\)/);
+    assert.match(setting('InactiveWarnDays').help_text, /At most half of the days until the reset\. Blank or 0 is the default, 7\./);
     assert.match(setting('InactiveDays').help_text, /From 1 to 6 is taken as 7; blank or 0 is the default, 30\./);
     assert.match(setting('InactiveDeactivateDays').help_text, /From 1 to 6 is taken as 7; blank or 0 is the default, 60\./);
 });

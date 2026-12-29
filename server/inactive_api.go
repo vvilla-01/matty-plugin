@@ -48,6 +48,12 @@ type inactiveStatus struct {
 	Days         int `json:"days"`
 	DaysSet      int `json:"daysSet,omitempty"`
 
+	// WarnDays is how many days before either their owners are warned, 0 for
+	// not at all. MailOff is that Mattermost sends no emails about messages,
+	// so that nobody who stays away sees the warning.
+	WarnDays int  `json:"warnDays"`
+	MailOff  bool `json:"mailOff,omitempty"`
+
 	// StartsAt is when the first account may be touched, in milliseconds,
 	// while that is still to come.
 	StartsAt int64 `json:"startsAt,omitempty"`
@@ -77,9 +83,11 @@ type inactiveStatus struct {
 	// Due is how many are deactivated at the first look that touches anybody:
 	// the next one, the first after the wait, or, while off, the one a day
 	// from now. PasswordsDue is how many only have their password erased
-	// then. AtOnce is the most accounts that one look touches.
+	// then, and WarningsDue how many of the others have their owner warned.
+	// AtOnce is the most accounts that one look touches.
 	Due          int            `json:"due"`
 	PasswordsDue int            `json:"passwordsDue"`
+	WarningsDue  int            `json:"warningsDue"`
 	AtOnce       int            `json:"atOnce"`
 	Next         []inactiveNext `json:"next"`
 
@@ -99,6 +107,13 @@ type inactiveNext struct {
 	PasswordAt int64 `json:"passwordAt,omitempty"`
 	Reset      bool  `json:"reset,omitempty"`
 	At         int64 `json:"at"`
+
+	// WarnedAt is when its owner was warned of what comes next. Before that,
+	// WarnAt is when they are, and WarnFailed that it was tried and did not
+	// work.
+	WarnedAt   int64 `json:"warnedAt,omitempty"`
+	WarnAt     int64 `json:"warnAt,omitempty"`
+	WarnFailed bool  `json:"warnFailed,omitempty"`
 }
 
 // handleInactive answers GET /api/v1/admin/inactive, for system admins, token
@@ -127,6 +142,7 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 		Problem:      p.inactiveDatabaseProblem(),
 		PasswordDays: cfg.inactiveDays(),
 		Days:         cfg.inactiveDeactivateDays(),
+		WarnDays:     cfg.inactiveWarnDays(),
 		Renamed:      []inactiveRename{},
 		Unknown:      []string{},
 		ProgramNames: []string{},
@@ -137,6 +153,9 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 	}
 	if set := inactiveDaysOf(cfg.InactiveDeactivateDays, inactiveDefaultDeactivateDays); set < status.Days {
 		status.DaysSet = set
+	}
+	if server := p.API.GetConfig(); status.WarnDays > 0 && server != nil {
+		status.MailOff = !inactiveSetting(server.EmailSettings.SendEmailNotifications)
 	}
 	state, _, err := p.inactiveStateNow()
 	if status.Problem == "" {
@@ -197,9 +216,9 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 		status.LookedAt = state.Looked
 	}
 	if !status.On {
-		state.look(false, 0, 0, now)
+		state.look(false, 0, 0, 0, now)
 	}
-	state.look(true, status.PasswordDays, status.Days, now)
+	state.look(true, status.PasswordDays, status.Days, status.WarnDays, now)
 	renamed, unknown := state.keep(accounts, inactiveKept(cfg.InactiveKeep), now)
 	status.Renamed = append(status.Renamed, renamed...)
 	status.Unknown = append(status.Unknown, unknown...)
@@ -215,26 +234,23 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 	if err != nil {
 		return err
 	}
-	programs, err := p.inactiveFirst(ctx, store, census.Programs, limits, state, now, first)
+	programs, err := p.inactiveFirst(ctx, store, census.Programs, limits.unwarned(), state, now, first)
 	if err != nil {
 		return err
 	}
 
 	status.Accounts, status.Admins, status.Kept, status.LDAP = len(rows), census.Admins, census.Kept, census.LDAP
 	for i, row := range rows {
-		due := row.next() <= first
 		switch {
 		case row.DeactivateAt <= first:
 			status.Due++
-		case due:
+		case row.next() <= first:
 			status.PasswordsDue++
+		case row.warnDue(first):
+			status.WarningsDue++
 		}
-		if i < inactiveShown || (due && i < inactiveDueShown) {
-			next := inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, Reset: row.noPassword(), At: max(row.DeactivateAt, first)}
-			if row.PasswordAt != 0 {
-				next.PasswordAt = max(row.PasswordAt, first)
-			}
-			status.Next = append(status.Next, next)
+		if i < inactiveShown || (row.due(first) && i < inactiveDueShown) {
+			status.Next = append(status.Next, inactiveNextOf(row, first))
 		}
 	}
 	for _, row := range programs {
@@ -249,10 +265,27 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 	return nil
 }
 
+// inactiveNextOf is a row as the card shows it. Nothing is done before first.
+func inactiveNextOf(row inactiveRow, first int64) inactiveNext {
+	next := inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, Reset: row.noPassword(), At: max(row.DeactivateAt, first)}
+	if row.PasswordAt != 0 {
+		next.PasswordAt = max(row.PasswordAt, first)
+	}
+	switch {
+	case row.Warning.Sent:
+		next.WarnedAt = row.Warning.At
+	case row.WarnAt != 0:
+		next.WarnAt, next.WarnFailed = max(row.WarnAt, first), row.Warning.At != 0
+	}
+
+	return next
+}
+
 // inactiveFirst settles the rows that come first: some more than the card
-// shows, and all that are due by then.
+// shows, and all that are due by then, or whose owner is to be warned: what
+// they are warned of comes that much later.
 func (p *Plugin) inactiveFirst(ctx context.Context, store inactiveStore, rows []inactiveRow, limits inactiveLimits, state *inactiveState, now, by int64) ([]inactiveRow, error) {
-	due := sort.Search(len(rows), func(i int) bool { return rows[i].next() > by })
+	due := sort.Search(len(rows), func(i int) bool { return rows[i].next() > by+limits.Warn })
 	n := min(max(due, inactiveSettledAtOnce), inactiveSettledMost, len(rows))
 	settled, err := p.inactiveSettled(ctx, store, rows[:n], limits, state, now)
 	if err != nil {
