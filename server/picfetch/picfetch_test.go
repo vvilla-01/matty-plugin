@@ -197,7 +197,12 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, kind, picture.Type)
 		require.Equal(t, text, got)
+		require.False(t, picture.Moves)
 	}
+	w.pages["example.com/x"] = body("image/webp", "RIFF\x24\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00")
+	moving, _, err := fetch(t, c, "https://example.com/x")
+	require.NoError(t, err)
+	require.True(t, moving.Moves)
 
 	for name, text := range map[string]string{
 		"nothing":     "",
@@ -226,7 +231,7 @@ func TestOnlyWhatIsAPictureByItsBytesIsTaken(t *testing.T) {
 		out.Header().Set("Content-Encoding", "gzip")
 		_, _ = out.Write(packed.Bytes())
 	}
-	_, _, err := fetch(t, c, "https://example.com/x")
+	_, _, err = fetch(t, c, "https://example.com/x")
 	require.ErrorIs(t, err, ErrNotPicture)
 }
 
@@ -416,8 +421,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 	for status, want := range map[int]error{
 		404: ErrGone, 410: ErrGone, 451: ErrGone,
 		401: ErrGone, 403: ErrGone,
-		204: ErrUnavailable, 206: ErrUnavailable, 304: ErrUnavailable,
-		429: ErrUnavailable, 500: ErrUnavailable, 503: ErrUnavailable,
+		204: ErrOddAnswer, 206: ErrOddAnswer, 304: ErrOddAnswer,
+		429: ErrUnavailable, 500: ErrOddAnswer, 503: ErrUnavailable,
 	} {
 		w.pages["example.com/x"] = func(out http.ResponseWriter, _ *http.Request) {
 			out.WriteHeader(status)
@@ -426,7 +431,8 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 			}
 		}
 		_, got, err := fetch(t, c, "https://example.com/x")
-		require.ErrorIs(t, err, want, status)
+		require.Equal(t, want, err, status)
+		require.ErrorIs(t, ErrOddAnswer, ErrUnavailable)
 		require.Empty(t, got)
 	}
 
@@ -556,9 +562,13 @@ func TestARedirectKeepsToTheRules(t *testing.T) {
 		w.pages["example.com/x"] = to(address, http.StatusFound)
 		before := w.count()
 		_, _, err := fetch(t, c, "https://example.com/x")
-		require.ErrorIs(t, err, ErrUnavailable, address)
+		require.Equal(t, ErrOddAnswer, err, "the first site did answer: %s", address)
 		require.Equal(t, before+1, w.count(), "nothing is asked there: %s", address)
 	}
+
+	w.pages["example.com/x"] = to("https://unknown.example.net/a.gif", http.StatusFound)
+	_, _, err := fetch(t, c, "https://example.com/x")
+	require.Equal(t, ErrUnavailable, err, "the second site did not")
 }
 
 func TestRedirectsEnd(t *testing.T) {
@@ -574,11 +584,11 @@ func TestRedirectsEnd(t *testing.T) {
 	_, _, err := fetch(t, c, "https://example.com/aaaaaa")
 	require.NoError(t, err, "five")
 	_, _, err = fetch(t, c, "https://example.com/aaaaaaa")
-	require.ErrorIs(t, err, ErrUnavailable, "six")
+	require.Equal(t, ErrOddAnswer, err, "six")
 
 	w.pages["example.com/round"] = to("https://example.com/round", http.StatusFound)
 	_, _, err = fetch(t, c, "https://example.com/round")
-	require.ErrorIs(t, err, ErrUnavailable)
+	require.Equal(t, ErrOddAnswer, err)
 }
 
 func TestSitesLeftAloneAndItsOwnNamesAreNeverAsked(t *testing.T) {

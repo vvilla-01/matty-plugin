@@ -33,6 +33,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -110,6 +111,11 @@ var (
 	// ErrUnavailable is everything else: no answer, one that came too slowly,
 	// or an address the rules stop at the connection.
 	ErrUnavailable = errors.New("the picture could not be fetched")
+
+	// ErrOddAnswer is the ErrUnavailable of a site that did answer, with
+	// something else than a picture or that there is none. It may do better for
+	// another address, unlike one that is asked too much.
+	ErrOddAnswer = fmt.Errorf("%w: its site answered with an error", ErrUnavailable)
 )
 
 // Options are a Client's rules. The fields that are not exported are a test's.
@@ -174,6 +180,9 @@ type Picture struct {
 	Type  string
 	Bytes int64
 	Sum   [sha256.Size]byte
+
+	// Moves is a WebP that says it is an animation.
+	Moves bool
 
 	ETag     string
 	Modified string
@@ -509,7 +518,13 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	// The error spells out the address, and what stood there: neither goes on.
 	response, err := c.http.Do(request)
 	if err != nil {
-		return Picture{}, on.failed()
+		err = on.failed()
+		if response != nil && errors.Is(err, ErrUnavailable) {
+			// The site did answer: with a redirect that the rules refuse.
+			err = ErrOddAnswer
+		}
+
+		return Picture{}, err
 	}
 	defer response.Body.Close()
 
@@ -530,7 +545,7 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	case http.StatusOK:
 	case http.StatusNotModified:
 		if held == (Asking{}) {
-			return Picture{}, ErrUnavailable
+			return Picture{}, ErrOddAnswer
 		}
 		if refused {
 			return Picture{}, ErrNotForKeeping
@@ -541,8 +556,10 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	case http.StatusNotFound, http.StatusGone, http.StatusUnavailableForLegalReasons,
 		http.StatusUnauthorized, http.StatusForbidden:
 		return Picture{}, ErrGone
-	default:
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		return Picture{}, ErrUnavailable
+	default:
+		return Picture{}, ErrOddAnswer
 	}
 
 	if packed := response.Header.Get("Content-Encoding"); packed != "" && !strings.EqualFold(packed, "identity") {
@@ -564,7 +581,7 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 	if !ok {
 		return Picture{}, ErrNotPicture
 	}
-	picture.Type = kind
+	picture.Type, picture.Moves = kind, MovingWebP(head)
 
 	// Only of a picture: a page that asks whether a person is there says so of
 	// itself, not of the picture that stood there before and will again.
@@ -600,6 +617,12 @@ func TypeOf(head []byte) (string, bool) {
 	}
 
 	return "", false
+}
+
+// MovingWebP is whether head begins a WebP that says there is an animation in it
+// (RFC 9649, 2.7).
+func MovingWebP(head []byte) bool {
+	return len(head) > 20 && string(head[:4]) == "RIFF" && string(head[8:16]) == "WEBPVP8X" && head[20]&2 != 0
 }
 
 // validator is an ETag or a date as it may be kept and sent back: printable

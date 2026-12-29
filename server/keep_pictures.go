@@ -109,7 +109,8 @@ const (
 
 	// How many may wait for their turn, and how long one does: long enough
 	// that what one person asked for is fetched, however slow the others of
-	// theirs are. And how many one person may have asked for and not got.
+	// theirs are, but for GIFs of GIPHY's that take two requests each
+	// (fetchSmallest). And how many one person may have asked for and not got.
 	keptPicturesQueue         = 512
 	keptPicturesQueueWait     = 2 * time.Minute
 	keptPicturesPendingPerson = 24
@@ -832,21 +833,16 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 		return errKeepingBusy
 	}
 
-	asking := picfetch.Asking{}
-	if known != nil {
-		asking = picfetch.Asking{ETag: known.ETag, Modified: known.Modified}
-	}
-
 	// What it costs is what came over the network, or, for one that is still
 	// the same, what is copied on the disk for its new dates.
-	picture, err := client.Fetch(ctx, address, asking, temp)
+	picture, err := k.fetchSmallest(ctx, client, address, known, temp)
 	cost := picture.Read
 	if picture.Same && known != nil {
 		cost = max(cost, known.Bytes)
 	}
 	k.hourly.spend(person, max(float64(cost)/(1<<20), keptPicturesMiBLeast), k.now())
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, errKeepingBusy) {
 			k.missed(dir, key, err, known != nil)
 		}
 
@@ -884,6 +880,57 @@ func (p *Plugin) fetchKeptPictureNow(ctx context.Context, client pictureFetcher,
 	landed = true
 
 	return nil
+}
+
+// fetchSmallest fetches the picture at address into temp, behind the room for
+// its header: from where its site has it as a WebP that moves, if that is known,
+// and from address itself when there is none after all. A site that can't be
+// reached is not asked twice, and a WebP that is held is not given up for the
+// GIF before its site says that it has to go.
+func (k *pictureKeeper) fetchSmallest(ctx context.Context, client pictureFetcher, address picfetch.Address, known *keptPictureHeader, temp *os.File) (picfetch.Picture, error) {
+	webp, has := address.WebP()
+	if !has {
+		return client.Fetch(ctx, address, askingFor(known, ""), temp)
+	}
+
+	held := known != nil && known.Type == "image/webp"
+	picture, err := client.Fetch(ctx, webp, askingFor(known, "image/webp"), temp)
+	if err == nil && (picture.Same || picture.Moves) {
+		return picture, nil
+	}
+	if errors.Is(err, picfetch.ErrUnavailable) && (held || !errors.Is(err, picfetch.ErrOddAnswer)) {
+		return picture, err
+	}
+
+	// The settings can have changed in the meantime.
+	read, withdrawn := picture.Read, errors.Is(err, picfetch.ErrGone) || errors.Is(err, picfetch.ErrNotForKeeping)
+	if !k.uses(client) {
+		return picfetch.Picture{Read: read}, errKeepingBusy
+	}
+	if err := temp.Truncate(keptPictureHead); err != nil {
+		return picfetch.Picture{Read: read}, errKeepingBusy
+	}
+	if _, err := temp.Seek(keptPictureHead, io.SeekStart); err != nil {
+		return picfetch.Picture{Read: read}, errKeepingBusy
+	}
+	second, secondErr := client.Fetch(ctx, address, askingFor(known, "image/gif"), temp)
+	second.Read += read
+	if secondErr != nil && withdrawn && held {
+		// What its site says of the one that is held, which has to go.
+		return second, err
+	}
+
+	return second, secondErr
+}
+
+// askingFor is what is held of a picture, for its site to say "that one still",
+// if that is of kind, "" for any.
+func askingFor(known *keptPictureHeader, kind string) picfetch.Asking {
+	if known == nil || kind != "" && known.Type != kind {
+		return picfetch.Asking{}
+	}
+
+	return picfetch.Asking{ETag: known.ETag, Modified: known.Modified}
 }
 
 func (p *Plugin) warnKeptPicture(err error) {

@@ -881,6 +881,11 @@ it is used.
   without one, the way out is the host's, and so are the neighbours it leads to.
 - A redirect is held to all of this again, leads to `https` or nowhere, and five are the most. No
   proxy from the environment is used.
+- For a GIF at one of GIPHY's own hosts, in a size it has as a WebP too, [its WebP at the same
+  host](pictures.md#giphy) is asked for first, and the GIF only when that is missing, stands still or can't
+  be kept. When GIPHY doesn't answer, it isn't asked again for the GIF. Those can be two requests one after
+  the other, each held to everything here; as one of the 300 a minute below they count once, and what both
+  bring is counted.
 
 **What a request carries.** A `GET` with a fixed `User-Agent` and the kinds of picture that are taken,
 and, about a copy that is past its time, the `ETag` and the date its site gave with it. No cookie, no
