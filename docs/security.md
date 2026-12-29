@@ -279,8 +279,9 @@ What that produced, beyond the fixes themselves:
   off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
   can read them. The access token goes to that server alone, with no redirect followed, and is never logged
-  or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name, is read on
-  the server only, and what is wrong with it is said without a word of what is in it. See [Notices to ntfy](ntfy.md#what-is-sent-where).
+  or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name or its folder's, is
+  read on the server only, and what is wrong with it is said without a word of what is in it. The token in
+  `/etc/ntfy/credentials.conf` is used where that file is there and the setting was left as it is. See [Notices to ntfy](ntfy.md#what-is-sent-where).
 - **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
   bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
   at `/static/announce/<id>` with no session, to anybody who has the address, so that every

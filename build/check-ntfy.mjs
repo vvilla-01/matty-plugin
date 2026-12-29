@@ -99,7 +99,7 @@ check('off, it says how to switch it on and nothing else', () => {
 check('on, it says where notices go and with which sign-in, never the token', () => {
     assert.equal(ntfy.ntfyHead(status()), 'Notices go to ntfy.');
     assert.deepEqual(texts(status()), ['To the topic Server, announcements to Members, on ntfy.example.com. The access token comes from the setting.']);
-    assert.deepEqual(texts(status({announceTopic: 'Server', signIn: 'file'})), ['To the topic Server, on ntfy.example.com. The access token comes from the file.']);
+    assert.deepEqual(texts(status({announceTopic: 'Server', signIn: 'file'})), ['To the topic Server, on ntfy.example.com. The access token comes from the file under Advanced.']);
     assert.ok(!fieldsOf(API, 'ntfyStatus').some((field) => /token|password|secret/i.test(field)));
 });
 
@@ -141,6 +141,14 @@ check('while something waits the card looks again', () => {
 check('an address over http to another machine is a warning', () => {
     const line = ntfy.ntfyLines(status({plain: true})).find((l) => l.tone === 'warning');
     assert.match(line.text, /unencrypted to ntfy\.example\.com/);
+    assert.match(line.text, /^An http:\/\/ address works/, 'nobody is to think that it does not');
+    const tone = (host) => ntfy.ntfyLines(status({plain: true, host})).find((l) => l.text.includes('unencrypted')).tone;
+    for (const host of ['10.0.0.7', '172.16.4.2:2586', '172.31.4.2', '192.168.1.20:2586', '[fd00::7]:2586']) {
+        assert.equal(tone(host), 'quiet', `${host} is on their own network`);
+    }
+    for (const host of ['172.32.4.2', '192.169.1.20', '203.0.113.7:80', '10.example.com', '10.0.0.7.example.com', '[2001:db8::7]']) {
+        assert.equal(tone(host), 'warning', host);
+    }
 });
 
 check('the last notices: where, who, what came of them, and which can be taken back', () => {
