@@ -452,13 +452,15 @@ func (p *Plugin) inactiveTick(ctx context.Context) {
 
 // dealWithInactive erases an account's password and, when it is time for that
 // too, deactivates it. The attempt is noted first, and it does not begin when
-// it cannot be, or when the wait has started again since the look did. So one
+// it cannot be, or when since the look began the wait has started again or the
+// account has been put on the list. So one
 // that fails is tried again in a day, and the password's going is not taken for
 // its owner coming back.
 func (p *Plugin) dealWithInactive(store inactiveStore, row inactiveRow, cfg *configuration, look *inactiveState) (inactiveEntry, bool) {
 	at := p.inactives().now()
-	state, err := p.changeInactiveState(func(state *inactiveState) {
-		if state.Since != look.Since {
+	stale := false
+	_, err := p.changeInactiveState(func(state *inactiveState) {
+		if stale = state.Since != look.Since || state.Kept[row.ID] != ""; stale {
 			return
 		}
 		if state.Tried == nil {
@@ -470,7 +472,7 @@ func (p *Plugin) dealWithInactive(store inactiveStore, row inactiveRow, cfg *con
 		p.API.LogWarn("Could not note that something is being done to an inactive account, so it was not", "user_id", row.ID, "error", err.Error())
 		return inactiveEntry{}, false
 	}
-	if state.Since != look.Since {
+	if stale {
 		return inactiveEntry{}, false
 	}
 
@@ -484,7 +486,10 @@ func (p *Plugin) dealWithInactive(store inactiveStore, row inactiveRow, cfg *con
 		entry.Days, entry.deactivateDays = cfg.inactiveDays(), entry.Days
 	}
 	entry.Password, entry.Error = p.takeInactive(store, row, !entry.PasswordOnly)
-	if row.AuthService == "" && !row.Password {
+	if entry.Password {
+		entry.again = false // the password that went is news
+	}
+	if row.noPassword() {
 		entry.Password = true // some look before this one
 	}
 

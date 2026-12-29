@@ -186,12 +186,18 @@ func (a inactiveAccount) lastUsed(tried inactiveAttempt) int64 {
 	return last
 }
 
-// shut is whether nobody can have used the account since this feature erased
-// its password: there is no other yet, and no session. A tab that had stood
-// open for weeks closes with its session, and Mattermost writes that down as
-// activity, which it is not.
+// noPassword is whether the account would need a password to sign in and has
+// none, since it was erased.
+func (a inactiveAccount) noPassword() bool {
+	return a.AuthService == "" && !a.Password
+}
+
+// shut is whether nobody can have used the account since something was last
+// done to it: it has no password any more, and no session. A tab that had
+// stood open for weeks closes with its session, and Mattermost writes that down
+// as activity, which it is not.
 func (a inactiveAccount) shut(tried inactiveAttempt) bool {
-	return tried.Reset && a.AuthService == "" && !a.Password && a.SessionAt == 0
+	return tried.At != 0 && a.noPassword() && a.SessionAt == 0
 }
 
 // passwordSince is whether somebody has set a new password since this feature

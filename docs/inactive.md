@@ -98,7 +98,7 @@ It needs Mattermost on **PostgreSQL**. On any other database nothing is done, an
 
 Matty Plugin 4.12.0 had one number of days, after which it did both. After an update from it, that number is
 when the password is reset, and accounts are deactivated after 60 days, or after that number if it is more
-than 60.
+than 60. An account that Mattermost refuses to deactivate kept its password in 4.12.0, and loses it now.
 
 ## Who is next
 

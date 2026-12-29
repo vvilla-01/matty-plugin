@@ -539,7 +539,7 @@ not mark `secret`.
 | Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
 | User name | *(blank)* | Only for signing in with a password, which then goes above. |
 | File with the access token | *(blank)* | A file on the server the token is read from for every notice, for scripts that replace it. Its own name has to have `ntfy` in it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
-| Tell of new versions, of trouble, of the nightly cleanups, of deactivated accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
+| Tell of new versions, of trouble, of the nightly cleanups, of inactive accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
 | Tell of every start | off | Each time the plugin starts. |
 | Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
 | **Appearance › Name and artwork** | | |

@@ -573,7 +573,7 @@ func TestSomebodyBackAfterTheirPasswordWasResetStartsAfresh(t *testing.T) {
 			require.Empty(t, s.p.mustInactiveState(t).Tried)
 			status := s.status()
 			require.Equal(t, at.UnixMilli(), status.Next[0].Last)
-			require.False(t, status.Next[0].Reset)
+			require.Equal(t, strings.HasPrefix(name, "with a session"), status.Next[0].Reset, "the card says so while there is no other")
 			require.Equal(t, at.AddDate(0, 0, 60).UnixMilli(), status.Next[0].At)
 
 			s.goOn(30*24*time.Hour - inactiveJobEvery)
@@ -700,6 +700,46 @@ func TestTheAccountNeverGoesBeforeThePassword(t *testing.T) {
 	require.Empty(t, s.asks())
 	s.goOn(30 * time.Minute)
 	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+}
+
+// 4.12.0 left an account that Mattermost would refuse to deactivate its
+// password, and said so. That it goes now is told of, though the failure is an
+// old one.
+func TestAPasswordErasedAfterAnOldFailureIsToldOf(t *testing.T) {
+	s := inactiveBothSteps(t)
+	s.lastUsed("uid-bob", "bob", 100).Email = "<bob@example.com>"
+	last := s.now().AddDate(0, 0, -100).UnixMilli()
+	_, err := s.p.changeInactiveState(func(state *inactiveState) {
+		state.Tried = map[string]inactiveAttempt{"uid-bob": {At: s.now().Add(-25 * time.Hour).UnixMilli(), Last: last}}
+	})
+	require.NoError(t, err)
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Len(t, s.told, 1)
+	require.Contains(t, s.told[0], "- @bob: its password was erased. Mattermost refuses to deactivate it")
+	s.goOn(5 * 24 * time.Hour)
+	require.Len(t, s.told, 1)
+}
+
+// A second step that fails is tried again every day, also when a tab that had
+// stood open closed after the first.
+func TestATabThatClosedAfterTheFirstStepHoldsUpNothing(t *testing.T) {
+	s := inactiveBothSteps(t)
+	s.lastUsed("uid-bob", "bob", 30)
+	last := s.now().AddDate(0, 0, -30).UnixMilli()
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	s.jump(5 * time.Minute)
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.StatusAt = s.clock.UnixMilli() })
+	s.refuse["deactivate uid-bob"] = true
+	s.goOn(30 * 24 * time.Hour)
+	require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
+	next := s.status().Next[0]
+	require.Equal(t, last, next.Last)
+	require.True(t, next.Reset)
+	require.LessOrEqual(t, next.At, s.now().Add(25*time.Hour).UnixMilli())
+	s.goOn(25 * time.Hour)
+	require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
 }
 
 // A password that cannot be erased is tried again every day and told of once.
@@ -1280,6 +1320,20 @@ func TestASaveInTheMiddleOfALookLetsNobodyGoEarly(t *testing.T) {
 		s.jump(time.Millisecond)
 		s.configure(func(c *configuration) { c.EnableInactiveAccounts = true })
 		s.jump(-time.Millisecond)
+	}
+	s.goOn(30 * time.Minute)
+	require.Empty(t, s.asks())
+	require.Empty(t, s.p.mustInactiveState(t).Tried)
+
+	// And put on the list while being read once more.
+	s = newInactiveScene(t)
+	s.person("uid-carol", "carol", 400)
+	s.goOn(23*time.Hour + 30*time.Minute)
+	s.onRead = func(id string) {
+		if id != "" {
+			s.onRead = nil
+			s.configure(func(c *configuration) { c.InactiveKeep = "carol" })
+		}
 	}
 	s.goOn(30 * time.Minute)
 	require.Empty(t, s.asks())

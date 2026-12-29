@@ -230,7 +230,7 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 			status.PasswordsDue++
 		}
 		if i < inactiveShown || (due && i < inactiveDueShown) {
-			next := inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, Reset: state.Tried[row.ID].Reset, At: max(row.DeactivateAt, first)}
+			next := inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, Reset: row.noPassword(), At: max(row.DeactivateAt, first)}
 			if row.PasswordAt != 0 {
 				next.PasswordAt = max(row.PasswordAt, first)
 			}
