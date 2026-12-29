@@ -94,6 +94,10 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 	case kind == "VP8X" && first:
 		return true, c.extend(length)
 
+	case kind == "VP8L" && c.had["ALPH"] && !c.moves() && !c.drawn:
+		// Its transparency is within it. Few programs show this.
+		return false, ErrNotFollowed
+
 	case (kind == "VP8 " || kind == "VP8L") && !c.moves() && !c.drawn:
 		// Without the extended header, the picture is all there is.
 		return c.extended, c.picture(kind, length)
@@ -112,7 +116,7 @@ func (c *webpCleaner) one(first bool) (more bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		profile := cleanProfile(raw)
+		profile := cleanProfile(raw, "RGB ")
 		if profile == nil {
 			return true, nil
 		}
@@ -279,6 +283,9 @@ func (c *webpCleaner) frame(length int64) error {
 			}
 
 			continue
+		}
+		if kind == "VP8L" && sheer {
+			return ErrNotFollowed
 		}
 		if err := c.copy(kind, inner); err != nil {
 			return err

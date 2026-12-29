@@ -469,7 +469,8 @@ func (c *jpegCleaner) putColors() error {
 	}
 	c.profile = jpegProfileParts{done: true}
 
-	profile := cleanProfile(whole)
+	spaces := map[int][]string{1: {"GRAY", "RGB "}, 3: {"RGB "}, 4: {"CMYK"}}[len(c.quantized)]
+	profile := cleanProfile(whole, spaces...)
 	count := (len(profile) + jpegProfilePart - 1) / jpegProfilePart
 	if count > 0xFF {
 		return nil

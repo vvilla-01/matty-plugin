@@ -87,10 +87,12 @@ type pngCleaner struct {
 	drawn  bool            // the picture has begun
 	had    map[string]bool // which chunks there were that there can be one of
 
-	// Of an animation: that it is one, the header of the frame that comes, and
-	// that one without the picture's own data has begun.
-	moves, frame bool
-	timing       []byte
+	// Of an animation: how many frames are still to come, by what it says of
+	// itself, the header of the next one, and that one without the picture's own
+	// data has begun.
+	frames uint32
+	frame  bool
+	timing []byte
 }
 
 func cleanPNG(in *source, out *sink) error {
@@ -161,6 +163,9 @@ func (c *pngCleaner) one(kind string, length uint32) error {
 	case kind == "IDAT":
 		if !c.drawn {
 			c.drawn = true
+			if c.frames == 0 {
+				c.timing = nil // it is no animation
+			}
 			if err := c.putTiming(); err != nil {
 				return err
 			}
@@ -168,11 +173,15 @@ func (c *pngCleaner) one(kind string, length uint32) error {
 
 		return c.copy(kind, length)
 
-	case kind == "fcTL" && c.moves && length == 26:
+	case kind == "fcTL" && length == 26:
 		// Held back until there is a frame for it.
 		data, err := c.data(kind, length)
 		if data != nil {
 			c.timing = data
+		}
+		if c.drawn && c.frames == 0 {
+			// Programs have stopped by now.
+			c.timing, c.frame = nil, false
 		}
 
 		return err
@@ -192,7 +201,7 @@ func (c *pngCleaner) one(kind string, length uint32) error {
 		}
 		// The first counts, also when it is no good. Many would take long.
 		c.had[kind] = true
-		if packed := cleanPackedProfile(data); packed != nil {
+		if packed := cleanPackedProfile(data, c.spaces()...); packed != nil {
 			return c.put(kind, packed)
 		}
 
@@ -216,6 +225,16 @@ func (c *pngCleaner) one(kind string, length uint32) error {
 	}
 
 	return c.skip(length)
+}
+
+// spaces is what a color profile of this picture can be for. Programs take one
+// for colors for a gray picture too.
+func (c *pngCleaner) spaces() []string {
+	if c.colors == pngGray || c.colors == pngGrayAlpha {
+		return []string{"GRAY", "RGB "}
+	}
+
+	return []string{"RGB "}
 }
 
 func (c *pngCleaner) header(length uint32) error {
@@ -252,10 +271,9 @@ func (c *pngCleaner) small(kind string, length uint32) error {
 	}
 	c.had[kind] = true
 	if kind == "acTL" {
-		if binary.BigEndian.Uint32(data) == 0 {
+		if c.frames = binary.BigEndian.Uint32(data); c.frames == 0 {
 			return nil
 		}
-		c.moves = true
 	}
 
 	return c.put(kind, data)
@@ -267,6 +285,7 @@ func (c *pngCleaner) putTiming() error {
 	}
 	timing := c.timing
 	c.timing = nil
+	c.frames--
 
 	return c.put("fcTL", timing)
 }
@@ -322,10 +341,10 @@ func pngSum(kind string, data []byte) uint32 {
 
 // cleanPackedProfile is what an iCCP chunk may hold of what this one does, or
 // nothing.
-func cleanPackedProfile(data []byte) []byte {
+func cleanPackedProfile(data []byte, spaces ...string) []byte {
 	defer aloneWithProfile()()
 
-	profile := rebuiltProfile(unpackedProfile(data))
+	profile := rebuiltProfile(unpackedProfile(data), spaces)
 	if profile == nil {
 		return nil
 	}

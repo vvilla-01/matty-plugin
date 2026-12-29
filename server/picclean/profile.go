@@ -3,6 +3,8 @@ package picclean
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
+	"strings"
 )
 
 // A color profile says what a picture's numbers mean as colors. One that a
@@ -29,11 +31,17 @@ const (
 	profileHead     = 128
 	profileMostTags = 200
 
+	// profileMostColors is how many colors a table can lead from or to.
+	profileMostColors = 15
+
 	// profileOwn is more than what is put in every profile takes.
 	profileOwn = 512
 )
 
-// profileTags is what is kept of a profile, and what each can be written as.
+// profileTags is what is kept of a profile, and what each can be written as. For
+// its own colors a picture's profile is only read towards the common ones, and so
+// without a table for the way back (B2A), but for the one of a press, which says
+// how dark its black is.
 var profileTags = map[string]string{
 	"wtpt": "XYZ ", "bkpt": "XYZ ", "lumi": "XYZ ",
 	"rXYZ": "XYZ ", "gXYZ": "XYZ ", "bXYZ": "XYZ ",
@@ -42,12 +50,15 @@ var profileTags = map[string]string{
 	"cicp": "cicp",
 	"A2B0": "mft1mft2mAB ", "A2B1": "mft1mft2mAB ", "A2B2": "mft1mft2mAB ",
 	"B2A0": "mft1mft2mBA ", "B2A1": "mft1mft2mBA ", "B2A2": "mft1mft2mBA ",
-	"gamt": "mft1mft2mBA ",
 }
 
 // profileSpare is what programs that show pictures don't look at. One that is
 // broken is left out, and the rest stays.
-var profileSpare = map[string]bool{"bkpt": true, "lumi": true, "gamt": true}
+var profileSpare = map[string]bool{"bkpt": true, "lumi": true}
+
+// profileSpaces is how many colors there are in what a picture's profile can be
+// for.
+var profileSpaces = map[string]int{"GRAY": 1, "RGB ": 3, "CMYK": 4}
 
 // profileWhite is the light every profile is for, and how far off programs let
 // it be, in 65536ths. They take no other.
@@ -55,15 +66,16 @@ var profileWhite = [3]int64{0xF6D6, 0x10000, 0xD32D}
 
 const profileWhiteOff = 0x10000 / 100
 
-// cleanProfile is profile as it may be kept, or nil when it is none that can be:
-// the picture then has the colors of one without.
-func cleanProfile(profile []byte) []byte {
+// cleanProfile is profile as it may be kept in a picture with colors in one of
+// spaces, or nil when it is none that can be: the picture then has the colors of
+// one without, as it has to programs that show pictures.
+func cleanProfile(profile []byte, spaces ...string) []byte {
 	defer aloneWithProfile()()
 
-	return rebuiltProfile(profile)
+	return rebuiltProfile(profile, spaces)
 }
 
-func rebuiltProfile(profile []byte) []byte {
+func rebuiltProfile(profile []byte, spaces []string) []byte {
 	if len(profile) < profileHead+4 || len(profile) > maxProfile || string(profile[36:40]) != "acsp" {
 		return nil
 	}
@@ -76,6 +88,10 @@ func rebuiltProfile(profile []byte) []byte {
 	switch string(profile[12:16]) {
 	case "mntr", "scnr", "prtr", "spac":
 	default:
+		return nil
+	}
+	space, common := string(profile[16:20]), string(profile[20:24])
+	if !slices.Contains(spaces, space) || common != "XYZ " && common != "Lab " {
 		return nil
 	}
 	for i, white := range profileWhite {
@@ -102,7 +118,7 @@ func rebuiltProfile(profile []byte) []byte {
 			return nil
 		}
 		kinds, kept := profileTags[name]
-		if !kept || seen[name] {
+		if !kept || seen[name] || name == "kTRC" && space != "GRAY" {
 			continue
 		}
 		seen[name] = true
@@ -113,11 +129,17 @@ func rebuiltProfile(profile []byte) []byte {
 			continue
 		}
 		element := profileElement(profile[from:from+long], kinds)
+		if element != nil && !profileTableFits(name, element, profileSpaces[space]) {
+			element = nil
+		}
 		if element == nil && profileSpare[name] {
 			continue
 		}
 		if element == nil {
 			return nil
+		}
+		if strings.HasPrefix(name, "B2A") && (name != "B2A0" || space != "CMYK" || string(profile[12:16]) != "prtr") {
+			continue
 		}
 		// Places that overlap could make much of little.
 		if int64(len(b.data)+len(element)) > size {
@@ -127,7 +149,34 @@ func rebuiltProfile(profile []byte) []byte {
 		b.placed[place] = b.tags[len(b.tags)-1].at
 	}
 
-	return b.build(profile)
+	// Something that turns the picture's numbers into colors.
+	whole := func(names ...string) bool {
+		return !slices.ContainsFunc(names, func(name string) bool { return !b.has(name) })
+	}
+	if !b.has("A2B0") && !b.has("A2B1") && !whole("rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC") && !whole("kTRC") {
+		return nil
+	}
+
+	built := b.build(profile)
+	if len(built) > maxProfile {
+		return nil
+	}
+
+	return built
+}
+
+// profileTableFits is whether a table leads from as many colors as the picture has
+// to the three of the common ones, or back: to gray programs take none. What is no
+// table does.
+func profileTableFits(name string, element []byte, colors int) bool {
+	switch name[:3] {
+	case "A2B":
+		return int(element[8]) == colors && element[9] == 3
+	case "B2A":
+		return colors > 1 && element[8] == 3 && int(element[9]) == colors
+	}
+
+	return true
 }
 
 type profileTag struct {
@@ -139,6 +188,10 @@ type profileBuilder struct {
 	tags   []profileTag
 	placed map[[8]byte][2]uint32
 	data   []byte
+}
+
+func (b *profileBuilder) has(name string) bool {
+	return slices.ContainsFunc(b.tags, func(tag profileTag) bool { return tag.name == name })
 }
 
 func (b *profileBuilder) add(name string, element []byte) {
@@ -210,6 +263,9 @@ func profileElement(element []byte, kinds string) []byte {
 			return nil
 		}
 		in, out, grid := int64(element[8]), int64(element[9]), int64(element[10])
+		if in < 1 || in > profileMostColors || out < 1 || out > profileMostColors || grid < 2 {
+			return nil
+		}
 		cells := out
 		for range in {
 			if cells *= grid; cells > long {
@@ -220,6 +276,9 @@ func profileElement(element []byte, kinds string) []byte {
 			need = 48 + 256*in + cells + 256*out
 		} else {
 			before, after := int64(binary.BigEndian.Uint16(element[48:])), int64(binary.BigEndian.Uint16(element[50:]))
+			if min(before, after) < 2 || max(before, after) > 4096 {
+				return nil
+			}
 			need = 52 + 2*(before*in+cells+after*out)
 		}
 	}
@@ -267,8 +326,8 @@ func profileCurve(curve []byte) int64 {
 // curves for the colors of the side that doesn't depend on the device (near of
 // them), a matrix, curves again, a table, and curves for the device's (far).
 func profileSteps(element []byte, near, far int) []byte {
-	const head, most = 32, 15
-	if len(element) < head || near < 1 || near > most || far < 1 || far > most {
+	const head = 32
+	if len(element) < head || near < 1 || near > profileMostColors || far < 1 || far > profileMostColors {
 		return nil
 	}
 
@@ -276,9 +335,6 @@ func profileSteps(element []byte, near, far int) []byte {
 	copy(clean, element[:4])
 	copy(clean[8:10], element[8:10])
 
-	curves := func(count int) func([]byte) []byte {
-		return func(from []byte) []byte { return profileCurves(from, count) }
-	}
 	matrix := func(from []byte) []byte {
 		if len(from) < 48 {
 			return nil
@@ -288,16 +344,15 @@ func profileSteps(element []byte, near, far int) []byte {
 	}
 	grid := func(from []byte) []byte { return profileGrid(from, int(element[8]), int(element[9])) }
 
-	// Two rows of as many curves can be the same one.
-	type row struct {
-		from   uint32
-		curves int
+	// Rows of curves can be the same one, or its beginning.
+	const steps = 5
+	curves := map[int]int{0: near, 2: near, 4: far}
+	longest, placed := map[uint32]int{}, map[uint32]uint32{}
+	for step, count := range curves {
+		from := binary.BigEndian.Uint32(element[12+4*step:])
+		longest[from] = max(longest[from], count)
 	}
-	placed := map[row]uint32{}
-	for step, take := range []struct {
-		curves int
-		part   func([]byte) []byte
-	}{{near, curves(near)}, {0, matrix}, {near, curves(near)}, {0, grid}, {far, curves(far)}} {
+	for step := range steps {
 		from := binary.BigEndian.Uint32(element[12+4*step:])
 		if from == 0 {
 			if step == 0 {
@@ -310,17 +365,26 @@ func profileSteps(element []byte, near, far int) []byte {
 			return nil
 		}
 
-		at, found := placed[row{from, take.curves}]
-		if !found || take.curves == 0 {
-			part := take.part(element[from:])
-			if part == nil || len(clean)+len(part) > cap(clean) {
-				return nil
+		var part []byte
+		_, row := curves[step]
+		switch {
+		case row:
+			if at, found := placed[from]; found {
+				binary.BigEndian.PutUint32(clean[12+4*step:], at)
+				continue
 			}
-			at = uint32(len(clean)) //nolint:gosec // never past maxProfile
-			placed[row{from, take.curves}] = at
-			clean = append(clean, part...)
+			placed[from] = uint32(len(clean)) //nolint:gosec // never past maxProfile
+			part = profileCurves(element[from:], longest[from])
+		case step == 1:
+			part = matrix(element[from:])
+		default:
+			part = grid(element[from:])
 		}
-		binary.BigEndian.PutUint32(clean[12+4*step:], at)
+		if part == nil || len(clean)+len(part) > cap(clean) {
+			return nil
+		}
+		binary.BigEndian.PutUint32(clean[12+4*step:], uint32(len(clean))) //nolint:gosec // as above
+		clean = append(clean, part...)
 	}
 
 	return clean

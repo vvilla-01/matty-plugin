@@ -912,9 +912,10 @@ reaches the disk: where and when a photo was taken, the camera, texts, comments,
 A color profile is taken apart and put together from the numbers it takes, or left out. This is the one place
 where something in the file is unpacked: once for a picture, up to 4 MB, and for two pictures at a time. A file
 that is broken where it has to be followed to tell the picture from the rest is refused; elsewhere, what
-doesn't belong there is left out, or the picture ends there. Text can still travel inside the packed data that
-draws the picture, where only unpacking it would show. [More about it](pictures.md#hidden-data-and-names),
-with what it doesn't cover: pictures without a copy, and what is in the picture itself.
+doesn't belong there is left out, or the picture ends there. Somebody who wants to can still hide text inside
+the packed data that draws the picture, and in the tables that unpack it or say what its colors are: only
+drawing it would tell. [More about it](pictures.md#hidden-data-and-names), with what it doesn't cover: pictures
+without a copy, and what is in the picture itself.
 
 **What a reader gets.** The cleaned bytes, with the type they have, a name to save them under that says
 nothing, `nosniff`, a `Content-Security-Policy` that lets nothing run, and

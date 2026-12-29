@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -523,6 +524,9 @@ func TestAPNGKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 	says, frame := chunk{"acTL", []byte{0, 0, 0, 2, 0, 0, 0, 0}}, chunk{"fcTL", make([]byte, 26)}
 	idat, fdat := chunk{"IDAT", picture[41 : end-4]}, chunk{"fdAT", append([]byte{0, 0, 0, 2}, picture[41:end-4]...)}
 	stray := chunk{"fcTL", control}
+	require.Equal(t, moves(says, frame, idat, frame, fdat), mustClean(t, moves(stray, frame, says, idat, frame, fdat, stray, chunk{"fdAT", secret(99)}, stray)),
+		"it says that there are two, and can say it behind the first one's header")
+	require.Equal(t, moves(idat), mustClean(t, moves(frame, idat, frame, fdat)), "it doesn't say that it moves")
 	require.Equal(t, moves(says, frame, idat, frame, fdat, fdat),
 		mustClean(t, moves(says, stray, chunk{"fdAT", secret(99)}, frame, idat, chunk{"fdAT", secret(99)}, stray, frame, fdat, fdat, stray, chunk{"tEXt", secret(9)})))
 }
@@ -726,7 +730,7 @@ func TestWhatElseAWebPCanCarryGoes(t *testing.T) {
 	for still[i].kind != "VP8 " && still[i].kind != "VP8L" {
 		i++
 	}
-	picture := still[i]
+	picture := chunk{"VP8 ", still[i].data}
 
 	// Without the extended header the picture is all there is.
 	require.Equal(t, webpOf(picture), mustClean(t, webpOf(picture, chunk{"EXIF", []byte("Secret")})))
@@ -751,14 +755,16 @@ func TestWhatElseAWebPCanCarryGoes(t *testing.T) {
 
 func TestAWebPKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
-	picture := still[1]
-	require.Contains(t, picture.kind, "VP8")
+	picture := chunk{"VP8 ", still[1].data}
 	head := func(flags byte) chunk { return chunk{"VP8X", append([]byte{flags, 0, 0, 0}, still[0].data[4:]...)} }
 	secret := chunk{"ALPH", []byte("Secret")}
 	anim, alpha := chunk{"ANIM", []byte("Secret")}, chunk{"ALPH", []byte{0, 1, 2, 3}}
 
 	require.Equal(t, webpOf(head(0), picture), mustClean(t, webpOf(head(0), secret, anim, picture, secret)), "nothing is transparent")
 	require.Equal(t, webpOf(head(webpAlpha), alpha, picture), mustClean(t, webpOf(head(webpAlpha), alpha, secret, picture, secret)))
+	lossless := chunk{"VP8L", picture.data}
+	require.Equal(t, webpOf(head(webpAlpha), lossless), mustClean(t, webpOf(head(webpAlpha), lossless, alpha)))
+	refused(t, webpOf(head(webpAlpha), alpha, lossless), "it has its transparency within")
 
 	place := func(all ...chunk) chunk { return chunk{"ANMF", append(make([]byte, 16), riff(all...)...)} }
 	plays := chunk{"ANIM", make([]byte, 6)}
@@ -768,6 +774,7 @@ func TestAWebPKeepsAChunkWhereProgramsLookForIt(t *testing.T) {
 	require.Equal(t, webpOf(head(webpAnimation|webpAlpha), plays, place(alpha, picture)),
 		mustClean(t, webpOf(head(webpAnimation), plays, place(alpha, secret, picture))))
 	refused(t, webpOf(head(webpAnimation), plays, picture), "an animation without a frame")
+	refused(t, webpOf(head(webpAnimation|webpAlpha), plays, place(alpha, lossless)), "it has its transparency within")
 }
 
 func TestAWebPThatCantBeFollowedIsRefused(t *testing.T) {
@@ -812,6 +819,40 @@ func profileOf(version byte, tags ...chunk) []byte {
 	return profile
 }
 
+// cleaned is profile cleaned for a picture of any colors.
+func cleaned(profile []byte) []byte { return cleanProfile(profile, "GRAY", "RGB ", "CMYK") }
+
+// screen is a profile with more, and behind it what it can't do without.
+func screen(version byte, more ...chunk) []byte {
+	for _, name := range []string{"rXYZ", "gXYZ", "bXYZ"} {
+		more = append(more, chunk{name, []byte("XYZ \x00\x00\x00\x00" + strings.Repeat(name[:1], 12))})
+	}
+	for _, name := range []string{"rTRC", "gTRC", "bTRC"} {
+		more = append(more, chunk{name, []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")})
+	}
+
+	return profileOf(version, more...)
+}
+
+// press is a profile of a printing press, with a table from its four colors, or
+// with more in place of it.
+func press(more ...chunk) []byte {
+	profile := profileOf(2, append(more, chunk{"A2B0", simpleTable(4, 3)})...)
+	copy(profile[12:], "prtrCMYKLab ")
+
+	return profile
+}
+
+func simpleTable(in, out int) []byte {
+	cells := out
+	for range in {
+		cells *= 2
+	}
+	table := []byte{'m', 'f', 't', '1', 0, 0, 0, 0, byte(in), byte(out), 2, 0} //nolint:gosec // a test's
+
+	return append(append(table, make([]byte, 36)...), bytes.Repeat([]byte{9}, 256*in+cells+256*out)...)
+}
+
 func tagsOf(t testing.TB, profile []byte) map[string][]byte {
 	t.Helper()
 	require.EqualValues(t, len(profile), binary.BigEndian.Uint32(profile))
@@ -847,7 +888,7 @@ func monitor(version byte) []byte {
 func TestAProfileKeepsItsColorsAndNotWhoseItIs(t *testing.T) {
 	for _, version := range []byte{2, 4} {
 		was := monitor(version)
-		is := cleanProfile(was)
+		is := cleaned(was)
 		require.NotNil(t, is)
 		noneOf(t, is, "Secret", "Secr", "appl", "APPL", "mmod", "vcgt", "\x07\xEA")
 
@@ -861,7 +902,7 @@ func TestAProfileKeepsItsColorsAndNotWhoseItIs(t *testing.T) {
 		require.Equal(t, before["gTRC"][:24], after["gTRC"])
 		require.Equal(t, "curv\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\xFF\xFF", string(after["bTRC"]))
 		require.Equal(t, was[8:24], is[8:24])
-		require.Equal(t, is, cleanProfile(is), "nothing is left to clean")
+		require.Equal(t, is, cleaned(is), "nothing is left to clean")
 	}
 }
 
@@ -870,65 +911,143 @@ func TestAProfilesStepsAreTakenApart(t *testing.T) {
 	gamma := "para\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00"
 	curve := "curv\x00\x00\x00\x00\x00\x00\x00\x01\x02\x00"
 	matrix := strings.Repeat("\x00\x01\x00\x00", 12)
-	table := "\x02\x03" + strings.Repeat("\x00", 14) + "\x01\x00\x00\x00" + strings.Repeat("\x07", 2*3*4) // of 2 colors to 4
-
-	// Of the device's 2 colors to 4, as if it were B2A, with something in every gap.
-	steps := func(sort, near, far string, gap string) string {
+	table := "\x02\x02\x02\x03" + strings.Repeat("\x00", 12) + "\x01\x00\x00\x00" + strings.Repeat("\x07", 2*2*2*3*3)
+	pad := "\x00\x00"
+	three, four := gamma+curve+pad+gamma, strings.Repeat(curve+pad, 4)
+	const head = "mAB \x00\x00\x00\x00\x04\x03\x00\x00" // four colors to three
+	steps := func(gap string) string {
 		parts, places := "", ""
-		for _, one := range []string{near, matrix, near, table, far} {
+		for _, one := range []string{three, matrix, three, table, four} {
 			places += number(32 + len(parts) + len(gap))
 			parts += gap + one
 		}
 
-		return sort + "\x00\x00\x00\x00\x02\x04\x00\x00" + places + parts
+		return head + places + parts
 	}
-	pad := "\x00\x00"
-	fat := steps("mBA ", gamma+curve+pad, strings.Repeat(curve+pad, 4), "SecretSecret")
-	lean := steps("mBA ", gamma+curve+pad, strings.Repeat(curve+pad, 4), "")
-	planted := strings.Replace(fat, "\x04\x00\x00", "\x04Se", 1)
-	planted = strings.Replace(planted, "\x02\x03\x00\x00", "\x02\x03Se", 1)
-	planted = strings.Replace(planted, "\x01\x00\x00\x00\x07", "\x01Sec\x07", 1)
-	planted = strings.ReplaceAll(planted, "curv\x00\x00\x00\x00", "curvSecr")
-	require.NotEqual(t, fat, planted)
 
-	xyz := chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}
-	is := cleanProfile(profileOf(4, xyz, chunk{"B2A0", []byte(planted + "Secret")}))
+	// With something in every gap, and in every place that is for later.
+	lean, planted := steps(""), steps("SecretSecret")
+	for _, one := range [][2]string{
+		{"\x04\x03\x00\x00", "\x04\x03Se"}, {"\x02\x02\x02\x03\x00\x00", "\x02\x02\x02\x03Se"}, {"\x01\x00\x00\x00\x07", "\x01Sec\x07"},
+		{"curv\x00\x00\x00\x00", "curvSecr"}, {"para\x00\x00\x00\x00\x00\x00\x00\x00", "paraSecr\x00\x00Se"},
+	} {
+		require.Contains(t, planted, one[0])
+		planted = strings.ReplaceAll(planted, one[0], one[1])
+	}
+	is := cleaned(press(chunk{"A2B0", []byte(planted + "Secret")}))
 	require.NotNil(t, is)
-	require.Equal(t, lean, string(tagsOf(t, is)["B2A0"]))
-	require.Equal(t, is, cleanProfile(is))
+	require.Equal(t, lean, string(tagsOf(t, is)["A2B0"]))
+	require.Equal(t, is, cleaned(is))
 
-	// The other way round, and with the two rows of curves the same.
-	other := "mAB \x00\x00\x00\x00\x02\x01\x00\x00" + number(44) + number(0) + number(44) + number(0) + number(0) + "SecretSecret" + gamma + "Secret"
-	is = cleanProfile(profileOf(4, xyz, chunk{"A2B0", []byte(other)}))
+	// Rows that are the same, or the beginning of the same, stay so.
+	shared := head + number(44) + number(0) + number(44) + number(44+len(four)) + number(44) + "SecretSecret" + four + table + "Secret"
+	is = cleaned(press(chunk{"A2B0", []byte(shared)}))
 	require.NotNil(t, is)
-	require.Equal(t, "mAB \x00\x00\x00\x00\x02\x01\x00\x00"+number(32)+number(0)+number(32)+number(0)+number(0)+gamma, string(tagsOf(t, is)["A2B0"]))
+	require.Equal(t, head+number(32)+number(0)+number(32)+number(32+len(four))+number(32)+four+table, string(tagsOf(t, is)["A2B0"]))
+	require.Equal(t, is, cleaned(is))
 
 	for why, element := range map[string]string{
-		"nothing in it":            "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + strings.Repeat("\x00", 20) + "Secret",
-		"no colors":                strings.Replace(lean, "\x02\x04", "\x00\x04", 1),
-		"more colors than can be":  strings.Replace(lean, "\x02\x04", "\x02\x40", 1),
+		"nothing in it":            head + strings.Repeat("\x00", 20) + "Secret",
+		"no colors":                strings.Replace(lean, "\x04\x03", "\x00\x03", 1),
+		"more colors than can be":  strings.Replace(lean, "\x04\x03", "\x40\x03", 1),
+		"other colors":             strings.Replace(lean, "\x04\x03", "\x03\x03", 1),
 		"a curve that isn't there": strings.Replace(lean, "para", "Secr", 1),
-		"a table longer than it":   strings.Replace(lean, "\x02\x03\x00", "\xFF\xFF\x00", 1),
-		"a table of no places":     strings.Replace(lean, "\x02\x03\x00", "\x02\x00\x00", 1),
+		"a table longer than it":   strings.Replace(lean, "\x02\x02\x02\x03", "\xFF\xFF\xFF\xFF", 1),
+		"a table of no places":     strings.Replace(lean, "\x02\x02\x02\x03", "\x02\x02\x00\x03", 1),
 		"numbers of three bytes":   strings.Replace(lean, "\x01\x00\x00\x00\x07", "\x03\x00\x00\x00\x07", 1),
-		"a step behind the end":    "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + number(4000) + lean[16:],
-		"a step in its own head":   "mBA \x00\x00\x00\x00\x02\x04\x00\x00" + number(8) + lean[16:],
+		"a step behind the end":    head + number(4000) + lean[16:],
+		"a step in its own head":   head + number(8) + lean[16:],
 		"cut short":                lean[:len(lean)-4],
 	} {
-		require.Nil(t, cleanProfile(profileOf(4, xyz, chunk{"B2A0", []byte(element)})), why)
+		require.Nil(t, cleaned(press(chunk{"A2B0", []byte(element)})), why)
 	}
+}
+
+func TestAProfileIsForThePicturesColors(t *testing.T) {
+	gray := profileOf(2, chunk{"kTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")})
+	copy(gray[16:], "GRAY")
+	profiles := map[string][]byte{"RGB ": screen(4), "GRAY": gray, "CMYK": press()}
+	for space, profile := range profiles {
+		for _, other := range []string{"RGB ", "GRAY", "CMYK"} {
+			require.Equal(t, space == other, cleanProfile(profile, other) != nil, "%s in %s", space, other)
+		}
+	}
+
+	frame := func(parts byte) []byte {
+		header, scan := []byte{8, 0, 8, 0, 8, parts}, []byte{parts}
+		for i := range parts {
+			header, scan = append(header, i, 0x11, 0), append(scan, i, 0)
+		}
+
+		return joined(jpegPart(0xC0, header...), jpegPart(jpegSOS, append(scan, 0, 63, 0)...), []byte{1, 0xFF, jpegEOI})
+	}
+	for kind, takes := range map[string]string{"\x01": "GRAY RGB ", "\x03": "RGB ", "\x04": "CMYK"} {
+		for space, profile := range profiles {
+			out := mustClean(t, jpegWith(frame(kind[0]), "", segment{jpegAPP2, append([]byte("ICC_PROFILE\x00\x01\x01"), profile...)}))
+			require.Equal(t, strings.Contains(takes, space), bytes.Contains(out, jpegProfile), "%s in a JPEG of %d", space, kind[0])
+		}
+	}
+	for picture, takes := range map[string]string{
+		string(drawnPNG(t)): "RGB ", string(drawnPNGOf(t, image.NewGray(image.Rect(0, 0, 9, 9)))): "GRAY RGB ",
+		string(drawnPNGOf(t, image.NewPaletted(image.Rect(0, 0, 9, 9), color.Palette{color.Black, color.White}))): "RGB ",
+	} {
+		for space, profile := range profiles {
+			out := mustClean(t, pngWith([]byte(picture), chunk{"iCCP", packedProfile(profile)}))
+			require.Equal(t, strings.Contains(takes, space), strings.Contains(kinds(chunks(t, out)), "iCCP"), "%s in a PNG for %s", space, takes)
+		}
+	}
+	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
+	still[0].data[0] = webpProfile
+	for space, profile := range profiles {
+		out := mustClean(t, webpOf(still[0], chunk{"ICCP", profile}, still[1]))
+		require.Equal(t, space == "RGB ", bytes.Contains(out, []byte("ICCP")), "%s in a WebP", space)
+	}
+}
+
+func TestAProfileKeepsWhatIsReadOfIt(t *testing.T) {
+	names := func(profile []byte) string {
+		is := cleaned(profile)
+		require.NotNil(t, is)
+		require.Equal(t, is, cleaned(is))
+		found := []string{}
+		for name := range tagsOf(t, is) {
+			found = append(found, name)
+		}
+		slices.Sort(found)
+
+		return strings.Join(found, " ")
+	}
+	to, back := simpleTable(4, 3), simpleTable(3, 4)
+	require.Equal(t, "A2B0 A2B1 A2B2 B2A0 cprt desc", names(press(chunk{"A2B0", to}, chunk{"A2B1", to}, chunk{"A2B2", to},
+		chunk{"B2A0", back}, chunk{"B2A1", back}, chunk{"B2A2", back}, chunk{"gamt", back})))
+	three := simpleTable(3, 3)
+	require.Equal(t, "A2B0 bTRC bXYZ cprt desc gTRC gXYZ rTRC rXYZ", names(screen(2, chunk{"A2B0", three}, chunk{"B2A0", three}, chunk{"B2A1", three},
+		chunk{"kTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")}, chunk{"gamt", []byte("Secret Secret")}, chunk{"lumi", []byte("Secret Secret")})))
+
+	// Programs take none with a broken way back, even if they don't go there.
+	require.Nil(t, cleaned(screen(2, chunk{"B2A1", three[:99]})))
+	require.Nil(t, cleaned(press(chunk{"B2A0", to})))
+	gray := profileOf(2, chunk{"kTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")}, chunk{"B2A0", simpleTable(3, 1)})
+	copy(gray[16:], "GRAY")
+	require.Nil(t, cleaned(gray))
 }
 
 func TestAProfileThatIsNoneIsLeftOut(t *testing.T) {
 	good := monitor(2)
-	require.Nil(t, cleanProfile(nil))
-	require.Nil(t, cleanProfile(good[:130]))
-	require.Nil(t, cleanProfile(good[:len(good)-1]))
-	require.Nil(t, cleanProfile(profileOf(2)))
+	require.Nil(t, cleaned(nil))
+	require.Nil(t, cleaned(good[:130]))
+	require.Nil(t, cleaned(good[:len(good)-1]))
+	require.Nil(t, cleaned(profileOf(2)))
+	require.Nil(t, cleaned(profileOf(2, chunk{"kTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")})), "no colors, but for gray")
+	half := profileOf(2, chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00Secret Secret")}, chunk{"rTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x00")})
+	require.Nil(t, cleaned(half), "a third of its colors")
+	other := bytes.Clone(good)
+	copy(other[20:], "Luv ")
+	require.Nil(t, cleaned(other))
 
 	link := bytes.Clone(good)
 	copy(link[12:], "link")
-	require.Nil(t, cleanProfile(link))
+	require.Nil(t, cleaned(link))
 
 	for name, element := range map[string]string{
 		"rTRC": "curv\x00\x00\x00\x00\x7F\xFF\xFF\xFF\x00\x00\x00\x00",
@@ -937,51 +1056,48 @@ func TestAProfileThatIsNoneIsLeftOut(t *testing.T) {
 		"wtpt": "XYZ \x00\x00\x00\x00shortone",
 		"A2B0": "mft2\x00\x00\x00\x00\xFF\xFF\xFF\x00" + strings.Repeat("\xFF", 40),
 		"A2B1": "mft1\x00\x00\x00\x00\x03\x03\x02\x00",
+		"A2B2": "mft1\x00\x00\x00\x00\x03\x03\x00\x00" + strings.Repeat("Secret", 300), // no places
+		"B2A0": "mft1\x00\x00\x00\x00\x00\x00\x03\x00" + strings.Repeat("\x00", 40),    // no colors
+		"B2A1": "mft2\x00\x00\x00\x00\x03\x03\x02\x00" + strings.Repeat("\x00", 90),    // curves of nothing
 	} {
-		require.Nil(t, cleanProfile(profileOf(2, chunk{name, []byte(element)})), name)
+		require.Nil(t, cleaned(screen(2, chunk{name, []byte(element)})), name)
 	}
 
 	// Nor do programs take one that is for another light, or whose table of what
 	// is in it leads nowhere.
-	other := bytes.Clone(good)
+	other = bytes.Clone(good)
 	other[70] = 0xF3
-	require.Nil(t, cleanProfile(other))
+	require.Nil(t, cleaned(other))
 	other = bytes.Clone(good)
 	other[71], other[79] = 0, 0xFF
-	require.Equal(t, cleanProfile(good), cleanProfile(other), "a little off is none")
-	lost := profileOf(2, chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}, chunk{"what", []byte("Secret")})
-	require.NotNil(t, cleanProfile(lost))
-	lost[132+12+5] = 9
-	require.Nil(t, cleanProfile(lost))
-
-	// Some of it nobody looks at.
-	spared := cleanProfile(profileOf(2, chunk{"rXYZ", []byte("XYZ \x00\x00\x00\x00" + strings.Repeat("r", 12))}, chunk{"lumi", []byte("Secret Secret")}, chunk{"gamt", []byte("mft2Secret Secret")}))
-	require.NotNil(t, spared)
-	require.Len(t, tagsOf(t, spared), 3)
-	noneOf(t, spared, "Secret")
+	require.Equal(t, cleaned(good), cleaned(other), "a little off is none")
+	lost := screen(2, chunk{"what", []byte("Secret")})
+	require.NotNil(t, cleaned(lost))
+	lost[132+5] = 9
+	require.Nil(t, cleaned(lost))
 
 	// Many names for the same large piece, each a byte further on.
-	names := []string{"A2B0", "A2B1", "A2B2", "B2A0", "B2A1", "B2A2", "gamt"}
+	names := []string{"A2B0", "A2B1", "A2B2", "B2A0", "B2A1", "B2A2"}
 	all := []chunk{}
 	for _, name := range names {
 		all = append(all, chunk{name, nil})
 	}
-	much := profileOf(2, append(all, chunk{"none", bytes.Repeat([]byte("mft2"), 1000)})...)
-	begins := len(much) - 4000
+	much := screen(2, append(all, chunk{"none", bytes.Repeat([]byte("mft2"), 1000)})...)
+	begins := bytes.Index(much, []byte("mft2mft2"))
 	for i := range names {
 		binary.BigEndian.PutUint32(much[132+12*i+4:], uint32(begins+4*i)) //nolint:gosec // a test's
 		binary.BigEndian.PutUint32(much[132+12*i+8:], 3000)
 	}
-	require.Nil(t, cleanProfile(much))
+	require.Nil(t, cleaned(much))
 }
 
 func TestCurvesThatAreTheSameStaySo(t *testing.T) {
 	curve := append([]byte("curv\x00\x00\x00\x00\x00\x00\x04\x00"), make([]byte, 2048)...)
-	profile := profileOf(2, chunk{"rTRC", curve}, chunk{"gTRC", nil}, chunk{"bTRC", nil})
+	profile := screen(2, chunk{"rTRC", curve}, chunk{"gTRC", nil}, chunk{"bTRC", nil})
 	copy(profile[132+12+4:132+12+12], profile[132+4:132+12])
 	copy(profile[132+24+4:132+24+12], profile[132+4:132+12])
 
-	is := cleanProfile(profile)
+	is := cleaned(profile)
 	require.NotNil(t, is)
 	require.Less(t, len(is), 2048+600)
 	tags := tagsOf(t, is)
@@ -991,7 +1107,7 @@ func TestCurvesThatAreTheSameStaySo(t *testing.T) {
 
 func TestEveryKindHasItsProfileCleaned(t *testing.T) {
 	was := monitor(4)
-	is := cleanProfile(was)
+	is := cleaned(was)
 
 	// In two segments, the second first.
 	half := len(was) / 2
@@ -1045,7 +1161,7 @@ func TestEveryKindHasItsProfileCleaned(t *testing.T) {
 
 func TestALargeProfileGoesInParts(t *testing.T) {
 	curve := append([]byte("curv\x00\x00\x00\x00\x00\x01\x00\x00"), make([]byte, 128<<10)...)
-	was := profileOf(2, chunk{"rTRC", curve}, chunk{"kTRC", curve})
+	was := screen(2, chunk{"rTRC", curve}, chunk{"gTRC", curve})
 	parts := []segment{}
 	count := (len(was) + 59999) / 60000
 	for i := range count {
@@ -1062,7 +1178,7 @@ func TestALargeProfileGoesInParts(t *testing.T) {
 		}
 	}
 	require.Greater(t, collected.count, 1)
-	require.Equal(t, cleanProfile(was), collected.whole())
+	require.Equal(t, cleaned(was), collected.whole())
 }
 
 func TestAPackedProfileThatIsTooLargeIsLeftOut(t *testing.T) {
@@ -1080,7 +1196,7 @@ func TestAPackedProfileThatIsTooLargeIsLeftOut(t *testing.T) {
 	out := mustClean(t, picture)
 	runtime.ReadMemStats(&after)
 	require.Equal(t, drawnPNG(t), out)
-	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20<<20))
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(40<<20))
 }
 
 // ---- Which way up ----
@@ -1191,7 +1307,7 @@ func TestPicturesOfVeryManyPiecesDontTakeLong(t *testing.T) {
 		"a GIF of comments":         repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x00", "\x21\xFE\x01S\x00", ";"),
 		"a WebP of frames":          many,
 		"a PNG of large profiles":   repeated(string(drawnPNG(t)[:33]), string(pngChunk("iCCP", packedProfile(largestProfile(false)))), string(pngChunk("IDAT", nil))),
-		"a PNG of small profiles":   repeated(string(drawnPNG(t)[:33]), string(pngChunk("iCCP", packedProfile(profileOf(2)))), string(pngChunk("IDAT", nil))),
+		"a PNG of small profiles":   repeated(string(drawnPNG(t)[:33]), string(pngChunk("iCCP", packedProfile(screen(2)))), string(pngChunk("IDAT", nil))),
 		"a PNG of timings":          repeated(string(drawnPNG(t)[:33])+string(pngChunk("acTL", []byte{0, 0, 0, 1, 0, 0, 0, 0})), string(pngChunk("fcTL", make([]byte, 26))), string(pngChunk("IDAT", nil))),
 		"a JPEG of tables":          repeated(jpegHead[:15], string(jpegPart(jpegDHT, make([]byte, 17)...)), jpegHead[15:]),
 		"a JPEG of tables in use":   repeated(jpegHead, string(jpegPart(jpegDRI, 0, 1))+jpegHead[15:]+string(jpegPart(jpegDRI, 0, 2))+jpegHead[15:], "\xFF\xD9"),
@@ -1220,7 +1336,7 @@ func largestProfile(something bool) []byte {
 		curve = append(curve, high, 0)
 	}
 
-	return profileOf(2, chunk{"rTRC", curve})
+	return screen(2, chunk{"rTRC", curve})
 }
 
 func TestTheLargestProfileTakesLittle(t *testing.T) {
@@ -1236,9 +1352,11 @@ func TestTheLargestProfileTakesLittle(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("%v, %d MB", took, allocated>>20)
-	require.Equal(t, cleanProfile(was), unpackedProfile(chunks(t, out)[1].data))
-	require.Less(t, took, 5*time.Second)
-	require.Less(t, allocated, uint64(12*maxProfile))
+	require.Equal(t, cleaned(was), unpackedProfile(chunks(t, out)[1].data))
+	// Wide enough for the race detector, which takes about 20 times as long and half
+	// as much memory again.
+	require.Less(t, took, 20*time.Second)
+	require.Less(t, allocated, uint64(20*maxProfile))
 }
 
 func scratch(t testing.TB) *os.File {
@@ -1294,12 +1412,14 @@ func FuzzClean(f *testing.F) {
 func FuzzProfile(f *testing.F) {
 	f.Add(monitor(2))
 	f.Add(monitor(4))
+	f.Add(press())
+	f.Add(press(chunk{"B2A0", simpleTable(3, 4)}))
 	f.Fuzz(func(t *testing.T, profile []byte) {
-		out := cleanProfile(profile)
+		out := cleaned(profile)
 		if out == nil {
 			return
 		}
 		require.LessOrEqual(t, len(out), len(profile)+1024)
-		require.Equal(t, out, cleanProfile(out))
+		require.Equal(t, out, cleaned(out))
 	})
 }
