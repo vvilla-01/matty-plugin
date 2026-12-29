@@ -281,7 +281,8 @@ func (c *jpegCleaner) putQuantization() error {
 	return c.putTables(jpegDQT, tables)
 }
 
-// putCodes writes the tables a scan with header is unpacked with.
+// putCodes writes the tables a scan with header is unpacked with, and leaves no
+// others named in header.
 func (c *jpegCleaner) putCodes(header []byte) error {
 	parts, begins, ends := header[1:len(header)-3], header[len(header)-3], header[len(header)-2]
 	again := header[len(header)-1]>>4 != 0
@@ -306,6 +307,15 @@ func (c *jpegCleaner) putCodes(header []byte) error {
 		}
 		needed[one] = needed[one] || first
 		needed[jpegMostParts+other] = needed[jpegMostParts+other] || others
+
+		// A table it has no use for isn't there, and some programs look for
+		// each that is named. They have a first one of their own.
+		if !first {
+			parts[1] &= 0x0F
+		}
+		if !others {
+			parts[1] &= 0xF0
+		}
 	}
 
 	tables := [][]byte{}
@@ -414,7 +424,8 @@ func (c *jpegCleaner) scan(header []byte) (byte, error) {
 	}
 }
 
-// putAhead writes what the scan with header has to have before it.
+// putAhead writes what the scan with header has to have before it, and puts header
+// right.
 func (c *jpegCleaner) putAhead(header []byte) error {
 	if c.scans == 0 {
 		// The last place for them, if they weren't whole before the frame.
