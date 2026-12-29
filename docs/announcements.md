@@ -32,8 +32,8 @@ it stays until an admin switches it off or, where the admin allows it, until the
 
 The bar is Mattermost's. The plugin doesn't change it, and it works with or without the plugin.
 It needs Mattermost Enterprise Edition, where it is also there without a paid license (Mattermost
-Entry). Mattermost Team Edition doesn't have it. Matty for Android after 0.1.44 and Matty Plasma
-after 0.42.0 show the bar as well, with the admin's text and colours.
+Entry). Mattermost Team Edition doesn't have it. Matty for Android from 0.1.45 and Matty Plasma
+from 0.43.0 show the bar as well, with the admin's text and colours.
 
 ## The list
 

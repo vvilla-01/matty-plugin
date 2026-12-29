@@ -1367,7 +1367,7 @@ export type SoundBoard = {
     cooldownUntil: number;
     busyUntil: number;
 
-    // The server's clock as it answered (after 4.12.0), which the two times above
+    // The server's clock as it answered (from 4.13.0), which the two times above
     // are told by.
     now?: number;
     v: string;
@@ -1380,7 +1380,7 @@ export type SoundBoard = {
 };
 
 // POST /api/v1/sounds/play, once packet 0 is on the wire.
-// now is the server's clock as it answered (after 4.12.0).
+// now is the server's clock as it answered (from 4.13.0).
 export type SoundPlay = {startedAt: number; endsAt: number; cooldownUntil: number; channel: string; now?: number};
 
 // System Console → Sounds on the server (GET /api/v1/admin/sounds, 2.2).

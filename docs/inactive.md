@@ -141,6 +141,9 @@ than 60. An account that Mattermost refuses to deactivate kept its password in 4
 warned nobody. After an update from it the warnings are on, and the accounts that were about to go have
 their days from the warning.
 
+**Before going back to 4.12.0, switch this off and save.** Otherwise 4.12.0 deactivates, within half an hour,
+everybody who is past the days for the reset, also people whose warning named a later day.
+
 ## Who is next
 
 The card goes by the settings as saved, also while the feature is switched off. It shows:

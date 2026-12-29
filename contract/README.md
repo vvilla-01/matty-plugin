@@ -1146,7 +1146,7 @@ its site over https either way.
   the server does, and answers the next time without asking the site.
 - **The answer** is a GIF, a PNG, a JPEG or a WebP of up to 20 MB, with an `ETag` and
   `Cache-Control: private, max-age=3600`. The picture is as the site has it, so a GIF stays animated; from
-  the release after 4.12.0, what the file holds besides (where a photo was taken, texts, thumbnails) is left
+  4.13.0, what the file holds besides (where a photo was taken, texts, thumbnails) is left
   out, and `Content-Disposition` has a name to save it under that says nothing about its source. A client
   that lets people save such a picture uses that name, or a random one, and never the address's. For a GIF of GIPHY's it
   is GIPHY's own animated WebP of the same clip, where there is one.
@@ -1292,7 +1292,7 @@ opened, and again when `v` moves, when the reader joins, leaves or mutes, and af
   "bot": { "ok": true },             // the plugin's own Mumble user is there to play them
   "cooldownUntil": 0,                // when this reader may play again, in ms
   "busyUntil": 0,                    // when the next sound may start, in ms
-  "now": 1790000000000,              // the server's clock as it answered, in ms (after 4.12.0)
+  "now": 1790000000000,              // the server's clock as it answered, in ms (from 4.13.0)
   "v": "bae69a016cd4",               // the board's version, as in the snapshot
   "blocked": true,                   // or absent: an admin has turned the soundboard off for this reader
   "sounds": [ { "id": "…", "name": "Doorbell", "emoji": { "kind": "system", "name": "bell", "unified": "1f514" }, "ms": 260, "owner": "Dave", "mine": true } ],
