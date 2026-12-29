@@ -74,9 +74,10 @@ func (w inactiveWarning) about(last, now int64) bool {
 }
 
 // warnFirst puts what is done to an account off until its owner has been warned
-// of it, and until the day the warning named. A warning does not hold any more
-// for a day that was over when the wait last began, or when what it warned of
-// comes a good deal later by now.
+// of it, and until the day the warning named. An outage since the warning makes
+// it as much later: they may have been unable to come. A warning does not hold
+// any more for a day that was over when the wait last began, or when what it
+// warned of comes a good deal later by now.
 func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	warning := state.Warned[r.ID]
 	if !warning.about(r.Last, now) {
@@ -84,7 +85,11 @@ func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	}
 
 	from := max(now, state.starts())
+	outages := now - warning.At - inactiveIdle(warning.At, now, state.Gaps)
 	step := func(at, named int64) int64 {
+		if named != 0 {
+			at = max(at, named+outages)
+		}
 		if named != 0 && named >= state.Since && at <= named+inactiveWarnSlack.Milliseconds() {
 			r.Warning = warning
 			return max(at, named)

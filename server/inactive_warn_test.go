@@ -328,31 +328,45 @@ func TestTheListAndTheWarning(t *testing.T) {
 	require.Equal(t, []string{"erase uid-bob"}, s.asks())
 }
 
-// Something that comes a little later than the warning said needs no other
-// warning, and something that comes much later does.
+// An outage after the warning makes what it warned of as much later, also for
+// somebody who was overdue by then. A little later needs no other warning, and
+// much later does.
 func TestAnOutageAfterTheWarning(t *testing.T) {
-	s := inactiveWarnedSteps(t)
-	s.lastUsed("uid-bob", "bob", 23)
-	s.goOn(inactiveJobEvery)
-	require.Equal(t, []string{"uid-bob"}, s.warnings())
-	s.jump(5 * time.Hour)
-	s.goOn(7 * inactiveDay)
-	require.Empty(t, s.warnings())
-	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	for _, days := range []int{23, 35, 90} {
+		t.Run(fmt.Sprintf("%d days unused", days), func(t *testing.T) {
+			asks := []string{"erase uid-bob"}
+			if days >= 60 {
+				asks = append(asks, "deactivate uid-bob")
+			}
 
-	s = inactiveWarnedSteps(t)
-	s.lastUsed("uid-bob", "bob", 23)
-	s.goOn(inactiveJobEvery)
-	require.Equal(t, []string{"uid-bob"}, s.warnings())
-	s.jump(10 * inactiveDay)
-	s.goOn(inactiveJobEvery)
-	require.Empty(t, s.asks(), "the day it named was over before the plugin ran again")
-	require.Equal(t, []string{"uid-bob"}, s.warnings())
-	s.goOn(7*inactiveDay - inactiveJobEvery)
-	require.Empty(t, s.asks())
-	s.goOn(inactiveJobEvery)
-	require.Equal(t, []string{"erase uid-bob"}, s.asks())
-	require.Empty(t, s.warnings())
+			s := inactiveWarnedSteps(t)
+			s.lastUsed("uid-bob", "bob", days)
+			s.goOn(inactiveJobEvery)
+			require.Equal(t, []string{"uid-bob"}, s.warnings())
+			s.jump(5 * time.Hour)
+			s.goOn(7 * inactiveDay)
+			require.Empty(t, s.asks())
+			s.goOn(inactiveJobEvery)
+			require.Equal(t, asks, s.asks())
+			require.Empty(t, s.warnings())
+
+			for _, outage := range []time.Duration{25 * time.Hour, 7*inactiveDay - inactiveJobEvery, 10 * inactiveDay, 40 * inactiveDay} {
+				s = inactiveWarnedSteps(t)
+				s.lastUsed("uid-bob", "bob", days)
+				s.goOn(inactiveJobEvery)
+				require.Equal(t, []string{"uid-bob"}, s.warnings())
+				s.jump(outage)
+				for range 7 * 48 {
+					s.goOn(inactiveJobEvery)
+					require.Empty(t, s.asks(), outage)
+				}
+				require.Equal(t, []string{"uid-bob"}, s.warnings(), outage)
+				s.goOn(3 * inactiveDay)
+				require.Equal(t, asks, s.asks(), outage)
+				require.Empty(t, s.warnings())
+			}
+		})
+	}
 }
 
 func TestTheDayAWarningNamedIsKept(t *testing.T) {
