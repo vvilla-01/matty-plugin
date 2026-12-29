@@ -206,7 +206,7 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
         lines.push({text: `The setting says to deactivate after ${status.daysSet} days, but that is never done before the password is reset. So both are done after ${status.days} days.`, tone: 'plain'});
     }
     if (status.mailOff) {
-        lines.push({text: 'Mattermost sends no emails about messages on this server, so somebody who stays away does not learn of the warning. That is "Enable Email Notifications" in System Console > Site Configuration > Notifications.', tone: 'warning'});
+        lines.push({text: 'Mattermost sends no emails about messages on this server, so somebody who stays away learns of the warning only on a phone that is still signed in. That is "Enable Email Notifications" in System Console > Site Configuration > Notifications.', tone: 'warning'});
     }
     if (status.lookedAt) {
         lines.push({text: `The last look was on ${inactiveMoment(status.lookedAt)}, and there should be one every half hour. The server's log may say why.`, tone: 'warning'});

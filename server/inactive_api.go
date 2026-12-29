@@ -50,7 +50,7 @@ type inactiveStatus struct {
 
 	// WarnDays is how many days before either their owners are warned, 0 for
 	// not at all. MailOff is that Mattermost sends no emails about messages,
-	// so that nobody who stays away sees the warning.
+	// so that somebody who stays away sees the warning only on a phone.
 	WarnDays int  `json:"warnDays"`
 	MailOff  bool `json:"mailOff,omitempty"`
 

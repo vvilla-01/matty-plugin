@@ -1603,7 +1603,7 @@ decide, and the server does it. It is answered with the settings as saved, also 
 | --- | --- |
 | `on`, `now` | The setting is on. The server's clock. |
 | `passwordDays`, `days`, `daysSet?` | After how many days without use an account's password is erased, and after how many it is deactivated, never fewer. `daysSet` is what the setting says of the latter when that is fewer. |
-| `warnDays`, `mailOff?` | How many days before either the owner is warned, `0` for not at all, and that Mattermost sends no emails about messages, so that nobody who stays away learns of the warning. |
+| `warnDays`, `mailOff?` | How many days before either the owner is warned, `0` for not at all, and that Mattermost sends no emails about messages, so that somebody who stays away learns of the warning only on a phone that is still signed in. |
 | `problem?`, `unread?` | Why it cannot work here, and why this could not be read just now, which says nothing of what the server does. Sentences. With either, only `log` is filled in below. |
 | `startsAt?` | When the first account may be touched or its owner warned, while that is still to come: a day after it was switched on, the days were lowered, the warnings were switched off or somebody was taken off the list. |
 | `lookedAt?` | When the server last looked, while it is on and that is more than two hours ago. It should look every half hour. |
