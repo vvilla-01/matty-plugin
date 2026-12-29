@@ -377,31 +377,35 @@ func TestAnOutageAfterTheWarning(t *testing.T) {
 // A server that is off every night or every weekend does not put off for ever
 // what it warned of.
 func TestOutagesThatComeAgainAndAgain(t *testing.T) {
-	for name, c := range map[string]struct {
-		on, off, within time.Duration
-		warnings        int
-	}{
-		"nights":         {16 * time.Hour, 8 * time.Hour, 12 * inactiveDay, 1},
-		"office hours":   {9 * time.Hour, 15 * time.Hour, 21 * inactiveDay, 1},
-		"weekends":       {5*inactiveDay - 12*time.Hour, 2*inactiveDay + 12*time.Hour, 26 * inactiveDay, 2},
-		"one day a week": {inactiveDay, 6 * inactiveDay, 70 * inactiveDay, 5},
+	for name, c := range map[string]struct{ on, off time.Duration }{
+		"nights":         {16 * time.Hour, 8 * time.Hour},
+		"weekends":       {5*inactiveDay - 12*time.Hour, 2*inactiveDay + 12*time.Hour},
+		"every 5 days":   {3 * inactiveDay, 2 * inactiveDay},
+		"one day a week": {inactiveDay, 6 * inactiveDay},
 	} {
-		for _, unused := range []int{23, 35, 90} {
-			for _, start := range []time.Duration{0, c.on / 2, c.on - time.Hour} {
-				t.Run(fmt.Sprintf("%s, %d days unused, from %v", name, unused, start), func(t *testing.T) {
-					s := inactiveWarnedSteps(t)
-					s.lastUsed("uid-bob", "bob", unused)
-					begun := s.now()
-					on := c.on - start
-					for len(s.asks()) == 0 {
-						require.Less(t, s.now().Sub(begun), c.within)
-						s.goOn(on)
-						s.jump(c.off)
-						on = c.on
+		for _, warn := range []int{1, 5, 6, 7, 13} {
+			t.Run(fmt.Sprintf("%s, %d days of warning", name, warn), func(t *testing.T) {
+				// The days that are left run only while it is on. Then come
+				// the ones of another warning.
+				days := time.Duration(warn) * inactiveDay
+				within := days*((c.on+c.off)/time.Hour)/(c.on/time.Hour) + days + 2*(c.on+c.off)
+				for _, unused := range []int{30 - warn, 90} {
+					for _, start := range []time.Duration{0, c.on / 2, c.on - time.Hour} {
+						s := inactiveWarnedSteps(t)
+						s.configure(func(c *configuration) { c.InactiveWarnDays = warn })
+						s.lastUsed("uid-bob", "bob", unused)
+						begun := s.now()
+						on := c.on - start
+						for len(s.asks()) == 0 {
+							require.Less(t, s.now().Sub(begun), within, "%d days unused", unused)
+							s.goOn(on)
+							s.jump(c.off)
+							on = c.on
+						}
+						require.LessOrEqual(t, len(s.warnings()), 2)
 					}
-					require.LessOrEqual(t, len(s.warnings()), c.warnings)
-				})
-			}
+				}
+			})
 		}
 	}
 }

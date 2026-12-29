@@ -44,9 +44,9 @@ lie so close together that both warnings would go out before the first step, the
 
 **Nobody is locked out before the day their warning named.** So an account that is overdue when you switch this
 on has its seven days from the warning, which goes out after the first 24 hours. The owner is warned again
-when a higher number of days makes the step come more than a day later than the warning said, or when the
-server was away for more than a day and was not back by the day that was named. After an outage that long,
-nobody who was warned before it is locked out in the first 12 hours.
+when a higher number of days makes the step come more than a day later than the warning said. They are also
+when the server was away for more than a day and was not back by the day that was named, but only once. After an
+outage that long, nobody who was warned before it is locked out in the first 12 hours.
 
 **Whoever opens the chat has come back**, so somebody who stays away learns of the message only outside of it:
 

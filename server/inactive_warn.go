@@ -27,14 +27,12 @@ const (
 	// inactiveWarnSlack is how much later than the warning said something may
 	// be done without another warning, when a higher number of days or a long
 	// outage makes it later. Short outages make it later too, in all by as
-	// much as they add up to, and that needs none: a server that is off every
-	// night would warn for ever.
+	// much as they add up to, and that needs none.
 	inactiveWarnSlack = 24 * time.Hour
 
 	// After an outage longer than inactiveWarnLong nothing of what was warned
 	// of before it is done for inactiveWarnBack: people may have been unable
-	// to come. That is a good deal less than the slack, so that a server that
-	// is off every weekend gets to it in the end.
+	// to come.
 	inactiveWarnLong = 24 * time.Hour
 	inactiveWarnBack = 12 * time.Hour
 
@@ -72,6 +70,10 @@ type inactiveWarning struct {
 	Password   int64 `json:"password,omitempty"`
 	Deactivate int64 `json:"deactivate,omitempty"`
 
+	// Again is that it repeats another one because of a long outage. That is
+	// done once: a server that is off every weekend would warn for ever.
+	Again bool `json:"again,omitempty"`
+
 	// Sent is whether the message went out. Without it, it is tried again a
 	// day after At.
 	Sent bool `json:"sent,omitempty"`
@@ -85,7 +87,8 @@ func (w inactiveWarning) about(last, now int64) bool {
 // warnFirst puts what is done to an account off until its owner has been warned
 // of it, and until the day the warning named, or for a while after a long outage
 // since. A warning does not hold any more for a day that was over when the wait
-// last began, or when what it warned of comes a good deal later by now.
+// last began, or when what it warned of comes a good deal later by now. For one
+// that already repeats another, a long outage does not make it later.
 func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	warning := state.Warned[r.ID]
 	if !warning.about(r.Last, now) {
@@ -99,11 +102,14 @@ func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	}
 	step := func(at, named int64) int64 {
 		if named != 0 {
-			later := max(at-outages, back) - named
+			later := at - outages - named
 			at = max(at, named, back)
 			if named >= state.Since && later <= inactiveWarnSlack.Milliseconds() {
-				r.Warning = warning
-				return at
+				if warning.Again || back-named <= inactiveWarnSlack.Milliseconds() {
+					r.Warning, r.again = warning, r.again || warning.Again
+					return at
+				}
+				r.again = true
 			}
 		}
 		if warn == 0 {
@@ -147,7 +153,7 @@ func (r *inactiveRow) warnBy(at int64) {
 // warning is the one to send now. It warns of both steps when the warning of
 // the second would have to go out before the first is done.
 func (r inactiveRow) warning(warn, now int64) inactiveWarning {
-	warning := inactiveWarning{At: now, Last: r.Last, Password: r.PasswordAt}
+	warning := inactiveWarning{At: now, Last: r.Last, Password: r.PasswordAt, Again: r.again}
 	if r.PasswordAt == 0 || r.DeactivateAt-warn <= r.PasswordAt {
 		warning.Deactivate = r.DeactivateAt
 	}

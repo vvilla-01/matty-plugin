@@ -463,6 +463,9 @@ type inactiveRow struct {
 	// the last one that still holds.
 	WarnAt  int64
 	Warning inactiveWarning
+
+	// again is whether a new warning repeats one because of a long outage.
+	again bool
 }
 
 func inactiveRowOf(account inactiveAccount, last int64, limits inactiveLimits, state *inactiveState, now int64) inactiveRow {
