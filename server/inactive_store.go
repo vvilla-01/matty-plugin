@@ -14,11 +14,11 @@ import (
 // deactivating go through the plugin API.
 //
 // The columns read: Users (Id, Username, Roles, AuthService, CreateAt,
-// UpdateAt, LastLogin, DeleteAt, RemoteId), Bots (UserId), Status (UserId,
-// LastActivityAt), Sessions (UserId, LastActivityAt, IsOAuth, ExpiresAt),
-// UserAccessTokens (UserId, IsActive, ExpiresAt), OAuthAccessData (UserId,
-// ExpiresAt, and whether RefreshToken is empty), Posts (UserId, CreateAt, Type,
-// Props) and ChannelMembers (UserId, LastViewedAt).
+// UpdateAt, LastLogin, DeleteAt, RemoteId, and whether Password is empty), Bots
+// (UserId), Status (UserId, LastActivityAt), Sessions (UserId, LastActivityAt,
+// IsOAuth, ExpiresAt), UserAccessTokens (UserId, IsActive, ExpiresAt),
+// OAuthAccessData (UserId, ExpiresAt, and whether RefreshToken is empty), Posts
+// (UserId, CreateAt, Type, Props) and ChannelMembers (UserId, LastViewedAt).
 // inactive_e2e_test.go runs every query against a real Mattermost database.
 
 // inactiveStore is every read the feature makes of the database. historySQL
@@ -57,6 +57,7 @@ func (p *Plugin) inactiveDatabaseProblem() string {
 // session is over and gone, until somebody takes the app away.
 const inactiveAccountsSQL = `SELECT u.Id, u.Username, COALESCE(u.Roles, ''), COALESCE(u.AuthService, ''),
 	EXISTS (SELECT 1 FROM Bots b WHERE b.UserId = u.Id),
+	COALESCE(u.Password, '') <> '',
 	EXISTS (SELECT 1 FROM UserAccessTokens t WHERE t.UserId = u.Id AND t.IsActive AND (COALESCE(t.ExpiresAt, 0) = 0 OR t.ExpiresAt > $2)),
 	EXISTS (SELECT 1 FROM Sessions o WHERE o.UserId = u.Id AND o.IsOAuth AND (COALESCE(o.ExpiresAt, 0) = 0 OR o.ExpiresAt > $2)),
 	LEAST(COALESCE((SELECT MAX(d.ExpiresAt) FROM OAuthAccessData d WHERE d.UserId = u.Id AND COALESCE(d.RefreshToken, '') <> ''), 0), $2),
@@ -71,7 +72,7 @@ func (s historySQL) accounts(ctx context.Context, id string, now int64) ([]inact
 	var accounts []inactiveAccount
 	err := s.query(ctx, func(rows *sql.Rows) error {
 		var a inactiveAccount
-		if err := rows.Scan(&a.ID, &a.Username, &a.Roles, &a.AuthService, &a.Bot, &a.Token, &a.App, &a.AppAt, &a.CreateAt, &a.UpdateAt, &a.LoginAt, &a.StatusAt, &a.SessionAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.Roles, &a.AuthService, &a.Bot, &a.Password, &a.Token, &a.App, &a.AppAt, &a.CreateAt, &a.UpdateAt, &a.LoginAt, &a.StatusAt, &a.SessionAt); err != nil {
 			return err
 		}
 		accounts = append(accounts, a)

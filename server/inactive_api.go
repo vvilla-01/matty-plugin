@@ -17,14 +17,15 @@ const (
 
 	// inactiveSettledAtOnce is how many accounts are held against the posts
 	// and the channels read in one go. The card does so for the first of
-	// those that go first, and for every one that is due, up to
+	// those that come first, and for every one that is due, up to
 	// inactiveSettledMost: past that its number may be a little high.
 	inactiveSettledAtOnce = 200
 	inactiveSettledMost   = 2000
 
-	// The card names this many of the ones that go first and of the ones a
+	// The card names this many of the ones that come first and of the ones a
 	// program may be using, and everybody who is due, up to so many. Of the
-	// log it shows the newest who went, and every failure that still stands.
+	// log it shows the newest who went, the newest whose password was erased,
+	// and every failure that still stands.
 	inactiveShown    = 10
 	inactiveDueShown = 200
 	inactiveLogShown = 10
@@ -39,10 +40,16 @@ type inactiveStatus struct {
 	Problem string `json:"problem,omitempty"`
 	Unread  string `json:"unread,omitempty"`
 
-	Days int `json:"days"`
+	// PasswordDays is after how many days the password is erased, and Days
+	// after how many the account is deactivated. DaysSet is what the setting
+	// says of that when it is sooner than the password goes, which it is not
+	// followed in.
+	PasswordDays int `json:"passwordDays"`
+	Days         int `json:"days"`
+	DaysSet      int `json:"daysSet,omitempty"`
 
-	// StartsAt is when the first account may go, in milliseconds, while
-	// that is still to come.
+	// StartsAt is when the first account may be touched, in milliseconds,
+	// while that is still to come.
 	StartsAt int64 `json:"startsAt,omitempty"`
 
 	// LookedAt is when the last look was, while it is on and there should
@@ -62,30 +69,36 @@ type inactiveStatus struct {
 	Renamed []inactiveRename `json:"renamed"`
 	Unknown []string         `json:"unknown"`
 
-	// Programs is how many would go but are left alone because a program
+	// Programs is how many would be due but are left alone because a program
 	// may be using them, and ProgramNames the first of their usernames.
 	Programs     int      `json:"programs"`
 	ProgramNames []string `json:"programNames"`
 
-	// Due is how many go at the first look that deactivates anybody: the
-	// next one, the first after the wait, or, while off, the one a day from
-	// now. AtOnce is the most that one look deactivates.
-	Due    int            `json:"due"`
-	AtOnce int            `json:"atOnce"`
-	Next   []inactiveNext `json:"next"`
+	// Due is how many are deactivated at the first look that touches anybody:
+	// the next one, the first after the wait, or, while off, the one a day
+	// from now. PasswordsDue is how many only have their password erased
+	// then. AtOnce is the most accounts that one look touches.
+	Due          int            `json:"due"`
+	PasswordsDue int            `json:"passwordsDue"`
+	AtOnce       int            `json:"atOnce"`
+	Next         []inactiveNext `json:"next"`
 
 	Log []inactiveEntry `json:"log"`
 	Now int64           `json:"now"`
 }
 
-// inactiveNext is an account that goes.
+// inactiveNext is an account something is done to, if it is not used before
+// then.
 type inactiveNext struct {
 	UserID   string `json:"userId"`
 	Username string `json:"username"`
 	Last     int64  `json:"last"`
 
-	// At is when it goes if it is not used before then.
-	At int64 `json:"at"`
+	// PasswordAt is when its password is erased, when it has one here, and
+	// Reset whether that is done. At is when it is deactivated.
+	PasswordAt int64 `json:"passwordAt,omitempty"`
+	Reset      bool  `json:"reset,omitempty"`
+	At         int64 `json:"at"`
 }
 
 // handleInactive answers GET /api/v1/admin/inactive, for system admins, token
@@ -112,7 +125,8 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 	status := inactiveStatus{
 		On:           cfg.EnableInactiveAccounts,
 		Problem:      p.inactiveDatabaseProblem(),
-		Days:         cfg.inactiveDays(),
+		PasswordDays: cfg.inactiveDays(),
+		Days:         cfg.inactiveDeactivateDays(),
 		Renamed:      []inactiveRename{},
 		Unknown:      []string{},
 		ProgramNames: []string{},
@@ -120,6 +134,9 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 		Next:         []inactiveNext{},
 		Log:          []inactiveEntry{},
 		Now:          p.inactives().now().UnixMilli(),
+	}
+	if set := inactiveDaysOf(cfg.InactiveDeactivateDays, inactiveDefaultDeactivateDays); set < status.Days {
+		status.DaysSet = set
 	}
 	state, _, err := p.inactiveStateNow()
 	if status.Problem == "" {
@@ -141,20 +158,20 @@ func (p *Plugin) inactiveStatusNow(ctx context.Context) inactiveStatus {
 	return status
 }
 
-// inactiveLogOf is what the card shows of the log: the newest who went, and the
-// last failure of every account that could not be deactivated and still is to
-// be.
+// inactiveLogOf is what the card shows of the log: the newest who went, the
+// newest whose password was erased, and the last failure of every account it
+// still stands of.
 func inactiveLogOf(log []inactiveEntry, tried map[string]inactiveAttempt) []inactiveEntry {
 	shown := []inactiveEntry{}
-	went, newer := 0, map[string]bool{}
+	done, newer := map[bool]int{}, map[string]bool{}
 	for _, entry := range log {
-		_, waits := tried[entry.UserID]
+		attempt, known := tried[entry.UserID]
 		switch {
 		case entry.Error == "":
-			if went++; went <= inactiveLogShown {
+			if done[entry.PasswordOnly]++; done[entry.PasswordOnly] <= inactiveLogShown {
 				shown = append(shown, entry)
 			}
-		case waits && !newer[entry.UserID]:
+		case known && !attempt.Reset && !newer[entry.UserID]:
 			shown = append(shown, entry)
 		}
 		newer[entry.UserID] = true
@@ -163,7 +180,7 @@ func inactiveLogOf(log []inactiveEntry, tried map[string]inactiveAttempt) []inac
 	return shown
 }
 
-// inactiveOutlook is who goes next, as the next look would find it, without
+// inactiveOutlook is who comes next, as the next look would find it, without
 // keeping anything.
 func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state *inactiveState, status *inactiveStatus) error {
 	store, err := p.inactives().store(p)
@@ -175,46 +192,53 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 		return err
 	}
 
-	now, limit := status.Now, cfg.inactiveLimit()
+	now, limits := status.Now, cfg.inactiveLimits()
 	if status.On && state.Looked != 0 && now-state.Looked > inactiveAway.Milliseconds() {
 		status.LookedAt = state.Looked
 	}
 	if !status.On {
-		state.look(false, 0, now)
+		state.look(false, 0, 0, now)
 	}
-	state.look(true, cfg.inactiveDays(), now)
+	state.look(true, status.PasswordDays, status.Days, now)
 	renamed, unknown := state.keep(accounts, inactiveKept(cfg.InactiveKeep), now)
 	status.Renamed = append(status.Renamed, renamed...)
 	status.Unknown = append(status.Unknown, unknown...)
 
-	// The first look that deactivates anybody.
+	// The first look that touches anybody.
 	first := max(now, state.starts())
 	if status.On && first > now {
 		status.StartsAt = first
 	}
 
-	census := inactiveCensusOf(accounts, limit, state, now)
-	rows, err := p.inactiveFirst(ctx, store, census.Rows, limit, state, now, first)
+	census := inactiveCensusOf(accounts, limits, state, now)
+	rows, err := p.inactiveFirst(ctx, store, census.Rows, limits, state, now, first)
 	if err != nil {
 		return err
 	}
-	programs, err := p.inactiveFirst(ctx, store, census.Programs, limit, state, now, first)
+	programs, err := p.inactiveFirst(ctx, store, census.Programs, limits, state, now, first)
 	if err != nil {
 		return err
 	}
 
 	status.Accounts, status.Admins, status.Kept, status.LDAP = len(rows), census.Admins, census.Kept, census.LDAP
 	for i, row := range rows {
-		due := row.Due <= first
-		if due {
+		due := row.next() <= first
+		switch {
+		case row.DeactivateAt <= first:
 			status.Due++
+		case due:
+			status.PasswordsDue++
 		}
 		if i < inactiveShown || (due && i < inactiveDueShown) {
-			status.Next = append(status.Next, inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, At: max(row.Due, first)})
+			next := inactiveNext{UserID: row.ID, Username: row.Username, Last: row.Last, Reset: state.Tried[row.ID].Reset, At: max(row.DeactivateAt, first)}
+			if row.PasswordAt != 0 {
+				next.PasswordAt = max(row.PasswordAt, first)
+			}
+			status.Next = append(status.Next, next)
 		}
 	}
 	for _, row := range programs {
-		if row.Due <= first {
+		if row.next() <= first {
 			status.Programs++
 			if len(status.ProgramNames) < inactiveShown {
 				status.ProgramNames = append(status.ProgramNames, row.Username)
@@ -225,12 +249,12 @@ func (p *Plugin) inactiveOutlook(ctx context.Context, cfg *configuration, state 
 	return nil
 }
 
-// inactiveFirst settles the rows that go first: some more than the card
+// inactiveFirst settles the rows that come first: some more than the card
 // shows, and all that are due by then.
-func (p *Plugin) inactiveFirst(ctx context.Context, store inactiveStore, rows []inactiveRow, limit int64, state *inactiveState, now, by int64) ([]inactiveRow, error) {
-	due := sort.Search(len(rows), func(i int) bool { return rows[i].Due > by })
+func (p *Plugin) inactiveFirst(ctx context.Context, store inactiveStore, rows []inactiveRow, limits inactiveLimits, state *inactiveState, now, by int64) ([]inactiveRow, error) {
+	due := sort.Search(len(rows), func(i int) bool { return rows[i].next() > by })
 	n := min(max(due, inactiveSettledAtOnce), inactiveSettledMost, len(rows))
-	settled, err := p.inactiveSettled(ctx, store, rows[:n], limit, state, now)
+	settled, err := p.inactiveSettled(ctx, store, rows[:n], limits, state, now)
 	if err != nil {
 		return nil, err
 	}

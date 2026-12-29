@@ -139,8 +139,8 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // the settings above it decide.
     {key: 'databasecleanup', component: AdminPurge},
 
-    // Inactive accounts: who goes next with the settings as saved, and who
-    // went. Read-only: the settings above it decide.
+    // Inactive accounts: who is next with the settings as saved, and what
+    // was done last. Read-only: the settings above it decide.
     {key: 'inactiveaccounts', component: AdminInactive},
 
     // XP on the server (levels.go): how many people have XP and the top ten,

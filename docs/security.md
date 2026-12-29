@@ -269,12 +269,12 @@ What that produced, beyond the fixes themselves:
   are numbers and quoted ids that the database gave, nothing that people wrote. Nothing goes on the first
   day. Files go under the same limits as History cleanup's. Its card and its notices name no message. See
   [Database cleanup](database-cleanup.md).
-- **Inactive accounts are deactivated only while an admin has that switched on.** It is off by default
+- **Inactive accounts are touched only while an admin has that switched on.** It is off by default
   and works only on PostgreSQL. It reads when accounts were last used from Users, Bots, Status, Sessions,
   UserAccessTokens, ChannelMembers and Posts, in the same way: SELECT only, on the main database server,
-  every value a parameter, and never a password or a token. It erases an account's password, which signs it out
-  everywhere, and deactivates it, both only through the plugin API. System admins are never
-  deactivated, and they are told who was. See [Inactive accounts](inactive.md).
+  every value a parameter, never a token, and of a password only whether there is one. It erases an account's
+  password, which signs it out everywhere, and later deactivates it, both only through the plugin API. System
+  admins' own accounts are left alone, and they are told what was done to whom. See [Inactive accounts](inactive.md).
 - **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
   off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic

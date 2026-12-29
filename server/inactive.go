@@ -9,8 +9,8 @@ import (
 )
 
 // Inactive accounts (docs/inactive.md): an account nobody has used for a
-// number of days has its password erased and is deactivated. Off until an
-// admin switches it on.
+// number of days has its password erased, and after more days without use is
+// deactivated. Off until an admin switches it on.
 //
 // This file holds the settings as the feature reads them, what counts as
 // using an account, and how long it has been. All of it is pure: the database
@@ -18,13 +18,14 @@ import (
 // Console's route in inactive_api.go.
 
 const (
-	inactiveDefaultDays = 30
-	inactiveMinDays     = 7
-	inactiveMaxDays     = 36500
+	inactiveDefaultDays           = 30
+	inactiveDefaultDeactivateDays = 60
+	inactiveMinDays               = 7
+	inactiveMaxDays               = 36500
 
 	// inactiveWait is how long after it is switched on, the days are lowered
-	// or somebody is taken off the list the first account may go: time to
-	// read the card, and to put somebody on the list.
+	// or somebody is taken off the list the first account may be touched:
+	// time to read the card, and to put somebody on the list.
 	inactiveWait = 24 * time.Hour
 
 	// inactiveAway is how long the job may go without a look before the
@@ -34,8 +35,9 @@ const (
 	// inactiveMostGaps is how many of those are kept.
 	inactiveMostGaps = 100
 
-	// inactiveRetry is how long an account that could not be deactivated is
-	// left before it is tried again.
+	// inactiveRetry is how long an account whose password could not be
+	// erased, or that could not be deactivated, is left before it is tried
+	// again.
 	inactiveRetry = 24 * time.Hour
 
 	// inactiveMargin is how long after an attempt begins a change of the
@@ -43,24 +45,39 @@ const (
 	inactiveMargin = time.Minute
 )
 
-// inactiveDays is how many days without activity an account is kept: at
-// least seven, so that a slip of the keyboard cannot lock out everybody who
-// had the weekend off.
+// inactiveDays is after how many days without activity an account's password
+// is erased.
 func (c *configuration) inactiveDays() int {
-	switch {
-	case c.InactiveDays <= 0:
-		return inactiveDefaultDays
-	case c.InactiveDays < inactiveMinDays:
-		return inactiveMinDays
-	case c.InactiveDays > inactiveMaxDays:
-		return inactiveMaxDays
-	default:
-		return c.InactiveDays
-	}
+	return inactiveDaysOf(c.InactiveDays, inactiveDefaultDays)
 }
 
-func (c *configuration) inactiveLimit() int64 {
-	return (time.Duration(c.inactiveDays()) * 24 * time.Hour).Milliseconds()
+// inactiveDeactivateDays is after how many it is deactivated: never before its
+// password is erased, whatever the settings say. So a server that had more
+// days than the default before there were two settings goes on as it did.
+func (c *configuration) inactiveDeactivateDays() int {
+	return max(c.inactiveDays(), inactiveDaysOf(c.InactiveDeactivateDays, inactiveDefaultDeactivateDays))
+}
+
+// inactiveDaysOf is a number of days as it counts: at least seven, so that a
+// slip of the keyboard cannot lock out everybody who had the weekend off.
+func inactiveDaysOf(days, usual int) int {
+	if days <= 0 {
+		return usual
+	}
+
+	return min(max(days, inactiveMinDays), inactiveMaxDays)
+}
+
+// inactiveLimits are the two numbers of days in milliseconds.
+type inactiveLimits struct {
+	Password   int64
+	Deactivate int64
+}
+
+func (c *configuration) inactiveLimits() inactiveLimits {
+	day := (24 * time.Hour).Milliseconds()
+
+	return inactiveLimits{Password: int64(c.inactiveDays()) * day, Deactivate: int64(c.inactiveDeactivateDays()) * day}
 }
 
 // notesLastSeen is whether this server notes when people were last on
@@ -104,6 +121,9 @@ type inactiveAccount struct {
 
 	Bot bool
 
+	// Password is whether it has a password here, never which.
+	Password bool
+
 	// Token and App are whether a program may be using it: it has a personal
 	// access token that is good, or an app is connected to it (OAuth).
 	Token bool
@@ -131,9 +151,10 @@ func (a inactiveAccount) systemAdmin() bool {
 }
 
 // ownPassword is whether the account signs in with a password Mattermost
-// keeps, rather than through GitLab, LDAP, SAML or the like.
+// keeps, rather than through GitLab, LDAP, SAML or the like, and has one:
+// after it was erased there is none until its owner or an admin sets another.
 func (a inactiveAccount) ownPassword() bool {
-	return a.AuthService == ""
+	return a.AuthService == "" && a.Password
 }
 
 // fromLDAP is an account the company's directory decides over. Mattermost lets
@@ -151,23 +172,44 @@ func (a inactiveAccount) usedByProgram() bool {
 // lastUsed is the newest sign that the account was used. A change of the
 // account counts, so that one an admin has just activated again, or given a
 // new password, starts afresh; except the change this feature made itself by
-// erasing the password, when the deactivation after it did not go through.
-// What the account was last used by then is remembered with that attempt.
+// erasing the password. When the account had last been used by then is
+// remembered, since its sessions went with the password.
 func (a inactiveAccount) lastUsed(tried inactiveAttempt) int64 {
-	last := max(a.CreateAt, a.LoginAt, a.StatusAt, a.SessionAt, tried.Last)
-	if a.UpdateAt > tried.At {
+	last := max(a.CreateAt, a.LoginAt, a.SessionAt, tried.Last)
+	if a.UpdateAt > tried.At || a.passwordSince(tried) {
 		last = max(last, a.UpdateAt)
+	}
+	if !a.shut(tried) {
+		last = max(last, a.StatusAt)
 	}
 
 	return last
 }
 
-// inactiveAttempt is a deactivation that has not gone through: until when a
-// change of the account is taken to be its own, and when the account had last
-// been used.
+// shut is whether nobody can have used the account since this feature erased
+// its password: there is no other yet, and no session. A tab that had stood
+// open for weeks closes with its session, and Mattermost writes that down as
+// activity, which it is not.
+func (a inactiveAccount) shut(tried inactiveAttempt) bool {
+	return tried.Reset && a.AuthService == "" && !a.Password && a.SessionAt == 0
+}
+
+// passwordSince is whether somebody has set a new password since this feature
+// erased the old one, however soon after.
+func (a inactiveAccount) passwordSince(tried inactiveAttempt) bool {
+	return tried.Reset && a.Password
+}
+
+// inactiveAttempt is the last thing done to an account that is active still:
+// until when a change of the account is taken to be this feature's own, and
+// when the account had last been used.
 type inactiveAttempt struct {
 	At   int64 `json:"at"`
 	Last int64 `json:"last"`
+
+	// Reset is that its password was erased, as was to be, and nothing has
+	// failed since. Without it, it is tried again in a day.
+	Reset bool `json:"reset,omitempty"`
 }
 
 // inactiveGap is a time the plugin was not running, which counts against
@@ -193,17 +235,19 @@ func inactiveIdle(last, now int64, gaps []inactiveGap) int64 {
 // inactiveState is what the feature remembers between looks, one document
 // for the whole server.
 type inactiveState struct {
-	// Since is when the wait before the first deactivation began, 0 while
-	// switched off, and Days what the days were at the last look.
-	Since int64 `json:"since,omitempty"`
-	Days  int   `json:"days,omitempty"`
+	// Since is when the wait before anybody is touched began, 0 while
+	// switched off. Days and DeactivateDays are what the days were at the
+	// last look; 4.12.0 had only the first, and deactivated after those.
+	Since          int64 `json:"since,omitempty"`
+	Days           int   `json:"days,omitempty"`
+	DeactivateDays int   `json:"deactivateDays,omitempty"`
 
 	// Looked is when the last look was, and Gaps the times without one.
 	Looked int64         `json:"looked,omitempty"`
 	Gaps   []inactiveGap `json:"gaps,omitempty"`
 
-	// Tried is the last attempt on each account whose deactivation has not
-	// gone through.
+	// Tried is the last thing done to each account that is active still: its
+	// password erased, or an attempt that has not gone through.
 	Tried map[string]inactiveAttempt `json:"tried,omitempty"`
 
 	// Kept is the accounts the list protects, by id, with the name each has
@@ -228,15 +272,15 @@ func (s *inactiveState) lastUsed(account inactiveAccount) int64 {
 	return last
 }
 
-// leavesAlone is whether an account is never deactivated as it is now.
+// leavesAlone is whether an account is never touched as it is now.
 func (s *inactiveState) leavesAlone(account inactiveAccount) bool {
 	return account.Bot || account.systemAdmin() || account.fromLDAP() || account.usedByProgram() || s.Kept[account.ID] != ""
 }
 
 // look brings the state up to now.
-func (s *inactiveState) look(on bool, days int, now int64) {
+func (s *inactiveState) look(on bool, days, deactivateDays int, now int64) {
 	if !on {
-		s.Since, s.Days, s.Looked = 0, 0, 0
+		s.Since, s.Days, s.DeactivateDays, s.Looked = 0, 0, 0, 0
 		return
 	}
 
@@ -251,10 +295,10 @@ func (s *inactiveState) look(on bool, days int, now int64) {
 	}
 	s.Gaps = gaps
 
-	if s.Since == 0 || s.Since > now || days < s.Days {
+	if s.Since == 0 || s.Since > now || days < s.Days || deactivateDays < max(s.Days, s.DeactivateDays) {
 		s.Since = now
 	}
-	s.Days = days
+	s.Days, s.DeactivateDays = days, deactivateDays
 
 	if s.Looked != 0 && now-s.Looked > inactiveAway.Milliseconds() {
 		s.Gaps = append(s.Gaps, inactiveGap{From: s.Looked, To: now})
@@ -320,14 +364,14 @@ func (s *inactiveState) keep(accounts []inactiveAccount, names []string, now int
 	return renamed, unknown
 }
 
-// remember brings Programs and Tried up to now. An attempt is forgotten when
-// the account is not active any more, is left alone by now, or has been used
-// since, so that a failure long after is a new one.
+// remember brings Programs and Tried up to now. What was done to an account is
+// forgotten when it is not active any more, is left alone by now, or has been
+// used since, so that it starts afresh and a failure long after is a new one.
 func (s *inactiveState) remember(accounts map[string]inactiveAccount, now int64) {
 	for id, tried := range s.Tried {
 		account, active := accounts[id]
 		tried.At = min(tried.At, now+inactiveMargin.Milliseconds())
-		if !active || s.leavesAlone(account) || s.lastUsed(account) > tried.At {
+		if !active || s.leavesAlone(account) || s.lastUsed(account) > tried.At || account.passwordSince(tried) {
 			delete(s.Tried, id)
 		} else {
 			s.Tried[id] = tried
@@ -370,26 +414,44 @@ func (s *inactiveState) away() int64 {
 }
 
 // inactiveRow is an account the feature may deactivate, with when it was last
-// used and when it goes if it is not used again.
+// used and what becomes of it if it is not used again: when its password is
+// erased, 0 when it has none here, and when it is deactivated.
 type inactiveRow struct {
 	inactiveAccount
-	Last int64
-	Due  int64
+	Last         int64
+	PasswordAt   int64
+	DeactivateAt int64
 }
 
-func inactiveRowOf(account inactiveAccount, last int64, limit int64, state *inactiveState, now int64) inactiveRow {
-	due := max(now, now+limit-inactiveIdle(last, now, state.Gaps))
-	if tried, ok := state.Tried[account.ID]; ok {
-		due = max(due, tried.At+inactiveRetry.Milliseconds())
+func inactiveRowOf(account inactiveAccount, last int64, limits inactiveLimits, state *inactiveState, now int64) inactiveRow {
+	earliest := now
+	if tried, ok := state.Tried[account.ID]; ok && !tried.Reset {
+		earliest = max(now, tried.At+inactiveRetry.Milliseconds())
 	}
 
-	return inactiveRow{inactiveAccount: account, Last: last, Due: due}
+	idle := inactiveIdle(last, now, state.Gaps)
+	row := inactiveRow{inactiveAccount: account, Last: last, DeactivateAt: max(earliest, now+limits.Deactivate-idle)}
+	if account.ownPassword() {
+		row.PasswordAt = max(earliest, now+limits.Password-idle)
+	}
+
+	return row
+}
+
+// next is when something is done to the account first.
+func (r inactiveRow) next() int64 {
+	if r.PasswordAt != 0 {
+		return min(r.PasswordAt, r.DeactivateAt)
+	}
+
+	return r.DeactivateAt
 }
 
 // inactiveCensus is every account looked at, and what became of it.
 type inactiveCensus struct {
-	// Rows may be deactivated, the ones that go first first. Programs would
-	// be among them, and are left alone because a program may be using them.
+	// Rows may be deactivated, the ones to do something to first first.
+	// Programs would be among them, and are left alone because a program may
+	// be using them.
 	Rows     []inactiveRow
 	Programs []inactiveRow
 
@@ -401,10 +463,10 @@ type inactiveCensus struct {
 }
 
 // inactiveCensusOf goes by a state brought up to now, Kept included.
-func inactiveCensusOf(accounts []inactiveAccount, limit int64, state *inactiveState, now int64) inactiveCensus {
+func inactiveCensusOf(accounts []inactiveAccount, limits inactiveLimits, state *inactiveState, now int64) inactiveCensus {
 	var census inactiveCensus
 	for _, account := range accounts {
-		row := inactiveRowOf(account, state.lastUsed(account), limit, state, now)
+		row := inactiveRowOf(account, state.lastUsed(account), limits, state, now)
 		switch {
 		case account.Bot:
 		case account.systemAdmin():
@@ -425,12 +487,12 @@ func inactiveCensusOf(accounts []inactiveAccount, limit int64, state *inactiveSt
 	return census
 }
 
-// sortInactive puts the accounts that go first first, and of those the ones
-// longest unused.
+// sortInactive puts the accounts to do something to first first, and of those
+// the ones longest unused.
 func sortInactive(rows []inactiveRow) {
 	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Due != rows[j].Due {
-			return rows[i].Due < rows[j].Due
+		if a, b := rows[i].next(), rows[j].next(); a != b {
+			return a < b
 		}
 		if rows[i].Last != rows[j].Last {
 			return rows[i].Last < rows[j].Last

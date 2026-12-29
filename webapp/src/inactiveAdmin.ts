@@ -1,11 +1,23 @@
-// The words of System Console > Plugins > Matty > Inactive accounts > Who
-// goes next (components/AdminInactive.tsx), worked out from what the server
+// The words of System Console > Plugins > Matty > Inactive accounts > Who is
+// next (components/AdminInactive.tsx), worked out from what the server
 // sends (GET /api/v1/admin/inactive, server/inactive_api.go). It imports
 // nothing, so build/check-inactive.mjs runs it as it is written.
 
-// An account that may be deactivated: when it was last used, and when it
-// goes if it is not used before then.
-export type InactiveNext = {userId: string; username: string; last: number; at: number};
+// An account that may be deactivated: when it was last used, and what becomes
+// of it if it is not used before then.
+export type InactiveNext = {
+    userId: string;
+    username: string;
+    last: number;
+
+    // When its password is reset, while it has one here, and whether that is
+    // done.
+    passwordAt?: number;
+    reset?: boolean;
+
+    // When it is deactivated.
+    at: number;
+};
 
 export type InactiveEntry = {
     at: number;
@@ -14,10 +26,13 @@ export type InactiveEntry = {
     last: number;
     days: number;
 
+    // Only its password was to be reset, and it stays active.
+    passwordOnly?: boolean;
+
     // Whether it had a password here, which was erased.
     password: boolean;
 
-    // Why it could not be deactivated.
+    // Why what was to be done could not be.
     error?: string;
 };
 
@@ -31,9 +46,15 @@ export type InactiveStatus = {
     // says nothing of what the server does.
     problem?: string;
     unread?: string;
-    days: number;
 
-    // When the first account may go, while that is still to come.
+    // After how many days the password is reset, and after how many the
+    // account is deactivated. And what the setting says of the latter, when
+    // that is sooner than the reset and so is not followed.
+    passwordDays: number;
+    days: number;
+    daysSet?: number;
+
+    // When the first account may be touched, while that is still to come.
     startsAt?: number;
 
     // When the last look was, while there should have been another since.
@@ -51,13 +72,16 @@ export type InactiveStatus = {
     renamed: InactiveRename[];
     unknown: string[];
 
-    // How many would go but may be in use by a program, and the first names.
+    // How many would be due but may be in use by a program, and the first
+    // names.
     programs: number;
     programNames: string[];
 
-    // How many go at the first look that deactivates anybody, and the most
-    // that one look deactivates.
+    // How many are deactivated at the first look that touches anybody, how
+    // many only have their password reset then, and the most accounts that one
+    // look touches.
     due: number;
+    passwordsDue: number;
     atOnce: number;
     next: InactiveNext[];
     log: InactiveEntry[];
@@ -80,13 +104,19 @@ export function inactiveMoment(ms: number): string {
 
 export function inactiveHead(status: InactiveStatus): string {
     if (status.on && status.unread) {
-        return 'Who goes next could not be read.';
+        return 'Who is next could not be read.';
     }
     if (!status.on || status.problem) {
-        return 'Nobody is deactivated.';
+        return 'Nothing is done to unused accounts.';
+    }
+    if (status.startsAt) {
+        return 'Nothing is done to unused accounts yet.';
+    }
+    if (status.passwordDays >= status.days) {
+        return `Unused accounts lose their password and are deactivated after ${status.days} days.`;
     }
 
-    return status.startsAt ? 'Nobody is deactivated yet.' : 'Inactive accounts are deactivated.';
+    return `Unused accounts lose their password after ${status.passwordDays} days and are deactivated after ${status.days}.`;
 }
 
 const named = (names: string[], all: number): string => {
@@ -95,26 +125,41 @@ const named = (names: string[], all: number): string => {
     return all > names.length ? `${list} and ${all - names.length} more` : list;
 };
 
-// How many go, and when.
+// What is done to the accounts that are due: "1 account is deactivated and the
+// passwords of 3 others are reset". Empty when none is due.
+function inactiveDone({due, passwordsDue}: InactiveStatus, be: (n: number) => string): string {
+    const done: string[] = [];
+    if (due > 0) {
+        done.push(`${plural(due, 'account', 'accounts')} ${be(due)} deactivated`);
+    }
+    if (passwordsDue > 0) {
+        const whose = due > 0 ? plural(passwordsDue, 'other', 'others') : plural(passwordsDue, 'account', 'accounts');
+        done.push(`the ${passwordsDue === 1 ? 'password' : 'passwords'} of ${whose} ${be(passwordsDue)} reset`);
+    }
+
+    return done.join(' and ');
+}
+
+const isOrAre = (n: number): string => (n === 1 ? 'is' : 'are');
+
+// How many are due, and when.
 function inactiveDueLine(status: InactiveStatus): string {
-    const {due, atOnce} = status;
-    const accounts = plural(due, 'account', 'accounts');
+    const {atOnce} = status;
     if (!status.on) {
-        return `This is off. If you switched it on now, ${due === 0 ? 'nobody' : accounts} would go tomorrow${due === 0 ? '' : ', if not used before then'}.`;
+        const would = inactiveDone(status, () => 'would be');
+
+        return `This is off. If you switched it on now, ${would === '' ? 'nothing would happen to any account tomorrow' : `${would} tomorrow, if not used before then`}.`;
     }
+
+    const done = inactiveDone(status, isOrAre);
+    const inTurns = status.due + status.passwordsDue > atOnce ? `, ${atOnce} accounts every half hour` : '';
     if (status.startsAt) {
-        let goes = due === 0 ? 'Nobody is due by then' : `${plural(due, 'account goes', 'accounts go')} then, if not used before`;
-        if (due > atOnce) {
-            goes = `${accounts} are due then, if not used before, and ${atOnce} of them go every half hour`;
-        }
+        const then = done === '' ? 'Nobody is due by then' : `Then ${done}, if not used before${inTurns}`;
 
-        return `The first look that deactivates anybody is on ${inactiveMoment(status.startsAt)}, a day after this was switched on, the days were lowered or somebody was taken off the list. ${goes}.`;
-    }
-    if (due > atOnce) {
-        return `${accounts} are due. The first ${atOnce} go at the next look, within half an hour, and the others at the looks after it.`;
+        return `Nothing is done to any account before ${inactiveMoment(status.startsAt)}, a day after this was switched on, the days were lowered or somebody was taken off the list. ${then}.`;
     }
 
-    return due === 0 ? '' : `${plural(due, 'account goes', 'accounts go')} at the next look, within half an hour.`;
+    return done === '' ? '' : `At the next look, within half an hour, ${done}${inTurns}.`;
 }
 
 // The card's lines, top to bottom.
@@ -125,7 +170,7 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
     if (status.unread) {
         const lines: InactiveLine[] = [{text: status.unread, tone: 'error'}];
         if (status.on) {
-            lines.push({text: 'This is switched on, so accounts may be deactivated all the same.', tone: 'plain'});
+            lines.push({text: 'This is switched on, so passwords may be reset and accounts deactivated all the same.', tone: 'plain'});
         }
 
         return lines;
@@ -135,6 +180,9 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
     const due = inactiveDueLine(status);
     if (due !== '') {
         lines.push({text: due, tone: 'plain'});
+    }
+    if (status.daysSet) {
+        lines.push({text: `The setting says to deactivate after ${status.daysSet} days, but that is never done before the password is reset. So both are done after ${status.days} days.`, tone: 'plain'});
     }
     if (status.lookedAt) {
         lines.push({text: `The last look was on ${inactiveMoment(status.lookedAt)}, and there should be one every half hour. The server's log may say why.`, tone: 'warning'});
@@ -167,28 +215,54 @@ export function inactiveLines(status: InactiveStatus): InactiveLine[] {
     return lines;
 }
 
-// What stands over the accounts that go first.
+// What stands over the accounts that come first.
 export function inactiveNextTitle(status: InactiveStatus): string {
     const more = status.accounts - status.next.length;
+    const when = status.on ? 'if they are not used before then' : 'if this were on and they are not used before then';
+    if (more > 0) {
+        return `First of ${plural(status.accounts, 'account', 'accounts')}, ${when}:`;
+    }
 
-    return more > 0 ? `First of ${plural(status.accounts, 'account', 'accounts')}, if they are not used before then:` : 'If they are not used before then:';
+    return `${when.charAt(0).toUpperCase()}${when.slice(1)}:`;
 }
 
-// An account that goes: "@bob: last used 29 Nov 2026, goes on 29 Dec 2026."
+// An account that comes first: "@bob: last used 29 Nov 2026, password reset on
+// 29 Dec 2026, deactivated on 28 Jan 2027."
 export function inactiveNextLine(next: InactiveNext, status: InactiveStatus): string {
-    const when = next.at <= status.now ? 'at the next look' : `on ${inactiveDay(next.at)}`;
+    const when = (at: number): string => (at <= status.now ? 'at the next look' : `on ${inactiveDay(at)}`);
 
-    return `@${next.username}: last used ${inactiveDay(next.last)}, ${status.on ? 'goes' : 'would go'} ${when}.`;
+    let what = `deactivated ${when(next.at)}`;
+    if (next.passwordAt && next.passwordAt >= next.at) {
+        what = `password reset and account ${what}`;
+    } else if (next.passwordAt) {
+        what = `password reset ${when(next.passwordAt)}, ${what}`;
+    } else if (next.reset) {
+        what = `password was reset, ${what}`;
+    }
+
+    return `@${next.username}: last used ${inactiveDay(next.last)}, ${what}.`;
 }
 
-// One account of the log: who went, or who could not be deactivated and still
-// is to be.
+// The two lists of the log, each with what stands over it, without the empty.
+export function inactiveLogs(status: InactiveStatus): Array<{title: string; entries: InactiveEntry[]}> {
+    return [
+        {title: 'Deactivated last:', entries: status.log.filter((entry) => !entry.passwordOnly)},
+        {title: 'Passwords reset last:', entries: status.log.filter((entry) => entry.passwordOnly)},
+    ].filter(({entries}) => entries.length > 0);
+}
+
+// One account of the log: what was done, or what could not be and still is to
+// be.
 export function inactiveLogLine(entry: InactiveEntry, status: InactiveStatus): string {
     const day = inactiveDay(entry.at);
     if (entry.error) {
+        const again = status.on ? ' This is tried again every day.' : '';
+        if (entry.passwordOnly) {
+            return `${day}: the password of @${entry.username} could not be reset.${again} ${entry.error}`;
+        }
         const password = entry.password ? ' Its password was erased.' : '';
 
-        return `${day}: @${entry.username} could not be deactivated.${status.on ? ' This is tried again every day.' : ''}${password} ${entry.error}`;
+        return `${day}: @${entry.username} could not be deactivated.${again}${password} ${entry.error}`;
     }
 
     return `${day}: @${entry.username}, last used ${inactiveDay(entry.last)}.`;
@@ -197,5 +271,5 @@ export function inactiveLogLine(entry: InactiveEntry, status: InactiveStatus): s
 // The settings as saved, in one string: the card reads the server's view
 // again when it changes, so a Save shows at once.
 export function inactiveSavedKey(settings: Record<string, unknown> | undefined): string {
-    return JSON.stringify(['enableinactiveaccounts', 'inactivedays', 'inactivekeep'].map((key) => settings?.[key] ?? null));
+    return JSON.stringify(['enableinactiveaccounts', 'inactivedays', 'inactivedeactivatedays', 'inactivekeep'].map((key) => settings?.[key] ?? null));
 }

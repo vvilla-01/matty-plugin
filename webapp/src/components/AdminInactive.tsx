@@ -1,15 +1,15 @@
 import React from 'react';
 
 import {fetchInactive} from '../client';
-import {inactiveHead, inactiveLines, inactiveLogLine, inactiveNextLine, inactiveNextTitle, inactiveSavedKey} from '../inactiveAdmin';
+import {inactiveHead, inactiveLines, inactiveLogLine, inactiveLogs, inactiveNextLine, inactiveNextTitle, inactiveSavedKey} from '../inactiveAdmin';
 import type {InactiveStatus} from '../inactiveAdmin';
 import {PLUGIN_ID} from '../manifest';
 
 import {AdminCard, AdminHead, AdminPill, AdminStatus} from './adminParts';
 
-// The card of System Console > Plugins > Matty > Inactive accounts: who goes
-// next with the settings as saved, also while it is switched off, and who
-// went. Every word comes from inactiveAdmin.ts, from what the server sends.
+// The card of System Console > Plugins > Matty > Inactive accounts: who is
+// next with the settings as saved, also while it is switched off, and what was
+// done last. Every word comes from inactiveAdmin.ts, from what the server sends.
 //
 // It only reads. It edits no config value, so it takes no value prop and
 // never calls onChange, and it reads the server's view again whenever the
@@ -96,19 +96,19 @@ export const AdminInactive: React.FC<Props> = ({id, label, config}) => {
                 </>
             ) : null}
 
-            {status && status.log.length > 0 ? (
-                <>
-                    <p className='vntv-admin-line vntv-admin-quiet'>{'Deactivated last:'}</p>
+            {status ? inactiveLogs(status).map(({title, entries}) => (
+                <React.Fragment key={title}>
+                    <p className='vntv-admin-line vntv-admin-quiet'>{title}</p>
                     <ul className='vntv-admin-list'>
-                        {status.log.map((entry) => (
+                        {entries.map((entry) => (
                             <li
                                 key={`${entry.at}-${entry.userId}`}
                                 className='vntv-admin-line'
                             >{inactiveLogLine(entry, status)}</li>
                         ))}
                     </ul>
-                </>
-            ) : null}
+                </React.Fragment>
+            )) : null}
 
             <div className='vntv-admin-actions'>
                 <AdminPill

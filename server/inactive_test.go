@@ -40,7 +40,7 @@ type fakeInactivePerson struct {
 	PostedAt  int64
 	ViewedAt  int64
 	Email     string
-	Password  string
+	Password  string // Mattermost's column; the account read says whether it is empty
 	Remote    bool
 	DeletedAt int64
 }
@@ -157,7 +157,9 @@ func newInactiveScene(t *testing.T) *inactiveScene {
 	r.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
 	p.lastSeen().now = s.now
 
-	p.setConfiguration(&configuration{EnableInactiveAccounts: true, InactiveDays: 30})
+	// Both steps together after thirty days, but where a test is about one
+	// after the other (twoSteps).
+	p.setConfiguration(&configuration{EnableInactiveAccounts: true, InactiveDays: 30, InactiveDeactivateDays: 30})
 
 	s.person("uid-victor", "victor", 400).Roles = "system_user system_admin"
 
@@ -230,7 +232,9 @@ func (s *inactiveScene) accounts(_ context.Context, id string, now int64) ([]ina
 	var accounts []inactiveAccount
 	for _, person := range s.people {
 		if person.DeletedAt == 0 && !person.Remote && (id == "" || person.ID == id) {
-			accounts = append(accounts, person.inactiveAccount)
+			account := person.inactiveAccount
+			account.Password = person.Password != ""
+			accounts = append(accounts, account)
 		}
 	}
 
@@ -318,6 +322,7 @@ func inactiveNames(status inactiveStatus) []string {
 func TestInactiveAccountsAreLeftAloneUntilAnAdminSwitchesItOn(t *testing.T) {
 	require.Equal(t, false, manifestDefaults(t)["EnableInactiveAccounts"])
 	require.EqualValues(t, 30, manifestDefaults(t)["InactiveDays"])
+	require.EqualValues(t, 60, manifestDefaults(t)["InactiveDeactivateDays"])
 
 	s := newInactiveScene(t)
 	s.person("uid-bob", "bob", 90)
@@ -405,6 +410,368 @@ func (p *Plugin) mustInactiveState(t *testing.T) *inactiveState {
 	require.NoError(t, err)
 
 	return &state
+}
+
+// inactiveBothSteps is a scene as the settings are on a new server: the
+// password goes after thirty days and the account after sixty. The day's wait is
+// over.
+func inactiveBothSteps(t *testing.T) *inactiveScene {
+	t.Helper()
+	s := newInactiveScene(t)
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 0, 0 })
+	require.Equal(t, inactiveStart.Add(24*time.Hour).UnixMilli(), s.status().StartsAt, "more days start no wait")
+	s.goOn(24 * time.Hour)
+
+	return s
+}
+
+// lastUsed is somebody last used that many days before now.
+func (s *inactiveScene) lastUsed(id, name string, days int) *fakeInactivePerson {
+	person := s.person(id, name, 0)
+	at := s.now().AddDate(0, 0, -days).UnixMilli()
+	person.CreateAt, person.UpdateAt = at, at
+
+	return person
+}
+
+// The whole of the two steps: after thirty days without use the password goes
+// and the account stays, and after sixty, counted from the same day, the
+// account is deactivated.
+func TestThePasswordGoesAfterThirtyDaysAndTheAccountAfterSixty(t *testing.T) {
+	s := inactiveBothSteps(t)
+	bob := s.lastUsed("uid-bob", "bob", 0)
+	bob.StatusAt, bob.SessionAt = s.now().UnixMilli(), s.now().UnixMilli()
+	bob.CreateAt, bob.UpdateAt = 1, 1
+	s.lastUsed("uid-dave", "dave", 0).AuthService = "gitlab"
+	last := s.now()
+
+	status := s.status()
+	require.Equal(t, 30, status.PasswordDays)
+	require.Equal(t, 60, status.Days)
+	require.Equal(t, []string{"bob", "dave"}, inactiveNames(status), "whose password goes first is first")
+	require.Equal(t, inactiveNext{UserID: "uid-bob", Username: "bob", Last: last.UnixMilli(), PasswordAt: last.AddDate(0, 0, 30).UnixMilli(), At: last.AddDate(0, 0, 60).UnixMilli()}, status.Next[0])
+	require.Equal(t, inactiveNext{UserID: "uid-dave", Username: "dave", Last: last.UnixMilli(), At: last.AddDate(0, 0, 60).UnixMilli()}, status.Next[1])
+
+	s.goOn(29*24*time.Hour + 23*time.Hour + 30*time.Minute)
+	require.Empty(t, s.asks())
+	require.Zero(t, s.status().PasswordsDue)
+	s.jump(30 * time.Minute)
+	status = s.status()
+	require.Equal(t, 1, status.PasswordsDue)
+	require.Zero(t, status.Due)
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Empty(t, s.of("uid-bob").Password)
+	require.Zero(t, s.of("uid-bob").DeletedAt)
+	require.Equal(t, []string{strings.Join([]string{
+		"The password of 1 account was reset after 30 days without activity:",
+		"- @bob, last used on " + last.Format(inactiveDateLayout),
+		"",
+		"The account is still active. Whoever comes back chooses a new password with **Forgot your password?**, or you set one in **System Console > Users**. An account nobody uses for 60 days is deactivated.",
+	}, "\n")}, s.told)
+	require.Len(t, s.audits, 1)
+	require.Equal(t, "mattyResetInactivePassword", s.audits[0].EventName)
+	require.Equal(t, false, s.audits[0].EventData.ResultState["deactivated"])
+
+	// A tab that had stood open all that time closes with its session, and
+	// Mattermost takes that for activity.
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.StatusAt = s.clock.Add(5 * time.Minute).UnixMilli() })
+	s.goOn(30 * time.Minute)
+	status = s.status()
+	require.Equal(t, inactiveNext{UserID: "uid-bob", Username: "bob", Last: last.UnixMilli(), Reset: true, At: last.AddDate(0, 0, 60).UnixMilli()}, status.Next[0])
+	require.Len(t, status.Log, 1)
+	require.True(t, status.Log[0].PasswordOnly)
+	require.Equal(t, 30, status.Log[0].Days)
+	require.Zero(t, status.PasswordsDue)
+
+	s.goOn(29*24*time.Hour + 23*time.Hour)
+	require.Empty(t, s.asks())
+	require.Len(t, s.told, 1)
+	s.goOn(30 * time.Minute)
+	require.ElementsMatch(t, []string{"deactivate uid-bob", "deactivate uid-dave"}, s.asks())
+	require.Contains(t, s.told[1], "2 accounts were deactivated after 60 days without activity:\n- @")
+	require.Contains(t, s.told[1], "- @bob, last used on "+last.Format(inactiveDateLayout))
+	require.Contains(t, s.told[1], "Their old password no longer works")
+	require.Empty(t, s.p.mustInactiveState(t).Tried)
+	log := s.status().Log
+	require.Len(t, log, 3)
+	for _, entry := range log[:2] {
+		require.Equal(t, 60, entry.Days)
+		require.False(t, entry.PasswordOnly)
+		require.Equal(t, entry.Username == "bob", entry.Password)
+	}
+}
+
+// Whoever has been away for more than the second number of days when it is
+// switched on is deactivated at the first look, and the others only lose their
+// password. One message tells of both.
+func TestTheFirstLookDoesBothSteps(t *testing.T) {
+	s := newInactiveScene(t)
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 30, 60 })
+	s.person("uid-bob", "bob", 90)
+	s.person("uid-carol", "carol", 45)
+	s.person("uid-erin", "erin", 40)
+	s.person("uid-dave", "dave", 45).AuthService = "saml"
+	status := s.status()
+	require.Equal(t, 1, status.Due)
+	require.Equal(t, 2, status.PasswordsDue)
+	require.Equal(t, []string{"bob", "carol", "erin", "dave"}, inactiveNames(status))
+	require.Equal(t, status.StartsAt, status.Next[1].PasswordAt)
+	require.Equal(t, inactiveStart.AddDate(0, 0, 15).UnixMilli(), status.Next[1].At)
+
+	s.goOn(24 * time.Hour)
+	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-carol", "erase uid-erin"}, s.asks())
+	require.Len(t, s.told, 1)
+	require.Contains(t, s.told[0], "1 account was deactivated after 60 days without activity:\n- @bob, last used on ")
+	require.Contains(t, s.told[0], "\n\nThe passwords of 2 accounts were reset after 30 days without activity:\n- @carol, last used on ")
+	require.Contains(t, s.told[0], "The accounts are still active.")
+
+	// Each goes on its own sixtieth day.
+	s.goOn(14*24*time.Hour - 30*time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.ElementsMatch(t, []string{"deactivate uid-carol", "deactivate uid-dave"}, s.asks())
+	s.goOn(5 * 24 * time.Hour)
+	require.Equal(t, []string{"deactivate uid-erin"}, s.asks())
+}
+
+// Whoever comes back between the two steps has all of the days again.
+func TestSomebodyBackAfterTheirPasswordWasResetStartsAfresh(t *testing.T) {
+	for name, back := range map[string]struct {
+		after time.Duration
+		do    func(p *fakeInactivePerson, now int64)
+		asks  []string
+	}{
+		"with a new password": {5 * 24 * time.Hour, func(p *fakeInactivePerson, now int64) {
+			p.Password, p.UpdateAt = "another", now
+		}, []string{"erase uid-bob"}},
+		"with a new password in the same minute": {10 * time.Second, func(p *fakeInactivePerson, now int64) {
+			p.Password, p.UpdateAt = "another", now
+		}, []string{"erase uid-bob"}},
+		"with a new password on the last day": {30*24*time.Hour - time.Minute, func(p *fakeInactivePerson, now int64) {
+			p.Password, p.UpdateAt = "another", now
+		}, []string{"erase uid-bob"}},
+		"switched to GitLab": {5 * 24 * time.Hour, func(p *fakeInactivePerson, now int64) {
+			p.AuthService, p.UpdateAt, p.LoginAt = "gitlab", now, now
+		}, nil},
+		"with a session that was not ended": {5 * 24 * time.Hour, func(p *fakeInactivePerson, now int64) {
+			p.SessionAt, p.StatusAt = now, now
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := inactiveBothSteps(t)
+			s.lastUsed("uid-bob", "bob", 30)
+			s.p.inactiveTick(context.Background())
+			require.Equal(t, []string{"erase uid-bob"}, s.asks())
+			require.True(t, s.p.mustInactiveState(t).Tried["uid-bob"].Reset)
+
+			s.goOn(back.after.Truncate(inactiveJobEvery))
+			s.jump(back.after % inactiveJobEvery)
+			s.edit("uid-bob", func(p *fakeInactivePerson) { back.do(p, s.clock.UnixMilli()) })
+			at := s.now()
+			s.p.inactiveTick(context.Background())
+			require.Empty(t, s.p.mustInactiveState(t).Tried)
+			status := s.status()
+			require.Equal(t, at.UnixMilli(), status.Next[0].Last)
+			require.False(t, status.Next[0].Reset)
+			require.Equal(t, at.AddDate(0, 0, 60).UnixMilli(), status.Next[0].At)
+
+			s.goOn(30*24*time.Hour - inactiveJobEvery)
+			require.Empty(t, s.asks())
+			s.goOn(inactiveJobEvery)
+			require.Equal(t, back.asks, s.asks())
+			s.goOn(30*24*time.Hour - inactiveJobEvery)
+			require.Empty(t, s.asks())
+			s.goOn(inactiveJobEvery)
+			require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
+		})
+	}
+}
+
+// An account that is named on the list, made an admin's or given to a program
+// between the two steps stays, without its password.
+func TestAnAccountIsLeftAloneBetweenTheTwoSteps(t *testing.T) {
+	for name, change := range map[string]func(*inactiveScene){
+		"named on the list": func(s *inactiveScene) { s.configure(func(c *configuration) { c.InactiveKeep = "bob" }) },
+		"a system admin": func(s *inactiveScene) {
+			s.edit("uid-bob", func(p *fakeInactivePerson) { p.Roles = "system_user system_admin" })
+		},
+		"used by a program": func(s *inactiveScene) { s.edit("uid-bob", func(p *fakeInactivePerson) { p.Token = true }) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := inactiveBothSteps(t)
+			s.lastUsed("uid-bob", "bob", 30)
+			s.goOn(24 * time.Hour)
+			require.Equal(t, []string{"erase uid-bob"}, s.asks())
+			change(s)
+			s.goOn(90 * 24 * time.Hour)
+			require.Empty(t, s.asks())
+			require.Empty(t, s.status().Next)
+		})
+	}
+}
+
+// Switching it off after the first step and on again much later gives a day to
+// look at the card, and then goes on where it was: nobody has come back.
+func TestTheSecondStepAfterItWasSwitchedOff(t *testing.T) {
+	s := inactiveBothSteps(t)
+	s.lastUsed("uid-bob", "bob", 30)
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	s.configure(func(c *configuration) { c.EnableInactiveAccounts = false })
+	s.goOn(60 * 24 * time.Hour)
+	status := s.status()
+	require.Equal(t, 1, status.Due)
+	require.True(t, status.Next[0].Reset)
+	s.configure(func(c *configuration) { c.EnableInactiveAccounts = true })
+	s.goOn(23*time.Hour + 30*time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
+}
+
+// Lowering either number gives a day to look at the card first, also when it
+// is the other that decides; raising them, or a number that changes nothing,
+// does not.
+func TestLoweringEitherNumberOfDaysStartsTheWaitAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		from, to [2]int
+		waits    bool
+	}{
+		"the password sooner":                       {[2]int{30, 60}, [2]int{20, 60}, true},
+		"the account sooner":                        {[2]int{30, 60}, [2]int{30, 50}, true},
+		"both later":                                {[2]int{30, 60}, [2]int{40, 90}, false},
+		"the password later":                        {[2]int{30, 60}, [2]int{60, 60}, false},
+		"the password later and the account sooner": {[2]int{30, 60}, [2]int{40, 50}, true},
+		"the account sooner than the password":      {[2]int{30, 30}, [2]int{30, 10}, false},
+		"the defaults written out":                  {[2]int{0, 0}, [2]int{30, 60}, false},
+		"the password alone, which held both up":    {[2]int{90, 60}, [2]int{30, 60}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newInactiveScene(t)
+			s.configure(func(cfg *configuration) { cfg.InactiveDays, cfg.InactiveDeactivateDays = c.from[0], c.from[1] })
+			s.goOn(48 * time.Hour)
+			require.Zero(t, s.status().StartsAt)
+			s.configure(func(cfg *configuration) { cfg.InactiveDays, cfg.InactiveDeactivateDays = c.to[0], c.to[1] })
+			want := int64(0)
+			if c.waits {
+				want = s.now().Add(24 * time.Hour).UnixMilli()
+			}
+			require.Equal(t, want, s.status().StartsAt)
+		})
+	}
+}
+
+// 4.12.0 had one number of days, after which it did both. A server that had it
+// on goes on without another wait, and an account that failed there is tried
+// again.
+func TestAServerThatHadOneNumberOfDaysGoesOn(t *testing.T) {
+	for _, days := range []int{30, 90} {
+		s := newInactiveScene(t)
+		s.goOn(48 * time.Hour)
+		s.kv[kvInactiveState] = []byte(fmt.Sprintf(`{"since":%d,"days":%d,"looked":%d,"tried":{"uid-bob":{"at":%d,"last":%d}}}`,
+			inactiveStart.UnixMilli(), days, s.now().UnixMilli(), s.now().Add(-25*time.Hour).UnixMilli(), inactiveDaysAgo(100)))
+		bob := s.person("uid-bob", "bob", 100)
+		bob.Password, bob.UpdateAt = "", s.now().Add(-25*time.Hour-time.Minute).UnixMilli()
+		s.person("uid-carol", "carol", 45)
+		s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = days, 60 })
+		status := s.status()
+		require.Zero(t, status.StartsAt)
+		require.Equal(t, max(days, 60), status.Days)
+		s.p.inactiveTick(context.Background())
+		if days == 30 {
+			require.Equal(t, []string{"deactivate uid-bob", "erase uid-carol"}, s.asks())
+		} else {
+			require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
+		}
+	}
+}
+
+// With fewer days until the account is deactivated than until the password goes
+// both happen together, and the card says so.
+func TestTheAccountNeverGoesBeforeThePassword(t *testing.T) {
+	s := newInactiveScene(t)
+	require.Zero(t, s.status().DaysSet)
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 40, 10 })
+	status := s.status()
+	require.Equal(t, []int{40, 40, 10}, []int{status.PasswordDays, status.Days, status.DaysSet})
+	s.person("uid-bob", "bob", 38)
+	s.goOn(47*time.Hour + 30*time.Minute)
+	require.Empty(t, s.asks())
+	s.goOn(30 * time.Minute)
+	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+}
+
+// A password that cannot be erased is tried again every day and told of once.
+// When the days for the second step are over too, it is that which fails, and
+// that is told of.
+func TestAPasswordThatCannotBeErased(t *testing.T) {
+	s := inactiveBothSteps(t)
+	s.lastUsed("uid-bob", "bob", 30)
+	s.refuse["erase uid-bob"] = true
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Equal(t, []string{"The password of 1 inactive account could not be reset. This is tried again every day:\n- @bob: fake: erase was refused"}, s.told)
+	require.Equal(t, model.AuditStatusFail, s.audits[0].Status)
+	status := s.status()
+	require.Len(t, status.Log, 1)
+	require.True(t, status.Log[0].PasswordOnly)
+	require.False(t, status.Next[0].Reset)
+	require.Greater(t, status.Next[0].PasswordAt, s.now().Add(23*time.Hour).UnixMilli())
+
+	s.goOn(3 * 24 * time.Hour)
+	require.Len(t, s.asks(), 2, "at the first look a day after, each time")
+	require.Len(t, s.told, 1)
+	require.Len(t, s.status().Log, 1)
+	s.refuse = map[string]bool{}
+	s.goOn(24 * time.Hour)
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Len(t, s.told, 2)
+	require.Empty(t, s.status().Log[0].Error)
+	require.Len(t, s.status().Log, 1)
+
+	// Its deactivation fails: another matter, and told of.
+	s.refuse["deactivate uid-bob"] = true
+	s.goOn(27 * 24 * time.Hour)
+	require.NotEmpty(t, s.asks())
+	require.Len(t, s.told, 3)
+	require.Equal(t, "1 inactive account could not be deactivated. This is tried again every day:\n- @bob: its password was erased. fake: deactivate was refused", s.told[2])
+	require.Len(t, s.status().Log, 2)
+}
+
+// Mattermost erased the password and could not end the sessions: whoever still
+// has one may be using it, and that counts.
+func TestASessionThatOutlivedThePasswordCounts(t *testing.T) {
+	s := inactiveBothSteps(t)
+	s.lastUsed("uid-bob", "bob", 30)
+	s.fail["erase uid-bob"] = true
+	s.p.inactiveTick(context.Background())
+	require.Equal(t, []string{"erase uid-bob"}, s.asks())
+	require.Contains(t, s.told[0], "The password of 1 account was reset")
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.SessionAt = s.clock.Add(-40 * 24 * time.Hour).UnixMilli() })
+	s.goOn(10 * 24 * time.Hour)
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.StatusAt = s.clock.UnixMilli() })
+	at := s.now()
+	s.goOn(30 * time.Minute)
+	require.Equal(t, at.UnixMilli(), s.status().Next[0].Last)
+}
+
+// The log on the card holds the newest of either step, and however many
+// passwords go, whoever was deactivated stays in sight.
+func TestTheCardShowsTheNewestOfEitherStep(t *testing.T) {
+	log := []inactiveEntry{}
+	for i := range 40 {
+		log = append(log, inactiveEntry{UserID: fmt.Sprint("p", i), PasswordOnly: true})
+	}
+	for i := range 40 {
+		log = append(log, inactiveEntry{UserID: fmt.Sprint("d", i)})
+	}
+	log = append(log, inactiveEntry{UserID: "failed", Error: "no"}, inactiveEntry{UserID: "p1", PasswordOnly: true, Error: "no"})
+	shown := inactiveLogOf(log, map[string]inactiveAttempt{"failed": {}, "p1": {Reset: true}, "d1": {}})
+	require.Len(t, shown, 2*inactiveLogShown+1)
+	require.Equal(t, "p0", shown[0].UserID)
+	require.Equal(t, "d0", shown[inactiveLogShown].UserID)
+	require.Equal(t, "failed", shown[2*inactiveLogShown].UserID)
 }
 
 // Every sign Mattermost or the plugin keeps of somebody having been here
@@ -677,6 +1044,14 @@ func TestTheDaysHaveAFloor(t *testing.T) {
 	for days, want := range map[int]int{-1: 30, 0: 30, 1: 7, 6: 7, 7: 7, 45: 45, 99999: 36500} {
 		require.Equal(t, want, (&configuration{InactiveDays: days}).inactiveDays(), "%d", days)
 	}
+	for days, want := range map[[2]int]int{
+		{30, 60}: 60, {0, 0}: 60, {30, -5}: 60, {30, 0}: 60, {7, 1}: 7, {30, 99999}: 36500,
+		// Never before the password goes: with 90 days from before there were
+		// two settings, both come after 90.
+		{90, 60}: 90, {90, 0}: 90, {30, 10}: 30, {30, 30}: 30,
+	} {
+		require.Equal(t, want, (&configuration{InactiveDays: days[0], InactiveDeactivateDays: days[1]}).inactiveDeactivateDays(), "%v", days)
+	}
 }
 
 // An account an admin activates again starts afresh, though it was last used
@@ -692,7 +1067,9 @@ func TestAnAccountActivatedAgainGetsItsThirtyDays(t *testing.T) {
 	s.goOn(29*24*time.Hour + 23*time.Hour + 30*time.Minute)
 	require.Empty(t, s.asks())
 	s.goOn(30 * time.Minute)
-	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
+	require.Equal(t, []string{"deactivate uid-bob"}, s.asks(), "nobody has set a password meanwhile")
+	require.True(t, s.status().Log[0].Password)
+	require.Contains(t, s.told[1], "Their old password no longer works")
 }
 
 // Switching it off and on again, or lowering the days, gives a day to look at
@@ -702,7 +1079,7 @@ func TestTheDaysWaitStartsAgainWhenMoreAccountsWouldGo(t *testing.T) {
 	s.goOn(48 * time.Hour)
 	s.person("uid-bob", "bob", 20)
 
-	s.configure(func(c *configuration) { c.InactiveDays = 10 })
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 10, 10 })
 	require.Equal(t, s.now().Add(24*time.Hour).UnixMilli(), s.status().StartsAt)
 	s.goOn(23*time.Hour + 30*time.Minute)
 	require.Empty(t, s.asks())
@@ -711,7 +1088,7 @@ func TestTheDaysWaitStartsAgainWhenMoreAccountsWouldGo(t *testing.T) {
 	s.configure(func(c *configuration) { c.EnableInactiveAccounts = true })
 	s.goOn(23*time.Hour + 30*time.Minute)
 	require.Empty(t, s.asks())
-	s.configure(func(c *configuration) { c.InactiveDays = 12 })
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 12, 12 })
 	require.NotEqual(t, s.now().Add(24*time.Hour).UnixMilli(), s.status().StartsAt)
 	s.goOn(30 * time.Minute)
 	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob"}, s.asks())
@@ -773,7 +1150,7 @@ func TestIdleTimeLeavesOutTheGapsItSpans(t *testing.T) {
 
 	state := inactiveState{Since: 1, Days: 30, Looked: 1}
 	for i := range inactiveMostGaps + 20 {
-		state.look(true, 30, int64(i+1)*3*time.Hour.Milliseconds())
+		state.look(true, 30, 60, int64(i+1)*3*time.Hour.Milliseconds())
 	}
 	require.Len(t, state.Gaps, inactiveMostGaps, "the oldest make room")
 }
@@ -804,16 +1181,18 @@ func TestADeactivationThatFailsIsTriedAgainInADay(t *testing.T) {
 	s.goOn(24 * time.Hour)
 	require.Empty(t, s.asks())
 	s.goOn(30 * time.Minute)
-	require.Len(t, s.asks(), 3)
+	require.Equal(t, []string{"deactivate uid-bob", "erase uid-carol"}, s.asks(), "there is no password left to erase")
 	require.Len(t, s.told, 1, "a failure is told of once")
+	require.True(t, s.status().Log[1].Password)
 
 	s.goOn(24 * time.Hour)
 	s.refuse = map[string]bool{}
 	s.goOn(30 * time.Minute)
-	require.Equal(t, []string{"erase uid-bob", "deactivate uid-bob", "erase uid-carol", "deactivate uid-carol"}, s.asks())
+	require.Equal(t, []string{"deactivate uid-bob", "erase uid-carol", "deactivate uid-carol"}, s.asks())
 	require.Empty(t, s.p.mustInactiveState(t).Tried)
 	require.Len(t, s.told, 2)
 	require.Contains(t, s.told[1], "2 accounts were deactivated")
+	require.True(t, s.status().Log[1].Password, "it was erased, if on another day")
 }
 
 // Mattermost makes the change first and signs the account out after, so it
@@ -849,27 +1228,28 @@ func TestAnErrorAfterTheChangeWasMade(t *testing.T) {
 	require.Contains(t, s.told[0], "- @bob: Whether its password was erased is not known. fake: erase was refused")
 }
 
-// Mattermost checks an account's whole profile before it deactivates it, so
-// one it would refuse keeps its password.
-func TestAnAccountMattermostWouldRefuseKeepsItsPassword(t *testing.T) {
+// Mattermost checks an account's whole profile before it deactivates it, and
+// has nothing against one it would refuse losing its password.
+func TestAnAccountMattermostRefusesToDeactivateLosesItsPassword(t *testing.T) {
 	s := newInactiveScene(t)
 	s.person("uid-bob", "bob", 90).Email = "<bob@example.com>"
 	s.person("uid-carol", "carol", 80)
 	s.refuse["read uid-carol"] = true
 	s.goOn(24 * time.Hour)
-	require.Empty(t, s.asks())
-	require.Equal(t, "secret", s.of("uid-bob").Password)
+	require.Equal(t, []string{"erase uid-bob", "erase uid-carol"}, s.asks())
+	require.Empty(t, s.of("uid-bob").Password)
 	log := s.status().Log
 	require.Len(t, log, 2)
-	require.Equal(t, "Mattermost would refuse to deactivate it, because of something in its profile (model.user.is_valid.email.app_error). Nothing was changed.", log[1].Error)
+	require.Equal(t, "Mattermost refuses to deactivate it, because of something in its profile (model.user.is_valid.email.app_error).", log[1].Error)
 	require.Contains(t, log[0].Error, "read was refused")
+	require.Contains(t, s.told[0], "- @bob: its password was erased. Mattermost refuses to deactivate it")
 }
 
 // The settings are read once a look: a save that lands in the middle of one
 // never makes accounts go without the day's wait.
 func TestASaveInTheMiddleOfALookLetsNobodyGoEarly(t *testing.T) {
 	s := newInactiveScene(t)
-	s.configure(func(c *configuration) { c.InactiveDays = 365 })
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 365, 365 })
 	s.person("uid-bob", "bob", 90)
 	s.person("uid-carol", "carol", 400)
 	s.person("uid-dave", "dave", 390)
@@ -879,7 +1259,7 @@ func TestASaveInTheMiddleOfALookLetsNobodyGoEarly(t *testing.T) {
 	s.onRead = func(id string) {
 		s.onRead = nil
 		cfg := *s.p.getConfiguration()
-		cfg.InactiveDays = 30
+		cfg.InactiveDays, cfg.InactiveDeactivateDays = 30, 30
 		s.p.setConfiguration(&cfg)
 	}
 	s.goOn(30 * time.Minute)
@@ -1017,7 +1397,7 @@ func TestSomebodyBackAfterAFailedDeactivationStays(t *testing.T) {
 	s.refuse = map[string]bool{}
 
 	s.jump(time.Hour)
-	s.edit("uid-bob", func(p *fakeInactivePerson) { p.UpdateAt = s.clock.UnixMilli() })
+	s.edit("uid-bob", func(p *fakeInactivePerson) { p.Password, p.UpdateAt = "another", s.clock.UnixMilli() })
 	s.goOn(48 * time.Hour)
 	require.Empty(t, s.asks())
 	require.Empty(t, s.status().Log, "the card does not go on about it")
@@ -1044,11 +1424,11 @@ func TestMoreDaysAfterAFailedDeactivation(t *testing.T) {
 	s.refuse["deactivate uid-bob"] = true
 	s.goOn(24 * time.Hour)
 	require.Len(t, s.asks(), 2)
-	s.configure(func(c *configuration) { c.InactiveDays = 40 })
+	s.configure(func(c *configuration) { c.InactiveDays, c.InactiveDeactivateDays = 40, 40 })
 	s.goOn(9*24*time.Hour + 23*time.Hour + 30*time.Minute)
 	require.Empty(t, s.asks())
 	s.goOn(30 * time.Minute)
-	require.Len(t, s.asks(), 2)
+	require.Equal(t, []string{"deactivate uid-bob"}, s.asks())
 }
 
 // One account that fails every day does not crowd out the ones that went.

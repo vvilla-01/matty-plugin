@@ -1900,7 +1900,7 @@ export const fetchPurge = (): Promise<PurgeStatus> =>
 
 // ---- Inactive accounts (System Console) ----
 
-// Who goes next with the settings as saved, and who went:
+// Who is next with the settings as saved, and what was done last:
 // server/inactive_api.go. System admins only, and it changes nothing.
 export const fetchInactive = (): Promise<InactiveStatus> =>
     requestJSON<InactiveStatus>('/api/v1/admin/inactive');

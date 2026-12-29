@@ -2,8 +2,9 @@
 // browser: the lines it shows for what the server sends (off, waiting out the
 // first day, on, a database it cannot work with, a read that failed, no look
 // for hours, somebody on the list renamed or not there, accounts a program
-// may be using), who goes next and when, who went, who would not, and reading
-// the server again when the saved settings change. And that the settings' help says what
+// may be using), who is next, when their password is reset and when they are
+// deactivated, what was done last and what could not be, and reading the server
+// again when the saved settings change. And that the settings' help says what
 // the server does.
 //
 // webapp/src/inactiveAdmin.ts imports nothing, so it is transpiled with the
@@ -45,8 +46,8 @@ function check(name, run) {
 const NOW = Date.UTC(2026, 11, 28, 12, 0);
 const DAY = 24 * 60 * 60 * 1000;
 const status = (more) => ({
-    on: true, days: 30, accounts: 0, admins: 0, kept: 0, ldap: 0, renamed: [], unknown: [],
-    programs: 0, programNames: [], due: 0, atOnce: 200, next: [], log: [], now: NOW, ...more,
+    on: true, passwordDays: 30, days: 60, accounts: 0, admins: 0, kept: 0, ldap: 0, renamed: [], unknown: [],
+    programs: 0, programNames: [], due: 0, passwordsDue: 0, atOnce: 200, next: [], log: [], now: NOW, ...more,
 });
 const texts = (s) => inactive.inactiveLines(s).map((line) => line.text);
 const tone = (s, start) => inactive.inactiveLines(s).find((line) => line.text.startsWith(start))?.tone;
@@ -62,50 +63,58 @@ check('the card is registered under its setting, and plugin.json lists that sett
 });
 
 check('the card takes its words from inactiveAdmin.ts, and only reads', () => {
-    for (const name of ['inactiveHead', 'inactiveLines', 'inactiveNextTitle', 'inactiveNextLine', 'inactiveLogLine', 'inactiveSavedKey']) {
+    for (const name of ['inactiveHead', 'inactiveLines', 'inactiveNextTitle', 'inactiveNextLine', 'inactiveLogs', 'inactiveLogLine', 'inactiveSavedKey']) {
         assert.match(CARD, new RegExp(`\\b${name}\\(`), `the card calls ${name}`);
     }
-    assert.doesNotMatch(CARD, /deactivated yet|Left alone|last used|onChange\(/);
+    assert.doesNotMatch(CARD, /unused accounts|Deactivated last|Left alone|last used|onChange\(/);
 });
 
-check('off: nobody goes, and it says how many would', () => {
-    assert.equal(inactive.inactiveHead(status({on: false})), 'Nobody is deactivated.');
-    assert.deepEqual(texts(status({on: false})), ['This is off. If you switched it on now, nobody would go tomorrow.']);
-    assert.deepEqual(texts(status({on: false, due: 1})), ['This is off. If you switched it on now, 1 account would go tomorrow, if not used before then.']);
-    assert.deepEqual(texts(status({on: false, due: 3})), ['This is off. If you switched it on now, 3 accounts would go tomorrow, if not used before then.']);
+check('off: nothing is done, and it says what would be', () => {
+    const off = (more) => texts(status({on: false, ...more}));
+    assert.equal(inactive.inactiveHead(status({on: false})), 'Nothing is done to unused accounts.');
+    assert.deepEqual(off(), ['This is off. If you switched it on now, nothing would happen to any account tomorrow.']);
+    assert.deepEqual(off({due: 1}), ['This is off. If you switched it on now, 1 account would be deactivated tomorrow, if not used before then.']);
+    assert.deepEqual(off({passwordsDue: 1}), ['This is off. If you switched it on now, the password of 1 account would be reset tomorrow, if not used before then.']);
+    assert.deepEqual(off({due: 2, passwordsDue: 3}), ['This is off. If you switched it on now, 2 accounts would be deactivated and the passwords of 3 others would be reset tomorrow, if not used before then.']);
 });
 
-check('the first day after it is switched on: nobody yet', () => {
+check('the first day after it is switched on: nothing yet', () => {
     const s = status({startsAt: NOW + DAY, due: 2});
-    assert.equal(inactive.inactiveHead(s), 'Nobody is deactivated yet.');
+    assert.equal(inactive.inactiveHead(s), 'Nothing is done to unused accounts yet.');
     const [line] = texts(s);
-    assert.ok(line.startsWith(`The first look that deactivates anybody is on ${inactive.inactiveMoment(NOW + DAY)}, `), line);
-    assert.ok(line.endsWith(' 2 accounts go then, if not used before.'), line);
+    assert.ok(line.startsWith(`Nothing is done to any account before ${inactive.inactiveMoment(NOW + DAY)}, a day after `), line);
+    assert.ok(line.endsWith(' Then 2 accounts are deactivated, if not used before.'), line);
     assert.ok(texts({...s, due: 0})[0].endsWith(' Nobody is due by then.'));
-    assert.ok(texts({...s, due: 500})[0].endsWith(' 500 accounts are due then, if not used before, and 200 of them go every half hour.'));
+    assert.ok(texts({...s, due: 0, passwordsDue: 4})[0].endsWith(' Then the passwords of 4 accounts are reset, if not used before.'));
+    assert.ok(texts({...s, due: 300, passwordsDue: 1})[0].endsWith(' Then 300 accounts are deactivated and the password of 1 other is reset, if not used before, 200 accounts every half hour.'));
 });
 
-check('on: the number that goes at the next look, if any', () => {
-    assert.equal(inactive.inactiveHead(status()), 'Inactive accounts are deactivated.');
+check('on: what is done at the next look, if anything', () => {
+    assert.equal(inactive.inactiveHead(status()), 'Unused accounts lose their password after 30 days and are deactivated after 60.');
+    assert.equal(inactive.inactiveHead(status({passwordDays: 90, days: 90})), 'Unused accounts lose their password and are deactivated after 90 days.');
     assert.deepEqual(texts(status()), []);
-    assert.deepEqual(texts(status({due: 1})), ['1 account goes at the next look, within half an hour.']);
-    assert.deepEqual(texts(status({due: 200})), ['200 accounts go at the next look, within half an hour.']);
-    assert.deepEqual(texts(status({due: 500})), ['500 accounts are due. The first 200 go at the next look, within half an hour, and the others at the looks after it.']);
+    assert.deepEqual(texts(status({due: 1})), ['At the next look, within half an hour, 1 account is deactivated.']);
+    assert.deepEqual(texts(status({due: 100, passwordsDue: 100})), ['At the next look, within half an hour, 100 accounts are deactivated and the passwords of 100 others are reset.']);
+    assert.deepEqual(texts(status({due: 100, passwordsDue: 101})), ['At the next look, within half an hour, 100 accounts are deactivated and the passwords of 101 others are reset, 200 accounts every half hour.']);
     assert.match(RUN, /inactiveJobEvery = 30 \* time\.Minute/, 'the job looks every half hour');
+});
+
+check('fewer days until an account is deactivated than until its password is reset: it says what is done', () => {
+    assert.deepEqual(texts(status({passwordDays: 90, days: 90, daysSet: 60})), ['The setting says to deactivate after 60 days, but that is never done before the password is reset. So both are done after 90 days.']);
 });
 
 check('a database it cannot work with is the server’s words, as an error, and nothing else', () => {
     const problem = 'This works only with PostgreSQL, and this server\'s database is mysql.';
     const s = status({problem, admins: 2, unknown: ['x']});
     assert.deepEqual(inactive.inactiveLines(s), [{text: problem, tone: 'error'}]);
-    assert.equal(inactive.inactiveHead(s), 'Nobody is deactivated.');
+    assert.equal(inactive.inactiveHead(s), 'Nothing is done to unused accounts.');
 });
 
 check('a read that failed says nothing of what the server does', () => {
     const unread = 'The database could not be read just now. Try again.';
-    assert.equal(inactive.inactiveHead(status({unread})), 'Who goes next could not be read.');
-    assert.deepEqual(texts(status({unread})), [unread, 'This is switched on, so accounts may be deactivated all the same.']);
-    assert.equal(inactive.inactiveHead(status({unread, on: false})), 'Nobody is deactivated.');
+    assert.equal(inactive.inactiveHead(status({unread})), 'Who is next could not be read.');
+    assert.deepEqual(texts(status({unread})), [unread, 'This is switched on, so passwords may be reset and accounts deactivated all the same.']);
+    assert.equal(inactive.inactiveHead(status({unread, on: false})), 'Nothing is done to unused accounts.');
     assert.deepEqual(texts(status({unread, on: false})), [unread]);
 });
 
@@ -137,35 +146,45 @@ check('who is left alone', () => {
     assert.equal(tone(status({admins: 1}), 'Left alone'), 'quiet');
 });
 
-check('who goes next: when they were last here, and when they go', () => {
+check('who is next: when they were last here, and what becomes of them when', () => {
     const last = NOW - (29 * DAY);
-    const later = {userId: 'u1', username: 'bob', last, at: NOW + DAY};
-    const due = {...later, at: NOW};
+    const bob = {userId: 'u1', username: 'bob', last, passwordAt: NOW + DAY, at: NOW + (31 * DAY)};
     const day = inactive.inactiveDay;
-    assert.equal(inactive.inactiveNextLine(later, status()), `@bob: last used ${day(last)}, goes on ${day(NOW + DAY)}.`);
-    assert.equal(inactive.inactiveNextLine(due, status()), `@bob: last used ${day(last)}, goes at the next look.`);
-    assert.equal(inactive.inactiveNextLine(later, status({on: false})), `@bob: last used ${day(last)}, would go on ${day(NOW + DAY)}.`);
+    const line = (more) => inactive.inactiveNextLine({...bob, ...more}, status());
+    assert.equal(line(), `@bob: last used ${day(last)}, password reset on ${day(NOW + DAY)}, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({passwordAt: NOW}), `@bob: last used ${day(last)}, password reset at the next look, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({passwordAt: NOW, at: NOW}), `@bob: last used ${day(last)}, password reset and account deactivated at the next look.`);
+    assert.equal(line({passwordAt: undefined, reset: true}), `@bob: last used ${day(last)}, password was reset, deactivated on ${day(NOW + (31 * DAY))}.`);
+    assert.equal(line({passwordAt: undefined}), `@bob: last used ${day(last)}, deactivated on ${day(NOW + (31 * DAY))}.`);
 
-    assert.equal(inactive.inactiveNextTitle(status({accounts: 1, next: [later]})), 'If they are not used before then:');
-    assert.equal(inactive.inactiveNextTitle(status({accounts: 40, next: [later]})), 'First of 40 accounts, if they are not used before then:');
+    assert.equal(inactive.inactiveNextTitle(status({accounts: 1, next: [bob]})), 'If they are not used before then:');
+    assert.equal(inactive.inactiveNextTitle(status({accounts: 40, next: [bob]})), 'First of 40 accounts, if they are not used before then:');
+    assert.equal(inactive.inactiveNextTitle(status({on: false, accounts: 1, next: [bob]})), 'If this were on and they are not used before then:');
 });
 
-check('who went, and who would not', () => {
-    const last = NOW - (31 * DAY);
-    const entry = {at: NOW, userId: 'u1', username: 'bob', last, days: 30, password: true};
+check('what was done last, and what could not be', () => {
+    const last = NOW - (61 * DAY);
+    const entry = {at: NOW, userId: 'u1', username: 'bob', last, days: 60, password: true};
+    const reset = {...entry, days: 30, passwordOnly: true};
     const day = inactive.inactiveDay;
     assert.equal(inactive.inactiveLogLine(entry, status()), `${day(NOW)}: @bob, last used ${day(last)}.`);
     assert.equal(inactive.inactiveLogLine({...entry, error: 'It broke.'}, status()), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. Its password was erased. It broke.`);
     assert.equal(inactive.inactiveLogLine({...entry, password: false, error: 'It broke.'}, status()), `${day(NOW)}: @bob could not be deactivated. This is tried again every day. It broke.`);
     assert.equal(inactive.inactiveLogLine({...entry, error: 'It broke.'}, status({on: false})), `${day(NOW)}: @bob could not be deactivated. Its password was erased. It broke.`);
+    assert.equal(inactive.inactiveLogLine(reset, status()), `${day(NOW)}: @bob, last used ${day(last)}.`);
+    assert.equal(inactive.inactiveLogLine({...reset, password: false, error: 'It broke.'}, status()), `${day(NOW)}: the password of @bob could not be reset. This is tried again every day. It broke.`);
     assert.match(RULES, /inactiveRetry = 24 \* time\.Hour/, 'the server tries again in a day');
+
+    assert.deepEqual(inactive.inactiveLogs(status()), []);
+    assert.deepEqual(inactive.inactiveLogs(status({log: [reset]})), [{title: 'Passwords reset last:', entries: [reset]}]);
+    assert.deepEqual(inactive.inactiveLogs(status({log: [reset, entry]})).map(({title}) => title), ['Deactivated last:', 'Passwords reset last:']);
 });
 
 check('a save that changes one of the settings reads the server again', () => {
-    const saved = {enableinactiveaccounts: true, inactivedays: 30, inactivekeep: 'bob'};
+    const saved = {enableinactiveaccounts: true, inactivedays: 30, inactivedeactivatedays: 60, inactivekeep: 'bob'};
     const key = inactive.inactiveSavedKey(saved);
     assert.equal(inactive.inactiveSavedKey({...saved, name: 'other'}), key);
-    for (const change of [{enableinactiveaccounts: false}, {inactivedays: 31}, {inactivekeep: ''}]) {
+    for (const change of [{enableinactiveaccounts: false}, {inactivedays: 31}, {inactivedeactivatedays: 61}, {inactivekeep: ''}]) {
         assert.notEqual(inactive.inactiveSavedKey({...saved, ...change}), key);
     }
     assert.equal(inactive.inactiveSavedKey(undefined), inactive.inactiveSavedKey({}));
@@ -189,12 +208,15 @@ check('the card knows every field the server sends', () => {
     }
 });
 
-check('off by default, 30 days, and the help says what the server does with a small number', () => {
+check('off by default, 30 and 60 days, and the help says what the server does with a small number', () => {
     assert.equal(setting('EnableInactiveAccounts').default, false);
     assert.equal(setting('InactiveDays').default, 30);
-    assert.match(RULES, /inactiveDefaultDays = 30\n/);
+    assert.match(RULES, /inactiveDefaultDays\s+= 30\n/);
+    assert.equal(setting('InactiveDeactivateDays').default, 60);
+    assert.match(RULES, /inactiveDefaultDeactivateDays = 60\n/);
     assert.match(RULES, /inactiveMinDays\s+= 7\n/);
     assert.match(setting('InactiveDays').help_text, /From 1 to 6 is taken as 7; blank or 0 is the default, 30\./);
+    assert.match(setting('InactiveDeactivateDays').help_text, /From 1 to 6 is taken as 7; blank or 0 is the default, 60\./);
 });
 
 console.log(`check-inactive: ${checks} checks passed`);

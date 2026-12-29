@@ -40,10 +40,10 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 		insertRow(t, tx, "users", row)
 	}
 	user("alice", map[string]any{"Roles": "system_user system_admin", "LastLogin": 300})
-	user("bob", nil)
+	user("bob", map[string]any{"Password": "$pbkdf2$x"})
 	user("sso", map[string]any{"AuthService": "gitlab", "AuthData": "12"})
-	user("empty", map[string]any{"Roles": nil, "AuthService": nil, "CreateAt": nil, "UpdateAt": nil, "RemoteId": nil})
-	user("robot", nil)
+	user("empty", map[string]any{"Roles": nil, "Password": nil, "AuthService": nil, "CreateAt": nil, "UpdateAt": nil, "RemoteId": nil})
+	user("robot", map[string]any{"Password": ""})
 	user("left", map[string]any{"DeleteAt": 5})
 	user("elsewhere", map[string]any{"RemoteId": "remote"})
 	insertRow(t, tx, "bots", map[string]any{"UserId": "robot", "OwnerId": "alice"})
@@ -100,7 +100,7 @@ func TestInactiveE2EWhoHasUsedTheirAccount(t *testing.T) {
 	between.AppAt, ahead.AppAt = 900, 1000
 	require.ElementsMatch(t, []inactiveAccount{
 		{ID: "alice", Username: "alice", Roles: "system_user system_admin", CreateAt: 100, UpdateAt: 200, LoginAt: 300},
-		{ID: "bob", Username: "bob", Roles: "system_user", CreateAt: 100, UpdateAt: 200, StatusAt: 400, SessionAt: 700},
+		{ID: "bob", Username: "bob", Roles: "system_user", Password: true, CreateAt: 100, UpdateAt: 200, StatusAt: 400, SessionAt: 700},
 		{ID: "sso", Username: "sso", Roles: "system_user", AuthService: "gitlab", CreateAt: 100, UpdateAt: 200},
 		{ID: "empty", Username: "empty"},
 		robot, token, timed, plain("expired"), plain("stopped"), app, oldApp,
