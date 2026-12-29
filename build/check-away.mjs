@@ -2903,6 +2903,25 @@ check('the soundboard: a press, the board and the event together, on a computer 
     soundboard.heardSound({busyUntil: 900, now: 650}, 3020);
     assert.equal(soundboard.getStale(), stale + 1, 'an older word, heard late, is none');
 
+    // One that says until when the reader waits leaves nothing to ask for: a
+    // sound of theirs from another device, stopped early or not.
+    for (const [ends, over, ready] of [[3000, 3000, 4000], [3000, 2000, 3000]]) {
+        soundboard.forgetSoundboard();
+        soundboard.toldBoard(board({now: 500}), 490, 500);
+        const asked = soundboard.getStale();
+        const phase = (at) => soundLogic.boardPhase(board({limits: {cooldownMs: 1000}}), soundboard.getWaits(), soundboard.serverTime(at));
+        soundboard.heardSound({busyUntil: ends + 250, cooldownUntil: ends + 1000, now: 1000}, 1000);
+        assert.deepEqual(phase(1100), {kind: 'cooldown', id: '', left: 1, seconds: Math.ceil((ends - 100) / 1000)});
+        soundboard.heardSound({busyUntil: over + 250, cooldownUntil: ready, now: over}, over);
+        assert.deepEqual([over + 10, ready - 1, ready].map((at) => phase(at).kind), ['cooldown', 'cooldown', 'ready']);
+        soundboard.heardSound({busyUntil: over + 250, cooldownUntil: ready, now: over}, over + 2000);
+        assert.equal(soundboard.getStale(), asked);
+    }
+    soundboard.forgetSoundboard();
+    soundboard.toldBoard(board({now: 500}), 490, 500);
+    soundboard.heardSound({busyUntil: 3250, cooldownUntil: 0, now: 1000}, 1000);
+    assert.equal(soundLogic.boardPhase(board(), soundboard.getWaits(), soundboard.serverTime(1100)).kind, 'busy', 'somebody else’s');
+
     // Refused for a wait it did not know of.
     soundboard.toldRefusal('cooldown', 2500, 5000);
     assert.deepEqual(soundboard.getWaits().wait, {until: 7500, said: 5000});

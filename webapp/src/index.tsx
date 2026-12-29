@@ -47,9 +47,10 @@ import {ME_EVENT, meHeard} from './me';
 const WS_EVENT = `custom_${PLUGIN_ID}_streams`;
 
 // Sent to each Mattermost account matched in the voice roster as somebody's
-// sound starts and as it ends, {"busyUntil": ms}, naming no sound and no
-// person (design/3.2.0.md 2.3, 7.10): the soundboard greys its tiles while
-// something plays.
+// sound starts and as it ends, {"busyUntil": ms, "cooldownUntil": ms,
+// "now": ms}, naming no sound and no person (design/3.2.0.md 2.3, 7.10): the
+// soundboard greys its tiles while something plays, and while the reader
+// waits. A plugin up to 4.12.0 sends busyUntil alone.
 const SOUND_EVENT = `custom_${PLUGIN_ID}_sound`;
 
 // Sent to everybody, with nothing in it, when anybody's Steam status or

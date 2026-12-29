@@ -80,10 +80,15 @@ export const SOUND_GAP_MS = 250;
 // you mute, leave or move while it plays, and the wait counts from there. The
 // word that anybody's sound ended is one on yours when it ended in the middle
 // of it; the last tenth of a second is the packets', not a sound cut short.
+// Up to 4.12.0 an event does not say when it was said, and what is taken for
+// that can be a little early: by less than the shortest sound there is, whose
+// start would read as an end otherwise.
+const SAID_EARLY_MS = 240;
+
 function cutShort(waits: Waits): Waits {
     const {own, busy} = waits;
     const ended = busy.until - SOUND_GAP_MS;
-    if (!own || ended > busy.said || ended <= own.startedAt || ended > own.endsAt - 100) {
+    if (!own || ended > busy.said + SAID_EARLY_MS || ended <= own.startedAt || ended > own.endsAt - 100) {
         return waits;
     }
 
@@ -109,14 +114,16 @@ export function toldBusy(waits: Waits, until: number, said: number): Waits {
     return cutShort({...waits, busy: {until, from: before.until > said ? before.from : said, said}});
 }
 
-// Until when you wait, 0 for not at all: from the board, or a refused press.
-// Sooner than your own sound's wait would end, that sound was stopped early.
+// Until when you wait, 0 for not at all: from the board, the event, or a
+// refused press. Sooner than your own sound's wait would end, that sound was
+// stopped early. Said after that wait, it is about another sound, which you
+// started on another device, and yours goes: the wait is not its tile's.
 export function toldWait(waits: Waits, until: number, said: number): Waits {
     if (said < waits.wait.said) {
         return waits;
     }
 
-    const {own} = waits;
+    const own = waits.own && said < waits.own.cooldownUntil ? waits.own : null;
     const early = own ? own.cooldownUntil - Math.max(until, said) : 0;
 
     return {

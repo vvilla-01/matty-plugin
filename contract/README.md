@@ -1328,9 +1328,11 @@ The server decodes it and refuses one that is silent or too loud.
 
 The `sound` event tells everybody in voice when the next sound may start (`busyUntil`), and names no
 sound and no person. It comes as a sound starts and again as it ends, 250 ms of quiet included, with
-`now` as above. One that comes while the reader's own sound plays, with a `busyUntil` well before
-that sound's end, says that it was stopped early: it ended 250 ms before `busyUntil`, and the wait
-counts from there.
+`now` as above. `cooldownUntil` is until when the reader waits, 0 when they don't, as on the board: so
+a sound they play on one device is a wait on all of theirs, with nothing to ask for. One that comes
+while the reader's own sound plays, with a `busyUntil` well before that sound's end, says that it was
+stopped early: it ended 250 ms before `busyUntil`, and the wait counts from there. Up to 4.12.0 the
+event has `busyUntil` alone.
 
 | Code | Status | Means |
 | --- | --- | --- |

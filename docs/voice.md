@@ -496,9 +496,10 @@ permission is silence, not an error, so:
   "shouted" into a channel through what Mumble calls a voice target, which needs Whisper there, and
   Mumble drops all audio from somebody who may not speak where they are. Both are Mumble's defaults
   unless an ACL takes them away.
-- **The server's bandwidth limit must allow 64 kbit/s.** A sound uses about 53 with Mumble's own
-  overhead; Mumble's default is far above that, but older configurations often say 72. Anything over
-  the limit is dropped without a word, and a sound would be cut off.
+- **The server's bandwidth limit must allow 64 kbit/s.** With Mumble's own overhead a sound uses about
+  40 on average and up to 64 where it is loudest. Mumble's default is far above that, but older
+  configurations often say 72. Anything over the limit is dropped without a word, and a sound would be
+  cut off.
 - **Opus, not CELT.** Murmur falls back to the older CELT codec when fewer of the connected clients
   than its `opusthreshold` (100 % by default) can do Opus, and then drops Opus, which is all the
   soundboard sends. Every Mumble client since 1.2.4 does Opus.

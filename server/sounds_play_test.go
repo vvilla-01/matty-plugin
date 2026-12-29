@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -630,7 +631,14 @@ func liveSoundScene(t *testing.T, users ...*MumbleProto.UserState) (*soundScene,
 
 	s := newSoundScene(t)
 	s.p.setVoiceClient(nil)
-	s.api.On("PublishWebSocketEvent", wsEventSound, mock.Anything, mock.Anything).Return()
+	s.events = map[string][]map[string]any{}
+	s.api.On("PublishWebSocketEvent", wsEventSound, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		to := args.Get(2).(*model.WebsocketBroadcast).UserId
+
+		s.eventsLock.Lock()
+		defer s.eventsLock.Unlock()
+		s.events[to] = append(s.events[to], args.Get(1).(map[string]any))
+	}).Return()
 
 	st := s.p.sounds()
 	st.lock.Lock()
@@ -688,6 +696,14 @@ func waitForGate(t *testing.T, s *soundScene) {
 		_, busy := s.p.sounds().gate.state("", time.Now())
 		return busy.IsZero()
 	}, 15*time.Second, 5*time.Millisecond)
+}
+
+// soundEvents is what the sound event has told one person so far.
+func (s *soundScene) soundEvents(userID string) []map[string]any {
+	s.eventsLock.Lock()
+	defer s.eventsLock.Unlock()
+
+	return slices.Clone(s.events[userID])
 }
 
 func (s *soundScene) press(id, caller string) *httptest.ResponseRecorder {
@@ -916,9 +932,25 @@ func TestAPresserWhoMutesMidSoundGetsTheNextPacketFinal(t *testing.T) {
 		}
 	})
 
-	played(t, s.press(tone, sceneLinked))
+	answer := played(t, s.press(tone, sceneLinked))
 	waitForGate(t, s)
 	packets := server.audio()
+
+	// Everybody hears until when it plays, and only the presser of a wait:
+	// as it starts, the one they were answered; as it is stopped, one that
+	// much sooner. So their other devices wait as long.
+	mine, theirs := s.soundEvents(sceneLinked), s.soundEvents(sceneLinkedAdmin)
+	require.Len(t, mine, 2)
+	require.Len(t, theirs, 2)
+	at := func(event map[string]any, field string) int64 { return event[field].(int64) }
+	quiet := soundGapAfter.Milliseconds()
+	require.Equal(t, answer.EndsAt+quiet, at(mine[0], "busyUntil"))
+	require.Equal(t, answer.CooldownUntil, at(mine[0], "cooldownUntil"))
+	require.Less(t, at(mine[1], "busyUntil"), at(mine[0], "busyUntil")-300)
+	require.InDelta(t, at(mine[1], "busyUntil")-quiet+1000, at(mine[1], "cooldownUntil"), 1)
+	for i, event := range theirs {
+		require.Equal(t, map[string]any{"busyUntil": mine[i]["busyUntil"], "cooldownUntil": int64(0), "now": mine[i]["now"]}, event)
+	}
 
 	// The mute arrives after packet 30. Its successor goes out final, and
 	// nothing after it; one more is allowed for gumble's own read goroutine

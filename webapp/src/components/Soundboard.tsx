@@ -427,7 +427,14 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     // the sheet itself is drawn again only when phaseKey says that a word or a
     // tile would change, and at once when the lab winds its clock.
     const [, redraw] = React.useReducer((count: number) => count + 1, 0);
-    const phase = boardPhase(board, waits, serverTime(clockNow()));
+
+    // One press at a time: a double click's second one would only be told to
+    // wait for the first. The event of a sound gets here before the answer to
+    // the press that started it, and until that answer the tiles stay as they
+    // are: they would say for a frame or two that something else plays.
+    const pressing = React.useRef(false);
+    const told = boardPhase(board, waits, serverTime(clockNow()));
+    const phase: BoardPhase = pressing.current && (told.kind === 'busy' || told.kind === 'cooldown') ? {kind: 'ready'} : told;
     const drawn = phaseKey(phase);
     const counting = phase.kind === 'playing' || phase.kind === 'cooldown' || phase.kind === 'busy';
     const ring = React.useRef<SVGRectElement | null>(null);
@@ -459,9 +466,6 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const waitWords = phase.kind === 'cooldown' && phase.left > 0.9 ? `${noteOf(phase)}.` : '';
     React.useEffect(() => announce(waitWords), [waitWords, announce]);
 
-    // One press at a time: a double click's second one would only be told to
-    // wait for the first.
-    const pressing = React.useRef(false);
     const channel = board?.voice.channel;
     const press = (sound: Sound) => {
         const pressedAt = clockNow();

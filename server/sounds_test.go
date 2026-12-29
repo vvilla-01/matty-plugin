@@ -79,6 +79,10 @@ type soundScene struct {
 	lounge *gumble.Channel
 	games  *gumble.Channel
 	perms  *fakePermissions
+
+	// What the sound event told each person, on a live connection.
+	eventsLock sync.Mutex
+	events     map[string][]map[string]any
 }
 
 func newSoundScene(t *testing.T) *soundScene {

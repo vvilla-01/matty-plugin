@@ -618,10 +618,13 @@ packets:
 
 // sendSoundEvent tells the panels of everybody matched in the roster when the
 // next sound may start, so they grey their tiles meanwhile. It names no sound
-// and no person. now is the server's clock as it is sent: a device whose own
-// clock is off counts from it, and is right to a few milliseconds.
+// and no person. Each is told until when they wait themselves, 0 for not at
+// all, so that whoever pressed on one device sees the wait on all of theirs.
+// now is the server's clock as it is sent: a device whose own clock is off
+// counts from it, and is right to a few milliseconds.
 func (p *Plugin) sendSoundEvent(busyUntil time.Time) {
 	now := time.Now()
+	gate := p.sounds().gate
 	told := map[string]bool{}
 	for _, person := range p.getVoice().people {
 		if person.UserID == "" || told[person.UserID] {
@@ -629,7 +632,12 @@ func (p *Plugin) sendSoundEvent(busyUntil time.Time) {
 		}
 		told[person.UserID] = true
 
-		p.API.PublishWebSocketEvent(wsEventSound, map[string]any{"busyUntil": busyUntil.UnixMilli(), "now": now.UnixMilli()}, &model.WebsocketBroadcast{UserId: person.UserID})
+		cooldownUntil, _ := gate.state(person.UserID, now)
+		p.API.PublishWebSocketEvent(wsEventSound, map[string]any{
+			"busyUntil":     busyUntil.UnixMilli(),
+			"cooldownUntil": millisOrZero(cooldownUntil),
+			"now":           now.UnixMilli(),
+		}, &model.WebsocketBroadcast{UserId: person.UserID})
 	}
 }
 

@@ -150,6 +150,20 @@ check('a sound the server stops early is over then, with the wait from there; it
     }
     assert.equal(sound.toldWait(waits, 7000, 2000).own, own, 'the board says the same');
     assert.equal(sound.toldBusy(sound.NO_WAITS, 3250, 3001).own, null);
+
+    // Up to 4.12.0 the event says no time, and the one taken for it is early by
+    // as much as the answer to the press was slower than the event.
+    assert.deepEqual(sound.toldBusy(waits, 3250, 2980).own, cut.own);
+    assert.equal(sound.toldBusy(waits, 2000 + 260 + 250, 2000).own, own, 'the start of the shortest sound there is');
+});
+
+check('a wait for a sound started on another device is on no tile here, and is not taken for the wait after an older one', () => {
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 4000});
+    const later = sound.toldWait(waits, 69000, 60000);
+    const phase = sound.boardPhase(board({limits: {cooldownMs: 1000}}), later, 60000);
+    assert.deepEqual(phase, {kind: 'cooldown', id: '', left: 1, seconds: 9});
+    assert.equal(sound.boardPhase(board({limits: {cooldownMs: 1000}}), later, 68500).left, 0.5);
+    assert.equal(sound.toldWait(waits, 4000, 3999).own, waits.own, 'yours, up to the end of its wait');
 });
 
 check('of two words on the same thing the later one counts, whichever came last', () => {

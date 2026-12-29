@@ -2,9 +2,10 @@
 // plays, from the sound event it sends to the people matched in the voice
 // roster as one starts and as it ends (design/3.2.0.md 2.3, 7.10), and from
 // the board; and the reader's own sound and wait, from the answer to a press.
-// The event names no sound and no person; the sheet greys its tiles by it, and
-// asks GET /sounds again when it says that something the sheet was told is
-// not so.
+// The event names no sound and no person, but tells each reader until when
+// they wait themselves, so the sheet need not ask. One from 4.12.0 or older
+// does not: then GET /sounds is asked for again when the event says that
+// something the sheet was told is not so.
 //
 // Every time here is by the server's clock (soundLogic.ts's clockAhead).
 //
@@ -49,10 +50,10 @@ function hear(now: unknown, at: number, askedAt?: number): void {
 
 const saidOf = (now: unknown, at: number): number => (typeof now === 'number' && now > 0 ? now : serverTime(at));
 
-// The sound event's data, {"busyUntil": ms, "now": ms}, both by the server's
-// clock; or the same as a JSON string under "payload", the way the streams
-// event carries the snapshot.
-type SoundEvent = {busyUntil?: unknown; now?: unknown; payload?: unknown};
+// The sound event's data, {"busyUntil": ms, "cooldownUntil": ms, "now": ms},
+// all by the server's clock; or the same as a JSON string under "payload", the
+// way the streams event carries the snapshot.
+type SoundEvent = {busyUntil?: unknown; cooldownUntil?: unknown; now?: unknown; payload?: unknown};
 
 function soundEventOf(data: unknown): SoundEvent {
     if (typeof data !== 'object' || data === null) {
@@ -71,14 +72,21 @@ function soundEventOf(data: unknown): SoundEvent {
     return fields;
 }
 
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 export function heardSound(data: unknown, at: number): void {
-    const {busyUntil: until, now} = soundEventOf(data);
-    if (typeof until !== 'number' || !Number.isFinite(until) || until < 0) {
+    const {busyUntil: until, cooldownUntil: wait, now} = soundEventOf(data);
+    if (!isTime(until)) {
         return;
     }
 
     hear(now, at);
-    const next = toldBusy(waits, until, saidOf(now, at));
+    const said = saidOf(now, at);
+    const next = toldBusy(waits, until, said);
+    if (isTime(wait)) {
+        tell(toldWait(next, wait, said));
+        return;
+    }
     if (next === waits) {
         return;
     }
