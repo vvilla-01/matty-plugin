@@ -758,7 +758,7 @@ const SoundTrim: React.FC<{decoded: Decoded; inMs: number; outMs: number; onChan
     const dragging = React.useRef<'in' | 'out' | null>(null);
     const playing = React.useRef<Playing | null>(null);
     const [listening, setListening] = React.useState<number | null>(null);
-    const [, setFrame] = React.useState(0);
+    const head = React.useRef<HTMLSpanElement | null>(null);
     const durationMs = decoded.durationMs;
     const zoomed = durationMs > VIEW_MS;
     const viewMs = zoomed ? VIEW_MS : durationMs;
@@ -774,6 +774,8 @@ const SoundTrim: React.FC<{decoded: Decoded; inMs: number; outMs: number; onChan
     // Listening stops when the stretch changes, and with the step.
     React.useEffect(() => stop, [stop, inMs, outMs]);
 
+    // While listening the playhead alone is moved, on every frame; the shape
+    // under it, up to a hundred and more bars, is not drawn again.
     React.useEffect(() => {
         if (listening === null) {
             return undefined;
@@ -781,13 +783,13 @@ const SoundTrim: React.FC<{decoded: Decoded; inMs: number; outMs: number; onChan
 
         let frame = 0;
         const tick = () => {
-            setFrame((value) => value + 1);
+            head.current?.style.setProperty('left', percent(Math.min(outMs, inMs + (performance.now() - listening)) - viewStart, viewMs));
             frame = window.requestAnimationFrame(tick);
         };
         frame = window.requestAnimationFrame(tick);
 
         return () => window.cancelAnimationFrame(frame);
-    }, [listening]);
+    }, [listening, inMs, outMs, viewStart, viewMs]);
 
     const listen = () => {
         if (listening !== null) {
@@ -877,8 +879,6 @@ const SoundTrim: React.FC<{decoded: Decoded; inMs: number; outMs: number; onChan
         onChange(start, start + length);
     };
 
-    const position = listening === null ? null : Math.min(outMs, inMs + (performance.now() - listening));
-
     return (
         <div className='vntv-trim vntv-snd-trim'>
             {zoomed ? (
@@ -926,11 +926,12 @@ const SoundTrim: React.FC<{decoded: Decoded; inMs: number; outMs: number; onChan
                     className='vntv-trim-dim'
                     style={{left: inView(outMs), right: 0}}
                 />
-                {position === null ? null : (
+                {listening === null ? null : (
                     <span
+                        ref={head}
                         className='vntv-trim-thumb vntv-trim-head'
                         aria-hidden={true}
-                        style={{left: inView(position)}}
+                        style={{left: inView(inMs)}}
                     />
                 )}
                 {thumb('in')}

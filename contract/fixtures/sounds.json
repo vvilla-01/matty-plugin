@@ -10,6 +10,7 @@
   },
   "cooldownUntil": 0,
   "busyUntil": 0,
+  "now": 1790000000000,
   "v": "bae69a016cd4",
   "sounds": [
     {

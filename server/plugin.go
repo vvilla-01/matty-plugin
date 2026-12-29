@@ -932,8 +932,10 @@ type featureLimiters struct {
 	planShare *rateLimiter
 
 	// The soundboard: uploads, renames and deletes, presses, and fetching
-	// your own sound's audio for Listen here. The server-wide eight a minute
-	// lives in the gate, which takes it under its own lock (sounds_gate.go).
+	// your own sound's audio for Listen here. The server-wide sounds a minute
+	// live in the gate, which takes them under its own lock (sounds_gate.go).
+	// Presses are more than one person's sounds in a minute can be with the
+	// shortest wait (47 of a quarter of a second, a second apart).
 	soundUpload *rateLimiter
 	soundEdit   *rateLimiter
 	soundPress  *rateLimiter
@@ -951,7 +953,7 @@ func (p *Plugin) limiters() *featureLimiters {
 			planShare:   newRateLimiter(10, 10*time.Minute),
 			soundUpload: newRateLimiter(20, time.Hour),
 			soundEdit:   newRateLimiter(30, time.Minute),
-			soundPress:  newRateLimiter(30, time.Minute),
+			soundPress:  newRateLimiter(soundPressesPerMinute, time.Minute),
 			soundAudio:  newRateLimiter(60, time.Minute),
 			voiceJoin:   newRateLimiter(6, time.Minute),
 			voiceChange: newRateLimiter(60, time.Minute),

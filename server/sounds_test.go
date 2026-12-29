@@ -79,6 +79,10 @@ type soundScene struct {
 	lounge *gumble.Channel
 	games  *gumble.Channel
 	perms  *fakePermissions
+
+	// What the sound event told each person, on a live connection.
+	eventsLock sync.Mutex
+	events     map[string][]map[string]any
 }
 
 func newSoundScene(t *testing.T) *soundScene {
@@ -222,6 +226,9 @@ func TestContractSounds(t *testing.T) {
 	require.NoError(t, err)
 	s.setKV(kvSounds, encoded)
 	require.NoError(t, s.p.readSounds(true))
+
+	at := time.UnixMilli(1_790_000_000_000)
+	s.p.sounds().now = func() time.Time { return at }
 
 	in := s.serve(http.MethodGet, "/api/v1/sounds", sceneLinked, "", nil)
 	require.Equal(t, http.StatusOK, in.Code, in.Body.String())

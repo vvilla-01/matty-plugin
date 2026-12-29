@@ -1,4 +1,4 @@
-import type {SoundBoard, SoundEmoji, SoundPlay, SoundWhy} from './types';
+import type {SoundBoard, SoundEmoji, SoundWhy} from './types';
 
 // The soundboard's rules that are only arithmetic (design/3.2.0.md 7.13):
 // what the tiles are doing at a given moment, the words for why they are
@@ -17,13 +17,6 @@ export const SOUND_NAME_MAX = 16;
 // SoundCooldownSeconds' default.
 export const SOUND_COOLDOWN_MS = 10000;
 
-// Your own press, as the server answered it, with which sound it was.
-export type OwnPlay = SoundPlay & {id: string};
-
-// Somebody else's sound, as the sound event told it: until when, and when
-// this panel heard, which is where the bar under the head starts emptying.
-export type BusyHeard = {until: number; heardAt: number};
-
 // What every tile is doing now. Fractions run from 0 to 1: done is how much
 // of your sound has played, left how much of a wait is still to go.
 export type BoardPhase =
@@ -37,13 +30,125 @@ export type BoardPhase =
 // board carries beside them rather than in voice.why.
 export type OffWhy = SoundWhy | 'blocked';
 
+// ---- The server's clock, and what it has told ----
+
+// The server says by its own clock when a sound ends, and a computer's can be
+// seconds or minutes from it. So every answer and event says what time the
+// server had (now), and this works out how far ahead of this device's clock
+// that is; everything the server told is kept as it told it, and looked at by
+// ahead + this clock.
+//
+// What a message took to get here cannot be known, only that it took
+// something. So what it says is the least the server can be ahead, and the
+// highest such word is the nearest: a late message moves nothing. An answer
+// gives a most as well, by when it was asked for: a word above that is stale
+// (one of the clocks was set), and goes. Told low, a tile is never ready
+// before the server is.
+export function clockAhead(ahead: number | null, now: unknown, at: number, askedAt?: number): number | null {
+    if (typeof now !== 'number' || !Number.isFinite(now) || now <= 0) {
+        return ahead;
+    }
+
+    const stale = ahead !== null && askedAt !== undefined && ahead > now - askedAt;
+
+    return ahead === null || stale ? now - at : Math.max(ahead, now - at);
+}
+
+// Your own press, as the server answered it, with which sound it was.
+export type OwnPlay = {id: string; startedAt: number; endsAt: number; cooldownUntil: number};
+
+// What the server has told of who may play when, every time by its clock.
+// said is when it said so: of two words on the same thing the later one
+// counts, whichever got here last.
+export type Waits = {
+    own: OwnPlay | null;
+
+    // Until when you wait, whichever tab or device your sound came from.
+    wait: {until: number; said: number};
+
+    // Until when anybody's sound plays, with the quiet after it, and from when
+    // the bar under the head runs: when this sheet first heard of that sound.
+    busy: {until: number; from: number; said: number};
+};
+
+export const NO_WAITS: Waits = {own: null, wait: {until: 0, said: 0}, busy: {until: 0, from: 0, said: 0}};
+
+// The quiet after any sound, which busyUntil includes.
+export const SOUND_GAP_MS = 250;
+
+// Your own sound, over sooner than its start said: the server stops it when
+// you mute, leave or move while it plays, and the wait counts from there. The
+// word that anybody's sound ended is one on yours when it ended in the middle
+// of it; the last tenth of a second is the packets', not a sound cut short.
+// Up to 4.12.0 an event does not say when it was said, and what is taken for
+// that can be a little early: by less than the shortest sound there is, whose
+// start would read as an end otherwise.
+const SAID_EARLY_MS = 240;
+
+function cutShort(waits: Waits): Waits {
+    const {own, busy} = waits;
+    const ended = busy.until - SOUND_GAP_MS;
+    if (!own || ended > busy.said + SAID_EARLY_MS || ended <= own.startedAt || ended > own.endsAt - 100) {
+        return waits;
+    }
+
+    const cooldownUntil = own.cooldownUntil - (own.endsAt - ended);
+
+    return {
+        ...waits,
+        own: {...own, endsAt: ended, cooldownUntil},
+        wait: waits.wait.said > busy.said ? waits.wait : {until: cooldownUntil, said: busy.said},
+    };
+}
+
+// That a sound plays until then, or has ended: from the event, or the board.
+// A later word on the sound known of (it has ended, or was stopped early)
+// leaves where its bar runs from, so the bar runs on and does not fill up
+// again; another sound cannot start before the quiet after that one is over.
+export function toldBusy(waits: Waits, until: number, said: number): Waits {
+    const before = waits.busy;
+    if (said < before.said) {
+        return waits;
+    }
+
+    return cutShort({...waits, busy: {until, from: before.until > said ? before.from : said, said}});
+}
+
+// Until when you wait, 0 for not at all: from the board, the event, or a
+// refused press. Sooner than your own sound's wait would end, that sound was
+// stopped early. Said after that wait, it is about another sound, which you
+// started on another device, and yours goes: the wait is not its tile's.
+export function toldWait(waits: Waits, until: number, said: number): Waits {
+    if (said < waits.wait.said) {
+        return waits;
+    }
+
+    const own = waits.own && said < waits.own.cooldownUntil ? waits.own : null;
+    const early = own ? own.cooldownUntil - Math.max(until, said) : 0;
+
+    return {
+        ...waits,
+        own: own && early > 100 ? {...own, endsAt: own.endsAt - early, cooldownUntil: own.cooldownUntil - early} : own,
+        wait: {until, said},
+    };
+}
+
+// Your own sound has started. What the server has said since of the wait, or
+// of its having ended, may have got here first.
+export function toldPlay(waits: Waits, own: OwnPlay, said: number): Waits {
+    const since = waits.wait;
+    const started = cutShort({...waits, own, wait: {until: own.cooldownUntil, said}});
+
+    return since.said > said ? toldWait(started, since.until, since.said) : started;
+}
+
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
 
 // In order: an admin's block, which no change in Mumble undoes; then Mumble
 // saying no (muted, gone, the panel unable), because nothing can play; then
 // your own sound while it plays; then your wait; then somebody else's sound.
 // A board not yet loaded is ready, and draws no tiles.
-export function boardPhase(board: SoundBoard | null, own: OwnPlay | null, busy: BusyHeard | null, now: number): BoardPhase {
+export function boardPhase(board: SoundBoard | null, waits: Waits, now: number): BoardPhase {
     if (!board) {
         return {kind: 'ready'};
     }
@@ -58,35 +163,48 @@ export function boardPhase(board: SoundBoard | null, own: OwnPlay | null, busy: 
         return {kind: 'off', why: 'bot_cannot'};
     }
 
+    const {own, wait, busy} = waits;
     if (own && now < own.endsAt) {
         const length = Math.max(1, own.endsAt - own.startedAt);
 
         return {kind: 'playing', id: own.id, done: unit((now - own.startedAt) / length)};
     }
 
-    const coolUntil = Math.max(board.cooldownUntil, own ? own.cooldownUntil : 0);
-    if (now < coolUntil) {
-        const wait = own && own.cooldownUntil >= coolUntil ?
+    if (now < wait.until) {
+        const whole = own && own.cooldownUntil >= wait.until ?
             own.cooldownUntil - own.endsAt :
             board.limits?.cooldownMs || SOUND_COOLDOWN_MS;
 
         return {
             kind: 'cooldown',
             id: own ? own.id : '',
-            left: unit((coolUntil - now) / Math.max(1, wait)),
-            seconds: Math.ceil((coolUntil - now) / 1000),
+            left: unit((wait.until - now) / Math.max(1, whole)),
+            seconds: Math.ceil((wait.until - now) / 1000),
         };
     }
 
-    const busyUntil = Math.max(board.busyUntil, busy ? busy.until : 0);
-    if (now < busyUntil) {
-        const from = busy && busy.until >= busyUntil ? busy.heardAt : now;
-
-        return {kind: 'busy', left: unit((busyUntil - now) / Math.max(1, busyUntil - from))};
+    if (now < busy.until) {
+        return {kind: 'busy', left: unit((busy.until - now) / Math.max(1, busy.until - busy.from))};
     }
 
     return {kind: 'ready'};
 }
+
+// What of a phase is drawn as words, tiles and colours, and so by React: all
+// but how far a ring, a sweep or the bar has run, which the sheet moves by
+// itself on every frame.
+export const phaseKey = (phase: BoardPhase): string => {
+    switch (phase.kind) {
+    case 'playing':
+        return `playing ${phase.id}`;
+    case 'cooldown':
+        return `cooldown ${phase.id} ${phase.seconds}`;
+    case 'off':
+        return `off ${phase.why}`;
+    default:
+        return phase.kind;
+    }
+};
 
 // The sheet's line under SOUNDBOARD, while the tiles can be pressed or are
 // only waiting (7.14). The reasons they are off are whyLine's.
@@ -312,9 +430,19 @@ export const emptyBoard = (name: string): string => `No sounds yet. Add the firs
 
 // ---- Making a sound in the browser (7.2) ----
 
-// The encoder's settings: Mumble's own client default, 40 kbit/s in 20 ms
-// frames, mono, at a constant bitrate, which gives packets of 100 bytes.
-export const ENCODER_CONFIG = {
+// What a browser is asked to encode with: mono, in 20 ms frames.
+export type EncoderConfig = {
+    codec: string;
+    sampleRate: number;
+    numberOfChannels: number;
+    bitrate: number;
+    bitrateMode: 'constant' | 'variable';
+    opus: {frameDuration: number; complexity: number; signal?: 'music'};
+};
+
+// Mumble's own client default, a constant 40 kbit/s, which makes every packet
+// 100 bytes. All there was until 4.12.0.
+export const CONSTANT_CONFIG: EncoderConfig = {
     codec: 'opus',
     sampleRate: 48000,
     numberOfChannels: 1,
@@ -323,13 +451,41 @@ export const ENCODER_CONFIG = {
     opus: {frameDuration: 20000, complexity: 10},
 };
 
-// Only where WebCodecs encodes Opus at a constant bitrate (Chromium 119 and the
-// desktop app, Firefox 130, Safari 26). A browser that does not know
-// bitrateMode drops it from the config it echoes, and would quietly encode at
-// a variable bitrate, making packets up to 165 bytes that the server refuses;
-// so supported alone is not enough.
-export function encoderSupported(answer: {supported?: boolean; config?: {bitrateMode?: string}} | null | undefined): boolean {
-    return Boolean(answer && answer.supported === true && answer.config && answer.config.bitrateMode === 'constant');
+// Left to itself the encoder takes about half of a sound effect for speech and
+// codes it as speech, in which a chime or a beep comes out rough, the more so
+// the fewer bits there are. Told that it is music, it keeps to the way of
+// coding that suits any sound.
+const asMusic = (bitrate: number, bitrateMode: EncoderConfig['bitrateMode']): EncoderConfig => ({
+    ...CONSTANT_CONFIG, bitrate, bitrateMode, opus: {...CONSTANT_CONFIG.opus, signal: 'music'},
+});
+
+// The settings tried, until one makes packets that fit. A variable bitrate
+// spends bytes where the sound has something in it. Where a sound starts
+// sharply one packet can be twice the others: past the server's 128 bytes, it
+// is encoded again a little lower, and past that too, at a constant bitrate,
+// whose packets are all 80 bytes. Over 95 sound effects that is 28 % less than
+// the constant 40, with about as much noise against what the sound itself
+// hides (35, 43 and 17 of them were done with the first, second and third).
+//
+// The last is for a browser that cannot be told what kind of sound it is.
+export const ENCODER_CONFIGS: EncoderConfig[] = [
+    asMusic(32000, 'variable'),
+    asMusic(28000, 'variable'),
+    asMusic(32000, 'constant'),
+    CONSTANT_CONFIG,
+];
+
+// Whether a browser encodes as asked, by its answer to isConfigSupported. One
+// that does not know a setting drops it from the config it echoes, and what
+// its packets are then is anybody's guess; so supported alone is not enough.
+export function encoderTakes(
+    answer: {supported?: boolean; config?: {bitrateMode?: string; opus?: {signal?: string}}} | null | undefined,
+    config: EncoderConfig,
+): boolean {
+    return Boolean(
+        answer && answer.supported === true && answer.config && answer.config.bitrateMode === config.bitrateMode &&
+        (config.opus.signal === undefined || answer.config.opus?.signal === config.opus.signal),
+    );
 }
 
 // The server's bounds (7.8): 13 packets (a quarter of a second) to 301 (six

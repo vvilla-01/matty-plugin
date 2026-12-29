@@ -1374,9 +1374,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // the board again. How many of them there are is part of it: a second
     // Mumble session (a phone beside the desktop, through Names that differ)
     // turns the tiles off with "You're in Mumble twice", and leaving it turns
-    // them on again, though the first row never changed.
+    // them on again, though the first row never changed. So is the channel,
+    // which the sheet names, and in which they may not be allowed to speak.
     const voiceSessions = voiceMe ? (snapshot.voice?.people || []).filter((person) => person.userId === me?.userId).length : 0;
-    const rosterKey = voiceMe ? `${voiceMe.name}|${voiceMe.muted ? 'muted' : ''}|${voiceSessions}` : '';
+    const rosterKey = voiceMe ? `${voiceMe.name}|${voiceMe.channel ?? ''}|${voiceMe.muted ? 'muted' : ''}|${voiceSessions}` : '';
     const toggleSounds = () => {
         if (soundsOpen) {
             closeSheet('sounds');

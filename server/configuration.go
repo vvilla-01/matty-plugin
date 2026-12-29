@@ -1126,11 +1126,12 @@ func (p *Plugin) setConfiguration(configuration *configuration) {
 }
 
 // The soundboard's wait after somebody's sound ends (design/3.2.0.md §7.6):
-// 10 seconds unless an admin says otherwise, and never under 3 or over 120,
-// whatever a settings import or a hand-edited config.json holds.
+// 10 seconds unless an admin says otherwise, and never under 1 or over 120,
+// whatever a settings import or a hand-edited config.json holds. Up to 4.12.0
+// the least was 3, and 1 or 2 became 3 without a word.
 const (
 	soundCooldownDefault = 10
-	soundCooldownMin     = 3
+	soundCooldownMin     = 1
 	soundCooldownMax     = 120
 )
 
@@ -1210,13 +1211,11 @@ func (c *configuration) appCheckProblem() string {
 // soundCooldownSeconds is the wait with normalize's rule applied, for a
 // configuration that has not been through it: the empty one getConfiguration
 // hands out before Mattermost has said anything would otherwise mean no wait
-// at all. Nothing set is the default, not the shortest.
+// at all. Nothing set, or 0, is the default, not the shortest.
 func (c *configuration) soundCooldownSeconds() int {
 	switch {
-	case c.SoundCooldownSeconds < 1:
-		return soundCooldownDefault
 	case c.SoundCooldownSeconds < soundCooldownMin:
-		return soundCooldownMin
+		return soundCooldownDefault
 	case c.SoundCooldownSeconds > soundCooldownMax:
 		return soundCooldownMax
 	default:
