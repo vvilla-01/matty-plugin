@@ -354,7 +354,7 @@ export type World = {
     // version, which the snapshot carries; why the tiles are off when the lab
     // says so ('' follows the voice row: muted there is muted here); whether
     // the plugin's own Mumble account can speak; the channel Victor is in; the
-    // server's two waits; whether the sounds document could be read; who is
+    // server's two waits, and how long the one after a sound is set to; whether the sounds document could be read; who is
     // blocked; and whether this "browser" can encode at a constant bitrate.
     soundboardOn: boolean;
     sounds: LabSound[];
@@ -363,6 +363,7 @@ export type World = {
     soundBotOk: boolean;
     soundChannel: string;
     soundCooldownUntil: number;
+    soundCooldownMs: number;
     soundBusyUntil: number;
     soundsReadable: boolean;
     soundBlocked: Array<{userId: string; username: string; name: string; by: string; at: number}>;
@@ -998,7 +999,7 @@ export function startingAchievementValues(): World['achievementValues'] {
 // biggest fans and achievements on, the soundboard on with a board of nine.
 function starting320(): Pick<World, 'awardChoices' | 'awardsReadable' | 'fansOn' | 'fanHours' |
     'achievementsOn' | 'achievementValues' | 'ledgerAlert' | 'soundAlert' | 'achievementsAlert' | 'soundboardOn' | 'sounds' |
-    'soundV' | 'soundWhy' | 'soundBotOk' | 'soundChannel' | 'soundCooldownUntil' | 'soundBusyUntil' | 'soundsReadable' |
+    'soundV' | 'soundWhy' | 'soundBotOk' | 'soundChannel' | 'soundCooldownUntil' | 'soundCooldownMs' | 'soundBusyUntil' | 'soundsReadable' |
     'soundBlocked' | 'soundEncoder' | 'soundAddAnswer'> {
     return {
         awardChoices: {},
@@ -1017,6 +1018,7 @@ function starting320(): Pick<World, 'awardChoices' | 'awardsReadable' | 'fansOn'
         soundBotOk: true,
         soundChannel: 'Lounge',
         soundCooldownUntil: 0,
+        soundCooldownMs: 10000,
         soundBusyUntil: 0,
         soundsReadable: true,
         soundBlocked: [{userId: 'u-carol', username: 'carol', name: 'Caro', by: 'Victor', at: Date.now() - (6 * 24 * HOUR)}],
@@ -1136,6 +1138,7 @@ export function soundBoardOf(current: World, now: number): SoundBoard {
         bot: {ok: current.soundBotOk && why !== 'bot_offline'},
         cooldownUntil: current.soundCooldownUntil > now ? current.soundCooldownUntil : 0,
         busyUntil: current.soundBusyUntil > now ? current.soundBusyUntil : 0,
+        now,
         v: String(current.soundV),
 
         // As the server says it: the board still answers a blocked reader,
@@ -1143,7 +1146,7 @@ export function soundBoardOf(current: World, now: number): SoundBoard {
         ...(current.soundBlocked.some((person) => person.userId === ME_ID) ? {blocked: true} : {}),
         ...(listed ? {
             sounds,
-            limits: {maxMs: 6000, perPerson: 16, total: 120, name: 16, left: 16 - yours, cooldownMs: 10000},
+            limits: {maxMs: 6000, perPerson: 16, total: 120, name: 16, left: 16 - yours, cooldownMs: current.soundCooldownMs},
         } : {}),
     };
 }

@@ -12,7 +12,7 @@ import (
 //
 // VillaNET's server cannot encode Opus: gumble's codec needs cgo, and the
 // server is built without it. So the browser makes the Opus, with WebCodecs at
-// a constant 40 kbit/s in 20 ms mono frames, levelled to -20 LUFS by its own
+// about 32 kbit/s in 20 ms mono frames, levelled to -20 LUFS by its own
 // BS.1770 (loudness.ts), and the server checks every byte of what it is sent
 // before it keeps any of it:
 //
@@ -40,8 +40,10 @@ const (
 	minSoundPackets = 13 // 0.25 s, the shortest trim, makes 13
 
 	// Each packet at most 128 bytes: (128 + 32) × 50 × 8 = 64 kbit/s, under
-	// the 72 kbit/s an old Murmur configuration allows. 40 kbit/s CBR makes
-	// 100.
+	// the 72 kbit/s an old Murmur configuration allows. A constant 40 kbit/s
+	// makes 100. Released apps refuse a longer one too when they play a sound
+	// back, so this cannot be raised for the variable bitrate, whose packets
+	// peak where a sound starts sharply: the panel goes lower where they do.
 	maxSoundPacketBytes = 128
 
 	// The packets section, decoded from the upload's base64: 301 × 130 is

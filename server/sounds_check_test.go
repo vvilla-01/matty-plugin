@@ -14,9 +14,10 @@ import (
 )
 
 // Checking a sound before it is kept (design/3.2.0.md §7.8). The fixtures are
-// real packets from the browsers' own encoders, made in B0 by the probe page
-// (build/wcprobe.html) in headless Chrome and Firefox at the contract's
-// settings: 40 kbit/s CBR, 20 ms frames, mono.
+// real packets from the browsers' own encoders, made by the probe page
+// (build/wcprobe.html) in headless Chrome and Firefox, 20 ms frames, mono: at a
+// constant 40 kbit/s, the panel's only way until 4.12.0, and in Chrome at the
+// variable bitrate it tries first.
 
 type soundFixtureFile struct {
 	UA          string              `json:"ua"`
@@ -29,13 +30,19 @@ type soundFixtureFile struct {
 func soundFixtures(t testing.TB, browser string) map[string][][]byte {
 	t.Helper()
 
-	raw, err := os.ReadFile("testdata/sound-" + browser + "-40k.json")
+	return soundFixturesOf(t, browser+"-40k", "constant")
+}
+
+func soundFixturesOf(t testing.TB, name, mode string) map[string][][]byte {
+	t.Helper()
+
+	raw, err := os.ReadFile("testdata/sound-" + name + ".json")
 	require.NoError(t, err)
 
 	var file soundFixtureFile
 	require.NoError(t, json.Unmarshal(raw, &file))
 	require.True(t, file.Supported)
-	require.Equal(t, "constant", file.BitrateMode)
+	require.Equal(t, mode, file.BitrateMode)
 
 	fixtures := map[string][][]byte{}
 	for name, encoded := range file.Fixtures {
@@ -75,6 +82,30 @@ func TestHonestSoundsFromBothBrowsersPass(t *testing.T) {
 		_, code, _ = checkSoundPackets(fixtures["quiet"])
 		require.Equal(t, soundCodeSilent, code, "%s: one at -69.7", browser)
 	}
+}
+
+// The panel's variable bitrates, whose packets are of every length: a tone,
+// noise and a blip at 32 kbit/s, claps at 28. Claps at 32 are what it encodes
+// another way: 128 bytes stays the most, since released apps play no longer
+// packet back.
+func TestSoundsAtAVariableBitratePassAndAreSmaller(t *testing.T) {
+	fixtures := soundFixturesOf(t, "chromium-variable", "variable")
+
+	for name, ms := range map[string]int64{"tone1s": 1020, "noise2s": 2020, "blip": 260, "claps": 2020} {
+		section := encodeSoundPackets(fixtures[name])
+		parsed, ok := parseSoundPackets(section)
+		require.True(t, ok, name)
+		require.Less(t, len(section), 90*len(parsed), "%s: 102 bytes a packet at a constant 40 kbit/s", name)
+
+		checked, code, err := checkSoundPackets(parsed)
+		require.NoError(t, err)
+		require.Empty(t, code, name)
+		require.Equal(t, ms, checked.ms, name)
+		require.InDelta(t, -21, checked.level, 4, name)
+	}
+
+	_, ok := parseSoundPackets(encodeSoundPackets(fixtures["claps32"]))
+	require.False(t, ok, "a packet of 135 bytes")
 }
 
 // Each row of §7.8's table, one by one.

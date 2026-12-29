@@ -33,6 +33,7 @@ import {PlanLinkRoute} from './components/PlanLinkRoute';
 import {PlanPostCard} from './components/PlanPostCard';
 import {resetClips} from './clips';
 import {CLIP_POST_TYPE} from './clipLogic';
+import {now as clockNow} from './clock';
 import {forgetOwnAnswers} from './ownAnswers';
 import {forgetPlanLink} from './planLink';
 import {PLAN_POST_TYPE} from './planLogic';
@@ -46,9 +47,10 @@ import {ME_EVENT, meHeard} from './me';
 const WS_EVENT = `custom_${PLUGIN_ID}_streams`;
 
 // Sent to each Mattermost account matched in the voice roster as somebody's
-// sound starts and as it ends, {"busyUntil": ms}, naming no sound and no
-// person (design/3.2.0.md 2.3, 7.10): the soundboard greys its tiles while
-// something plays.
+// sound starts and as it ends, {"busyUntil": ms, "cooldownUntil": ms,
+// "now": ms}, naming no sound and no person (design/3.2.0.md 2.3, 7.10): the
+// soundboard greys its tiles while something plays, and while the reader
+// waits. A plugin up to 4.12.0 sends busyUntil alone.
 const SOUND_EVENT = `custom_${PLUGIN_ID}_sound`;
 
 // Sent to everybody, with nothing in it, when anybody's Steam status or
@@ -457,7 +459,7 @@ export default class Plugin {
 
         // Somebody's sound starting or ending (soundboard.ts).
         registry.registerWebSocketEventHandler(SOUND_EVENT, (message: any) => {
-            heardSound(message?.data);
+            heardSound(message?.data, clockNow());
         });
 
         // Somebody's Steam status or Hytale name changed: read again, a

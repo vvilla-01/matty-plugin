@@ -6,7 +6,7 @@ import {Avatar} from '../src/components/Avatar';
 import {PostAwardBadges} from '../src/components/AwardBadges';
 import {PlanCardFace} from '../src/components/PlanPostCard';
 import {PLAN_POST_TYPE, planCardView} from '../src/planLogic';
-import {heardSound} from '../src/soundboard';
+import {forgetSoundboard, heardSound} from '../src/soundboard';
 import {nameNow} from '../src/name';
 import {setSnapshot} from '../src/store';
 import {viewerZone} from '../src/time';
@@ -227,6 +227,7 @@ function calmSounds(): void {
         current.soundWhy = '';
         current.soundBotOk = true;
         current.soundCooldownUntil = 0;
+        current.soundCooldownMs = 10000;
         current.soundBusyUntil = 0;
         current.soundEncoder = 'constant';
         current.soundAddAnswer = '';
@@ -236,7 +237,7 @@ function calmSounds(): void {
         }
         current.soundV += 1;
     });
-    heardSound({busyUntil: 0}, clockNow());
+    forgetSoundboard();
 }
 
 async function press(name: string): Promise<void> {
@@ -288,17 +289,12 @@ async function soundState(which: SoundState): Promise<string> {
         await press('Airhorn');
         advanceClock(which === 'playing' ? 960 : 2400 + 3000);
         break;
-    case 'busy': {
+    case 'busy':
         holdClock(true);
-        const until = clockNow() + 2600;
-        change((current) => {
-            current.soundBusyUntil = until;
-        });
-        heardSound({busyUntil: until}, clockNow());
+        othersSound(2600);
         await pause(300);
         advanceClock(1560);
         break;
-    }
     case 'muted':
         change((current) => {
             current.voice = current.voice.map((person) => (person.userId === ME_ID ? {...person, muted: true} : person));
@@ -554,7 +550,7 @@ function othersSound(ms: number): void {
     change((current) => {
         current.soundBusyUntil = until;
     });
-    heardSound({busyUntil: until}, clockNow());
+    heardSound({busyUntil: until, cooldownUntil: getWorld().soundCooldownUntil, now: clockNow()}, clockNow());
 }
 
 // ---- @names (8.7) ----

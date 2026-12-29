@@ -19,6 +19,22 @@ change them. They are kept in **System Console > Plugins > Matty > Announcements
 Each copy is an ordinary post by the bot with a message attachment, which Mattermost's own apps,
 its web and desktop app and Matty all draw. Nothing has to be installed or changed anywhere else.
 
+## Mattermost's own System-wide Notifications
+
+Mattermost has a feature of its own for telling everybody something: **System Console > Site
+Configuration > System-wide Notifications**. It is a coloured bar across the top of every page, and
+it stays until an admin switches it off or, where the admin allows it, until the reader dismisses it.
+
+- Use the bar for what everybody has to know right now, such as maintenance tonight. It is there
+  whichever channel somebody has open. It notifies nobody and leaves nothing behind.
+- Use an announcement for what belongs in a channel: it can post on a schedule, notify the people in
+  the channel, show a card with a picture, and be found again later.
+
+The bar is Mattermost's. The plugin doesn't change it, and it works with or without the plugin.
+It needs Mattermost Enterprise Edition, where it is also there without a paid license (Mattermost
+Entry). Mattermost Team Edition doesn't have it. Matty for Android after 0.1.44 and Matty Plasma
+after 0.42.0 show the bar as well, with the admin's text and colours.
+
 ## The list
 
 Each announcement shows its name, its schedule, its channels, when it posts next (or that it is

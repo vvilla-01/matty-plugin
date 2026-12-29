@@ -430,7 +430,7 @@ not mark `secret`.
 | Talking from Matty | — | Whether the voice port is open, and its TCP port with voice over TCP on, the addresses phones are given, whether Mumble is connected, how many people talk from Matty now, Mumble's last refusal, and the lines of **Channels to show** that match no channel, match more than one, or are not used. See [The card and the alert](voice.md#the-card-and-the-alert). |
 | **Voice › Soundboard** | | |
 | Let people play sounds into Mumble | **off** | A speaker in the bar at the bottom of the panel, for people who have linked their stream and are in Mumble: a board of short sounds they play into their own Mumble channel. The plugin's Mumble account then sends audio; check [Setting the soundboard up](voice.md#setting-the-soundboard-up) first. Needs **Show who is in voice**. |
-| Wait between sounds (seconds) | `10` | 3 to 120, after somebody's own sound ends. One sound at a time and 8 a minute in all, whatever this says. |
+| Wait between sounds (seconds) | `10` | 1 to 120, after somebody's own sound ends. One sound at a time. The whole server plays at most 8 a minute, or as many as one person could with this wait when that is more: 60 with a wait of 1 second, 12 with 5. Up to 4.12.0 the least was 3, and 8 a minute held whatever this said. |
 | Only registered Mumble users | off | Offers the soundboard only to Mumble names that are registered. See [What a Mumble name proves](voice.md#what-a-mumble-name-proves). |
 | Sounds on the server | — | Every sound with **Listen** and **Delete**, who is blocked, and whether the plugin's Mumble account can play. See [Setting the soundboard up](voice.md#setting-the-soundboard-up). |
 | **Voice › Mumble chat bridge** | | |

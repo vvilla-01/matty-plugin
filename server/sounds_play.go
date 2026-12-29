@@ -56,6 +56,10 @@ const (
 	// presser's channel, outside every lock.
 	soundWhisperWait = time.Second
 
+	// Presses a minute, per person: with the shortest wait, a second, the
+	// shortest sounds make 47 honest ones, and refused presses count too.
+	soundPressesPerMinute = 90
+
 	// How long stopping the player waits for a packet being written.
 	soundStopWait = 2 * time.Second
 )
@@ -614,8 +618,13 @@ packets:
 
 // sendSoundEvent tells the panels of everybody matched in the roster when the
 // next sound may start, so they grey their tiles meanwhile. It names no sound
-// and no person.
+// and no person. Each is told until when they wait themselves, 0 for not at
+// all, so that whoever pressed on one device sees the wait on all of theirs.
+// now is the server's clock as it is sent: a device whose own clock is off
+// counts from it, and is right to a few milliseconds.
 func (p *Plugin) sendSoundEvent(busyUntil time.Time) {
+	now := time.Now()
+	gate := p.sounds().gate
 	told := map[string]bool{}
 	for _, person := range p.getVoice().people {
 		if person.UserID == "" || told[person.UserID] {
@@ -623,15 +632,20 @@ func (p *Plugin) sendSoundEvent(busyUntil time.Time) {
 		}
 		told[person.UserID] = true
 
-		p.API.PublishWebSocketEvent(wsEventSound, map[string]any{"busyUntil": busyUntil.UnixMilli()}, &model.WebsocketBroadcast{UserId: person.UserID})
+		cooldownUntil, _ := gate.state(person.UserID, now)
+		p.API.PublishWebSocketEvent(wsEventSound, map[string]any{
+			"busyUntil":     busyUntil.UnixMilli(),
+			"cooldownUntil": millisOrZero(cooldownUntil),
+			"now":           now.UnixMilli(),
+		}, &model.WebsocketBroadcast{UserId: person.UserID})
 	}
 }
 
 // refundablePress is whether a refusal gives the press token back: only for
 // what the presser could not see coming and did not cause (§7.5). The rest
 // the panel already greys out, so an honest person rarely spends a token on
-// them, and a script pressing while muted or cooling down is held to thirty a
-// minute.
+// them, and a script pressing while muted or cooling down is held to
+// soundPressesPerMinute.
 func refundablePress(code string) bool {
 	switch code {
 	case soundCodeStore, soundCodeBotOffline, soundCodeBotCannot, soundCodeGone:
@@ -666,6 +680,9 @@ type soundPlayResponse struct {
 	EndsAt        int64  `json:"endsAt"`
 	CooldownUntil int64  `json:"cooldownUntil"`
 	Channel       string `json:"channel"`
+
+	// The server's clock as it answers, which the three times are told by.
+	Now int64 `json:"now"`
 }
 
 // handleSoundPlay is POST /api/v1/sounds/play?id= (§7.5): cheap checks in
@@ -818,6 +835,7 @@ func (p *Plugin) handleSoundPlay(w http.ResponseWriter, r *http.Request, userID 
 		EndsAt:        start.endsAt.UnixMilli(),
 		CooldownUntil: start.endsAt.Add(cooldown).UnixMilli(),
 		Channel:       start.channel,
+		Now:           time.Now().UnixMilli(),
 	})
 }
 

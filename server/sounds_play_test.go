@@ -8,10 +8,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -262,7 +264,7 @@ func TestTheWaitsAnswerWithRetryAfterAndTheTokenIsKeptOrRefunded(t *testing.T) {
 	requireRefused(t, recorder, http.StatusTooManyRequests, soundCodeCooldown, "cooldown")
 	require.InDelta(t, 10000, refusal(recorder).RetryAfterMs, 500)
 
-	// Eight sounds a minute in all.
+	// Eight sounds a minute in all, with the scene's wait of ten seconds.
 	st.gate.lock.Lock()
 	delete(st.gate.cooldownUntil, sceneLinked)
 	st.gate.busyUntil = time.Time{}
@@ -273,13 +275,102 @@ func TestTheWaitsAnswerWithRetryAfterAndTheTokenIsKeptOrRefunded(t *testing.T) {
 	requireRefused(t, recorder, http.StatusTooManyRequests, soundCodeTooMany, "eight a minute")
 	require.Positive(t, refusal(recorder).RetryAfterMs)
 
-	// Thirty presses a minute each, refused presses included.
+	// So many presses a minute each, refused presses included.
 	for pressesLeft(presses, sceneLinked) >= 1 {
 		press()
 	}
 	recorder = press()
-	requireRefused(t, recorder, http.StatusTooManyRequests, soundCodeRateLimited, "thirty a minute")
+	requireRefused(t, recorder, http.StatusTooManyRequests, soundCodeRateLimited, "ninety a minute")
 	require.Positive(t, refusal(recorder).RetryAfterMs)
+}
+
+// A wait of a second is a second: not raised to three, not stopped after eight
+// sounds in a minute, and not made longer by a last packet that was late.
+func TestAWaitOfOneSecondIsOneSecond(t *testing.T) {
+	for set, want := range map[int]int{-1: 10, 0: 10, 1: 1, 2: 2, 3: 3, 120: 120, 121: 120} {
+		cfg := configuration{SoundCooldownSeconds: set}
+		require.Equal(t, want, cfg.soundCooldownSeconds(), "set to %d", set)
+		cfg.normalize()
+		require.Equal(t, want, cfg.SoundCooldownSeconds, "set to %d", set)
+	}
+
+	s := newSoundScene(t)
+	cfg := s.p.getConfiguration().Clone()
+	cfg.SoundCooldownSeconds = 1
+	s.p.setConfiguration(cfg)
+	require.EqualValues(t, 1000, s.list(t, sceneLinked).Limits.CooldownMs, "as the panel and the apps are told")
+
+	// One person, a quarter of a second of sound, pressing again the moment
+	// they may, for three minutes.
+	const length, wait = 260 * time.Millisecond, time.Second
+	gate := newSoundGate()
+	presses := newRateLimiter(soundPressesPerMinute, time.Minute)
+	start := time.UnixMilli(1_790_000_000_000)
+	now := start
+	for played := range 140 {
+		require.True(t, presses.allowAt("dave", now), "press %d", played)
+		ticket, code, left := gate.admit("dave", now, wait)
+		require.Empty(t, code, "sound %d, %v left", played, left)
+		gate.started(ticket, now.Add(length), wait)
+		cooldownUntil := now.Add(length + wait)
+
+		// The last packet forty milliseconds late.
+		gate.ended(ticket, now.Add(length+40*time.Millisecond), wait)
+		_, code, left = gate.admit("dave", cooldownUntil.Add(-time.Millisecond), wait)
+		require.Equal(t, soundCodeCooldown, code)
+		require.Equal(t, time.Millisecond, left)
+		now = cooldownUntil
+	}
+	require.Greater(t, now.Sub(start), 170*time.Second)
+}
+
+// How many sounds the whole server may play in a minute goes by the wait, and
+// a change of the setting counts at once.
+func TestSoundsAMinuteGoByTheWait(t *testing.T) {
+	for wait, want := range map[time.Duration]int{0: 8, time.Second: 60, 2 * time.Second: 30, 5 * time.Second: 12, 7 * time.Second: 8, 10 * time.Second: 8, 2 * time.Minute: 8} {
+		require.Equal(t, want, soundsAMinute(wait), "%v", wait)
+	}
+
+	gate := newSoundGate()
+	now := time.UnixMilli(1_790_000_000_000)
+	people := 0
+	played := func(wait time.Duration) int {
+		for i := 0; ; i++ {
+			people++
+			ticket, code, left := gate.admit(fmt.Sprint(people), now, wait)
+			if code != "" {
+				require.Equal(t, soundCodeTooMany, code)
+				require.Positive(t, left)
+
+				return i
+			}
+			gate.ended(ticket, now.Add(-soundGapAfter), wait)
+		}
+	}
+	require.Equal(t, 8, played(10*time.Second), "many people, one after another")
+	require.Equal(t, 60, played(time.Second), "the setting changed")
+	require.Equal(t, 8, played(10*time.Second), "and back")
+}
+
+// A sound cut short brings its presser's wait forward; and a second press
+// while the first is still starting is not told of the longest it could be.
+func TestTheWaitIsFromTheRealEnd(t *testing.T) {
+	gate := newSoundGate()
+	now := time.UnixMilli(1_790_000_000_000)
+	ticket, code, _ := gate.admit("dave", now, time.Second)
+	require.Empty(t, code)
+
+	code, left := gate.peek("dave", now)
+	require.Equal(t, soundCodeCooldown, code)
+	require.Equal(t, soundStartingRetry, left, "not six seconds and more")
+
+	gate.started(ticket, now.Add(6*time.Second), time.Second)
+	_, left = gate.peek("dave", now)
+	require.Equal(t, 7*time.Second, left)
+
+	gate.ended(ticket, now.Add(2*time.Second), time.Second)
+	_, left = gate.peek("dave", now.Add(2*time.Second))
+	require.Equal(t, time.Second, left)
 }
 
 // p320Limiters is the plugin's 3.2.0 meters.
@@ -540,7 +631,14 @@ func liveSoundScene(t *testing.T, users ...*MumbleProto.UserState) (*soundScene,
 
 	s := newSoundScene(t)
 	s.p.setVoiceClient(nil)
-	s.api.On("PublishWebSocketEvent", wsEventSound, mock.Anything, mock.Anything).Return()
+	s.events = map[string][]map[string]any{}
+	s.api.On("PublishWebSocketEvent", wsEventSound, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		to := args.Get(2).(*model.WebsocketBroadcast).UserId
+
+		s.eventsLock.Lock()
+		defer s.eventsLock.Unlock()
+		s.events[to] = append(s.events[to], args.Get(1).(map[string]any))
+	}).Return()
 
 	st := s.p.sounds()
 	st.lock.Lock()
@@ -550,7 +648,7 @@ func liveSoundScene(t *testing.T, users ...*MumbleProto.UserState) (*soundScene,
 
 	cfg := s.p.getConfiguration().Clone()
 	cfg.MumbleServer = server.listener.Addr().String()
-	cfg.SoundCooldownSeconds = 3
+	cfg.SoundCooldownSeconds = 1
 	s.p.setConfiguration(cfg)
 
 	// Murmur says what VillaNET may do in a channel when asked.
@@ -600,6 +698,14 @@ func waitForGate(t *testing.T, s *soundScene) {
 	}, 15*time.Second, 5*time.Millisecond)
 }
 
+// soundEvents is what the sound event has told one person so far.
+func (s *soundScene) soundEvents(userID string) []map[string]any {
+	s.eventsLock.Lock()
+	defer s.eventsLock.Unlock()
+
+	return slices.Clone(s.events[userID])
+}
+
 func (s *soundScene) press(id, caller string) *httptest.ResponseRecorder {
 	return s.serve(http.MethodPost, "/api/v1/sounds/play?id="+id, caller, "", nil)
 }
@@ -612,7 +718,7 @@ func TestTheWireCarriesThePacketsAsMumbleExpects(t *testing.T) {
 	answer := played(t, s.press(tone, sceneLinked))
 	require.Equal(t, "Lounge", answer.Channel)
 	require.EqualValues(t, 51*20, answer.EndsAt-answer.StartedAt)
-	require.EqualValues(t, answer.EndsAt+3000, answer.CooldownUntil)
+	require.EqualValues(t, answer.EndsAt+1000, answer.CooldownUntil)
 
 	packets := waitForAudio(t, server, 51)
 	require.Len(t, packets, 51)
@@ -756,11 +862,7 @@ func TestPressesSentTogetherGiveOneSound(t *testing.T) {
 	requireRefused(t, s.press(blip, sceneLinkedAdmin), http.StatusConflict, soundCodeBusy, "within 250 ms of the end")
 	waitForGate(t, s)
 
-	// Dave spent all thirty of this minute's presses above; the meter is
-	// another rule, so it is filled again to see the wait.
-	s.p.limiters().soundPress = newRateLimiter(30, time.Minute)
 	requireRefused(t, s.press(blip, sceneLinked), http.StatusTooManyRequests, soundCodeCooldown, "within the presser's own wait")
-	s.p.limiters().soundPress = newRateLimiter(30, time.Minute)
 
 	// Thirty at once from five people, Dave still waiting.
 	callers = callers[:0]
@@ -830,9 +932,25 @@ func TestAPresserWhoMutesMidSoundGetsTheNextPacketFinal(t *testing.T) {
 		}
 	})
 
-	played(t, s.press(tone, sceneLinked))
+	answer := played(t, s.press(tone, sceneLinked))
 	waitForGate(t, s)
 	packets := server.audio()
+
+	// Everybody hears until when it plays, and only the presser of a wait:
+	// as it starts, the one they were answered; as it is stopped, one that
+	// much sooner. So their other devices wait as long.
+	mine, theirs := s.soundEvents(sceneLinked), s.soundEvents(sceneLinkedAdmin)
+	require.Len(t, mine, 2)
+	require.Len(t, theirs, 2)
+	at := func(event map[string]any, field string) int64 { return event[field].(int64) }
+	quiet := soundGapAfter.Milliseconds()
+	require.Equal(t, answer.EndsAt+quiet, at(mine[0], "busyUntil"))
+	require.Equal(t, answer.CooldownUntil, at(mine[0], "cooldownUntil"))
+	require.Less(t, at(mine[1], "busyUntil"), at(mine[0], "busyUntil")-300)
+	require.InDelta(t, at(mine[1], "busyUntil")-quiet+1000, at(mine[1], "cooldownUntil"), 1)
+	for i, event := range theirs {
+		require.Equal(t, map[string]any{"busyUntil": mine[i]["busyUntil"], "cooldownUntil": int64(0), "now": mine[i]["now"]}, event)
+	}
 
 	// The mute arrives after packet 30. Its successor goes out final, and
 	// nothing after it; one more is allowed for gumble's own read goroutine

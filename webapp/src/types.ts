@@ -1366,6 +1366,10 @@ export type SoundBoard = {
     bot: {ok: boolean};
     cooldownUntil: number;
     busyUntil: number;
+
+    // The server's clock as it answered (after 4.12.0), which the two times above
+    // are told by.
+    now?: number;
     v: string;
 
     // An admin has blocked the reader from the soundboard (7.11): the board
@@ -1376,7 +1380,8 @@ export type SoundBoard = {
 };
 
 // POST /api/v1/sounds/play, once packet 0 is on the wire.
-export type SoundPlay = {startedAt: number; endsAt: number; cooldownUntil: number; channel: string};
+// now is the server's clock as it answered (after 4.12.0).
+export type SoundPlay = {startedAt: number; endsAt: number; cooldownUntil: number; channel: string; now?: number};
 
 // System Console → Sounds on the server (GET /api/v1/admin/sounds, 2.2).
 export type AdminSound = {
