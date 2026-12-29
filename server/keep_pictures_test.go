@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/vvilla-01/matty-plugin/server/picclean"
 	"github.com/vvilla-01/matty-plugin/server/picfetch"
 )
 
@@ -62,7 +63,7 @@ func (c *outsideClient) Asks(address picfetch.Address) bool {
 	return !c.options.Except.Has(address.Host())
 }
 
-func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, held picfetch.Asking, into io.Writer) (picfetch.Picture, error) {
+func (c *outsideClient) Fetch(ctx context.Context, address picfetch.Address, held picfetch.Asking, into picclean.File) (picfetch.Picture, error) {
 	w := c.web
 
 	w.lock.Lock()
@@ -211,6 +212,28 @@ func (s *keeperScene) requireNone(response *httptest.ResponseRecorder, why ...an
 	require.JSONEq(s.t, `{"error":"There is no copy of that picture here.","code":"not_found"}`, response.Body.String(), "never why")
 }
 
+// place is where the copies are.
+func (s *keeperScene) place() keptPlace {
+	return keptPlace{dir: s.dir, names: s.p.pictureKeeper().names}
+}
+
+// keptKeyOf is the key of an address.
+func keptKeyOf(t *testing.T, raw string) string {
+	t.Helper()
+	address, err := picfetch.ParseAddress(raw)
+	require.NoError(t, err)
+
+	return address.Key()
+}
+
+func namesForTest(t *testing.T, secret string) *keptNames {
+	t.Helper()
+	names, err := newKeptNames([]byte(secret))
+	require.NoError(t, err)
+
+	return names
+}
+
 // settle waits for what goes on behind an answer.
 func (s *keeperScene) settle() { s.p.pictureKeeper().pending.Wait() }
 
@@ -250,7 +273,8 @@ func TestACopyCanBeNothingButAPicture(t *testing.T) {
 	require.Equal(t, "same-origin", h.Get("Cross-Origin-Resource-Policy"))
 	require.Equal(t, "private, max-age=3600", h.Get("Cache-Control"))
 	require.Equal(t, "copy", h.Get("X-Matty-Picture"))
-	require.Len(t, h, 8, "with its length and its name, nothing else: %v", h)
+	require.Regexp(t, `^inline; filename="[0-9a-f]{32}\.png"$`, h.Get("Content-Disposition"))
+	require.Len(t, h, 9, "with its length and its name, nothing else: %v", h)
 
 	// The same later on, to the word: what is left of the copy's time would
 	// say when somebody first looked at it.
@@ -890,9 +914,7 @@ func TestOnePersonCannotTurnTheCopiesOver(t *testing.T) {
 	// also of somebody who has looked at it before.
 	mine := numbered(50)
 	info := func() os.FileInfo {
-		address, err := picfetch.ParseAddress(mine)
-		require.NoError(t, err)
-		found, err := os.Stat(filepath.Join(s.dir, keptPictureName(address.Key())))
+		found, err := os.Stat(filepath.Join(s.dir, s.place().names.file(keptKeyOf(t, mine))))
 		require.NoError(t, err)
 
 		return found
@@ -963,16 +985,16 @@ func TestADirectoryThatCannotBeReadIsNotAnEmptyOne(t *testing.T) {
 
 	elsewhere := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(elsewhere, nil, 0o600))
-	_, _, err := tidyKeptPictures(filepath.Join(elsewhere, "under"), s.clock.now(), picfetch.Except{}, 1, 1)
+	_, _, err := tidyKeptPictures(keptPlace{filepath.Join(elsewhere, "under"), k.names}, s.clock.now(), picfetch.Except{}, 1, 1)
 	require.Error(t, err)
 	k.count(0, 0, err)
 	require.False(t, k.counted)
-	_, _, err = tidyKeptPictures(filepath.Join(t.TempDir(), "missing"), s.clock.now(), picfetch.Except{}, 1, 1)
+	_, _, err = tidyKeptPictures(keptPlace{filepath.Join(t.TempDir(), "missing"), k.names}, s.clock.now(), picfetch.Except{}, 1, 1)
 	require.NoError(t, err)
 
-	require.True(t, k.makeRoom(s.dir, 10, s.clock.now()))
+	require.True(t, k.makeRoom(s.place(), 10, s.clock.now()))
 	require.Equal(t, 1, k.entries, "counted again first")
-	require.False(t, k.makeRoom(filepath.Join(elsewhere, "under"), 10, s.clock.now()) && !k.counted)
+	require.False(t, k.makeRoom(keptPlace{filepath.Join(elsewhere, "under"), k.names}, 10, s.clock.now()) && !k.counted)
 }
 
 // A write that fails as the setting goes off and on, or on a disk that is full
@@ -1196,7 +1218,7 @@ func (*ownNameFetcher) Asks(address picfetch.Address) bool {
 func TestAPlaceIsGivenBackOnce(t *testing.T) {
 	s := newKeeperScene(t)
 	k := s.p.pictureKeeper()
-	client, dir := s.p.keptPicturesInUse()
+	client, at := s.p.keptPicturesInUse()
 	s.web.set(somePic, outsideAnswer{body: keptGIF})
 	address, err := picfetch.ParseAddress(somePic)
 	require.NoError(t, err)
@@ -1206,7 +1228,7 @@ func TestAPlaceIsGivenBackOnce(t *testing.T) {
 	for range 200 {
 		place := k.gate.knock(sceneLocked)
 		require.NotNil(t, place)
-		_ = s.p.fetchFor(gone, client, dir, address, sceneLocked, place)
+		_ = s.p.fetchFor(gone, client, at, address, sceneLocked, place)
 	}
 	s.settle()
 	require.Eventually(t, func() bool {
@@ -1324,7 +1346,7 @@ func TestABrokenCopyIsFetchedAgain(t *testing.T) {
 	require.NoError(t, os.WriteFile(secret, raw, 0o600))
 	require.NoError(t, os.Remove(path))
 	require.NoError(t, os.Symlink(secret, path))
-	file, _ := openKeptPicture(s.dir, func() string { a, _ := picfetch.ParseAddress(somePic); return a.Key() }())
+	file, _ := openKeptPicture(s.place(), keptKeyOf(t, somePic))
 	require.Nil(t, file)
 }
 
@@ -1333,12 +1355,13 @@ func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
 		Key: strings.Repeat("ab", 32), Uses: []string{strings.Repeat("ab", 24)}, Site: "example.com", Type: "image/gif", At: 1000, Until: 2000, Bytes: 10,
 		Sum: strings.Repeat("cd", 32), ETag: `"one"`,
 	}
-	name := keptPictureName(good.Key)
+	names := namesForTest(t, "secret")
+	name := names.file(good.Key)
 
-	block, err := encodeKeptHeader(good)
+	block, err := encodeKeptHeader(names, good)
 	require.NoError(t, err)
 	require.Len(t, block, keptPictureHead)
-	read, err := decodeKeptHeader(block, name, keptPictureHead+10)
+	read, err := decodeKeptHeader(names, block, name, keptPictureHead+10)
 	require.NoError(t, err)
 	require.Equal(t, good, *read)
 
@@ -1356,17 +1379,31 @@ func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
 	} {
 		bad := good
 		spoil(&bad)
-		block, err := encodeKeptHeader(bad)
+		block, err := encodeKeptHeader(names, bad)
 		require.NoError(t, err)
-		_, err = decodeKeptHeader(block, name, keptPictureHead+10)
+		_, err = decodeKeptHeader(names, block, name, keptPictureHead+10)
 		require.ErrorIs(t, err, errKeptPictureTorn, why)
 	}
 
+	// Changed by a bit, under another name, or sealed with another secret.
+	for i := range block {
+		changed := append([]byte{}, block...)
+		changed[i] ^= 1
+		_, err = decodeKeptHeader(names, changed, name, keptPictureHead+10)
+		require.ErrorIs(t, err, errKeptPictureTorn, i)
+	}
+	_, err = decodeKeptHeader(names, block, names.file("another"), keptPictureHead+10)
+	require.ErrorIs(t, err, errKeptPictureTorn)
+	_, err = decodeKeptHeader(namesForTest(t, "another secret"), block, name, keptPictureHead+10)
+	require.ErrorIs(t, err, errKeptPictureTorn)
+	_, err = decodeKeptHeader(names, block[:20], name, keptPictureHead+10)
+	require.ErrorIs(t, err, errKeptPictureTorn)
+
 	forever := good
 	forever.Until = 1 << 60
-	block, err = encodeKeptHeader(forever)
+	block, err = encodeKeptHeader(names, forever)
 	require.NoError(t, err)
-	read, err = decodeKeptHeader(block, name, keptPictureHead+10)
+	read, err = decodeKeptHeader(names, block, name, keptPictureHead+10)
 	require.NoError(t, err)
 	require.Equal(t, good.At+keptPictureLongest.Milliseconds(), read.Until)
 
@@ -1376,10 +1413,10 @@ func TestAHeaderIsReadAsIfAStrangerWroteIt(t *testing.T) {
 	long.Site = strings.Repeat("a", 253)
 	long.Via = []string{long.Site, long.Site, long.Site, long.Site, long.Site}
 	long.ETag, long.Modified = strings.Repeat("<", 256), strings.Repeat(">", 256)
-	block, err = encodeKeptHeader(long)
+	block, err = encodeKeptHeader(names, long)
 	require.NoError(t, err)
 	require.Len(t, block, keptPictureHead)
-	_, err = decodeKeptHeader(block, name, keptPictureHead+10)
+	_, err = decodeKeptHeader(names, block, name, keptPictureHead+10)
 	require.NoError(t, err)
 }
 
@@ -1487,6 +1524,6 @@ type panickyFetcher struct{}
 
 func (panickyFetcher) Asks(picfetch.Address) bool { return true }
 
-func (panickyFetcher) Fetch(context.Context, picfetch.Address, picfetch.Asking, io.Writer) (picfetch.Picture, error) {
+func (panickyFetcher) Fetch(context.Context, picfetch.Address, picfetch.Asking, picclean.File) (picfetch.Picture, error) {
 	panic(errors.New("nobody saw this coming"))
 }

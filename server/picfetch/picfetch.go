@@ -17,9 +17,10 @@
 //     proxy from the environment, and its connection is used once;
 //   - an answer is a picture by what its first bytes are, whatever it says it
 //     is: a GIF, a PNG, a JPEG or a WebP. Never an SVG, which is a document that
-//     can hold a script. It is not decoded, only copied; it comes unpacked;
-//     what it may take in bytes and in time is bounded; and what it took over
-//     the network is told, whatever came of it;
+//     can hold a script. It is not decoded, only copied, and only what draws
+//     it: nothing else that is in the file is written (picclean). It comes
+//     unpacked; what it may take in bytes and in time is bounded; and what it
+//     took over the network is told, whatever came of it;
 //   - an outcome is one of a few plain errors, none of which says an address or
 //     what was found at it.
 //
@@ -29,7 +30,6 @@ package picfetch
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -46,6 +46,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vvilla-01/matty-plugin/server/picclean"
 	"github.com/vvilla-01/matty-plugin/server/pushsend"
 )
 
@@ -97,7 +98,8 @@ var (
 	// doesn't know.
 	ErrGone = errors.New("the picture is gone")
 
-	// ErrNotPicture is an answer that is no picture, or no kind that is taken.
+	// ErrNotPicture is an answer that is no picture, or no kind that is taken,
+	// or one that can't be told from what else is in its file.
 	ErrNotPicture = errors.New("the answer is no picture")
 
 	// ErrTooLarge is a picture past the limit.
@@ -177,9 +179,11 @@ type Picture struct {
 	// picture is asked for the next time.
 	NoEnd bool
 
-	Type  string
-	Bytes int64
-	Sum   [sha256.Size]byte
+	Type string
+
+	// Cleaned is what was written: the picture without what else was in its
+	// file.
+	picclean.Cleaned
 
 	// Moves is a WebP that says it is an animation.
 	Moves bool
@@ -468,10 +472,10 @@ func (c *Client) redirect(next *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// Fetch asks for the picture at address and writes it to into, as it comes.
-// What was written before an error is no picture, and nothing but Read is then
-// set in what it answers.
-func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into io.Writer) (Picture, error) {
+// Fetch asks for the picture at address and writes it to into, as it comes, but
+// for what in its file is not the picture. What was written before an error is
+// no picture, and nothing but Read is then set in what it answers.
+func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into picclean.File) (Picture, error) {
 	on := &trip{}
 	picture, err := c.fetch(ctx, on, address, held, into)
 	picture.Read = on.read.Load()
@@ -479,7 +483,7 @@ func (c *Client) Fetch(ctx context.Context, address Address, held Asking, into i
 	return picture, err
 }
 
-func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Asking, into io.Writer) (Picture, error) {
+func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Asking, into picclean.File) (Picture, error) {
 	if !c.Asks(address) {
 		return Picture{}, ErrAddress
 	}
@@ -592,18 +596,21 @@ func (c *Client) fetch(ctx context.Context, on *trip, address Address, held Aski
 		picture.NoEnd, picture.ETag, picture.Modified = true, "", ""
 	}
 
-	sum := sha256.New()
-	body := io.LimitReader(io.MultiReader(bytes.NewReader(head), brings), c.options.MaxBytes+1)
-	written, err := io.Copy(io.MultiWriter(into, sum), body)
+	// One byte past the limit tells a picture that is too large from one that
+	// ends there.
+	body := &io.LimitedReader{R: io.MultiReader(bytes.NewReader(head), brings), N: c.options.MaxBytes + 1}
+	picture.Cleaned, err = picclean.Clean(into, body, kind)
 	switch {
-	case err != nil, ctx.Err() != nil:
+	case body.N <= 0, picture.Bytes > c.options.MaxBytes:
+		return Picture{}, ErrTooLarge
+	case ctx.Err() != nil:
 		// Out of time, an answer can look as if it had come to its end.
 		return Picture{}, on.failed()
-	case written > c.options.MaxBytes:
-		return Picture{}, ErrTooLarge
+	case errors.Is(err, picclean.ErrNotFollowed):
+		return Picture{}, ErrNotPicture
+	case err != nil:
+		return Picture{}, on.failed()
 	}
-	picture.Bytes = written
-	sum.Sum(picture.Sum[:0])
 
 	return picture, nil
 }

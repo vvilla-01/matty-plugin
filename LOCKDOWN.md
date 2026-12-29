@@ -173,7 +173,10 @@ Mattermost server fetches pictures from whatever public web site they were poste
 (port 443), so anybody signed in decides which sites it asks. It never asks an address on your network, or
 one of this server's own that it can tell. A firewall that lets the Mattermost server out only to
 named hosts stops this; leave the setting off behind one, since every new picture would otherwise come
-some seconds later than without it. See [Pictures from other sites](docs/pictures.md).
+some seconds later than without it. What it keeps in its key-value store is the secret the copies' names are
+made with, 32 random bytes that don't change (`kept_pictures_secret`), and when it last looked which copies
+are in use (`kept_pictures_pass`). Without the secret the copies are of no use: the plugin removes them and
+fetches them again. See [Pictures from other sites](docs/pictures.md).
 
 **In Mattermost itself**, Clips' **Share** makes a post in a channel as the person who pressed it,
 after checking that they could have posted it themselves; edits that post's props when the clip
@@ -218,7 +221,7 @@ folders `0750` and files `0600`:
 | `media/` | cover art of looked-up movies, shows and games | as long as the title is remembered; at most 256 MB |
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 | `looks/` | pictures people put behind their names in the member list, from the Matty app or the web panel | until their owner or a system admin takes them away |
-| `kept-pictures/` | copies of pictures people post from other sites, while **Keep copies of pictures from other sites** is on (off by default) | until no message shows them any more (looked at once a day), their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
+| `kept-pictures/` | copies of pictures people post from other sites, without hidden data and under names that say nothing, while **Keep copies of pictures from other sites** is on (off by default) | until no message shows them any more (looked at once a day), their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume

@@ -446,12 +446,13 @@ func TestTheNightEndsWithThePictures(t *testing.T) {
 	dir := t.TempDir()
 	address, err := picfetch.ParseAddress(somePic)
 	require.NoError(t, err)
-	header, err := encodeKeptHeader(keptPictureHeader{
+	names := namesForTest(t, "secret")
+	header, err := encodeKeptHeader(names, keptPictureHeader{
 		Key: address.Key(), Uses: []string{address.Uses()[0].String()}, Site: address.Host(), Type: "image/gif",
 		At: purgeStart.UnixMilli(), Until: purgeStart.AddDate(0, 0, 30).UnixMilli(), Bytes: int64(len(keptGIF)), Sum: strings.Repeat("ab", 32),
 	})
 	require.NoError(t, err)
-	file := filepath.Join(dir, keptPictureName(address.Key()))
+	file := filepath.Join(dir, names.file(address.Key()))
 	keep := func() {
 		require.NoError(t, os.WriteFile(file, append(header, keptGIF...), 0o600))
 		require.NoError(t, os.Chtimes(file, purgeStart, purgeStart))
@@ -460,7 +461,7 @@ func TestTheNightEndsWithThePictures(t *testing.T) {
 
 	shown := &shownFake{failing: "messages"}
 	k := s.p.pictureKeeper()
-	k.started, k.client, k.path, k.now = true, &outsideClient{}, dir, s.now
+	k.started, k.client, k.path, k.names, k.now = true, &outsideClient{}, dir, names, s.now
 	k.shown = func(*Plugin) (shownTexts, error) { return shown, nil }
 	s.p.API.GetConfig().SqlSettings.DriverName = model.NewPointer(model.DatabaseDriverPostgres)
 

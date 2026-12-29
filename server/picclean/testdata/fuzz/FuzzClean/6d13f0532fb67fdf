@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("GIF87a0000000,0000000000\x00,")

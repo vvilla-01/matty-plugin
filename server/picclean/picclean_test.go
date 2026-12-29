@@ -1,0 +1,1031 @@
+package picclean
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/iotest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	_ "golang.org/x/image/webp"
+)
+
+// The pictures in testdata are Matty for Android's (app/src/test/resources/media):
+// made with exiftool, ffmpeg and ImageMagick, each with a place, a camera, times,
+// XMP, comments and the rest, and "Secret…" in every field that holds text.
+
+func sample(t testing.TB, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	require.NoError(t, err)
+
+	return data
+}
+
+// kept is a file in memory.
+type kept struct{ data []byte }
+
+func (k *kept) Write(p []byte) (int, error) {
+	k.data = append(k.data, p...)
+	return len(p), nil
+}
+
+func (k *kept) WriteAt(p []byte, at int64) (int, error) {
+	if at < 0 || at+int64(len(p)) > int64(len(k.data)) {
+		return 0, errors.New("past what is there")
+	}
+
+	return copy(k.data[at:], p), nil
+}
+
+func kindOf(picture []byte) string {
+	switch {
+	case bytes.HasPrefix(picture, []byte("\xFF\xD8")):
+		return "image/jpeg"
+	case bytes.HasPrefix(picture, []byte("\x89PNG")):
+		return "image/png"
+	case bytes.HasPrefix(picture, []byte("GIF")):
+		return "image/gif"
+	default:
+		return "image/webp"
+	}
+}
+
+func clean(picture []byte) ([]byte, error) {
+	into := &kept{}
+	cleaned, err := Clean(into, bytes.NewReader(picture), kindOf(picture))
+	if err == nil && cleaned.Bytes != int64(len(into.data)) {
+		return nil, errors.New("says another length than it wrote")
+	}
+
+	return into.data, err
+}
+
+func mustClean(t testing.TB, picture []byte) []byte {
+	t.Helper()
+	cleaned, err := clean(picture)
+	require.NoError(t, err)
+
+	return cleaned
+}
+
+func refused(t testing.TB, picture []byte, why string) {
+	t.Helper()
+	_, err := clean(picture)
+	require.ErrorIs(t, err, ErrNotFollowed, why)
+}
+
+func noneOf(t testing.TB, in []byte, planted ...string) {
+	t.Helper()
+	for _, text := range planted {
+		require.False(t, bytes.Contains(in, []byte(text)), "%q is still there", text)
+	}
+}
+
+func allOf(t testing.TB, in []byte, planted ...string) {
+	t.Helper()
+	for _, text := range planted {
+		require.True(t, bytes.Contains(in, []byte(text)), "%q is not there", text)
+	}
+}
+
+func pixels(t testing.TB, picture image.Image) []byte {
+	t.Helper()
+	drawn := image.NewNRGBA(picture.Bounds())
+	draw.Draw(drawn, drawn.Bounds(), picture, picture.Bounds().Min, draw.Src)
+
+	return drawn.Pix
+}
+
+func sameStill(t testing.TB, before, after []byte) {
+	t.Helper()
+	was, _, err := image.Decode(bytes.NewReader(before))
+	require.NoError(t, err)
+	is, _, err := image.Decode(bytes.NewReader(after))
+	require.NoError(t, err)
+	require.Equal(t, was.Bounds(), is.Bounds())
+	require.Equal(t, pixels(t, was), pixels(t, is))
+}
+
+// ---- JPEG ----
+
+type segment struct {
+	marker byte
+	data   []byte
+}
+
+// segments are a JPEG's up to its first scan, and where that is.
+func segments(t testing.TB, picture []byte) (found []segment, scan int) {
+	t.Helper()
+	for at := 2; at+4 <= len(picture); {
+		require.EqualValues(t, 0xFF, picture[at])
+		marker, length := picture[at+1], int(binary.BigEndian.Uint16(picture[at+2:]))
+		if marker == jpegSOS {
+			return found, at
+		}
+		found = append(found, segment{marker, picture[at+4 : at+2+length]})
+		at += 2 + length
+	}
+	t.Fatal("no scan")
+
+	return nil, 0
+}
+
+func only(t testing.TB, all []segment, marker byte) []byte {
+	t.Helper()
+	var found []byte
+	for _, one := range all {
+		if one.marker == marker {
+			require.Nil(t, found, "more than one %X", marker)
+			found = one.data
+		}
+	}
+
+	return found
+}
+
+// jpegWith is picture with more segments straight after its start, and behind it.
+func jpegWith(picture []byte, behind string, more ...segment) []byte {
+	with := append([]byte{}, picture[:2]...)
+	for _, one := range more {
+		with = append(with, 0xFF, one.marker, byte((len(one.data)+2)>>8), byte(len(one.data)+2))
+		with = append(with, one.data...)
+	}
+
+	return append(append(with, picture[2:]...), behind...)
+}
+
+func drawnJPEG(t testing.TB) []byte {
+	t.Helper()
+	into := &bytes.Buffer{}
+	require.NoError(t, jpeg.Encode(into, scenery(48, 32), nil))
+
+	return into.Bytes()
+}
+
+func scenery(width, height int) *image.NRGBA {
+	picture := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			picture.Set(x, y, color.NRGBA{byte(x * 5), byte(y * 7), byte(x * y), 255}) //nolint:gosec // any color will do
+		}
+	}
+
+	return picture
+}
+
+func TestAJPEGLosesWhatIsNotThePicture(t *testing.T) {
+	photo := sample(t, "photo.jpg")
+	secrets := []string{"SecretMaker", "SecretModel", "SecretArtist", "SecretXmp", "SecretIptc", "SecretComment",
+		"SecretTrailer", "Photoshop 3.0", "http://ns.adobe.com/xap/1.0/"}
+	allOf(t, photo, secrets...)
+
+	out := mustClean(t, photo)
+	noneOf(t, out, append(secrets, "Secret", "2026")...)
+	require.Equal(t, 0, bytes.LastIndex(out, []byte{0xFF, 0xD8, 0xFF}), "no thumbnail")
+	require.Equal(t, []byte{0xFF, 0xD9}, out[len(out)-2:])
+
+	_, was := segments(t, photo)
+	all, is := segments(t, out)
+	require.Equal(t, photo[was:bytes.Index(photo, []byte("SecretTrailer"))], out[is:], "the packed picture is as it was")
+	sameStill(t, photo, out)
+
+	// It lies on its side, and says so and nothing else.
+	require.Equal(t, append([]byte("Exif\x00\x00"), orientationOnly(6)...), only(t, all, jpegAPP1))
+	require.Equal(t, []byte{0, 0}, only(t, all, jpegAPP0)[12:], "no thumbnail there either")
+	for _, one := range all {
+		require.Contains(t, []byte{jpegAPP0, jpegAPP1, jpegDQT, jpegSOF0, jpegDHT}, one.marker)
+	}
+
+	require.Equal(t, out, mustClean(t, out), "nothing is left to clean")
+}
+
+func TestAJPEGThatStandsUprightHasNoEXIF(t *testing.T) {
+	picture := drawnJPEG(t)
+	exif := append([]byte("Exif\x00\x00"), orientationOnly(1)...)
+	out := mustClean(t, jpegWith(picture, "", segment{jpegAPP1, exif}))
+	require.Equal(t, picture, out)
+}
+
+func TestWhatElseAJPEGCanCarryGoes(t *testing.T) {
+	picture := drawnJPEG(t)
+	carried := []segment{
+		{jpegAPP0, []byte("JFIF\x00\x01\x02\x01\x00\x48\x00\x48\x01\x01SecretThumbnail")},
+		{jpegAPP0, []byte("JFXX\x00\x10SecretThumbnail")},
+		{jpegAPP1, []byte("http://ns.adobe.com/xap/1.0/\x00SecretXmp")},
+		{jpegAPP1, []byte("http://ns.adobe.com/xmp/extension/\x00SecretXmp")},
+		{jpegAPP2, []byte("MPF\x00SecretPictures")},
+		{jpegAPP2, []byte("FPXR\x00Secret")},
+		{0xEB, []byte("JP\x00\x01\x00\x00\x00\x01SecretClaim")}, // C2PA
+		{0xED, []byte("Photoshop 3.0\x00Secret")},
+		{0xEC, []byte("Ducky\x00Secret")},
+		{jpegAPPF, []byte("Secret")},
+		{jpegCOM, []byte("SecretComment")},
+	}
+	video := "\x00\x00\x00\x18ftypmp42SecretVideo"
+
+	out := mustClean(t, jpegWith(picture, video, carried...))
+	noneOf(t, out, "Secret", "JFXX", "MPF")
+	sameStill(t, picture, out)
+	all, _ := segments(t, out)
+	require.Equal(t, []byte("JFIF\x00\x01\x02\x01\x00\x48\x00\x48\x00\x00"), only(t, all, jpegAPP0), "the density stays")
+}
+
+func TestAdobesNoteOnColorsStaysWithoutItsVersion(t *testing.T) {
+	picture := drawnJPEG(t)
+	out := mustClean(t, jpegWith(picture, "", segment{jpegAPPE, []byte("Adobe\x00\x65\x12\x34\x56\x78\x01Secret")}))
+	all, _ := segments(t, out)
+	require.Equal(t, []byte("Adobe\x00\x64\x00\x00\x00\x00\x01"), only(t, all, jpegAPPE))
+	noneOf(t, out, "Secret")
+}
+
+func TestAProgressiveJPEGKeepsItsScans(t *testing.T) {
+	// Between the scans of one there are tables, and here comments too.
+	scan := []byte{0xFF, jpegSOS, 0, 8, 1, 1, 0, 0, 63, 0, 1, 2, 0xFF, 0, 3, 0xFF, 0xD3, 4}
+	comment := []byte{0xFF, jpegCOM, 0, 8, 'S', 'e', 'c', 'r', 'e', 't'}
+	table := []byte{0xFF, jpegDHT, 0, 20, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7}
+	frame := []byte{0xFF, 0xC2, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0}
+	exif := append([]byte{0xFF, jpegAPP1, 0, 34}, append([]byte("Exif\x00\x00"), orientationOnly(3)...)...)
+	end := []byte{0xFF, jpegEOI}
+
+	join := func(parts ...[]byte) []byte { return bytes.Join(append([][]byte{{0xFF, 0xD8}}, parts...), nil) }
+	out := mustClean(t, join(frame, table, scan, comment, table, exif, scan, end, []byte("Secret")))
+	require.Equal(t, join(frame, table, scan, table, scan, end), out)
+
+	// Fill bytes, and what stands where nothing may, are passed over.
+	out = mustClean(t, join(frame, []byte{1, 2, 0xFF, 0}, table, scan, []byte{0xFF, 0xFF}, comment, []byte{0xFF, 0xD0}, scan, []byte{0xFF, 0xFF}, end))
+	require.Equal(t, join(frame, table, scan, scan, end), out)
+}
+
+func TestAJPEGCutShortEndsWhereItDoes(t *testing.T) {
+	photo := sample(t, "photo.jpg")
+	_, scan := segments(t, photo)
+	out := mustClean(t, photo[:scan+40])
+	require.Equal(t, []byte{0xFF, 0xD9}, out[len(out)-2:])
+	noneOf(t, out, "Secret")
+
+	refused(t, photo[:scan], "no scan yet")
+	refused(t, photo[:100], "in the middle of its EXIF")
+}
+
+func TestAJPEGThatCantBeFollowedIsRefused(t *testing.T) {
+	picture := drawnJPEG(t)
+	for why, more := range map[string]segment{
+		"a table with something behind it":      {jpegDQT, append(make([]byte, 65), "Secret"...)},
+		"a table of no known width":             {jpegDQT, append([]byte{0x20}, make([]byte, 192)...)},
+		"codes with something behind them":      {jpegDHT, append(make([]byte, 17), 'S')},
+		"codes that aren't all there":           {jpegDHT, append([]byte{0, 200}, make([]byte, 100)...)},
+		"a restart interval of three bytes":     {jpegDRI, []byte{0, 1, 2}},
+		"a frame with something behind it":      {jpegSOF0, []byte("\x08\x00\x08\x00\x08\x01\x01\x11\x00Secret")},
+		"a frame of nothing":                    {jpegSOF0, nil},
+		"a start within":                        {jpegSOI, []byte("Secret")},
+		"a marker nobody knows":                 {0xF1, []byte("Secret")},
+		"one that is left for later":            {jpegJPG, []byte("Secret")},
+		"a scan before there is a frame":        {jpegSOS, []byte{1, 1, 0, 0, 63, 0}},
+		"arithmetic codes that aren't in pairs": {jpegDAC, []byte{1}},
+	} {
+		refused(t, jpegWith(picture, "", more), why)
+	}
+	refused(t, []byte{0xFF, 0xD8, 0xFF, 0xD9}, "no picture")
+	refused(t, []byte{0xFF, 0xD8, 0xFF, jpegCOM, 0, 1}, "a length that can't be")
+	refused(t, []byte("\xFF\xD9"), "no start")
+}
+
+// ---- PNG ----
+
+type chunk struct {
+	kind string
+	data []byte
+}
+
+func chunks(t testing.TB, picture []byte) (found []chunk) {
+	t.Helper()
+	for at := 8; at < len(picture); {
+		length := int(binary.BigEndian.Uint32(picture[at:]))
+		body := picture[at+4 : at+8+length]
+		require.Equal(t, crc32.ChecksumIEEE(body), binary.BigEndian.Uint32(picture[at+8+length:]))
+		found = append(found, chunk{string(body[:4]), body[4:]})
+		at += 12 + length
+	}
+
+	return found
+}
+
+func kinds(all []chunk) string {
+	names := []string{}
+	for _, one := range all {
+		names = append(names, one.kind)
+	}
+
+	return strings.Join(names, " ")
+}
+
+func pngChunk(kind string, data []byte) []byte {
+	out := binary.BigEndian.AppendUint32(nil, uint32(len(data))) //nolint:gosec // a test's
+	out = append(append(out, kind...), data...)
+
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out[4:]))
+}
+
+// pngWith is picture with more chunks straight after its header.
+func pngWith(picture []byte, more ...chunk) []byte {
+	with := append([]byte{}, picture[:33]...)
+	for _, one := range more {
+		with = append(with, pngChunk(one.kind, one.data)...)
+	}
+
+	return append(with, picture[33:]...)
+}
+
+func drawnPNG(t testing.TB) []byte {
+	t.Helper()
+	into := &bytes.Buffer{}
+	require.NoError(t, png.Encode(into, scenery(40, 30)))
+
+	return into.Bytes()
+}
+
+func TestAPNGLosesWhatIsNotThePicture(t *testing.T) {
+	photo := sample(t, "photo.png")
+	allOf(t, photo, "Secret", "eXIf")
+
+	out := mustClean(t, photo)
+	noneOf(t, out, "Secret", "tEXt", "iTXt", "zTXt", "tIME", "2026")
+	sameStill(t, photo, out)
+	require.Equal(t, out, mustClean(t, out))
+	t.Log(kinds(chunks(t, photo)), "→", kinds(chunks(t, out)))
+}
+
+func TestAPNGKeepsItsColorsAndWhichWayUpItIs(t *testing.T) {
+	picture := drawnPNG(t)
+	turned := append(orientationOnly(8), "Secret"...)
+	colors := []chunk{
+		{"gAMA", []byte{0, 0, 0xB1, 0x8F}}, {"cHRM", make([]byte, 32)}, {"sRGB", []byte{0}}, {"cICP", []byte{12, 16, 0, 1}},
+		{"mDCV", make([]byte, 24)}, {"cLLI", make([]byte, 8)}, {"sBIT", []byte{8, 8, 8}}, {"bKGD", make([]byte, 6)},
+		{"pHYs", make([]byte, 9)},
+	}
+	other := []chunk{
+		{"eXIf", turned}, {"tEXt", []byte("Author\x00Secret")}, {"iTXt", []byte("XML:com.adobe.xmp\x00Secret")}, {"zTXt", []byte("Secret")},
+		{"tIME", make([]byte, 7)}, {"iDOT", []byte("Secret")}, {"prVt", []byte("Secret")}, {"caBX", []byte("SecretClaim")},
+		{"gAMA", []byte("\x00\x00\xB1\x8FSecret")}, {"pHYs", nil}, {"eXIf", orientationOnly(3)},
+	}
+
+	out := mustClean(t, append(pngWith(picture, append(colors, other...)...), "SecretBehind"...))
+	noneOf(t, out, "Secret")
+	all := chunks(t, out)
+	require.Equal(t, "IHDR gAMA cHRM sRGB cICP mDCV cLLI sBIT bKGD pHYs eXIf IDAT IEND", kinds(all))
+	require.Equal(t, orientationOnly(8), all[10].data)
+	sameStill(t, picture, out)
+}
+
+func TestAnAnimatedPNGStaysAnimated(t *testing.T) {
+	moving := sample(t, "anim.png")
+	out := mustClean(t, moving)
+	noneOf(t, out, "Secret")
+
+	var was, is []chunk
+	for _, one := range chunks(t, moving) {
+		if strings.Contains("IHDR PLTE tRNS acTL fcTL fdAT IDAT IEND", one.kind) {
+			was = append(was, one)
+		}
+	}
+	for _, one := range chunks(t, out) {
+		if one.kind != "pHYs" && one.kind != "gAMA" && one.kind != "cHRM" && one.kind != "sRGB" && one.kind != "bKGD" {
+			is = append(is, one)
+		}
+	}
+	require.Contains(t, kinds(is), "fdAT")
+	require.Equal(t, was, is)
+}
+
+func TestAPNGCutShortEndsWhereItDoes(t *testing.T) {
+	picture := pngWith(drawnPNG(t), chunk{"tEXt", []byte("Author\x00Secret")})
+	at := bytes.Index(picture, []byte("IDAT"))
+	out := mustClean(t, picture[:at+40])
+	noneOf(t, out, "Secret")
+	require.True(t, bytes.HasSuffix(out, picture[at-4:at+40]))
+
+	refused(t, picture[:at-4], "nothing drawn yet")
+}
+
+func TestAPNGThatCantBeFollowedIsRefused(t *testing.T) {
+	picture := drawnPNG(t)
+	refused(t, pngWith(picture, chunk{"SECR", []byte("Secret")}), "a chunk that has to be known")
+	refused(t, pngWith(picture, chunk{"PLTE", []byte("Secr")}), "colors that aren't in threes")
+	refused(t, pngWith(picture, chunk{"IHDR", picture[16:29]}), "a second header")
+	refused(t, pngWith(picture, chunk{"te\x00t", nil}), "no name for a chunk")
+	refused(t, append(append([]byte{}, picture[:8]...), picture[33:]...), "no header")
+	refused(t, append(append([]byte{}, picture[:33]...), pngChunk("IEND", nil)...), "no picture")
+	refused(t, append(append([]byte{}, picture[:33]...), "\xFF\xFF\xFF\xFFtEXt"...), "a length that can't be")
+
+	broken := bytes.Clone(picture)
+	broken[17]++
+	refused(t, broken, "a header its checksum isn't of")
+
+	// Nobody uses a chunk whose checksum is wrong.
+	broken = pngWith(picture, chunk{"gAMA", []byte{0, 0, 1, 1}})
+	broken[44]++
+	require.Equal(t, picture, mustClean(t, broken))
+}
+
+// ---- GIF ----
+
+func TestAGIFLosesWhatIsNotThePicture(t *testing.T) {
+	moving := sample(t, "anim.gif")
+	allOf(t, moving, "Secret")
+
+	out := mustClean(t, moving)
+	noneOf(t, out, "Secret", "XMP")
+	require.EqualValues(t, gifEnd, out[len(out)-1])
+
+	was, err := gif.DecodeAll(bytes.NewReader(moving))
+	require.NoError(t, err)
+	is, err := gif.DecodeAll(bytes.NewReader(out))
+	require.NoError(t, err)
+	require.Greater(t, len(is.Image), 1)
+	require.Equal(t, was, is, "frames, timing, colors and how often it plays")
+	require.Equal(t, out, mustClean(t, out))
+}
+
+func TestWhatElseAGIFCanCarryGoes(t *testing.T) {
+	into := &bytes.Buffer{}
+	frame := image.NewPaletted(image.Rect(0, 0, 9, 9), color.Palette{color.Black, color.White})
+	require.NoError(t, gif.EncodeAll(into, &gif.GIF{
+		Image: []*image.Paletted{frame, frame}, Delay: []int{3, 4}, LoopCount: 7, Disposal: []byte{1, 2},
+	}))
+	picture := into.Bytes()
+	at := bytes.Index(picture, []byte("\x21\xFF\x0BNETSCAPE2.0"))
+	require.Positive(t, at)
+
+	carried := "\x21\xFE\x06Secret\x00" + // a comment
+		"\x21\x01\x0C" + strings.Repeat("\x00", 12) + "\x06Secret\x00" + // plain text
+		"\x21\xFF\x0BXMP DataXMP\x06Secret\x00" +
+		"\x21\xFF\x0BICCRGBG1012\x06Secret\x00" +
+		"\x21\x77\x06Secret\x00"
+	with := string(picture[:at]) + carried + string(picture[at:]) + "SecretBehind"
+	require.Equal(t, picture, mustClean(t, []byte(with)))
+
+	// The loop block and the timing hold what they are for and no more.
+	loops := "\x21\xFF\x0BNETSCAPE2.0\x03\x01\x07\x00\x00"
+	fat := strings.Replace(with, loops, "\x21\xFF\x0BANIMEXTS1.0\x05\x02SecS\x09\x01\x07\x00Secret\x03\x01\x09\x09\x00", 1)
+	timing := string(picture[bytes.Index(picture, []byte("\x21\xF9\x04")):][:8])
+	fat = strings.Replace(fat, timing, "\x21\xF9\x0A"+timing[3:7]+"Secret\x06Secret\x00", 1)
+	require.NotEqual(t, with, fat)
+	require.Equal(t, picture, mustClean(t, []byte(fat)))
+}
+
+func TestAGIFCutShortEndsWhereItDoes(t *testing.T) {
+	moving := sample(t, "anim.gif")
+	whole := mustClean(t, moving)
+	for at := 0; at < len(moving); at += 7 {
+		out, err := clean(moving[:at])
+		if err != nil {
+			require.ErrorIs(t, err, ErrNotFollowed)
+			continue
+		}
+		noneOf(t, out, "Secret")
+		require.True(t, bytes.HasPrefix(whole, bytes.TrimSuffix(out, []byte{gifEnd})), "cut at %d", at)
+	}
+
+	// Something that is no block, where the programs that show it stop.
+	at := bytes.LastIndexByte(whole, gifEnd)
+	require.Equal(t, whole, mustClean(t, append(append([]byte{}, whole[:at]...), "\x00Secret"...)))
+	refused(t, []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"), "no picture")
+	refused(t, []byte("GIF90a\x01\x00\x01\x00\x00\x00\x00;"), "no GIF")
+}
+
+// ---- WebP ----
+
+func riffChunks(t testing.TB, data []byte) (found []chunk) {
+	t.Helper()
+	for len(data) > 0 {
+		length := int(binary.LittleEndian.Uint32(data[4:]))
+		found = append(found, chunk{string(data[:4]), data[8 : 8+length]})
+		if length&1 == 1 {
+			require.Zero(t, data[8+length])
+			length++
+		}
+		data = data[8+length:]
+	}
+
+	return found
+}
+
+func webpChunks(t testing.TB, picture []byte) []chunk {
+	t.Helper()
+	require.EqualValues(t, len(picture)-8, binary.LittleEndian.Uint32(picture[4:]))
+
+	return riffChunks(t, picture[12:])
+}
+
+func riff(all ...chunk) []byte {
+	out := []byte{}
+	for _, one := range all {
+		out = append(out, one.kind...)
+		out = binary.LittleEndian.AppendUint32(out, uint32(len(one.data))) //nolint:gosec // a test's
+		out = append(append(out, one.data...), make([]byte, len(one.data)&1)...)
+	}
+
+	return out
+}
+
+func webpOf(all ...chunk) []byte {
+	body := riff(all...)
+	out := binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body)+4)) //nolint:gosec // a test's
+
+	return append(append(out, "WEBP"...), body...)
+}
+
+func TestAWebPLosesWhatIsNotThePicture(t *testing.T) {
+	photo := sample(t, "photo.webp")
+	allOf(t, photo, "Secret", "EXIF", "XMP ")
+
+	out := mustClean(t, photo)
+	noneOf(t, out, "Secret", "XMP ")
+	all := webpChunks(t, out)
+	t.Log(kinds(webpChunks(t, photo)), "→", kinds(all))
+	require.Zero(t, all[0].data[0]&0x04, "it says there is no XMP")
+	require.Equal(t, orientationOnly(3), all[len(all)-1].data)
+	require.NotZero(t, all[0].data[0]&webpExif)
+
+	sameStill(t, photo, out)
+	require.Equal(t, out, mustClean(t, out))
+}
+
+func TestAnAnimatedWebPStaysAnimated(t *testing.T) {
+	moving := sample(t, "anim.webp")
+	out := mustClean(t, moving)
+	noneOf(t, out, "Secret", "EXIF", "XMP ")
+	all := webpChunks(t, out)
+	require.NotZero(t, all[0].data[0]&webpAnimation)
+
+	frames := webpChunks(t, moving)
+	moves := []chunk{}
+	for _, one := range frames {
+		if one.kind == "ANIM" || one.kind == "ANMF" {
+			moves = append(moves, one)
+		}
+	}
+	require.Greater(t, len(moves), 2)
+	require.Equal(t, moves, all[1:], "how it plays, and its frames")
+
+	// Something in a frame, beside the picture. Its length comes before it.
+	for i, one := range frames {
+		if one.kind == "ANMF" {
+			inner := riffChunks(t, one.data[16:])
+			inner = append(append([]chunk{{"secr", []byte("Secret!")}}, inner...), chunk{"EXIF", []byte("Secret")}, inner[0])
+			frames[i].data = append(append([]byte{}, one.data[:16]...), riff(inner...)...)
+		}
+	}
+	require.Equal(t, out, mustClean(t, append(webpOf(frames...), "SecretBehind"...)))
+}
+
+func TestWhatElseAWebPCanCarryGoes(t *testing.T) {
+	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
+	i := 0
+	for still[i].kind != "VP8 " && still[i].kind != "VP8L" {
+		i++
+	}
+	picture := still[i]
+
+	// Without the extended header the picture is all there is.
+	require.Equal(t, webpOf(picture), mustClean(t, webpOf(picture, chunk{"EXIF", []byte("Secret")})))
+
+	head := chunk{"VP8X", bytes.Clone(still[0].data)}
+	head.data[0], head.data[1], head.data[2], head.data[3] = 0xFF&^webpAnimation, 'S', 'S', 'S'
+	alpha := chunk{"ALPH", []byte{0, 1, 2}}
+	exif := chunk{"EXIF", append([]byte("Exif\x00\x00"), append(orientationOnly(3), "Secret"...)...)}
+	with := webpOf(head, chunk{"ICCP", []byte("Secret")}, chunk{"what", []byte("Secret!")}, alpha, picture,
+		chunk{"XMP ", []byte("Secret")}, exif, exif, picture, chunk{"VP8X", head.data}, chunk{"ANMF", []byte("Secret")})
+
+	clean := chunk{"VP8X", append([]byte{webpAlpha | webpExif, 0, 0, 0}, head.data[4:]...)}
+	require.Equal(t, webpOf(clean, alpha, picture, chunk{"EXIF", orientationOnly(3)}), mustClean(t, with))
+
+	// The last chunk can break off, or do without the byte that makes it even.
+	odd := webpOf(head, picture, chunk{"XMP ", []byte("Secret!")})
+	clean.data[0] = webpAlpha
+	require.Equal(t, webpOf(clean, picture), mustClean(t, odd[:len(odd)-1]))
+	require.Equal(t, webpOf(clean, picture), mustClean(t, odd[:len(odd)-5]))
+	require.Equal(t, webpOf(clean, picture), mustClean(t, odd[:len(odd)-12]))
+}
+
+func TestAWebPThatCantBeFollowedIsRefused(t *testing.T) {
+	photo := mustClean(t, sample(t, "photo.webp"))
+	all := webpChunks(t, photo)
+	refused(t, photo[:60], "half a picture")
+	refused(t, webpOf(all[0]), "no picture")
+	refused(t, webpOf(chunk{"EXIF", nil}, all[0]), "something else first")
+	refused(t, webpOf(chunk{"VP8X", make([]byte, 11)}, all[1]), "a header of another length")
+
+	moving := webpChunks(t, mustClean(t, sample(t, "anim.webp")))
+	frame := moving[2].data
+	refused(t, webpOf(moving[0], moving[1], chunk{"ANMF", frame[:16]}), "a frame of nothing")
+	refused(t, webpOf(moving[0], moving[1], chunk{"ANMF", frame[:10]}), "less than a frame")
+	refused(t, webpOf(moving[0], moving[1], chunk{"ANMF", frame[:len(frame)-9]}), "a frame longer than itself")
+}
+
+// ---- Color profiles ----
+
+// profileOf is a profile of version with tags, and with more behind each
+// element that nobody would look for.
+func profileOf(version byte, tags ...chunk) []byte {
+	head := make([]byte, 128)
+	copy(head[4:], "appl")
+	head[8] = version
+	copy(head[12:], "mntrRGB XYZ \x07\xEA\x00\x0C\x00\x1D\x00\x0E\x00\x31\x00\x0EacspAPPL")
+	copy(head[48:], "SecrSecrSecrSecr")
+	copy(head[80:], "SecretSecretSecret")
+
+	table := binary.BigEndian.AppendUint32(nil, uint32(len(tags))) //nolint:gosec // a test's
+	data := []byte{}
+	for _, one := range tags {
+		table = append(table, one.kind...)
+		table = binary.BigEndian.AppendUint32(table, uint32(132+12*len(tags)+len(data))) //nolint:gosec // a test's
+		table = binary.BigEndian.AppendUint32(table, uint32(len(one.data)))              //nolint:gosec // a test's
+		data = append(append(data, one.data...), make([]byte, -len(one.data)&3)...)
+	}
+	profile := append(append(head, table...), data...)
+	binary.BigEndian.PutUint32(profile, uint32(len(profile))) //nolint:gosec // a test's
+
+	return profile
+}
+
+func tagsOf(t testing.TB, profile []byte) map[string][]byte {
+	t.Helper()
+	require.EqualValues(t, len(profile), binary.BigEndian.Uint32(profile))
+	tags := map[string][]byte{}
+	for i := range int(binary.BigEndian.Uint32(profile[128:])) {
+		entry := profile[132+12*i:]
+		at, long := binary.BigEndian.Uint32(entry[4:]), binary.BigEndian.Uint32(entry[8:])
+		require.Zero(t, at%4)
+		tags[string(entry[:4])] = profile[at : at+long]
+	}
+
+	return tags
+}
+
+func monitor(version byte) []byte {
+	xyz := func(x string) []byte { return []byte("XYZ \x00\x00\x00\x00" + strings.Repeat(x, 12)) }
+
+	return profileOf(version,
+		chunk{"desc", []byte("desc\x00\x00\x00\x00\x00\x00\x00\x07Secret\x00")},
+		chunk{"cprt", []byte("text\x00\x00\x00\x00Secret")},
+		chunk{"dmnd", []byte("desc\x00\x00\x00\x00\x00\x00\x00\x07Secret\x00")},
+		chunk{"mmod", []byte("mmod\x00\x00\x00\x00SecretSerialNumber")},
+		chunk{"vcgt", []byte("vcgtSecret")},
+		chunk{"meta", []byte("dictSecret")},
+		chunk{"rXYZ", xyz("r")}, chunk{"gXYZ", xyz("g")}, chunk{"bXYZ", xyz("b")},
+		chunk{"wtpt", append(xyz("w"), "Secret"...)},
+		chunk{"rTRC", []byte("curv\x00\x00\x00\x00\x00\x00\x00\x01\x02\x33Secret")},
+		chunk{"gTRC", []byte("para\x00\x00\x00\x00\x00\x01\x00\x00" + "gammaaaabbbbSecret")},
+		chunk{"bTRC", []byte("curvSecr\x00\x00\x00\x02\x00\x00\xFF\xFFSecret")},
+	)
+}
+
+func TestAProfileKeepsItsColorsAndNotWhoseItIs(t *testing.T) {
+	for _, version := range []byte{2, 4} {
+		was := monitor(version)
+		is := cleanProfile(was)
+		require.NotNil(t, is)
+		noneOf(t, is, "Secret", "Secr", "appl", "APPL", "mmod", "vcgt", "\x07\xEA")
+
+		before, after := tagsOf(t, was), tagsOf(t, is)
+		require.Len(t, after, 9)
+		for _, name := range []string{"rXYZ", "gXYZ", "bXYZ"} {
+			require.Equal(t, before[name], after[name])
+		}
+		require.Equal(t, before["wtpt"][:20], after["wtpt"])
+		require.Equal(t, before["rTRC"][:14], after["rTRC"])
+		require.Equal(t, before["gTRC"][:24], after["gTRC"])
+		require.Equal(t, "curv\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\xFF\xFF", string(after["bTRC"]))
+		require.Equal(t, was[8:24], is[8:24])
+		require.Equal(t, is, cleanProfile(is), "nothing is left to clean")
+	}
+}
+
+func TestAProfileThatIsNoneIsLeftOut(t *testing.T) {
+	good := monitor(2)
+	require.Nil(t, cleanProfile(nil))
+	require.Nil(t, cleanProfile(good[:130]))
+	require.Nil(t, cleanProfile(good[:len(good)-1]))
+	require.Nil(t, cleanProfile(profileOf(2)))
+
+	link := bytes.Clone(good)
+	copy(link[12:], "link")
+	require.Nil(t, cleanProfile(link))
+
+	for name, element := range map[string]string{
+		"rTRC": "curv\x00\x00\x00\x00\x7F\xFF\xFF\xFF\x00\x00\x00\x00",
+		"gTRC": "para\x00\x00\x00\x00\x00\x09\x00\x00aaaabbbbccccddddeeee",
+		"rXYZ": "text\x00\x00\x00\x00Secret secret secret",
+		"wtpt": "XYZ \x00\x00\x00\x00shortone",
+		"A2B0": "mft2\x00\x00\x00\x00\xFF\xFF\xFF\x00" + strings.Repeat("\xFF", 40),
+		"A2B1": "mft1\x00\x00\x00\x00\x03\x03\x02\x00",
+	} {
+		require.Nil(t, cleanProfile(profileOf(2, chunk{name, []byte(element)})), name)
+	}
+
+	// Many names for the same large piece, each a byte further on.
+	names := []string{"A2B0", "A2B1", "A2B2", "B2A0", "B2A1", "B2A2", "gamt"}
+	all := []chunk{}
+	for _, name := range names {
+		all = append(all, chunk{name, nil})
+	}
+	much := profileOf(2, append(all, chunk{"none", bytes.Repeat([]byte("mft2"), 1000)})...)
+	begins := len(much) - 4000
+	for i := range names {
+		binary.BigEndian.PutUint32(much[132+12*i+4:], uint32(begins+4*i)) //nolint:gosec // a test's
+		binary.BigEndian.PutUint32(much[132+12*i+8:], 3000)
+	}
+	require.Nil(t, cleanProfile(much))
+}
+
+func TestCurvesThatAreTheSameStaySo(t *testing.T) {
+	curve := append([]byte("curv\x00\x00\x00\x00\x00\x00\x04\x00"), make([]byte, 2048)...)
+	profile := profileOf(2, chunk{"rTRC", curve}, chunk{"gTRC", nil}, chunk{"bTRC", nil})
+	copy(profile[132+12+4:132+12+12], profile[132+4:132+12])
+	copy(profile[132+24+4:132+24+12], profile[132+4:132+12])
+
+	is := cleanProfile(profile)
+	require.NotNil(t, is)
+	require.Less(t, len(is), 2048+600)
+	tags := tagsOf(t, is)
+	require.Equal(t, curve, tags["gTRC"])
+	require.Equal(t, curve, tags["bTRC"])
+}
+
+func TestEveryKindHasItsProfileCleaned(t *testing.T) {
+	was := monitor(4)
+	is := cleanProfile(was)
+
+	// In two segments, the second first.
+	half := len(was) / 2
+	icc := func(number byte, part []byte) segment {
+		return segment{jpegAPP2, append([]byte("ICC_PROFILE\x00"), append([]byte{number, 2}, part...)...)}
+	}
+	out := mustClean(t, jpegWith(drawnJPEG(t), "", icc(2, was[half:]), icc(1, was[:half])))
+	all, _ := segments(t, out)
+	require.Equal(t, "ICC_PROFILE\x00\x01\x01"+string(is), string(only(t, all, jpegAPP2)))
+	require.Less(t, bytes.Index(out, jpegProfile), bytes.Index(out, []byte{0xFF, jpegSOF0}), "before the frame")
+	for why, parts := range map[string][]segment{
+		"a part is missing":     {icc(1, was)},
+		"a part is there twice": {icc(1, was[:half]), icc(1, was[:half]), icc(2, was[half:])},
+		"a part of no number":   {icc(0, was), icc(1, was), icc(2, was)},
+	} {
+		out = mustClean(t, jpegWith(drawnJPEG(t), "", parts...))
+		all, _ = segments(t, out)
+		require.Nil(t, only(t, all, jpegAPP2), why)
+	}
+
+	packed := bytes.NewBufferString("Secret profile\x00\x00")
+	writer := zlib.NewWriter(packed)
+	_, _ = writer.Write(was)
+	require.NoError(t, writer.Close())
+	found := chunks(t, mustClean(t, pngWith(drawnPNG(t), chunk{"iCCP", packed.Bytes()})))
+	require.Equal(t, "IHDR iCCP IDAT IEND", kinds(found))
+	require.Equal(t, is, unpackedProfile(found[1].data))
+	noneOf(t, found[1].data, "Secret")
+
+	still := webpChunks(t, mustClean(t, sample(t, "photo.webp")))
+	webps := webpChunks(t, mustClean(t, webpOf(still[0], chunk{"ICCP", was}, still[1])))
+	require.Equal(t, chunk{"ICCP", is}, webps[1])
+	require.EqualValues(t, webpProfile, webps[0].data[0]&webpProfile)
+}
+
+func TestALargeProfileGoesInParts(t *testing.T) {
+	curve := append([]byte("curv\x00\x00\x00\x00\x00\x01\x00\x00"), make([]byte, 128<<10)...)
+	was := profileOf(2, chunk{"rTRC", curve}, chunk{"kTRC", curve})
+	parts := []segment{}
+	count := (len(was) + 59999) / 60000
+	for i := range count {
+		part := was[i*60000 : min(len(was), (i+1)*60000)]
+		parts = append(parts, segment{jpegAPP2, append([]byte("ICC_PROFILE\x00"), append([]byte{byte(i + 1), byte(count)}, part...)...)})
+	}
+	out := mustClean(t, jpegWith(drawnJPEG(t), "", parts...))
+
+	collected := jpegProfileParts{}
+	all, _ := segments(t, out)
+	for _, one := range all {
+		if one.marker == jpegAPP2 {
+			collected.take(one.data)
+		}
+	}
+	require.Greater(t, collected.count, 1)
+	require.Equal(t, cleanProfile(was), collected.whole())
+}
+
+func TestAPackedProfileThatIsTooLargeIsLeftOut(t *testing.T) {
+	packed := bytes.NewBufferString("bomb\x00\x00")
+	writer := zlib.NewWriter(packed)
+	nothing := make([]byte, 1<<20)
+	for range 200 {
+		_, _ = writer.Write(nothing)
+	}
+	require.NoError(t, writer.Close())
+	picture := pngWith(drawnPNG(t), chunk{"iCCP", packed.Bytes()})
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out := mustClean(t, picture)
+	runtime.ReadMemStats(&after)
+	require.Equal(t, drawnPNG(t), out)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20<<20))
+}
+
+// ---- Which way up ----
+
+func TestWhichWayUpIsReadFromEitherOrder(t *testing.T) {
+	little := "II*\x00\x08\x00\x00\x00\x02\x00" + "\x0F\x01\x02\x00\x04\x00\x00\x00abc\x00" + "\x12\x01\x03\x00\x01\x00\x00\x00\x05\x00\x00\x00"
+	require.EqualValues(t, 5, orientationOf([]byte(little)))
+	for i := byte(1); i <= 8; i++ {
+		require.Equal(t, i, orientationOf(orientationOnly(i)))
+	}
+	for _, wrong := range []string{
+		"", "MM", "MM\x00*\xFF\xFF\xFF\xFF", "MM\x00*\x00\x00\x00\x08", little[:30], "XX" + little[2:],
+		strings.Replace(little, "\x05\x00\x00\x00", "\x09\x00\x00\x00", 1), strings.Replace(little, "\x12\x01\x03", "\x12\x01\x04", 1),
+	} {
+		require.EqualValues(t, upright, orientationOf([]byte(wrong)), "%q", wrong)
+	}
+}
+
+// ---- All of them ----
+
+var samples = []string{"photo.jpg", "photo.png", "anim.png", "anim.gif", "photo.webp", "anim.webp"}
+
+// told is a source that breaks off with an error of its own.
+func TestABrokenConnectionIsNoEnd(t *testing.T) {
+	lost := errors.New("lost")
+	for _, name := range samples {
+		picture := sample(t, name)
+		whole := mustClean(t, picture)
+		for _, end := range []error{lost, io.ErrUnexpectedEOF} {
+			for at := 0; at < len(picture); at += 11 {
+				into := &kept{}
+				_, err := Clean(into, io.MultiReader(bytes.NewReader(picture[:at]), iotest.ErrReader(end)), kindOf(picture))
+				if err == nil {
+					require.Equal(t, whole, into.data, "%s cut at %d: it had come to its end", name, at)
+					continue
+				}
+				if !errors.Is(err, end) {
+					require.ErrorIs(t, err, ErrNotFollowed)
+					require.Less(t, at, 40, "%s cut at %d", name, at)
+				}
+			}
+		}
+	}
+}
+
+func TestADiskThatIsFullIsTold(t *testing.T) {
+	for _, name := range samples {
+		picture := sample(t, name)
+		_, err := Clean(fullDisk{}, bytes.NewReader(picture), kindOf(picture))
+		require.ErrorIs(t, err, errFull)
+	}
+}
+
+type fullDisk struct{}
+
+var errFull = errors.New("full")
+
+func (fullDisk) Write([]byte) (int, error)          { return 0, errFull }
+func (fullDisk) WriteAt([]byte, int64) (int, error) { return 0, errFull }
+
+func TestItIsReadInAnyPieces(t *testing.T) {
+	for _, name := range samples {
+		picture := sample(t, name)
+		into := &kept{}
+		one, err := Clean(into, iotest.OneByteReader(bytes.NewReader(picture)), kindOf(picture))
+		require.NoError(t, err)
+		again, err := Clean(&kept{}, iotest.DataErrReader(bytes.NewReader(picture)), kindOf(picture))
+		require.NoError(t, err)
+		require.Equal(t, one, again)
+		require.Equal(t, mustClean(t, picture), into.data)
+	}
+}
+
+func TestTheSumTellsPicturesApart(t *testing.T) {
+	seen := map[[32]byte]string{}
+	for _, name := range samples {
+		picture := sample(t, name)
+		cleaned, err := Clean(&kept{}, bytes.NewReader(picture), kindOf(picture))
+		require.NoError(t, err)
+		require.Empty(t, seen[cleaned.Sum])
+		seen[cleaned.Sum] = name
+	}
+}
+
+func TestPicturesOfVeryManyPiecesDontTakeLong(t *testing.T) {
+	const size = 20 << 20
+	frame := webpChunks(t, mustClean(t, sample(t, "anim.webp")))
+	head, anim := frame[0], frame[1]
+	tiny := chunk{"ANMF", append(make([]byte, 16), riff(chunk{"VP8L", nil}, chunk{"what", nil})...)}
+
+	jpegHead := "\xFF\xD8\xFF\xC0\x00\x0B\x08\x00\x08\x00\x08\x01\x01\x11\x00\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00"
+	repeated := func(begin, piece, end string) []byte {
+		return []byte(begin + strings.Repeat(piece, (size-len(begin)-len(end))/len(piece)) + end)
+	}
+	webpHead := string(webpOf(head, anim))
+	many := repeated(webpHead, string(riff(tiny)), "")
+	binary.LittleEndian.PutUint32(many[4:], uint32(len(many)-8)) //nolint:gosec // a test's
+
+	for name, picture := range map[string][]byte{
+		"a JPEG of comments":        repeated("\xFF\xD8", "\xFF\xFE\x00\x02", jpegHead[2:]),
+		"a JPEG of scans":           repeated(jpegHead, "\xFF\xDA\x00\x08\x01\x01\x00\x00\x3F\x00", "\xFF\xD9"),
+		"a JPEG of stuffed bytes":   repeated(jpegHead, "\xFF\x00", "\xFF\xD9"),
+		"a JPEG of fill":            repeated(jpegHead, "\xFF", "\xD9"),
+		"a PNG of empty chunks":     repeated(string(drawnPNG(t)[:33]), string(pngChunk("IDAT", nil)), string(pngChunk("IEND", nil))),
+		"a PNG of small ones":       repeated(string(drawnPNG(t)[:33]), string(pngChunk("gAMA", make([]byte, 4))), string(pngChunk("IDAT", nil))),
+		"a GIF of small blocks":     repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02", "\x01\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02", "\x00;"),
+		"a GIF of blocks of a byte": repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02", "\x01\x01", "\x00;"),
+		"a GIF of comments":         repeated("GIF89a\x01\x00\x01\x00\x00\x00\x00\x2C\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x00", "\x21\xFE\x01S\x00", ";"),
+		"a WebP of frames":          many,
+	} {
+		into := io.NewOffsetWriter(scratch(t), 0)
+		begun := time.Now()
+		cleaned, err := Clean(into, bytes.NewReader(picture), kindOf(picture))
+		require.NoError(t, err, name)
+		took := time.Since(begun)
+		require.LessOrEqual(t, cleaned.Bytes, int64(size)+100, name)
+		require.Less(t, took, 20*time.Second, name)
+		t.Logf("%-26s %8d bytes kept, %v", name, cleaned.Bytes, took.Round(time.Millisecond))
+	}
+}
+
+func scratch(t testing.TB) *os.File {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "picture"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+
+	return file
+}
+
+func TestPicturesWithBytesChangedAreCleanedOrRefused(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 11)) //nolint:gosec // a test's
+	for _, name := range samples {
+		picture := sample(t, name)
+		for range 3000 {
+			changed := bytes.Clone(picture)
+			for range 1 + random.IntN(4) {
+				changed[2+random.IntN(len(changed)-2)] = byte(random.Uint32()) //nolint:gosec // any byte will do
+			}
+			checkCleaned(t, changed)
+		}
+	}
+}
+
+// checkCleaned is what holds of any bytes: they are refused, or what comes of
+// them has nothing more to clean.
+func checkCleaned(t testing.TB, picture []byte) {
+	t.Helper()
+	out, err := clean(picture)
+	if err != nil {
+		require.ErrorIs(t, err, ErrNotFollowed)
+		return
+	}
+	again, err := clean(out)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(out, again), "there was something left to clean")
+}
+
+func FuzzClean(f *testing.F) {
+	for _, name := range samples {
+		f.Add(sample(f, name))
+	}
+	f.Add(jpegWith(drawnJPEG(f), "", segment{jpegAPP2, append([]byte("ICC_PROFILE\x00\x01\x01"), monitor(4)...)}))
+	f.Fuzz(func(t *testing.T, picture []byte) {
+		if len(picture) < 4 {
+			return
+		}
+		checkCleaned(t, picture)
+	})
+}
+
+func FuzzProfile(f *testing.F) {
+	f.Add(monitor(2))
+	f.Add(monitor(4))
+	f.Fuzz(func(t *testing.T, profile []byte) {
+		out := cleanProfile(profile)
+		if out == nil {
+			return
+		}
+		require.LessOrEqual(t, len(out), len(profile)+1024)
+		require.Equal(t, out, cleanProfile(out))
+	})
+}

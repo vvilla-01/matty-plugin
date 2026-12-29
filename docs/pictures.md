@@ -80,14 +80,14 @@ says: it has none of its own.
 
 ## What is kept, and for how long
 
-- **GIF, PNG, JPEG and WebP**, up to 20 MB each, exactly as the site sent them, and
-  [GIPHY's GIFs](#giphy) as its own WebP. Not SVG, which can hold a script, and nothing else. A site that
-  marks its pictures as private or not to be stored is taken at its word.
+- **GIF, PNG, JPEG and WebP**, up to 20 MB each, [without what is hidden in them](#hidden-data-and-names),
+  and [GIPHY's GIFs](#giphy) as its own WebP. Not SVG, which can hold a script, and nothing else. A site
+  that marks its pictures as private or not to be stored is taken at its word.
 - **In** `<FileSettings.Directory>/ceo.villa.matty/kept-pictures/`, up to **Space for copies (GB)** (2)
   and 20,000 pictures. When either is full, the copies nobody has looked at for longest make room; one
   that only one person ever looked at counts as a week older than it is. New
-  ones stop while the disk has less than 2 GiB free, or 5% of it if that is more. The files are named
-  by a hash, and say the site's name and IP address but not the picture's address.
+  ones stop while the disk has less than 2 GiB free, or 5% of it if that is more. The files have
+  [names that say nothing](#hidden-data-and-names).
 - **As long as the site says** in `Cache-Control`, but at least an hour and at most 30 days; seven days
   if it says nothing there. After that the copy is still shown while the site is asked, in the
   background, whether it is the same. If the site has no such picture any more, or refuses it, the copy
@@ -122,6 +122,40 @@ A picture deleted at its site can therefore still be seen here until the copy is
 rid of the server's copy at once, add its site to the list and save. Whoever has seen the picture may
 go on seeing it from their own device: a browser for up to an hour, an app for as long as it keeps
 pictures.
+
+## Hidden data and names
+
+A picture file can hold more than the picture: where a photo was taken and when, the camera and its serial
+number, the name of whoever made it, the programs it went through, a small older version of itself. And the
+name it had at its site can say whose it is. **None of that is kept or handed out.**
+
+- **What stays in a copy** is the picture as it was compressed, with what it takes to show it: its size, its
+  colors, which way up it goes, and the timing of an animation. Nothing is compressed again, so it looks the
+  same. Of a color profile the numbers stay, and its name, maker, date and texts go.
+- **What goes** is everything else, whether it is known or not: Exif with the location, XMP, IPTC, comments,
+  texts, thumbnails, content credentials, and whatever is appended to the file. With them go the brighter
+  version some phones add for HDR screens, so the picture shows as it does on an ordinary screen, and the
+  short video in a "motion photo".
+- **A picture that can't be followed from its beginning to its end** isn't kept. One that only lacks its end
+  is, as far as it goes.
+- **Names.** Whoever saves such a picture in a browser gets a file with a name like
+  `3f0c9a5be7d14c2a86b1f2e09d7c4a51.jpg`: 128 bits that nobody can guess, with nothing of the site, the
+  address or the name it had there. It is the same for everybody who saves that picture here. The file on
+  this server's disk has another such name. Both are worked out from the picture's address with a secret
+  only this server has, so knowing the address doesn't give the name.
+- **What the server notes about a copy**, such as the name of the site it came from, is encrypted in the
+  file. The picture itself is not.
+
+**This covers the copies.** Where there is no copy, the picture comes as its site has it, hidden data and name
+included: through Mattermost's own image proxy, which changes nothing in it, or from the site. To let browsers
+have copies only, make `@mattermost_image` in the lines of step 3 answer `return 404;`. Pictures from sites
+you leave alone, and those that can't be copied, are then missing there.
+
+It finds what is beside the picture, not what somebody has worked into the picture itself: a face, a sign, a
+watermark. Pictures people attach to a message are not copies, and nothing here changes them.
+
+Copies that 4.12.0 made still have all of it. The first start of a newer version removes them, and each is
+fetched again, clean, when somebody next looks at it. One whose site no longer has it is gone.
 
 ## What is sent where
 
