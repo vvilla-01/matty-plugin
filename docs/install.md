@@ -161,7 +161,7 @@ use the default; on a server with a name of its own, that name stands where they
   pinned one. Off by default; see [Database cleanup](database-cleanup.md).
 - **Inactive accounts.** If an admin switches it on, an account nobody has used for a number of days
   has its password reset (after 30 by default) and is deactivated later (after 60); never a system admin's or
-  a bot's. Off by default; see [Inactive accounts](inactive.md).
+  a bot's. The bot warns the owner a week before each. Off by default; see [Inactive accounts](inactive.md).
 - **Notices to ntfy.** If an admin switches it on, the server tells its admins of new versions, trouble and
   nightly cleanups through the ntfy server they enter, and announcements can go there too. Off by default;
   see [Notices to ntfy](ntfy.md).
@@ -523,6 +523,8 @@ not mark `secret`.
 | Deactivate inactive accounts | off | An account nobody uses has its password reset, which signs it out everywhere, and is deactivated later, never a system admin's or a bot's. Accounts a program may be using and accounts from LDAP are left alone too. Nothing is done in the first 24 hours after this is switched on. See [Inactive accounts](inactive.md). |
 | Reset the password after this many days | 30 | Days without use, at least 7. |
 | Deactivate after this many days | 60 | Days without use, at least 7, and never before the password is reset. |
+| Warn the owner first | **on** | The bot sends the owner a direct message before the reset, and another before the deactivation. Mattermost can email it to somebody who is away. See [The warning](inactive.md#the-warning). |
+| Days of warning | 7 | How many days before each. At most half of the days until the reset. |
 | Leave these accounts alone | *(empty)* | Usernames, one a line. |
 | Who is next | | The accounts that come first, when each was last used, and what was done last. See [Who is next](inactive.md#who-is-next). |
 | **Notifications › Push notifications** | | |

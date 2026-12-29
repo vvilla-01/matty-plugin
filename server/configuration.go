@@ -226,11 +226,14 @@ type configuration struct {
 	// Inactive accounts (inactive.go, docs/inactive.md). Whether something is
 	// done to accounts nobody uses, off unless an admin switches it on; after
 	// how many days without use their password is erased, and after how many
-	// they are deactivated (at least 7 each); and the usernames left alone,
-	// one a line.
+	// they are deactivated (at least 7 each); whether the bot warns their
+	// owners before either, and how many days before; and the usernames left
+	// alone, one a line.
 	EnableInactiveAccounts bool
 	InactiveDays           int
 	InactiveDeactivateDays int
+	InactiveWarn           bool
+	InactiveWarnDays       int
 	InactiveKeep           string
 
 	// Levels for chatting (levels.go), off unless an admin switches
