@@ -25,9 +25,18 @@ const (
 	inactiveDefaultWarnDays = 7
 
 	// inactiveWarnSlack is how much later than the warning said something may
-	// be done without another warning. The server's outages make it later,
-	// and so does a higher number of days.
+	// be done without another warning, when a higher number of days or a long
+	// outage makes it later. Short outages make it later too, in all by as
+	// much as they add up to, and that needs none: a server that is off every
+	// night would warn for ever.
 	inactiveWarnSlack = 24 * time.Hour
+
+	// After an outage longer than inactiveWarnLong nothing of what was warned
+	// of before it is done for inactiveWarnBack: people may have been unable
+	// to come. That is a good deal less than the slack, so that a server that
+	// is off every weekend gets to it in the end.
+	inactiveWarnLong = 24 * time.Hour
+	inactiveWarnBack = 12 * time.Hour
 
 	// inactiveWarnAhead is how far ahead the clock of the server that sent a
 	// warning may have been. A warning from further ahead than that was dated
@@ -74,10 +83,9 @@ func (w inactiveWarning) about(last, now int64) bool {
 }
 
 // warnFirst puts what is done to an account off until its owner has been warned
-// of it, and until the day the warning named. An outage since the warning makes
-// it as much later: they may have been unable to come. A warning does not hold
-// any more for a day that was over when the wait last began, or when what it
-// warned of comes a good deal later by now.
+// of it, and until the day the warning named, or for a while after a long outage
+// since. A warning does not hold any more for a day that was over when the wait
+// last began, or when what it warned of comes a good deal later by now.
 func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	warning := state.Warned[r.ID]
 	if !warning.about(r.Last, now) {
@@ -85,14 +93,18 @@ func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	}
 
 	from := max(now, state.starts())
-	outages := now - warning.At - inactiveIdle(warning.At, now, state.Gaps)
+	outages, back := state.outagesSince(warning.At, now)
+	if back != 0 {
+		back += inactiveWarnBack.Milliseconds()
+	}
 	step := func(at, named int64) int64 {
 		if named != 0 {
-			at = max(at, named+outages)
-		}
-		if named != 0 && named >= state.Since && at <= named+inactiveWarnSlack.Milliseconds() {
-			r.Warning = warning
-			return max(at, named)
+			later := max(at-outages, back) - named
+			at = max(at, named, back)
+			if named >= state.Since && later <= inactiveWarnSlack.Milliseconds() {
+				r.Warning = warning
+				return at
+			}
 		}
 		if warn == 0 {
 			return at
@@ -110,6 +122,20 @@ func (r *inactiveRow) warnFirst(warn int64, state *inactiveState, now int64) {
 	if warn != 0 && r.Warning.At != 0 && !r.Warning.Sent {
 		r.warnBy(warning.At + inactiveRetry.Milliseconds())
 	}
+}
+
+// outagesSince is how much the outages since a warning add up to, and when the
+// last long one ended, 0 without one.
+func (s *inactiveState) outagesSince(warned, now int64) (all, back int64) {
+	for _, gap := range s.Gaps {
+		away := min(gap.To, now) - max(gap.From, warned)
+		all += max(away, 0)
+		if away > inactiveWarnLong.Milliseconds() {
+			back = max(back, gap.To)
+		}
+	}
+
+	return all, back
 }
 
 func (r *inactiveRow) warnBy(at int64) {

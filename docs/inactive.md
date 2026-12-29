@@ -43,9 +43,10 @@ choose a new password in time. An account without a password here gets only the 
 lie so close together that both warnings would go out before the first step, they are one message.
 
 **Nobody is locked out before the day their warning named.** So an account that is overdue when you switch this
-on has its seven days from the warning, which goes out after the first 24 hours. A higher number of days or
-an outage makes a step come later than the warning said. If that is by more than a day, the owner is warned
-again.
+on has its seven days from the warning, which goes out after the first 24 hours. The owner is warned again
+when a higher number of days makes the step come more than a day later than the warning said, or when the
+server was away for more than a day and was not back by the day that was named. After an outage that long,
+nobody who was warned before it is locked out in the first 12 hours.
 
 **Whoever opens the chat has come back**, so somebody who stays away learns of the message only outside of it:
 
