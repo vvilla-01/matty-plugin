@@ -38,7 +38,7 @@ whether a tool has a known hole.
 ```bash
 make check                # both halves below
 make check-server         # go vet, go test -race (the server, the stand-ins, the release checker and the copies in `third_party`), gofmt, and that plugin.json and the server agree on the version
-make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs, build/check-banner.mjs, build/check-looks.mjs and build/check-pictures.mjs
+make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs) and every build/check-*.mjs the Makefile lists
 make e2e                  # the real-time WebRTC tests that make check leaves out
 make e2e E2EFLAGS=-race   # the same under the race detector
 ```
@@ -297,7 +297,7 @@ that had already cost two debugging sessions. It is now a compile error.
 **The lock** has rows of its own too, and every state of it can be reached:
 
 - **Access** sets what the lab's server says about Victor as a fresh page would hear it: **linked**,
-  **let in**, **locked**, **unknown** (the NO SIGNAL face), **starting** (the first answer held for
+  **let in**, **member**, **locked**, **unknown** (the NO SIGNAL face), **starting** (the first answer held for
   two seconds), **signed in after load**, and **signed out, back locked**, where somebody locked signs
   in on the same page after Victor signs out with tiles playing.
 - **Access changes** presses the very handlers the real event, timer and reconnect use:
@@ -325,6 +325,10 @@ that had already cost two debugging sessions. It is now a compile error.
   can be seen being refused.
 - **Show › System Console** includes the **Access** card, with lists of every kind and an add refused
   with each of the server's codes.
+
+**Work hours** sets who has entered hours, for the days under **Plan a stream**: everybody but Victor,
+Victor too, one person, nobody, or people who are never free together. Its last two make the lab a
+server before 4.14.0, or one whose reads fail.
 
 Where the panel would ask Mattermost something only once, because in Mattermost it never changes
 under you — who you are, whether you are an admin, your stream note — the lab remounts the panel

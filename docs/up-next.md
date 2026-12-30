@@ -242,7 +242,8 @@ From 4.14.0. Everybody who can plan or join can say when they work and when they
 plugin then says when everybody is free. It is in the sheet behind the calendar in the bar, under
 the form: two weeks from today, with the best time to start on each day. A day everybody is free on is
 filled in, a day most are is only outlined, and a day that suits too few has no time. Pressing a day
-puts its time in the form.
+puts its time in the form. The line over the days says who is counted, which is everybody who entered
+their hours.
 
 Whatever time is in the form, the line under it says who isn't free then, who is on holiday, and what
 the time is for somebody whose clock says something else. When a time close by suits more people, it is
@@ -252,17 +253,17 @@ one press away. None of this keeps anybody from saving a plan.
 night shift may end the next morning, and no rows at all means no fixed hours. They are on the clock of
 the time zone chosen there, so nine to five in Chicago stays that across summer time and is read
 rightly by somebody in London. A holiday is a first and a last day, and either **Free**, which is off work
-and up for plans, or **Away**, which is not free at all. A holiday spent in another time zone can say so: its
-days and nights are then that place's.
+and up for plans, or **Away**, which is not free at all. A Free one spent in another time zone can say so:
+its days and nights are then that place's.
 
 **What others see of it** is whether somebody is free at a time, whether they are away on holiday, and what
-their clock reads (which Mattermost shows on their profile too), but not where they are away to. Nobody
-but the person sees the hours or the dates, and not a system admin either; see
+their clock reads (which Mattermost shows on their profile too), but not where they are away to. What
+somebody entered is shown to nobody but them, and not to a system admin either; see
 [Security](security.md#work-hours).
 
 **How a time is chosen.** A stream is taken to last two hours. Somebody isn't free while they work, while they are
-away, for three hours from the start of another plan they are in on, and between one and eight in the
-morning where they are. A day's best time has at least two people free, and half of everybody who
+away or within three hours of the start of another plan they are in on, and a stream should not start
+between one and eight in the morning where they are. A day's best time has at least two people free, and half of everybody who
 entered hours; of those times it is the one the fewest are missing from, nearest to eight in the evening for
 the people who are free. Somebody who has not entered anything is not counted.
 

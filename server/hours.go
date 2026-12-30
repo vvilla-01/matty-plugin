@@ -33,8 +33,12 @@ const (
 	// The document's format.
 	hoursFormat = 1
 
-	// How long the document as last read is believed. A write on this node
-	// forgets it at once; this is for the other nodes of a cluster.
+	// How long the document as last read is believed for the snapshot's word,
+	// which is worked out all the time. A write on this node forgets it at
+	// once; this is for the other nodes of a cluster. Somebody who asks for
+	// hours, or for the free times, is answered from the store itself: the
+	// word tells them to ask, and they may be asking another node than the
+	// one that knew.
 	hoursReadTTL = 30 * time.Second
 
 	// Thirty changes in ten minutes a person, as for a look.
@@ -95,7 +99,9 @@ type daysOff struct {
 	Away bool `json:"away"`
 
 	// Zone is the time zone they are in on those days, an IANA name, when it
-	// is not the one of their hours. The days are then that zone's days.
+	// is not the one of their hours. The days are then that zone's days. Only
+	// for one they are free on: nobody waits for somebody who is away, and
+	// where they are would show in when it begins.
 	Zone string `json:"zone,omitempty"`
 }
 
@@ -206,10 +212,10 @@ func decodeHours(raw []byte) (*hoursDoc, error) {
 	return doc, nil
 }
 
-// hoursDocument is the document: as last read, while that is recent, or read
-// again. One that cannot be read is set aside, a copy kept, and nobody has
-// entered anything until somebody does again.
-func (p *Plugin) hoursDocument() (*hoursDoc, error) {
+// hoursDocument is the document: as last read, while that is less than oldest
+// ago, or read again. One that cannot be read is set aside, a copy kept, and
+// nobody has entered anything until somebody does again.
+func (p *Plugin) hoursDocument(oldest time.Duration) (*hoursDoc, error) {
 	store := p.hours()
 
 	store.lock.Lock()
@@ -217,7 +223,7 @@ func (p *Plugin) hoursDocument() (*hoursDoc, error) {
 	store.lock.Unlock()
 
 	now := store.now()
-	if doc != nil && !now.Before(read) && now.Sub(read) < hoursReadTTL {
+	if doc != nil && !now.Before(read) && now.Sub(read) < oldest {
 		return doc, nil
 	}
 
@@ -297,7 +303,7 @@ func (p *Plugin) handleMyHours(w http.ResponseWriter, r *http.Request, userID st
 
 	switch r.Method {
 	case http.MethodGet:
-		doc, err := p.hoursDocument()
+		doc, err := p.hoursDocument(0)
 		if err != nil {
 			writeCodedError(w, http.StatusServiceUnavailable, hoursReadText, accessCodeStore)
 			return
@@ -406,9 +412,10 @@ func (p *Plugin) clearHours(userID string) error {
 // hoursAfterUnlink removes the hours of somebody whose stream was just
 // unlinked, unless they still count without it: a member while Let everybody
 // in is on. Not a reason to refuse the unlink if it cannot: somebody who does
-// not count is left out of the free times whatever is kept.
+// not count is left out of the free times whatever is kept. Nothing is
+// removed on an answer that did not come.
 func (p *Plugin) hoursAfterUnlink(userID string) {
-	if p.countsAsPerson(userID) {
+	if counts, err := p.countsForSure(userID); err != nil || counts {
 		return
 	}
 
@@ -481,7 +488,7 @@ func (request hoursRequest) checked(now time.Time) (workHours, error) {
 	// it. Yesterday stays: a night shift that began then may still be on.
 	for _, sent := range request.Off {
 		there, name := zone, strings.TrimSpace(sent.Zone)
-		if name == entered.Zone {
+		if name == entered.Zone || sent.Away {
 			name = ""
 		}
 		if name != "" {
@@ -536,10 +543,9 @@ type shiftPlan struct {
 // offPlan is a holiday: its days, and when they begin and end where the
 // person is then.
 type offPlan struct {
-	first, last civilDay
-	during      span
-	zone        *time.Location
-	away        bool
+	during span
+	zone   *time.Location
+	away   bool
 }
 
 // plan reads the hours as they are kept.
@@ -576,7 +582,7 @@ func (h workHours) plan() (*hoursPlan, error) {
 			return nil, errors.New(hoursOffDateText)
 		}
 
-		off := offPlan{first: first, last: last, zone: zone, away: kept.Away}
+		off := offPlan{zone: zone, away: kept.Away}
 		if kept.Zone != "" {
 			if off.zone, ok = announceZone(kept.Zone); !ok {
 				return nil, errors.New(hoursZoneText)
@@ -601,10 +607,6 @@ func (h *hoursPlan) working(busy []span, from, to time.Time) []span {
 	// below.
 	last := dayOfTime(to.In(h.zone))
 	for day := dayOfTime(from.In(h.zone)) - 2; day <= last; day++ {
-		if h.isOff(day) {
-			continue
-		}
-
 		weekday := time.Unix(int64(day)*86400, 0).UTC().Weekday()
 		for _, shift := range h.shifts {
 			if !shift.days[weekday] {
@@ -616,7 +618,7 @@ func (h *hoursPlan) working(busy []span, from, to time.Time) []span {
 				ends++
 			}
 			starts, stops := shift.from.at(day), shift.to.at(ends)
-			if starts.Before(to) && stops.After(from) && stops.After(starts) {
+			if starts.Before(to) && stops.After(from) && stops.After(starts) && !h.isOff(starts) {
 				busy = append(busy, span{starts.UnixMilli(), stops.UnixMilli()})
 			}
 		}
@@ -649,9 +651,12 @@ func (h *hoursPlan) away(from, to int64) bool {
 	return false
 }
 
-func (h *hoursPlan) isOff(day civilDay) bool {
+// isOff is whether a moment is in a holiday, on which no shift starts. Asked
+// of the moment and not of its date: a holiday in another time zone has that
+// place's days, and the evening of its last one is the next day at work.
+func (h *hoursPlan) isOff(at time.Time) bool {
 	for _, off := range h.off {
-		if day >= off.first && day <= off.last {
+		if off.during.touches(at.UnixMilli(), at.UnixMilli()+1) {
 			return true
 		}
 	}

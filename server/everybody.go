@@ -120,6 +120,18 @@ func (p *Plugin) countsAsPerson(userID string) bool {
 	return p.hasLink(userID) || p.memberNow(userID)
 }
 
+// countsForSure is countsAsPerson with a read that fails as an error, never a
+// no: for what is said of everybody at once, and for what is thrown away once
+// somebody counts no longer.
+func (p *Plugin) countsForSure(userID string) (bool, error) {
+	key, err := p.linkOf(userID)
+	if err != nil || key != "" || !p.getConfiguration().LetEverybodyIn {
+		return key != "", err
+	}
+
+	return p.memberOf(userID)
+}
+
 // forgetAll drops every answer this node remembers and moves the epoch, for
 // a change that is everybody's at once: Let everybody in switched.
 func (c *accessStore) forgetAll() {

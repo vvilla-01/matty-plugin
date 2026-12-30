@@ -30,8 +30,13 @@
     {
       "first": "2026-12-24",
       "last": "2027-01-02",
-      "away": true,
-      "zone": "Europe/London"
+      "away": true
+    },
+    {
+      "first": "2027-02-12",
+      "last": "2027-02-21",
+      "away": false,
+      "zone": "Asia/Tokyo"
     }
   ],
   "savedAt": 1791230400000

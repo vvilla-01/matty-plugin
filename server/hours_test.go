@@ -60,19 +60,19 @@ func TestWorkHoursAreSavedReadAndRemoved(t *testing.T) {
 	require.Equal(t, myHours{Shifts: []workShift{}, Off: []daysOff{}}, none)
 
 	saved := putHours(s, sceneLinked, `{"zone":" America/Chicago ","shifts":[{"days":[5,1,1,3],"from":"09:00","to":"17:00"},{"days":[6],"from":"22:00","to":"06:00"}],
-		"off":[{"first":"2026-12-24","last":"2027-01-02","away":true,"zone":"Europe/London"},{"first":"2026-10-12","last":"2026-10-12","zone":"America/Chicago"},{"first":"2026-01-01","last":"2026-01-02"}]}`)
+		"off":[{"first":"2026-12-24","last":"2027-01-02","zone":"Europe/London"},{"first":"2026-11-20","last":"2026-11-21","away":true,"zone":"Asia/Tokyo"},{"first":"2026-10-12","last":"2026-10-12","zone":"America/Chicago"},{"first":"2026-01-01","last":"2026-01-02"}]}`)
 	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
 
 	want := myHours{
 		Set:     true,
 		Zone:    "America/Chicago",
 		Shifts:  []workShift{{Days: []int{1, 3, 5}, From: "09:00", To: "17:00"}, {Days: []int{6}, From: "22:00", To: "06:00"}},
-		Off:     []daysOff{{First: "2026-10-12", Last: "2026-10-12"}, {First: "2026-12-24", Last: "2027-01-02", Away: true, Zone: "Europe/London"}},
+		Off:     []daysOff{{First: "2026-10-12", Last: "2026-10-12"}, {First: "2026-11-20", Last: "2026-11-21", Away: true}, {First: "2026-12-24", Last: "2027-01-02", Zone: "Europe/London"}},
 		SavedAt: s.now.UnixMilli(),
 	}
 	var answered myHours
 	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &answered))
-	require.Equal(t, want, answered, "in order, each day once, without the holiday that is over, and no zone said twice")
+	require.Equal(t, want, answered, "in order, each day once, without the holiday that is over, no zone said twice, and none of where somebody is away to")
 	require.Equal(t, want, getHours(t, s, sceneLinked))
 
 	// The same again is no change, whenever it is sent.
@@ -111,7 +111,7 @@ func TestWhoMayEnterWorkHours(t *testing.T) {
 		}
 
 		require.Equal(t, want, putHours(s, caller, nineToFive).Code, caller)
-		require.Equal(t, want, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", caller, "", nil).Code, caller)
+		require.Equal(t, want, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", caller, "", consoleHeader).Code, caller)
 		require.Equal(t, counts, getHours(t, s, caller).Set, caller)
 		require.Equal(t, http.StatusOK, s.serve(http.MethodDelete, "/api/v1/me/hours", caller, "", nil).Code, caller)
 	}
@@ -131,7 +131,7 @@ func TestWhoMayEnterWorkHours(t *testing.T) {
 	s.advance(2 * hoursReadTTL)
 	require.Empty(t, freeTimesOf(t, s, sceneLinked, "zone=UTC").People)
 	require.True(t, getHours(t, s, sceneLocked).Set, "kept, and still theirs to read and remove")
-	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodPost, "/api/v1/free-times?zone=UTC", sceneLinked, "", nil).Code)
+	require.Equal(t, http.StatusMethodNotAllowed, s.serve(http.MethodPost, "/api/v1/free-times?zone=UTC", sceneLinked, "", consoleHeader).Code)
 }
 
 // What somebody entered is answered to them and to nobody else, a system
@@ -147,8 +147,8 @@ func TestNobodyElseIsToldSomebodysWorkHours(t *testing.T) {
 	require.NotContains(t, mine, "Kathmandu")
 
 	others := []string{
-		s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinkedAdmin, "", nil).Body.String(),
-		s.serve(http.MethodGet, fmt.Sprintf("/api/v1/free-times?zone=UTC&at=%d", s.now.Add(36*time.Hour).UnixMilli()), sceneLinkedAdmin, "", nil).Body.String(),
+		s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinkedAdmin, "", consoleHeader).Body.String(),
+		s.serve(http.MethodGet, fmt.Sprintf("/api/v1/free-times?zone=UTC&at=%d", s.now.Add(36*time.Hour).UnixMilli()), sceneLinkedAdmin, "", consoleHeader).Body.String(),
 		s.serve(http.MethodGet, "/api/v1/streams", sceneLinkedAdmin, "", nil).Body.String(),
 		s.serve(http.MethodGet, "/api/v1/me", sceneLinkedAdmin, "", nil).Body.String(),
 	}
@@ -250,6 +250,47 @@ func TestUnlinkingRemovesWorkHours(t *testing.T) {
 	require.Equal(t, http.StatusOK, putHours(member, sceneLinked, nineToFive).Code)
 	require.Equal(t, http.StatusOK, member.unlink(sceneLinked).Code)
 	require.True(t, getHours(t, member, sceneLinked).Set, "a member goes on counting")
+
+	// An account that could not be read is not one that counts no longer.
+	unsure := hoursScene(t)
+	cfg = unsure.p.getConfiguration().Clone()
+	cfg.LetEverybodyIn = true
+	unsure.p.setConfiguration(cfg)
+	require.Equal(t, http.StatusOK, putHours(unsure, sceneLinked, nineToFive).Code)
+	unsure.faults.lock.Lock()
+	delete(unsure.store, kvLinkByUserPrefix+sceneLinked)
+	unsure.faults.lock.Unlock()
+	unsure.failUser(sceneLinked, true)
+	unsure.p.accessCache().forgetAll()
+	unsure.p.hoursAfterUnlink(sceneLinked)
+	unsure.failUser(sceneLinked, false)
+	require.True(t, getHours(t, unsure, sceneLinked).Set, "nothing goes on an answer that did not come")
+}
+
+// Somebody who proves another person's key takes the stream over, which for
+// that person is an unlink.
+func TestAStreamTakenOverTakesTheHoursAlong(t *testing.T) {
+	s := hoursScene(t)
+	require.Equal(t, http.StatusOK, putHours(s, sceneLinked, nineToFive).Code)
+
+	key, err := s.p.linkedKey(sceneLinked)
+	require.NoError(t, err)
+	require.NoError(t, s.p.setLink(sceneLocked, key, "token"))
+	require.False(t, getHours(t, s, sceneLinked).Set)
+}
+
+// A word that moved sends every client to ask, and the node it asks may not
+// have heard yet: it looks.
+func TestWorkHoursSavedOnAnotherNodeAreAnsweredAtOnce(t *testing.T) {
+	here := hoursScene(t)
+	there := newAccessSceneOn(t, here.store, here.faults)
+	there.p.hours().now = here.p.hours().now
+
+	require.False(t, getHours(t, there, sceneLinked).Set)
+	require.Empty(t, freeTimesOf(t, there, sceneLinked, "zone=UTC").People)
+	require.Equal(t, http.StatusOK, putHours(here, sceneLinked, nineToFive).Code)
+	require.True(t, getHours(t, there, sceneLinked).Set)
+	require.Len(t, freeTimesOf(t, there, sceneLinked, "zone=UTC").People, 1)
 }
 
 func TestWorkHoursWhenTheStoreDoesNotAnswer(t *testing.T) {
@@ -267,7 +308,7 @@ func TestWorkHoursWhenTheStoreDoesNotAnswer(t *testing.T) {
 		{http.MethodGet, "/api/v1/me/hours", ""}, {http.MethodPut, "/api/v1/me/hours", nightShifts},
 		{http.MethodDelete, "/api/v1/me/hours", ""}, {http.MethodGet, "/api/v1/free-times?zone=UTC", ""},
 	} {
-		response := s.serve(asked[0], asked[1], sceneLinked, asked[2], nil)
+		response := s.serve(asked[0], asked[1], sceneLinked, asked[2], consoleHeader)
 		require.Equal(t, http.StatusServiceUnavailable, response.Code, asked)
 		require.Contains(t, response.Body.String(), `"code":"store"`, asked)
 	}

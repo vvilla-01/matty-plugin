@@ -818,7 +818,8 @@ takes, without `set` and `savedAt`:
   ],
   "off": [                                       // holidays, at most 20
     { "first": "2026-10-12", "last": "2026-10-14", "away": false },
-    { "first": "2026-12-24", "last": "2027-01-02", "away": true, "zone": "Europe/London" }
+    { "first": "2026-12-24", "last": "2027-01-02", "away": true },
+    { "first": "2027-02-12", "last": "2027-02-21", "away": false, "zone": "Asia/Tokyo" }
   ],
   "savedAt": 1791230400000
 }
@@ -827,15 +828,18 @@ takes, without `set` and `savedAt`:
 - A time is `HH:MM` on a 24 hour clock. `to` at or before `from` is on the day after, and the same time
   twice is 24 hours. No shifts is "no fixed hours": free all day. It is not the same as `set: false`,
   which is not being counted at all.
-- A holiday is its first and last day, both included. No shift starts on one. With `away` `false` they
-  are off work and free all day; with `true` they are not free at all. `zone`, left out when it is that
-  of the hours, is where they are then: the days are that place's days, and so are the nights.
+- A holiday is its first and last day, both included: at most 366 days, and the last of them at most 732
+  days from today. No shift starts on one. With `away` `false` they are off work and free all day; with
+  `true` they are not free at all. `zone`, left out when it is that of the hours, is where they are
+  then: the days are that place's days, and so are the nights. Only one with `away` `false` has it; the
+  server drops it from the others, so a client offers no time zone there.
 - The server puts the days and the holidays in order, and drops holidays that are over. A client shows
   what the answer to its `PUT` says.
 
 **When everybody is free** (`fixtures/free-times.json`): `GET /free-times?zone=<IANA name>`, the zone being
 the one the client shows times in, with `&at=<ms>` for a time the reader is choosing, and `&plan=<id>` for
-the plan it would move, which then keeps nobody from it.
+the plan it would move, which then keeps nobody from it. It needs `X-Requested-With`, since it is asked for
+and not loaded.
 
 ```jsonc
 {
@@ -860,15 +864,15 @@ the plan it would move, which then keeps nobody from it.
 }
 ```
 
-- **Free** is not at work, not away on holiday, not in on another plan (for three hours from its
-  start), and not between one and eight in the morning where they are, for the two hours a stream is
-  taken to last. A best has at least two people free, and half of everybody; of those the time fewest are
-  out, nearest to eight in the evening for the people who are free. `better` is the time fewest are out
-  within three days of `at`, nearest to it.
+- **Free** is not at work, not away on holiday and not in on another plan (for three hours from its start) at
+  any time in the two hours a stream is taken to last, and it does not start between one and eight in the
+  morning where they are. A best has at least two people free, and half of everybody; of those the time
+  fewest are out, nearest to eight in the evening for the people who are free. `better` is the time fewest
+  are out within three days of `at`: of those on the nearest day, and there at the nearest time of day, a
+  time before four in the morning counting with the evening before it.
 - **What others learn of somebody** is this answer and no more: whether they are free, whether they are
   away on holiday, and what their clock reads, but not where they are away to. Never that they work
-  then, and never their hours or the dates of their holidays. A client says so where the hours are
-  entered.
+  then, and never what they entered. A client says so where the hours are entered.
 - **When to read it**: when Plans opens, when `snapshot.freeTimes.version` or `snapshot.schedule` moves
   while it is open, and as a time is chosen, once the choice has rested for a third of a second. A
   read that fails leaves what is there.
@@ -895,12 +899,21 @@ reader is "you", last, and "You" at the start.
 | only one other is | Only bob has added their hours so far. |
 | two or more are, and no day has a best | No time in the next two weeks suits enough people. |
 | a day without a best, to a screen reader or where a remote passes over it | No good time |
+| `better`, to take with a press | Today 20:00 · Everyone’s free · Tomorrow 20:00 · All but bob · Fri 20:00 · 5 of 8 free |
+| with the days, where two or more are in `people` | Counting bob and you · Counting bob, carol and you · Counting 8 people |
+| over the reader's own hours | Others see when you’re free or on holiday and your local time, never your hours. |
+| a row of hours without a day, which can't be saved | Choose at least one day of the week for each of your hours. |
+| under the holidays, when there is one | Free: off work, up for plans. Away: not free at all. |
+| before all of them are removed | Remove your hours? |
+| in the search for a time zone, and when it finds nothing | Search for a city · Not in the list. Try a bigger city with the same time. |
 
 - The first row that fits is the one to say. The pieces are joined by “ · ”: “bob isn’t free then · 13:30 for
   carol”.
 - `clocks` are said by what they read: one for each reading, the earliest of them first, by day and then by
   time, with the weekday after the time where it is another day there (“05:30 Sat for bob”). One or two people
   are named, more are counted. Three readings at most, and then how many readings are left: “and 2 more”.
+- Up to three who are counted are named. Whoever is not among them has entered nothing, and “everyone” is
+  these people: that is what the line is for.
 - A client that puts the time of a chosen day straight into a form says it once, under the time in the form,
   and not under the days as well.
 

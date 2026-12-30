@@ -877,16 +877,20 @@ counted.
 
 - **What is kept**: the days and times of day, the holidays, the time zones and when they were saved, for at
   most 100 people, in one document in the plugin's key-value store, `work_hours`. It is in a backup of
-  Mattermost's database like everything there, and whoever can read the database can read it.
+  Mattermost's database like everything there, and whoever can read the database can read it. A
+  document that cannot be read, because it is damaged or from a later version of the plugin, is set
+  aside once as `quarantine_work_hours`, and **Remove my hours** does not reach that copy.
 - **Who sees the hours**: the person themselves, through `GET /api/v1/me/hours`, which answers its own caller and
   nobody else. No other route gives them, not to a system admin either, and nothing of them is
   written to the log or to the settings backup.
 - **What others see**: linked people, and members while Let everybody in is on, see whether somebody is free at a
   time, whether they are away on holiday then, and what their clock reads, which Mattermost shows on
   a profile as well. For a holiday entered as **Free** in another time zone it is the clock there. For one
-  entered as **Away** no clock is given, so nobody is told where they are. Why somebody isn't free is
-  not said: work, another plan and the night look the same. Asking about one time after another does add up to a picture of when somebody is free, as
-  asking them would; that is what the feature is for, and sixty questions a minute is the most.
+  entered as **Away** no clock is given and no time zone is kept, so nobody is told where they are. Why
+  somebody isn't free is not said: work, another plan and the night look the same. Asking about one
+  time after another does add up to a picture of when somebody is free and on which days they are on
+  holiday, as asking them would; that is what the feature is for, and sixty questions a minute is the
+  most. A picture in a post cannot ask in a reader's name.
 - **In the snapshot**, which everybody signed in is sent, there is one random word that changes when anybody's
   hours do. It is not made from the hours, so it says nothing about them, or about whose they were.
 - **Taking them away**: **Remove my hours** in the editor deletes them at once. So does unlinking, one's own or by

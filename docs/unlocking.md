@@ -279,6 +279,7 @@ It does exactly what the person's own Unlink would do:
 - the link goes, and so does their What's on?;
 - their streamer rights over clips of that stream go, and their votes stop counting, unless they
   are still a member under **Let everybody in**;
+- the [work hours](up-next.md#when-everyones-free) they entered go, unless they are still a member;
 - their open windows are told at once.
 
 The card then says one of these (the System Console calls the plugin Matty, whatever its name on

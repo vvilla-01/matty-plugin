@@ -53,6 +53,9 @@ const (
 	// (freeNearby), in days.
 	freeBetterDays = 3
 
+	// Before this hour a time asked about counts with the evening before.
+	freeSmallHours = 4
+
 	// The most of the time anybody waits for, a click at a time: Plans asks
 	// when it opens, when something changes, and as a time is chosen.
 	freeTimesReads  = 60
@@ -156,7 +159,7 @@ const noHoursVersion = "0"
 // freeTimesWord is what the snapshot carries. When the store will not answer,
 // the word that was there stays, so that nobody reads again for nothing.
 func (p *Plugin) freeTimesWord() *freeTimesRef {
-	doc, err := p.hoursDocument()
+	doc, err := p.hoursDocument(hoursReadTTL)
 	switch {
 	case err != nil:
 		if before := p.getSnapshot(); before != nil && before.FreeTimes != nil {
@@ -172,9 +175,17 @@ func (p *Plugin) freeTimesWord() *freeTimesRef {
 }
 
 // handleFreeTimes answers GET /api/v1/free-times?zone=, with &at= for a time
-// the reader is thinking of and &plan= for the plan it would move.
+// the reader is thinking of and &plan= for the plan it would move. Answered
+// only to a request a client made (madeByScript), checked before the meter: a
+// Markdown image in a post is fetched with every reader's session, and sixty
+// of them would use up the questions of everybody who scrolls past.
 func (p *Plugin) handleFreeTimes(w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
+	if !madeByScript(r) {
+		writeError(w, http.StatusForbidden, "Ask from the panel.")
+
+		return
+	}
 
 	store := p.hours()
 	now := store.now()
@@ -211,13 +222,16 @@ func (p *Plugin) handleFreeTimes(w http.ResponseWriter, r *http.Request, userID 
 		writeCodedError(w, http.StatusServiceUnavailable, freeStoreText, accessCodeStore)
 		return
 	}
-	plans, err := p.readSchedule()
-	if err != nil {
+
+	// The plans as everybody is shown them: one by somebody who has gone is on
+	// nobody's list, so it keeps nobody from anything.
+	plans, ok := p.scheduleItems(now.UnixMilli())
+	if !ok {
 		writeCodedError(w, http.StatusServiceUnavailable, freeStoreText, accessCodeStore)
 		return
 	}
 
-	taken := takenBy(prune(plans.Entries, now.UnixMilli()), query.Get("plan"))
+	taken := takenBy(plans, query.Get("plan"))
 	writeJSON(w, http.StatusOK, freeTimes(crew, taken, userID, zone, now, asked))
 }
 
@@ -226,7 +240,7 @@ func (p *Plugin) handleFreeTimes(w http.ResponseWriter, r *http.Request, userID 
 // deactivated. As last worked out, while that is recent and from the same
 // document.
 func (p *Plugin) crew() ([]freePerson, error) {
-	doc, err := p.hoursDocument()
+	doc, err := p.hoursDocument(0)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +267,17 @@ func (p *Plugin) crew() ([]freePerson, error) {
 			p.API.LogWarn("Could not look somebody up for the free times", "error", appErr.Error())
 
 			return nil, errStore
-		case user == nil || user.DeleteAt != 0 || !p.countsAsPerson(userID):
+		case user == nil || user.DeleteAt != 0:
+			continue
+		}
+
+		counts, err := p.countsForSure(userID)
+		if err != nil {
+			p.API.LogWarn("Could not look up whether somebody counts for the free times", "error", err.Error())
+
+			return nil, errStore
+		}
+		if !counts {
 			continue
 		}
 
@@ -289,7 +313,7 @@ func (s span) touches(from, to int64) bool {
 
 // takenBy is when each person is in on a plan, their own or somebody else's,
 // but for the plan with the id except.
-func takenBy(plans []scheduleEntry, except string) map[string][]span {
+func takenBy(plans []scheduleItem, except string) map[string][]span {
 	taken := map[string][]span{}
 	for _, plan := range plans {
 		if plan.ID == except {
@@ -299,7 +323,7 @@ func takenBy(plans []scheduleEntry, except string) map[string][]span {
 		during := span{plan.StartsAt, plan.StartsAt + scheduleGraceMS}
 		taken[plan.UserID] = append(taken[plan.UserID], during)
 		for _, joined := range plan.Joined {
-			taken[joined] = append(taken[joined], during)
+			taken[joined.UserID] = append(taken[joined.UserID], during)
 		}
 	}
 
@@ -480,11 +504,16 @@ func (c *freeCount) best(day civilDay, from time.Time) *freeStart {
 
 // better is the start close to asked that the fewest people are out for, when
 // that is fewer than are out at asked itself: of those the nearest day, and
-// on it the nearest time of day.
+// on it the nearest time of day. The small hours count with the evening
+// before them: an hour before half past midnight is nearer than the morning.
 func (c *freeCount) better(asked, from time.Time) *freeStart {
 	local := asked.In(c.zone)
 	on := dayOfTime(local)
 	clock := local.Hour()*60 + local.Minute()
+	if local.Hour() < freeSmallHours {
+		on--
+		clock += 24 * 60
+	}
 
 	var found *freeStart
 	fewest := c.out(asked).count()

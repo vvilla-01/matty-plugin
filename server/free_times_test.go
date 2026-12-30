@@ -14,7 +14,7 @@ import (
 func freeTimesOf(t *testing.T, s *accessScene, userID, query string) freeTimesView {
 	t.Helper()
 
-	response := s.serve(http.MethodGet, "/api/v1/free-times?"+query, userID, "", nil)
+	response := s.serve(http.MethodGet, "/api/v1/free-times?"+query, userID, "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 
@@ -212,7 +212,7 @@ func TestFreeTimesOnHoliday(t *testing.T) {
 		worker(t, "bob", "America/Chicago", weekdays("06:00", "17:00"), daysOff{First: "2026-10-08", Last: "2026-10-09", Away: true}),
 		worker(t, "carol", "America/Chicago", weekdays("09:00", "16:00"),
 			daysOff{First: "2026-10-12", Last: "2026-10-14", Zone: "Europe/London"},
-			daysOff{First: "2026-10-16", Last: "2026-10-17", Zone: "Asia/Tokyo", Away: true}),
+			daysOff{First: "2026-10-16", Last: "2026-10-17", Away: true}),
 	}
 
 	view := freeTimes(crew, nil, "", chicago, freeNow, time.Time{})
@@ -227,16 +227,32 @@ func TestFreeTimesOnHoliday(t *testing.T) {
 	// evening here is the middle of the night there.
 	require.Equal(t, "Mon 12 18:00 (17:00 to 20:30)", said(view.Days[7].Best, chicago))
 	require.Equal(t, []freeClock{{UserID: "carol", Offset: 60}}, view.Days[7].Best.Clocks)
-	require.Equal(t, "Thu 15 20:00 (17:00 to 00:00) without carol", said(view.Days[10].Best, chicago), "gone again: the sixteenth has begun in Tokyo")
-
-	// Away in Tokyo from the sixteenth there, which is ten in the morning of
-	// the fifteenth here, to the end of the seventeenth there.
+	require.Equal(t, "Thu 15 20:00 (17:00 to 00:00)", said(view.Days[10].Best, chicago), "home again for one evening")
 	asked := func(day, hour int) freeWho {
 		return freeTimes(crew, nil, "", chicago, freeNow, time.Date(2026, 10, day, hour, 0, 0, 0, chicago)).Asked.freeWho
 	}
-	require.Equal(t, freeWho{Out: []string{"alice", "bob", "carol"}, Holiday: []string{"carol"}}, asked(16, 10), "where somebody is away to is not told")
-	require.Equal(t, freeWho{Out: []string{"carol"}, Holiday: []string{"carol"}}, asked(17, 9))
-	require.Equal(t, freeWho{Out: []string{}}, asked(17, 10))
+	require.Equal(t, freeWho{Out: []string{"alice", "bob", "carol"}, Holiday: []string{"carol"}}, asked(16, 10), "no clock: where somebody is away to is not told")
+	require.Equal(t, freeWho{Out: []string{"carol"}, Holiday: []string{"carol"}}, asked(17, 20))
+	require.Equal(t, freeWho{Out: []string{}}, asked(18, 10))
+}
+
+// A holiday elsewhere has that place's days, and so has the work around it:
+// the last evening in New York is the next morning at work in Sydney, and the
+// evening before the first is a morning somebody still worked.
+func TestAHolidayFarFromWork(t *testing.T) {
+	york := in(t, "America/New_York")
+	crew := []freePerson{
+		worker(t, "alice", "America/New_York", weekdays("09:00", "17:00")),
+		worker(t, "bob", "Australia/Sydney", weekdays("09:00", "17:00"), daysOff{First: "2026-10-12", Last: "2026-10-14", Zone: "America/New_York"}),
+	}
+	out := func(day int) []string {
+		return freeTimes(crew, nil, "", york, freeNow, time.Date(2026, 10, day, 19, 0, 0, 0, york)).Asked.Out
+	}
+
+	require.Equal(t, []string{"bob"}, out(11), "Monday has begun at work, and the holiday has not")
+	require.Empty(t, out(12))
+	require.Empty(t, out(14), "Thursday has begun at work, and it is still the holiday")
+	require.Equal(t, []string{"bob"}, out(15))
 }
 
 // Being in on a plan is being taken for as long as it is on the list, but not
@@ -245,7 +261,7 @@ func TestAPlanKeepsSomebodyFromAnother(t *testing.T) {
 	utc := time.UTC
 	crew := []freePerson{worker(t, "alice", "UTC", nil), worker(t, "bob", "UTC", nil), worker(t, "carol", "UTC", nil)}
 	at := time.Date(2026, 10, 6, 20, 0, 0, 0, utc)
-	plans := []scheduleEntry{{ID: "plan", UserID: "alice", StartsAt: at.UnixMilli(), Joined: []string{"bob"}}}
+	plans := []scheduleItem{{ID: "plan", UserID: "alice", StartsAt: at.UnixMilli(), Joined: []scheduleJoiner{{UserID: "bob"}}}}
 
 	view := freeTimes(crew, takenBy(plans, ""), "", utc, freeNow, at.Add(time.Hour))
 	require.Equal(t, []string{"alice", "bob"}, view.Asked.Out)
@@ -285,6 +301,7 @@ func TestABetterTime(t *testing.T) {
 		{8, 20, 0, "[bob]", "Fri 9 20:00 (17:00 to 00:00)"},
 		{8, 21, 15, "[bob]", "Fri 9 21:00 (17:00 to 00:00)"},
 		{10, 4, 0, "[alice bob]", "Sat 10 08:00 (08:00 to 00:00)"},
+		{8, 1, 0, "[alice bob]", "Wed 7 23:30 (17:00 to 00:00)"},
 	} {
 		out, instead := better(asked.day, asked.hour, asked.minute)
 		require.Equal(t, asked.out, out, asked)
@@ -310,12 +327,29 @@ func TestFreeTimesOverTheNetwork(t *testing.T) {
 	require.Equal(t, "2026-10-05", view.Pick)
 
 	for _, wrong := range []string{"", "zone=", "zone=Local", "zone=Nowhere", "zone=UTC&at=soon", "zone=UTC&at=1e9"} {
-		require.Equal(t, http.StatusBadRequest, s.serve(http.MethodGet, "/api/v1/free-times?"+wrong, sceneLinked, "", nil).Code, wrong)
+		require.Equal(t, http.StatusBadRequest, s.serve(http.MethodGet, "/api/v1/free-times?"+wrong, sceneLinked, "", consoleHeader).Code, wrong)
 	}
 	for _, at := range []int64{0, -1, s.now.UnixMilli(), s.now.UnixMilli() + scheduleHorizonMS + 1} {
 		require.Nil(t, freeTimesOf(t, s, sceneLinked, fmt.Sprintf("zone=UTC&at=%d", at)).Asked, at)
 	}
 	require.NotNil(t, freeTimesOf(t, s, sceneLinked, fmt.Sprintf("zone=UTC&at=%d", s.now.UnixMilli()+scheduleHorizonMS)).Asked)
+
+	// A picture in a post is fetched with every reader's session, and asks
+	// nothing for them.
+	for range int(freeTimesReads) + 1 {
+		require.Equal(t, http.StatusForbidden, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", nil).Code)
+	}
+	require.Len(t, freeTimesOf(t, s, sceneLinked, "zone=UTC").People, 2)
+
+	// A link that cannot be read is not somebody who doesn't count.
+	s.advance(2 * hoursReadTTL)
+	s.faults.lock.Lock()
+	s.faults.readFails[kvLinkByUserPrefix+sceneLinkedAdmin] = true
+	s.faults.lock.Unlock()
+	require.Equal(t, http.StatusServiceUnavailable, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", consoleHeader).Code)
+	s.faults.lock.Lock()
+	delete(s.faults.readFails, kvLinkByUserPrefix+sceneLinkedAdmin)
+	s.faults.lock.Unlock()
 
 	// Somebody deactivated is not waited for, and a name that cannot be read
 	// is not somebody who is free.
@@ -326,15 +360,15 @@ func TestFreeTimesOverTheNetwork(t *testing.T) {
 	require.Len(t, freeTimesOf(t, s, sceneLinked, "zone=UTC").People, 1)
 	s.advance(2 * hoursReadTTL)
 	s.failUser(sceneLinkedAdmin, true)
-	require.Equal(t, http.StatusServiceUnavailable, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", nil).Code)
+	require.Equal(t, http.StatusServiceUnavailable, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", consoleHeader).Code)
 	s.failUser(sceneLinkedAdmin, false)
 
 	// A minute's worth of questions, and then a refusal.
 	s.advance(time.Hour)
 	for range int(freeTimesReads) {
-		require.Equal(t, http.StatusOK, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", nil).Code)
+		require.Equal(t, http.StatusOK, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", consoleHeader).Code)
 	}
-	require.Equal(t, http.StatusTooManyRequests, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", nil).Code)
+	require.Equal(t, http.StatusTooManyRequests, s.serve(http.MethodGet, "/api/v1/free-times?zone=UTC", sceneLinked, "", consoleHeader).Code)
 }
 
 // A full house for two weeks is still an answer worth waiting for.
@@ -364,7 +398,7 @@ func TestContractWorkHours(t *testing.T) {
 
 	contractFixture(t, "hours-none.json", s.serve(http.MethodGet, "/api/v1/me/hours", sceneLinked, "", nil).Body.Bytes())
 
-	saved := putHours(s, sceneLinked, `{"zone":"America/Chicago","shifts":[{"days":[1,2,3,4,5],"from":"09:00","to":"17:00"},{"days":[6],"from":"22:00","to":"06:00"}],"off":[{"first":"2026-10-12","last":"2026-10-14"},{"first":"2026-12-24","last":"2027-01-02","away":true,"zone":"Europe/London"}]}`)
+	saved := putHours(s, sceneLinked, `{"zone":"America/Chicago","shifts":[{"days":[1,2,3,4,5],"from":"09:00","to":"17:00"},{"days":[6],"from":"22:00","to":"06:00"}],"off":[{"first":"2026-10-12","last":"2026-10-14"},{"first":"2026-12-24","last":"2027-01-02","away":true},{"first":"2027-02-12","last":"2027-02-21","zone":"Asia/Tokyo"}]}`)
 	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
 	require.JSONEq(t, saved.Body.String(), s.serve(http.MethodGet, "/api/v1/me/hours", sceneLinked, "", nil).Body.String())
 	contractFixture(t, "hours.json", saved.Body.Bytes())
@@ -373,7 +407,7 @@ func TestContractWorkHours(t *testing.T) {
 	require.Equal(t, http.StatusOK, putHours(s, "uid-carol", `{"zone":"America/New_York","shifts":[{"days":[3,4],"from":"15:00","to":"23:00"}],"off":[{"first":"2026-10-17","last":"2026-10-18","away":true}]}`).Code)
 
 	at := time.Date(2026, 10, 7, 20, 0, 0, 0, in(t, "America/Chicago")).UnixMilli()
-	response := s.serve(http.MethodGet, fmt.Sprintf("/api/v1/free-times?zone=America/Chicago&at=%d", at), sceneLinked, "", nil)
+	response := s.serve(http.MethodGet, fmt.Sprintf("/api/v1/free-times?zone=America/Chicago&at=%d", at), sceneLinked, "", consoleHeader)
 	require.Equal(t, http.StatusOK, response.Code)
 	contractFixture(t, "free-times.json", response.Body.Bytes())
 
