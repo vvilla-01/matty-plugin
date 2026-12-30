@@ -1629,6 +1629,15 @@ func tmdbLink(ref mediaRef, imdbID string) string {
 	return "https://www.themoviedb.org/" + ref.kind + "/" + ref.id
 }
 
+// warnMediaAgain has the next warnMediaOnce for key logged, however soon it comes.
+func (p *Plugin) warnMediaAgain(key string) {
+	store := p.mediaStore()
+
+	store.warnLock.Lock()
+	defer store.warnLock.Unlock()
+	delete(store.warnedAt, key)
+}
+
 // memoryCache holds what the providers said, for a while, within a bound.
 //
 // Bounded twice over — by entries, and for pictures by bytes — because what
@@ -1743,6 +1752,20 @@ func (c *memoryCache[V]) forget(key string) {
 
 	if entry, found := c.entries[key]; found {
 		c.drop(key, entry)
+	}
+}
+
+// sweep lets go of what has expired, for a cache whose contents are not to be
+// there any longer than that.
+func (c *memoryCache[V]) sweep() {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	now := time.Now()
+	for key, entry := range c.entries {
+		if now.After(entry.expires) {
+			c.drop(key, entry)
+		}
 	}
 }
 

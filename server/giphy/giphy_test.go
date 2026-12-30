@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,16 @@ func queryOf(t *testing.T, trending bool, raw string) Query {
 }
 
 func through(address Address) string { return "/through?url=" + url.QueryEscape(address.String()) }
+
+// shownPage is the page q asks for as it is handed out.
+func shownPage(giphy http.RoundTripper, q Query) (Page, error) {
+	page, err := newClient(giphy).Page(context.Background(), q)
+	if err != nil {
+		return page, err
+	}
+
+	return page.Shown(through), nil
+}
 
 const (
 	gifBytes  = "GIF89a\x01\x00\x01\x00rest"
@@ -120,7 +131,7 @@ func TestAPageLeadsBackHere(t *testing.T) {
 	require.NoError(t, err)
 	giphy := always(http.StatusOK, string(raw))
 
-	page, err := newClient(giphy).Page(context.Background(), queryOf(t, false, "api_key=Key1&q=cat"), through)
+	page, err := shownPage(giphy, queryOf(t, false, "api_key=Key1&q=cat"))
 	require.NoError(t, err)
 
 	encoded, err := json.MarshalIndent(page, "", "  ")
@@ -177,7 +188,7 @@ func TestAPageThatIsNone(t *testing.T) {
 			return nil, errors.New("dial https://api.giphy.com/?api_key=Key1&q=cat")
 		}}, ErrUnavailable},
 	} {
-		page, err := newClient(c.answer).Page(context.Background(), queryOf(t, false, "api_key=Key1&q=cat"), through)
+		page, err := shownPage(c.answer, queryOf(t, false, "api_key=Key1&q=cat"))
 		require.ErrorIs(t, err, c.want, c.name)
 		require.Equal(t, c.want.Error(), err.Error(), "never the address: %s", c.name)
 		require.Empty(t, page.Data)
@@ -186,8 +197,8 @@ func TestAPageThatIsNone(t *testing.T) {
 }
 
 func TestAnEmptyPageIsAListToo(t *testing.T) {
-	page, err := newClient(always(http.StatusOK, `{"data":[null,5,{"title":"no id"}],"pagination":{"count":0,"offset":0},"meta":{"status":200,"msg":"OK"}}`)).
-		Page(context.Background(), queryOf(t, true, "api_key=Key1"), through)
+	page, err := shownPage(always(http.StatusOK, `{"data":[null,5,{"title":"no id"}],"pagination":{"count":0,"offset":0},"meta":{"status":200,"msg":"OK"}}`),
+		queryOf(t, true, "api_key=Key1"))
 	require.NoError(t, err)
 	encoded, err := json.Marshal(page)
 	require.NoError(t, err)
@@ -414,10 +425,106 @@ func TestAGIFWithNothingToShowFromHereIsLeftOut(t *testing.T) {
 		`{"fixed_height":{` + posted + `,"webp":"https://example.com/a.webp"}}`:                0,
 		`{"fixed_height":{"webp":"https://media0.giphy.com/media/a/200.webp"}}`:                0,
 	} {
-		page, err := newClient(always(http.StatusOK, `{"data":[{"id":"a","images":`+images+`}]}`)).
-			Page(context.Background(), queryOf(t, true, "api_key=Key1"), through)
+		page, err := shownPage(always(http.StatusOK, `{"data":[{"id":"a","images":`+images+`}]}`), queryOf(t, true, "api_key=Key1"))
 		require.NoError(t, err)
 		require.Len(t, page.Data, left, images)
+	}
+}
+
+func TestTheKeyAndTheRatingOfSomebodyElse(t *testing.T) {
+	asked := queryOf(t, false, "api_key=Key1&q=cat&rating=pg")
+	before := asked.Direct()
+	for rating, want := range map[string]string{"r": "&rating=r", "pg-13": "&rating=pg-13", AnyRating: ""} {
+		require.Equal(t, "https://api.giphy.com/v1/gifs/search?api_key=Key2&limit=25&offset=0&q=cat"+want, asked.WithKey("Key2").WithRating(rating).Direct())
+	}
+	require.Equal(t, before, asked.Direct(), "what was asked stays as it was")
+
+	giphy := always(http.StatusOK, `{}`)
+	_, err := newClient(giphy).Page(context.Background(), asked.WithKey("two words"))
+	require.ErrorIs(t, err, ErrKey)
+	require.Empty(t, giphy.asked, "no key, so nothing to ask with")
+}
+
+func TestABlockIsTheSameForWhoeverSearchesForTheSame(t *testing.T) {
+	const want = "https://api.giphy.com/v1/gifs/search?api_key=Key1&limit=50&offset=50&q=happy+cat&rating=g"
+	for _, from := range []string{"q=happy+cat&offset=50&limit=10", "q=+Happy++CAT%09&offset=99&limit=50", "q=happy+cat&offset=60"} {
+		require.Equal(t, want, queryOf(t, false, "api_key=Key1&"+from).Block().Direct(), from)
+	}
+	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=50&offset=0&rating=g", queryOf(t, true, "api_key=Key1&limit=10&offset=40").Block().Direct())
+	require.NotEqual(t, want, queryOf(t, false, "api_key=Key1&q=happy+cat&offset=50&lang=de").Block().Direct())
+}
+
+// GIPHY's answer to a block, and which part of it somebody gets.
+func TestAPartOfABlock(t *testing.T) {
+	numbered := func(gifs, total int) Page {
+		page := Page{}
+		for i := range gifs {
+			page.Data = append(page.Data, GIF{ID: strconv.Itoa(i)})
+		}
+		if total >= 0 {
+			page.Pagination.Total = &total
+		}
+
+		return page
+	}
+	for _, c := range []struct {
+		name        string
+		gifs, total int
+		ask         string
+		first       string
+		has, count  int
+		more        bool
+	}{
+		{"the beginning", 50, 500, "offset=0&limit=10", "0", 10, 10, true},
+		{"further on", 50, 500, "offset=20&limit=10", "20", 10, 10, true},
+		{"past its end", 50, 500, "offset=45&limit=10", "45", 5, 5, true},
+		{"where nobody says how many there are", 50, -1, "offset=45&limit=10", "45", 5, 5, true},
+		{"the end of the list", 12, 12, "offset=10&limit=10", "10", 2, 2, false},
+		{"after it", 12, 12, "offset=12&limit=10", "", 0, 0, false},
+		{"nothing at all", 0, 0, "offset=0&limit=10", "", 0, 0, false},
+		{"nothing, though there should be", 0, 900, "offset=0&limit=10", "", 0, 0, false},
+		{"fewer than asked for, in the middle", 47, 500, "offset=40&limit=10", "40", 7, 10, true},
+		{"where they are missing", 47, 500, "offset=47&limit=3", "", 0, 3, true},
+	} {
+		asked := queryOf(t, true, "api_key=Key1&"+c.ask)
+		part, more := numbered(c.gifs, c.total).Part(asked.Block(), asked)
+		require.Len(t, part.Data, c.has, c.name)
+		if c.has > 0 {
+			require.Equal(t, c.first, part.Data[0].ID, c.name)
+		}
+		require.Equal(t, c.count, part.Pagination.Count, c.name)
+		require.Equal(t, asked.offset, part.Pagination.Offset, c.name)
+		require.Equal(t, c.more, more, c.name)
+	}
+
+	rest, wants := queryOf(t, true, "api_key=Key1&offset=47&limit=50").Rest(3, true)
+	require.True(t, wants)
+	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=47&offset=50&rating=g", rest.Direct())
+	rest, wants = queryOf(t, true, "api_key=Key1&offset=47&limit=3").Rest(3, false)
+	require.True(t, wants, "where nothing was found")
+	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=3&offset=50&rating=g", rest.Direct())
+	for _, done := range []string{"offset=47&limit=3", "offset=4999&limit=50"} {
+		_, wants = queryOf(t, true, "api_key=Key1&"+done).Rest(3, true)
+		require.False(t, wants, done)
+	}
+}
+
+func TestAPictureHasOneName(t *testing.T) {
+	for _, address := range []string{
+		"https://media0.giphy.com/media/v1.Y2lk-a_b=/xT4uQ/200w.webp?cid=790b7611&ep=v1_gifs_search&rid=200w.webp&ct=g",
+		"https://media.giphy.com/media/xT4uQ/200w.webp", "https://i.giphy.com/media/xT4uQ/200w.webp",
+	} {
+		name, plain := addressOf(t, address).Plain()
+		require.Equal(t, "xT4uQ/200w.webp", name, address)
+		require.Equal(t, "https://media.giphy.com/media/xT4uQ/200w.webp", plain.String())
+	}
+	for _, address := range []string{
+		"https://i.giphy.com/xT4uQ.gif", "https://media0.giphy.com/avatars/xT4uQ/200w.gif", "https://media0.giphy.com/media/a/b/xT4uQ/200w.webp",
+		"https://media0.giphy.com/media/xT4uQ/..%2F200w.webp", "https://media0.giphy.com/media/../xT4uQ/200w.webp", "https://media0.giphy.com/x/media/xT4uQ/200w.webp",
+		"https://media0.giphy.com/media/xT%34uQ/200w.webp",
+	} {
+		name, _ := addressOf(t, address).Plain()
+		require.Empty(t, name, address)
 	}
 }
 

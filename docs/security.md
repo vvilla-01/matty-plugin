@@ -1087,8 +1087,12 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   post: which server is asked is known here before any proxy is.
 - **What GIPHY gets** is the key, the words, the language, the rating and the place in the list, each checked
   for its form, and a fixed `User-Agent`. No cookie, no address, no referrer, and not the number that its library
-  gives each browser. The key is the one Mattermost hands to everybody who signs in, and comes with the
-  request: this server has no key of its own here, so it can't give one away.
+  gives each browser.
+- **The key you enter** (**GIPHY API key**) goes to `api.giphy.com` and to nobody else. It is in no answer, in no
+  log line and in nothing that everybody is told, and the settings page in the apps never shows it. Only a settings
+  backup that an admin makes with the passwords has it. What comes with a
+  request is the key Mattermost hands to everybody who signs in, or somebody's own. Whoever is sent on to GIPHY
+  because the setting is off is sent with the key they came with.
 - **What a reader gets** is made anew from GIPHY's answer: the names, the sizes and the addresses of the
   pictures, each only where it is one of GIPHY's. Its advertisers' addresses and what its library reports with
   are left out. A preview has to be a GIF or a WebP by its first bytes, of at most 6 MB, and goes out with
@@ -1099,14 +1103,23 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   that in the first minute or hour. The server fetches 48 at a time, and once half of that is
   taken it begins another only for somebody who has none under way. What is in
   memory, from when it is fetched until it has been read, is held to 48 MB a person and 256 MB in all.
-- **Nothing is kept or logged**, so no answer comes sooner because somebody else searched for the same. An
-  error names neither the search nor the key.
+- **Nothing is logged.** An error names neither the search nor the key.
+- **What is kept** ([Keeping results and previews](pictures.md#keeping-results-and-previews)) says nothing of who
+  searched. Results are in memory only, at most 8 MB of them for a day at most, and are found again only by the same
+  words, key, rating and language. A preview's file is named by a hash of the GIF's id and size, and holds
+  what GIPHY has at the address made of those two alone, so nobody can have another picture put in its
+  place by making up an address. A checksum in the file tells one that was broken off. All of it goes when it is
+  switched off.
 - **When GIPHY can't be reached, or refuses, the picker stays empty.** Nobody is sent to GIPHY instead, except
   while the setting is off: a browser page whose picker was open before is then sent on to GIPHY.
 
-What remains: somebody signed in can use up the key's searches for everybody, as they can without this, since
-they have the key. And whoever can read the reverse proxy's access log can read what people searched for
-([how to leave it out](pictures.md#the-gif-picker)).
+What remains:
+
+- Somebody signed in can use up the key's searches for everybody, yours as well as Mattermost's.
+- While results are kept, an answer that comes at once tells whoever searches that somebody here has searched for
+  the same within hours, though not who. Switch keeping off if that is too much.
+- Whoever can read the reverse proxy's access log can read what people searched for
+  ([how to leave it out](pictures.md#the-gif-picker)).
 
 ## Notes and limitations
 

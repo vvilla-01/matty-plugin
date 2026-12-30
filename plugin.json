@@ -890,7 +890,7 @@
             {
                 "key": "gifpicker",
                 "title": "GIF picker",
-                "subtitle": "Whether searching for a GIF goes through this server or straight to GIPHY.",
+                "subtitle": "Whether searching for a GIF goes through this server or straight to GIPHY, with which key, and what is kept.",
                 "custom": true,
                 "fallback": true,
                 "settings": [
@@ -898,8 +898,59 @@
                         "key": "ProxyGifPicker",
                         "display_name": "Load the GIF picker through this server",
                         "type": "bool",
-                        "help_text": "People's GIF searches and the previews they see go through this server, so GIPHY sees this server's address, not theirs.\nIn **Matty** from 0.1.46, in **Matty Plasma** from 0.44.0 and in **browsers** and Mattermost's desktop app, with nothing to set up: Mattermost's own picker stays as it is, but no longer tells GIPHY who saw and chose which GIF. A page that is open while this is switched on follows at its next reload. Whether there is a GIF picker at all, and its key, stay under Integrations > GIF.\n**Outside services:** this server asks api.giphy.com and GIPHY's picture servers, with the picker's key and what is searched for, and nothing about who asked. It has to be able to reach them, or nobody finds a GIF. GIPHY's rules for apps that use its API say that people's devices should ask it themselves, and it can switch off the key: to keep to the rules, switch this off, or list giphy.com under Pictures from other sites, Sites to leave alone, which switches this off as well.\n**Kept:** nothing, neither searches nor previews. What is searched for is part of an address, though, so your reverse proxy's access log can have it: see docs/pictures.md.\nOff: every device asks GIPHY itself, as Mattermost has it.",
+                        "help_text": "People's GIF searches and the previews they see go through this server, so GIPHY sees this server's address, not theirs.\nIn **Matty** from 0.1.46, in **Matty Plasma** from 0.44.0 and in **browsers** and Mattermost's desktop app, with nothing to set up: Mattermost's own picker stays as it is, but no longer tells GIPHY who saw and chose which GIF. A page that is open while this is switched on follows at its next reload. Whether there is a GIF picker at all stays under Integrations > GIF.\n**Outside services:** this server asks api.giphy.com and GIPHY's picture servers, with the picker's key and what is searched for, and nothing about who asked. It has to be able to reach them, or nobody finds a GIF. GIPHY's rules for apps that use its API say that people's devices should ask it themselves, and it can switch off the key: to keep to the rules, switch this off, or list giphy.com under Pictures from other sites, Sites to leave alone, which switches this off as well.\n**Kept:** what the switch below says. What is searched for is part of an address, though, so your reverse proxy's access log can have it: see docs/pictures.md.\nOff: every device asks GIPHY itself, as Mattermost has it, and nothing below applies.",
                         "default": true
+                    },
+                    {
+                        "key": "GiphyAPIKey",
+                        "display_name": "GIPHY API key",
+                        "type": "text",
+                        "secret": true,
+                        "help_text": "Your own key, for everybody on this server. Empty uses the one Mattermost's GIF picker comes with.\nGIPHY gives them out at developers.giphy.com. A new one is good for 100 searches an hour, for the whole server; GIPHY raises that for apps it has looked at. Only this server has the key and sends it to GIPHY: no browser and no app is told it. Somebody who entered a key of their own in Matty for Android goes on searching with that one. If GIPHY doesn't take the key, nobody finds a GIF, and Mattermost's log says so.",
+                        "default": ""
+                    },
+                    {
+                        "key": "GifRating",
+                        "display_name": "Rating",
+                        "type": "dropdown",
+                        "help_text": "The highest rating a GIF can have that people find here.\nAnything above G needs a key of your own above: GIPHY gives Mattermost's key nothing else, whatever is chosen here. GIPHY rates its GIFs itself. This counts for everybody, also with a key of their own, and only for finding: a GIF that is posted is seen by everybody in the channel.",
+                        "default": "g",
+                        "options": [
+                            {
+                                "display_name": "G: for everybody",
+                                "value": "g"
+                            },
+                            {
+                                "display_name": "PG: some of it not for small children",
+                                "value": "pg"
+                            },
+                            {
+                                "display_name": "PG-13: some of it not for children under 13",
+                                "value": "pg-13"
+                            },
+                            {
+                                "display_name": "R: for adults",
+                                "value": "r"
+                            },
+                            {
+                                "display_name": "Everything, also what GIPHY hasn't rated",
+                                "value": "any"
+                            }
+                        ]
+                    },
+                    {
+                        "key": "KeepGifs",
+                        "display_name": "Keep results and previews for a while",
+                        "type": "bool",
+                        "help_text": "The next person who looks for the same sees it sooner, and the key's limit lasts longer.\nGIPHY's limit counts searches, not previews. With this on, the server asks for 50 GIFs at a time and hands out the same answer again: for an hour for what is trending, for six hours for a search, and for a day where GIPHY's limit was reached or GIPHY can't be reached. GIPHY's rules for apps that use its API forbid keeping any of it, and it can switch off the key.\n**Kept:** what was searched for and the results, in this server's memory only, for a day at most, and never who searched. Somebody who searches for a word can tell by how fast the answer comes that somebody here has searched for it lately. The previews are kept on this server's disk (ceo.villa.matty/gif-previews in the file storage directory), so for them Mattermost's File Storage System has to be Local file system; one that nobody looks at goes after a week.\nOff: nothing is kept, and what there is is deleted.",
+                        "default": true
+                    },
+                    {
+                        "key": "KeepGifsMB",
+                        "display_name": "Space for previews (MB)",
+                        "type": "number",
+                        "help_text": "10 to 5000. When it is full, the previews nobody has looked at for longest make room.\nOne takes about 0.1 MB in the apps and 0.2 MB in a browser, so 100 MB is 400 to 1,000 of them.",
+                        "default": 100
                     }
                 ]
             },

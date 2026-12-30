@@ -1,10 +1,10 @@
 // Package giphy asks GIPHY for what a GIF picker shows, so that GIPHY sees this
 // server and not the people who are looking:
 //
-//   - a page of a search, or of what is trending (Client.Page), made anew from
-//     what of GIPHY's answer a picker draws and posts. What GIPHY's own library
-//     would report back with (who saw which GIF, whose GIF it is) is left out,
-//     and so are the addresses of its advertisers;
+//   - a page of a search, or of what is trending (Client.Page), with what of
+//     GIPHY's answer a picker draws and posts. What GIPHY's own library would
+//     report back with (who saw which GIF, whose GIF it is) is left out, and so
+//     are the addresses of its advertisers;
 //   - one of the pictures in such a page (Client.Picture).
 //
 // Unlike picfetch, nothing a member types decides which server is asked: it is
@@ -13,7 +13,10 @@
 // key it was given and what is searched for, and nothing about who asked: no
 // cookie, no referrer, no address and no id of a reader.
 //
-// Nothing is kept. Who may ask, how often and how many at once is the caller's.
+// Nothing is kept here. Who may ask, how often and how many at once is the
+// caller's, and so is keeping an answer: for that, a page is asked for in blocks
+// (Query.Block) of which everybody can be given a part (Page.Part), and a picture
+// has a name that is the same in every answer it stands in (Address.Plain).
 package giphy
 
 import (
@@ -23,10 +26,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -96,14 +101,22 @@ var (
 var (
 	keyShape      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	languageShape = regexp.MustCompile(`^[A-Za-z]{2}(?:-[A-Za-z]{2,4})?$`)
+	nameShape     = regexp.MustCompile(`^/media/(?:v1\.[A-Za-z0-9_=-]+/)?([A-Za-z0-9]{1,64}/[a-z0-9_-]{1,40}\.(?:gif|webp))$`)
 	pictureHost   = regexp.MustCompile(`^(?:media[0-9]{0,3}|i)\.giphy\.com$`)
 )
+
+// Ratings is what a GIF can be rated, the most harmless first. AnyRating is for
+// all of them and for those GIPHY has not rated.
+var Ratings = []string{"g", "pg", "pg-13", "r"}
+
+const AnyRating = "any"
 
 // Query is one page of a search, or of what is trending when Trending is set.
 type Query struct {
 	Trending bool
 
-	values url.Values
+	offset, limit int
+	values        url.Values
 }
 
 // ParseQuery reads a request for a page as GIPHY's API has it: api_key, q for a
@@ -127,6 +140,7 @@ func ParseQuery(trending bool, from url.Values) (Query, error) {
 		}
 	}
 
+	place := map[string]int{}
 	for name, limits := range map[string][3]int{"limit": {defaultPage, 1, MaxPage}, "offset": {0, 0, maxOffset}} {
 		number := limits[0]
 		if text := from.Get(name); text != "" {
@@ -135,15 +149,71 @@ func ParseQuery(trending bool, from url.Values) (Query, error) {
 				return Query{}, ErrQuery
 			}
 		}
-		values.Set(name, strconv.Itoa(min(max(number, limits[1]), limits[2])))
+		place[name] = min(max(number, limits[1]), limits[2])
 	}
 
-	switch rating := from.Get("rating"); rating {
-	case "g", "pg", "pg-13", "r":
+	if rating := from.Get("rating"); slices.Contains(Ratings, rating) {
 		values.Set("rating", rating)
 	}
 
-	return Query{Trending: trending, values: values}, nil
+	return Query{Trending: trending, values: values}.at(place["offset"], place["limit"]), nil
+}
+
+// changed is q with change made to what is asked, and q as it was.
+func (q Query) changed(change func(values url.Values)) Query {
+	q.values = maps.Clone(q.values)
+	change(q.values)
+
+	return q
+}
+
+func (q Query) at(offset, limit int) Query {
+	q.offset, q.limit = offset, limit
+
+	return q.changed(func(values url.Values) {
+		values.Set("offset", strconv.Itoa(offset))
+		values.Set("limit", strconv.Itoa(limit))
+	})
+}
+
+// WithKey is q asked with another key. One that can't be a key is refused by
+// Client.Page, as by GIPHY.
+func (q Query) WithKey(key string) Query {
+	return q.changed(func(values url.Values) { values.Set("api_key", key) })
+}
+
+// WithRating is q for GIFs up to another rating, one of Ratings or AnyRating.
+func (q Query) WithRating(rating string) Query {
+	return q.changed(func(values url.Values) {
+		if values.Set("rating", rating); rating == AnyRating {
+			values.Del("rating")
+		}
+	})
+}
+
+// Block is the whole block of MaxPage GIFs that q begins in, asked the same way
+// by whoever searches for the same: capitals and spaces make no difference to it.
+func (q Query) Block() Query {
+	return q.at(q.offset-q.offset%MaxPage, MaxPage).changed(func(values url.Values) {
+		if !q.Trending {
+			values.Set("q", strings.ToLower(strings.Join(strings.Fields(values.Get("q")), " ")))
+		}
+	})
+}
+
+// Rest is what is left to ask for once got places of the list q asks about are
+// known, and false for nothing. As long as not one GIF was found in them, that is
+// as many as q asks for.
+func (q Query) Rest(got int, found bool) (rest Query, wants bool) {
+	limit := q.limit
+	if found {
+		limit -= got
+	}
+	if limit <= 0 || q.offset+got > maxOffset {
+		return Query{}, false
+	}
+
+	return q.at(q.offset+got, limit), true
 }
 
 // Direct is the address at which GIPHY itself answers q. It holds the key.
@@ -180,8 +250,29 @@ func ParsePicture(text string) (Address, error) {
 
 func (a Address) String() string { return a.text }
 
+// Plain is the picture's name, the GIF's id and its size, such as
+// "xT4uQulxzV39haRFjG/200w.webp", and the address that is made of nothing else.
+// GIPHY gives the same picture another address in every answer, with a word of
+// the answer in it, and anybody could make one up: what comes from the plain one
+// is what the name says. The name is blank for one of GIPHY's pictures that is no
+// size of a GIF.
+func (a Address) Plain() (name string, plain Address) {
+	at, err := url.Parse(a.text)
+	if err != nil {
+		return "", Address{}
+	}
+	parts := nameShape.FindStringSubmatch(at.EscapedPath())
+	if parts == nil {
+		return "", Address{}
+	}
+
+	return parts[1], Address{text: "https://media.giphy.com/media/" + parts[1]}
+}
+
 // Page is one page of GIFs in the form of GIPHY's own answer, so that what reads
-// that reads this, GIPHY's library for the web included.
+// that reads this, GIPHY's library for the web included. As Client.Page has it, a
+// GIF that can't be shown is a blank one (GIF.Usable), so that the others keep
+// their place in the list; Shown leaves those out.
 type Page struct {
 	Data       []GIF      `json:"data"`
 	Pagination Pagination `json:"pagination"`
@@ -326,13 +417,15 @@ func (c *Client) get(ctx context.Context, timeout time.Duration, address, accept
 	return read(response)
 }
 
-// Page is the page q asks for. Every address of a picture in it is what picture
-// makes of GIPHY's, but for that of the size that is posted, as a GIF. An
-// address that is none of GIPHY's pictures is left blank. A GIF that could not
-// be posted is left out, and so is one without a WebP of the size that is
-// posted: GIPHY's library shows the GIF then, whose address is GIPHY's own.
-func (c *Client) Page(ctx context.Context, q Query, picture func(Address) string) (Page, error) {
+// Page is the page q asks for. An address in it that is none of GIPHY's pictures
+// is blank. So is a GIF that could not be posted, and one without a WebP of the
+// size that is posted: GIPHY's library shows the GIF then, whose address stays
+// GIPHY's own.
+func (c *Client) Page(ctx context.Context, q Query) (Page, error) {
 	page := Page{Data: []GIF{}}
+	if !keyShape.MatchString(q.values.Get("api_key")) {
+		return page, ErrKey
+	}
 
 	err := c.get(ctx, pageTimeout, q.Direct(), "application/json", func(response *http.Response) error {
 		switch response.StatusCode {
@@ -363,12 +456,13 @@ func (c *Client) Page(ctx context.Context, q Query, picture func(Address) string
 
 		for _, raw := range answer.Data {
 			var gif GIF
-			if json.Unmarshal(raw, &gif) != nil || gif.ID == "" {
-				continue
+			if json.Unmarshal(raw, &gif) != nil {
+				gif = GIF{}
 			}
-			if gif = gif.rewritten(picture); gif.Images[Posted].URL != "" && gif.Images[Posted].WebP != "" {
-				page.Data = append(page.Data, gif)
+			if gif = gif.with(Address.String); !gif.Usable() {
+				gif = GIF{}
 			}
+			page.Data = append(page.Data, gif)
 		}
 		page.Pagination, page.Meta = answer.Pagination, answer.Meta
 		if page.Meta.Response == "" {
@@ -384,7 +478,58 @@ func (c *Client) Page(ctx context.Context, q Query, picture func(Address) string
 	return page, nil
 }
 
-func (g GIF) rewritten(picture func(Address) string) GIF {
+// Usable is whether g can be shown and posted.
+func (g GIF) Usable() bool {
+	return g.ID != "" && g.Images[Posted].URL != "" && g.Images[Posted].WebP != ""
+}
+
+// Part is what p, the answer to block, has of what q asks for, and whether the
+// list goes on after it. GIPHY can answer with fewer GIFs than it was asked for in
+// the middle of a list: their places are then empty, and count.
+func (p Page) Part(block, q Query) (part Page, more bool) {
+	places := len(p.Data)
+	total := p.Pagination.Total
+	if goesOn := places >= block.limit || total != nil && *total > block.offset+places; goesOn && places > 0 {
+		places, more = max(places, block.limit), true
+	}
+
+	from := min(max(q.offset-block.offset, 0), places)
+	to := min(from+q.limit, places)
+	part = Page{
+		Data:       p.Data[min(from, len(p.Data)):min(to, len(p.Data))],
+		Pagination: Pagination{Total: total, Count: to - from, Offset: q.offset},
+		Meta:       p.Meta,
+	}
+
+	return part, more || to < places
+}
+
+// Joined is p with next after it.
+func (p Page) Joined(next Page) Page {
+	p.Data = append(slices.Clone(p.Data), next.Data...)
+	p.Pagination.Count += next.Pagination.Count
+
+	return p
+}
+
+// Shown is p to be handed out: without the GIFs that can't be shown, and with
+// every address of a picture as picture has it, but for that of the size that is
+// posted, as a GIF.
+func (p Page) Shown(picture func(Address) string) Page {
+	gifs := make([]GIF, 0, len(p.Data))
+	for _, gif := range p.Data {
+		if gif.Usable() {
+			gifs = append(gifs, gif.with(picture))
+		}
+	}
+	p.Data = gifs
+
+	return p
+}
+
+// with is g with its addresses as picture has them, but for that of the size that
+// is posted, and with nothing that isn't GIPHY's.
+func (g GIF) with(picture func(Address) string) GIF {
 	images := map[string]Image{}
 	for _, size := range shown {
 		image, known := g.Images[size]

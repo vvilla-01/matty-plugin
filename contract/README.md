@@ -1344,7 +1344,10 @@ GIPHY itself, as before 4.14.0.
 
 **`GET /gifs/trending`** and **`GET /gifs/search`** take what GIPHY's own `/v1/gifs/trending` and
 `/v1/gifs/search` take: `api_key` (the client's, which it has from Mattermost), `q` (up to 200 characters),
-`limit` (1 to 50), `offset`, `rating` and `lang`. Anything else is left out. The answer
+`limit` (1 to 50), `offset`, `rating` and `lang`. One more is this server's own: `own=1` says that `api_key` is
+one the person entered in the app. Without it, this server asks with the admin's key (`GiphyAPIKey`) in its place,
+where there is one, and tells no client that it does. The rating is always the admin's (`GifRating`), whatever is
+asked for. Anything else is left out. The answer
 (`fixtures/gifs-search.json`) has the shape of GIPHY's with less in it: `data` with each GIF's `id`, `title`,
 `alt_text`, `url` and `images`, then `pagination` and `meta`. In `images` are `original`, `fixed_height`,
 `fixed_width`, `fixed_height_small` and `fixed_width_small`, each with `width`, `height`, `url` and `webp`.
@@ -1354,6 +1357,9 @@ GIPHY itself, as before 4.14.0.
 - **Every other address is a preview to load from here**: a path that starts with `/`, at the server's own
   origin, asked for with the session like any picture on this server. One can be `""` or absent, where GIPHY had
   none: such a size is left out, and not the whole page.
+- **`pagination.count` is how far the list has moved on**, and the next `offset` is `offset + count`. `data` can
+  have fewer GIFs, since one that can't be shown is left out, and be empty in the middle of a list. It is at its end
+  where `count` is 0 or `total_count` is reached.
 - `429 rate_limited` (`fixtures/refusal-gifs-limited.json`) is always GIPHY's limit for the key, so a client
   waits a while before it asks again; there is no `retryAfterMs`. `503 unavailable` is that this server is busy or
   this person has asked for too much at once: again in a moment. `502 unreachable`

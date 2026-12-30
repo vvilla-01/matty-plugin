@@ -1089,6 +1089,10 @@ func (p *Plugin) usualStarters() []starter {
 		// what an earlier start left there is removed.
 		{"the kept pictures", p.startKeptPictures},
 
+		// Where the GIF picker's previews are kept for a while, in the same
+		// directory. Nothing is made until somebody looks at one.
+		{"the GIF picker", p.startGifs},
+
 		// Where the profile banners are kept, in the same directory. Nothing
 		// is made until somebody sets one.
 		{"the banners", p.startBanners},
@@ -1240,8 +1244,8 @@ func (p *Plugin) stopUsual() {
 	// off; the jobs end their own.
 	p.lent.end()
 
-	// The connections to GIPHY that no request is using.
-	p.gifs().source.Close()
+	// The GIF picker's tidy, and the connections to GIPHY no request is using.
+	p.stopGifs()
 
 	// Database cleanup's job ended, and a run under way stopped at the step it
 	// is at and waited for, a few seconds at most.
@@ -1414,6 +1418,9 @@ func (p *Plugin) OnConfigurationChange() error {
 	// now on, and the copies go when they are switched off.
 	p.pictureKeeper().noteUnread(unreadSites)
 	p.keptPicturesConfigured(&cfg)
+
+	// And what the GIF picker keeps goes with its own switches.
+	p.gifsConfigured(&cfg)
 
 	// Before the poller restarts below, so its first poll reads the 24/7
 	// pictures afresh. See forgetAllChannelImageVersions.

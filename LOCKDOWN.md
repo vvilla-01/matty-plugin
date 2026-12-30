@@ -223,6 +223,7 @@ folders `0750` and files `0600`:
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 | `looks/` | pictures people put behind their names in the member list, from the Matty app or the web panel | until their owner or a system admin takes them away |
 | `kept-pictures/` | copies of pictures people post from other sites, without hidden data and under names that say nothing, while **Keep copies of pictures from other sites** is on (off by default) | until no message shows them any more (looked at once a day), their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
+| `gif-previews/` | previews of GIFs people saw in the GIF picker, without who saw them, while **Keep results and previews for a while** is on (on by default) | until nobody has looked at one for a week, or a setting for it goes off; at most **Space for previews (MB)** (100 by default) for each Mattermost server that uses the folder, the ones looked at longest ago making room |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume
@@ -291,7 +292,7 @@ names your server or what you call it.
 **GIPHY, unless an admin switches off "Load the GIF picker through this server"** (on by default). While
 Mattermost has its GIF picker on and somebody uses it, the Mattermost server calls `api.giphy.com` for the
 search and `media.giphy.com`, `media0.giphy.com` to `media4.giphy.com` and `i.giphy.com` for the previews, all on
-port 443, with the picker's key and nothing about who asked. A firewall that keeps the server from them leaves
+port 443, with your **GIPHY API key** or the one Mattermost's picker has, and nothing about who asked. A firewall that keeps the server from them leaves
 the picker empty: let them through, or switch the setting off. What people search for is in the query of a
 request to `/plugins/ceo.villa.matty/api/v1/gifs/`, so the reverse proxy's access log has it:
 [The GIF picker](docs/pictures.md#the-gif-picker) says how to leave it out.
