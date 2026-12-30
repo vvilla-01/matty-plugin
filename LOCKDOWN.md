@@ -223,7 +223,7 @@ folders `0750` and files `0600`:
 | `banners/` | profile banners people set in the Matty app or the web panel | until their owner or a system admin takes them away |
 | `looks/` | pictures people put behind their names in the member list, from the Matty app or the web panel | until their owner or a system admin takes them away |
 | `kept-pictures/` | copies of pictures people post from other sites, without hidden data and under names that say nothing, while **Keep copies of pictures from other sites** is on (off by default) | until no message shows them any more (looked at once a day), their site no longer has them, nobody has looked for about five weeks (60 days at most), or the setting goes off; at most **Space for copies (GB)** |
-| `gif-previews/` | previews of GIFs people saw in the GIF picker, without who saw them, while **Keep results and previews for a while** is on (on by default) | until nobody has looked at one for a week, or a setting for it goes off; at most **Space for previews (MB)** (100 by default), the ones looked at longest ago making room |
+| `gif-previews/` | previews of GIFs people saw in the GIF picker, without who saw them, while **Keep results and previews for a while** is on (on by default) | until nobody has looked at one for a week, or a setting for it goes off; at most **Space for previews (MB)** (100 by default) for each Mattermost server that uses the folder, the ones looked at longest ago making room |
 
 The recordings and the ends of streams together take at most 4 GiB, and clips and drafts at most
 **Space for clips (GB)** (20 by default). Nothing new is recorded, cut or published while the volume

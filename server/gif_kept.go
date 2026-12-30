@@ -63,6 +63,11 @@ const (
 	gifPagesKept      = 1000
 	gifPagesKeptBytes = 8 << 20
 
+	// gifBlocksAPage is how many blocks one page is put together from at most: it
+	// begins in one and can end in the next, or in the one after where GIPHY had
+	// nothing to show in between.
+	gifBlocksAPage = 3
+
 	// gifPreviewUnseen is how long a preview that nobody looks at is kept, and
 	// gifPreviewSeenEvery how often, at most, that somebody did is noted.
 	gifPreviewUnseen    = 7 * 24 * time.Hour
@@ -133,15 +138,19 @@ func (g *gifPages) keeping() bool {
 	return g.on
 }
 
-// set switches them on or off. What there is goes when that changes, or the rules.
-func (g *gifPages) set(on bool, rules string) {
+// set switches them on or off. What there is goes when that changes, or the rules,
+// and changed is whether either did.
+func (g *gifPages) set(on bool, rules string) (changed bool) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 
-	if on != g.on || rules != g.rules {
-		g.on, g.rules = on, rules
-		g.kept.clear()
+	if on == g.on && rules == g.rules {
+		return false
 	}
+	g.on, g.rules = on, rules
+	g.kept.clear()
+
+	return true
 }
 
 func (g *gifPages) put(key string, page keptGifPage) {
@@ -161,35 +170,40 @@ func (p *Plugin) gifPage(ctx context.Context, query giphy.Query) (giphy.Page, er
 		return g.source.Page(ctx, query)
 	}
 
-	var page giphy.Page
-	for asked, first := query, true; ; first = false {
-		block := asked.Block()
-		whole, err := p.gifBlock(ctx, block)
-		if err != nil {
-			if first {
-				return giphy.Page{}, err
-			}
-
-			// What the block before had is a page too, if a short one.
-			return page, nil
-		}
-		part, more := whole.Part(block, asked)
-		if first {
-			page = part
-		} else {
-			page = page.Joined(part)
-		}
-
-		rest, wants := query.Rest(page.Pagination.Count)
-		if !more || !wants || part.Pagination.Count == 0 {
-			return page, nil
-		}
-		asked = rest
+	asked, block := query, query.Block()
+	whole, err := p.gifBlock(ctx, block)
+	if err != nil {
+		return giphy.Page{}, err
 	}
+	page, more := whole.Part(block, asked)
+
+	for blocks := 1; more; {
+		// GIPHY's library takes a page without a GIF for the end of the list.
+		wants := false
+		if asked, wants = query.Rest(page.Pagination.Count, slices.ContainsFunc(page.Data, giphy.GIF.Usable)); !wants {
+			break
+		}
+		if next := asked.Block(); next.Direct() != block.Direct() {
+			if blocks++; blocks > gifBlocksAPage {
+				break
+			}
+			// Without it, what there is so far is a page too, if a short one.
+			block = next
+			if whole, err = p.gifBlock(ctx, block); err != nil {
+				break
+			}
+		}
+		var part giphy.Page
+		part, more = whole.Part(block, asked)
+		page = page.Joined(part)
+	}
+
+	return page, nil
 }
 
 // gifBlock is a whole block, kept or asked for now. GIPHY is asked to the end even
 // when whoever wanted it has left, for the next one: the key was charged for it.
+// Until then this doesn't return, so that they keep their place (gifSearchesPending).
 func (p *Plugin) gifBlock(ctx context.Context, block giphy.Query) (giphy.Page, error) {
 	g := p.gifs()
 	key := block.Direct()
@@ -203,8 +217,9 @@ func (p *Plugin) gifBlock(ctx context.Context, block giphy.Query) (giphy.Page, e
 		return kept.page()
 	}
 
+	ctx = context.WithoutCancel(ctx)
 	answer, err := g.pages.flights.doDetached(ctx, p.API, "asking GIPHY for a page", key, func() (any, error) {
-		page, err := g.source.Page(context.WithoutCancel(ctx), block)
+		page, err := g.source.Page(ctx, block)
 		if err != nil {
 			return nil, err
 		}
@@ -353,11 +368,6 @@ func (s *gifShelf) put(name string, body []byte, now time.Time) error {
 		return err
 	}
 
-	target := filepath.Join(path, gifPreviewFile(name))
-	if info, err := os.Lstat(target); err == nil {
-		size -= info.Size()
-	}
-
 	// Switched off, or given less space, since it was asked for.
 	s.lock.Lock()
 	most = s.most
@@ -370,6 +380,10 @@ func (s *gifShelf) put(name string, body []byte, now time.Time) error {
 		if err := s.clearUp(path, most, size, now); err != nil {
 			return err
 		}
+	}
+	target := filepath.Join(path, gifPreviewFile(name))
+	if info, err := os.Lstat(target); err == nil {
+		size -= info.Size()
 	}
 	if err := os.Rename(from, target); err != nil {
 		return err
@@ -547,7 +561,10 @@ func (p *Plugin) gifsConfigured(cfg *configuration) {
 	if cfg.KeepGifs && p.gifSearchOn(cfg) {
 		most = int64(keptGifsMB(cfg.KeepGifsMB)) << 20
 	}
-	g.pages.set(most > 0, cfg.GiphyAPIKey+"\n"+cfg.GifRating)
+	if g.pages.set(most > 0, cfg.GiphyAPIKey+"\n"+cfg.GifRating) {
+		// Another key is another reason to be told that GIPHY doesn't take it.
+		p.warnMediaAgain(gifOwnKeyWarned)
+	}
 
 	g.shelf.lock.Lock()
 	g.shelf.most = most

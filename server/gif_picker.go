@@ -97,6 +97,10 @@ const (
 	gifKeyLog = "GIPHY did not take the key that somebody's GIF picker sent. " +
 		"If nobody finds a GIF, see to the one in System Console > Integrations > GIF"
 
+	// gifOwnKeyWarned is what gifOwnKeyLog is known by (warnMediaOnce).
+	gifOwnKeyWarned = "gif-picker-admins-key"
+	gifKeyWarned    = "gif-picker-key"
+
 	gifOwnKeyLog = "GIPHY does not take the key entered under GIF picker, GIPHY API key, so nobody finds a GIF. " +
 		"Enter the key as developers.giphy.com shows it, or empty the setting to use Mattermost's own"
 )
@@ -244,8 +248,10 @@ func (p *Plugin) handleGifPage(w http.ResponseWriter, r *http.Request, userID st
 
 	page, err := p.gifPage(r.Context(), query)
 	if err != nil {
-		if errors.Is(err, giphy.ErrKey) && keyLog != "" {
-			p.warnMediaOnce("gif-picker-key", keyLog)
+		if errors.Is(err, giphy.ErrKey) && keyLog == gifOwnKeyLog {
+			p.warnMediaOnce(gifOwnKeyWarned, keyLog)
+		} else if errors.Is(err, giphy.ErrKey) && keyLog != "" {
+			p.warnMediaOnce(gifKeyWarned, keyLog)
 		}
 		p.refuseGifs(w, r, err)
 		return

@@ -497,11 +497,14 @@ func TestAPartOfABlock(t *testing.T) {
 		require.Equal(t, c.more, more, c.name)
 	}
 
-	rest, wants := queryOf(t, true, "api_key=Key1&offset=47&limit=50").Rest(3)
+	rest, wants := queryOf(t, true, "api_key=Key1&offset=47&limit=50").Rest(3, true)
 	require.True(t, wants)
 	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=47&offset=50&rating=g", rest.Direct())
+	rest, wants = queryOf(t, true, "api_key=Key1&offset=47&limit=3").Rest(3, false)
+	require.True(t, wants, "where nothing was found")
+	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=3&offset=50&rating=g", rest.Direct())
 	for _, done := range []string{"offset=47&limit=3", "offset=4999&limit=50"} {
-		_, wants = queryOf(t, true, "api_key=Key1&"+done).Rest(3)
+		_, wants = queryOf(t, true, "api_key=Key1&"+done).Rest(3, true)
 		require.False(t, wants, done)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -183,6 +184,77 @@ func TestAPageAcrossTwoBlocks(t *testing.T) {
 	ids, page = s.page(searchFor("dog", 47, 50))
 	require.Equal(t, numberedGifs(47, 50), ids)
 	require.Equal(t, 3, page.Pagination.Count)
+}
+
+// GIPHY answers with fewer than it was asked for: its library would stop at a page
+// without one.
+func TestAShortBlockIsNotTheEnd(t *testing.T) {
+	s := newKeptGifScene(t)
+	s.giphy.short = 38
+	ids, page := s.page(searchFor("cat", 30, 10))
+	require.Equal(t, numberedGifs(30, 38), ids)
+	require.Equal(t, 10, page.Pagination.Count)
+	ids, page = s.page(searchFor("cat", 40, 10))
+	require.Equal(t, numberedGifs(50, 60), ids)
+	require.Equal(t, giphy.Pagination{Total: model.NewPointer(500), Count: 20, Offset: 40}, page.Pagination, "on to 60")
+	require.Len(t, s.giphy.asked, 2)
+
+	// Not on and on.
+	s.giphy.short = 1
+	ids, _ = s.page(searchFor("dog", 10, 10))
+	require.Equal(t, numberedGifs(50, 51), ids)
+	require.Len(t, s.giphy.asked, 4)
+}
+
+// GIPHY goes on being asked for whoever has left, who keeps their place meanwhile.
+func TestLeavingASearchDoesNotMakeRoomForAnother(t *testing.T) {
+	s := newKeptGifScene(t)
+	s.giphy.holdPages = make(chan struct{})
+
+	var all sync.WaitGroup
+	for i := range 3 * gifSearchesPending {
+		ctx, cancel := context.WithCancel(context.Background())
+		request := httptest.NewRequest(http.MethodGet, searchFor(fmt.Sprint("cat ", i), 0, 10), nil).WithContext(ctx)
+		request.Header.Set("Mattermost-User-Id", sceneLocked)
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			s.p.ServeHTTP(nil, httptest.NewRecorder(), request)
+		}()
+		time.Sleep(5 * time.Millisecond)
+		cancel()
+	}
+	pages, _ := s.giphy.counts()
+	require.Equal(t, gifSearchesPending, pages)
+	close(s.giphy.holdPages)
+	all.Wait()
+
+	// And what came is there for the next.
+	s.page(searchFor("cat 0", 0, 10))
+	pages, _ = s.giphy.counts()
+	require.Equal(t, gifSearchesPending, pages)
+}
+
+func TestEveryKeyThatIsNoneIsSaid(t *testing.T) {
+	s := newKeptGifScene(t)
+	s.giphy.err = giphy.ErrKey
+	said := func() (lines int) {
+		for _, call := range s.api.Calls {
+			if call.Method == "LogWarn" && call.Arguments[0] == gifOwnKeyLog {
+				lines++
+			}
+		}
+		return lines
+	}
+	s.ask(searchFor("cat", 0, 10))
+	require.Zero(t, said(), "Mattermost's")
+	for i, key := range []string{"typo", "another"} {
+		s.set(func(cfg *configuration) { cfg.GiphyAPIKey = key })
+		for range 3 {
+			require.Equal(t, http.StatusBadGateway, s.ask(searchFor("cat", 0, 10)).Code)
+		}
+		require.Equal(t, i+1, said(), "once for each")
+	}
 }
 
 func TestTheSameSearchAtTheSameTimeIsOne(t *testing.T) {

@@ -201,14 +201,19 @@ func (q Query) Block() Query {
 	})
 }
 
-// Rest is what of q comes after the first got GIFs of it, and false when there is
-// nothing left to ask for.
-func (q Query) Rest(got int) (Query, bool) {
-	if got >= q.limit || q.offset+got > maxOffset {
+// Rest is what is left to ask for once got places of the list q asks about are
+// known, and false for nothing. As long as not one GIF was found in them, that is
+// as many as q asks for.
+func (q Query) Rest(got int, found bool) (rest Query, wants bool) {
+	limit := q.limit
+	if found {
+		limit -= got
+	}
+	if limit <= 0 || q.offset+got > maxOffset {
 		return Query{}, false
 	}
 
-	return q.at(q.offset+got, q.limit-got), true
+	return q.at(q.offset+got, limit), true
 }
 
 // Direct is the address at which GIPHY itself answers q. It holds the key.

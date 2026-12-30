@@ -471,7 +471,7 @@ not mark `secret`.
 | **Chat › GIF picker** | | |
 | Load the GIF picker through this server | **on** | People's GIF searches and the previews go through this server, so GIPHY sees its address and not theirs, in browsers, Matty from 0.1.46 and Matty Plasma from 0.44.0. GIPHY's rules forbid it. Off: every device asks GIPHY itself, and the four settings below do nothing. See [The GIF picker](pictures.md#the-gif-picker). |
 | GIPHY API key | *(blank)* | Your own key, for everybody here. Only this server has it and sends it to GIPHY. A new one has 100 searches an hour. Empty: the one Mattermost's picker comes with. See [Your own key, and the rating](pictures.md#your-own-key-and-the-rating). |
-| Rating | G | The most a GIF may be rated that people find: G, PG, PG-13, R, or everything, also what GIPHY hasn't rated. |
+| Rating | G | The highest rating a GIF can have that people find: G, PG, PG-13, R, or everything, also what GIPHY hasn't rated. Above G only with a key of your own. |
 | Keep results and previews for a while | **on** | The next person who looks for the same sees it at once, and the key's limit lasts longer. Results in memory for a day at most, previews on this server's disk, never who searched. GIPHY's rules forbid it. See [Keeping results and previews](pictures.md#keeping-results-and-previews). |
 | Space for previews (MB) | 100 | 10 to 5000. The previews nobody has looked at for longest make room. |
 | **Chat › Picture format** | | |

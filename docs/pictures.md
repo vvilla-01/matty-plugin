@@ -129,23 +129,24 @@ Mattermost's: **System Console > Integrations > GIF**.
 
 ### Your own key, and the rating
 
-Mattermost's picker comes with a key of Mattermost's own and asks for nothing but what GIPHY rates **G**,
-whichever key it has: the rating is part of each search, not of the key. While the picker goes through this
-server, two settings beside the switch decide both, for browsers, Matty and Matty Plasma alike:
+People find only GIFs that GIPHY rates **G**, for two reasons: Mattermost's picker, Matty and Matty Plasma ask for
+nothing else, and GIPHY gives the key that Mattermost comes with nothing else, whatever it is asked for. While the
+picker goes through this server, two settings beside the switch decide both. **For more than G you need both**:
 
 - **GIPHY API key**: yours, for everybody. Make one at
   [developers.giphy.com](https://developers.giphy.com/dashboard/): an app of the kind API. It counts from the
   moment you save it. Only this server has it: people's devices go on sending Mattermost's, and this server asks with
   yours. Empty is Mattermost's.
-- **Rating**: the most a GIF may be rated that people find: G as before, PG, PG-13, R, or everything, also what
-  GIPHY hasn't rated.
+- **Rating**: the highest rating a GIF can have that people find: G as before, PG, PG-13, R, or everything, also
+  what GIPHY hasn't rated.
 
 Somebody who entered a key of their own in Matty for Android goes on searching with that one, up to your rating.
 With the switch off, neither setting does anything: people's devices then ask GIPHY themselves, with Mattermost's
 key and for G.
 
 **A new key has 100 searches an hour**, for the whole server; GIPHY raises that for apps it has looked at. When
-they are used up, the picker says so, and finds only what is kept. If GIPHY doesn't take the key at all, nobody
+they are used up, the picker says so, and finds only what is kept ([below](#keeping-results-and-previews)); Matty
+for Android then asks for nothing at all for 2 to 30 minutes. If GIPHY doesn't take the key at all, nobody
 finds a GIF, and the server log says so.
 
 Mattermost has a key of its own in its configuration (`ServiceSettings.GiphySdkKey`), without a field for it in

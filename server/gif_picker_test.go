@@ -39,6 +39,9 @@ type giphyForTest struct {
 	// addresses begin at which there is no picture.
 	holdPages chan struct{}
 	gone      string
+
+	// short is how many GIFs there are at most in an answer.
+	short int
 }
 
 func (g *giphyForTest) Page(ctx context.Context, q giphy.Query) (giphy.Page, error) {
@@ -76,6 +79,9 @@ func (g *giphyForTest) numbered(q giphy.Query) giphy.Page {
 	from, _ := strconv.Atoi(asked.Query().Get("offset"))
 	limit, _ := strconv.Atoi(asked.Query().Get("limit"))
 	page := giphy.Page{Data: []giphy.GIF{}, Pagination: giphy.Pagination{Total: &g.stock, Offset: from}}
+	if g.short > 0 {
+		limit = min(limit, g.short)
+	}
 	for i := from; i < min(from+limit, g.stock); i++ {
 		page.Data = append(page.Data, catForTest(fmt.Sprint("gif", i)))
 	}

@@ -1059,7 +1059,8 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   for its form, and a fixed `User-Agent`. No cookie, no address, no referrer, and not the number that its library
   gives each browser.
 - **The key you enter** (**GIPHY API key**) goes to `api.giphy.com` and to nobody else. It is in no answer, in no
-  log line and in nothing that everybody is told, and the settings page in the apps never shows it. What comes with a
+  log line and in nothing that everybody is told, and the settings page in the apps never shows it. Only a settings
+  backup that an admin makes with the passwords has it. What comes with a
   request is the key Mattermost hands to everybody who signs in, or somebody's own. Whoever is sent on to GIPHY
   because the setting is off is sent with the key they came with.
 - **What a reader gets** is made anew from GIPHY's answer: the names, the sizes and the addresses of the
