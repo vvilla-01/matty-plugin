@@ -5,6 +5,8 @@ import {useFocusHome} from '../focusHome';
 import {
     anotherShift,
     bodyOf,
+    changedFrom,
+    daysChosen,
     draftOf,
     elsewhere,
     endsNextDay,
@@ -23,6 +25,7 @@ import {
 } from '../hoursLogic';
 import {composing} from '../keys';
 import {clockTime, dateOf, dayMonth, noonOf, spokenDay, viewerZone} from '../time';
+import {useTwoClicks} from '../twoClicks';
 import type {DaysOff, WorkHours, WorkShift} from '../types';
 
 import {ChevronIcon, CloseIcon} from './icons';
@@ -35,14 +38,23 @@ import {ZonePicker} from './ZonePicker';
 //
 // Nothing here is typed: the days are toggles, the times are the planning
 // form's clock and the holidays its calendar, and one of those is open at a
-// time, under what opened it. Nothing is kept until Save, and leaving throws
-// away what was changed, as every form of the panel does.
+// time, under what opened it. Nothing is kept until Save, and the sheet asks
+// before it throws away what was changed. Nothing changes while a save is on
+// its way: it would be lost when the save lands and the editor goes.
 
 export const HOURS_TITLE = 'Your hours';
-export const HOURS_NOTE = 'Others see when you’re free or on holiday, never your hours.';
+export const HOURS_NOTE = 'Others see when you’re free or on holiday and your local time, never your hours.';
+
+// What leaving would lose: changes, or the answer to a save on its way.
+export type Held = '' | 'changes' | 'save';
 
 type Props = {
+    // The sheet's, for the ids of what is in it.
+    id: string;
     saved: WorkHours;
+
+    // Kept up to date for the sheet, which has the ways out.
+    held: React.MutableRefObject<Held>;
 
     // Saved, true, or removed, false.
     onSaved: (set: boolean) => void;
@@ -83,12 +95,14 @@ function knownZones(): string[] {
 
 const FREE_OR_AWAY = [{away: false, label: 'Free'}, {away: true, label: 'Away'}];
 
-export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
+export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
     const device = viewerZone() || 'UTC';
-    const [draft, setDraft] = React.useState(() => draftOf(saved, device));
+    const [first] = React.useState(() => draftOf(saved, device));
+    const [draft, setDraft] = React.useState(first);
     const [open, setOpen] = React.useState<Open>(null);
     const [busy, setBusy] = React.useState<'' | 'save' | 'remove'>('');
     const [error, setError] = React.useState('');
+    const twice = useTwoClicks();
 
     // What was wrong with a save is no longer said of hours changed since.
     React.useEffect(() => setError(''), [draft]);
@@ -111,12 +125,15 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
     }, []);
 
     // The button that opened what is open, which focus goes back to; and, for
-    // a row taken away with focus on it, the button that adds another.
+    // a row taken away with focus on it, the button that adds another, or the
+    // last row once that button has gone, with as many as there may be.
     const opener = React.useRef<HTMLButtonElement | null>(null);
-    const addShiftRef = React.useRef<HTMLButtonElement | null>(null);
-    const addHolidayRef = React.useRef<HTMLButtonElement | null>(null);
-    const home = React.useRef<React.RefObject<HTMLButtonElement | null>>(addShiftRef);
-    const keepFocus = useFocusHome(() => home.current.current);
+    const zoneRef = React.useRef<HTMLButtonElement | null>(null);
+    const shiftsRef = React.useRef<HTMLDivElement | null>(null);
+    const holidaysRef = React.useRef<HTMLDivElement | null>(null);
+    const home = React.useRef(shiftsRef);
+    const keepFocus = useFocusHome(() => home.current.current?.querySelector<HTMLElement>('.vntv-hours-add') ||
+        home.current.current?.querySelector<HTMLElement>('.vntv-hours-row:last-of-type button') || null);
 
     const toggle = (next: NonNullable<Open>, event: React.MouseEvent<HTMLButtonElement>) => {
         opener.current = event.currentTarget;
@@ -134,7 +151,17 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
     const changeOff = (index: number, off: DaysOff) =>
         setDraft((was) => ({...was, off: was.off.map((other, at) => (at === index ? off : other))}));
 
-    const ready = maySave(saved, draft) && busy === '';
+    const ready = maySave(saved, first, draft) && busy === '';
+    const changed = changedFrom(first, draft);
+    React.useEffect(() => {
+        held.current = busy === '' ? (changed ? 'changes' : '') : 'save';
+
+        return () => {
+            held.current = '';
+        };
+    }, [held, busy, changed]);
+    const needsDays = !daysChosen(draft);
+    const needsDaysId = `${id}-days`;
     const send = (kind: 'save' | 'remove') => {
         setBusy(kind);
         setError('');
@@ -161,6 +188,7 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
     }, [opened]);
 
     const {city, region} = zoneWords(draft.zone);
+    const removeWords = twice.armed === 'remove' ? 'Remove your hours?' : (busy === 'remove' ? 'Removing…' : 'Remove my hours');
 
     return (
         <div
@@ -179,8 +207,12 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                 }
             }}
         >
-            <div className='vntv-hours-part'>
+            <div
+                className='vntv-hours-part'
+                inert={busy !== ''}
+            >
                 <button
+                    ref={zoneRef}
                     type='button'
                     className='vntv-when-button vntv-hours-zone'
                     aria-expanded={isOpen({kind: 'zone'})}
@@ -218,13 +250,18 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                             onClick={() => {
                                 setDraft((was) => ({...was, zone: device}));
                                 setOpen(null);
+                                zoneRef.current?.focus();
                             }}
                         >{'Use'}</button>
                     </p>
                 )}
             </div>
 
-            <div className='vntv-hours-part'>
+            <div
+                ref={shiftsRef}
+                className='vntv-hours-part'
+                inert={busy !== ''}
+            >
                 {draft.shifts.length === 0 ? <p className='vntv-hours-none'>{'No fixed hours. You count as free all day.'}</p> : null}
                 {draft.shifts.map((shift, index) => (
                     <ShiftRow
@@ -235,7 +272,7 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                         onChange={(next) => changeShift(index, next)}
                         onClose={close}
                         onRemove={() => {
-                            home.current = addShiftRef;
+                            home.current = shiftsRef;
                             setOpen(null);
                             setDraft((was) => ({...was, shifts: was.shifts.filter((_, at) => at !== index)}));
                         }}
@@ -243,10 +280,10 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                 ))}
                 {draft.shifts.length < MOST_SHIFTS ? (
                     <button
-                        ref={addShiftRef}
                         type='button'
                         className='vntv-hours-add'
                         onClick={() => {
+                            home.current = shiftsRef;
                             setOpen(null);
                             setDraft((was) => ({...was, shifts: was.shifts.concat(anotherShift(was.shifts))}));
                         }}
@@ -254,7 +291,11 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                 ) : null}
             </div>
 
-            <div className='vntv-hours-part vntv-hours-under'>
+            <div
+                ref={holidaysRef}
+                className='vntv-hours-part vntv-hours-under'
+                inert={busy !== ''}
+            >
                 <p className='vntv-accounts-heading'>{'Holidays'}</p>
                 {draft.off.map((off, index) => (
                     <HolidayRow
@@ -271,10 +312,15 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                                 setOpen({kind, index});
                             }
                         }}
-                        onChange={(next) => changeOff(index, next)}
+                        onChange={(next) => {
+                            changeOff(index, next);
+                            if (next.away && isOpen({kind: 'there', index})) {
+                                setOpen(null);
+                            }
+                        }}
                         onClose={close}
                         onRemove={() => {
-                            home.current = addHolidayRef;
+                            home.current = holidaysRef;
                             setOpen(null);
                             setDraft((was) => ({...was, off: was.off.filter((_, at) => at !== index)}));
                         }}
@@ -282,10 +328,10 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                 ))}
                 {draft.off.length < MOST_HOLIDAYS ? (
                     <button
-                        ref={addHolidayRef}
                         type='button'
                         className='vntv-hours-add'
                         onClick={() => {
+                            home.current = holidaysRef;
                             setOpen(null);
                             setDraft((was) => ({...was, off: was.off.concat(newHoliday(Date.now(), was.zone))}));
                         }}
@@ -301,12 +347,20 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                 >{error}</span>
             )}
 
+            {needsDays ? (
+                <p
+                    id={needsDaysId}
+                    className='vntv-hours-hint'
+                >{'Choose at least one day of the week for each of your hours.'}</p>
+            ) : null}
+
             <div className='vntv-hours-foot'>
                 <button
                     type='button'
                     className='vntv-sheet-primary'
                     disabled={!ready && busy === ''}
                     aria-disabled={busy === '' ? undefined : true}
+                    aria-describedby={needsDays ? needsDaysId : undefined}
                     onClick={() => {
                         if (ready) {
                             send('save');
@@ -317,13 +371,14 @@ export const HoursEditor: React.FC<Props> = ({saved, onSaved}) => {
                     <button
                         type='button'
                         className='vntv-hours-remove-all'
+                        data-armed={twice.armed === 'remove' ? 'true' : undefined}
                         aria-disabled={busy === '' ? undefined : true}
-                        onClick={() => {
-                            if (busy === '') {
+                        onClick={(event) => {
+                            if (busy === '' && twice.press('remove', event)) {
                                 send('remove');
                             }
                         }}
-                    >{busy === 'remove' ? 'Removing…' : 'Remove my hours'}</button>
+                    >{removeWords}</button>
                 ) : null}
             </div>
         </div>
@@ -422,8 +477,8 @@ const ShiftRow: React.FC<{
     );
 };
 
-// One holiday: its days, whether they are up for plans, and where they are
-// spent when that is on another clock.
+// One holiday: its days, whether they are up for plans, and, when they are,
+// where they are spent when that is on another clock.
 const HolidayRow: React.FC<{
     off: DaysOff;
     zone: string;
@@ -495,18 +550,20 @@ const HolidayRow: React.FC<{
                             >{label}</button>
                         ))}
                     </div>
-                    <button
-                        type='button'
-                        className='vntv-hours-there'
-                        aria-expanded={open === 'there'}
-                        onClick={(event) => onOpen('there', event)}
-                    >
-                        <span className='vntv-hours-where'>{there === '' ? 'Another time zone' : `in ${zoneWords(there).city}`}</span>
-                        <span
-                            className='vntv-hours-chevron'
-                            aria-hidden={true}
-                        ><ChevronIcon size={10}/></span>
-                    </button>
+                    {off.away ? null : (
+                        <button
+                            type='button'
+                            className='vntv-hours-there'
+                            aria-expanded={open === 'there'}
+                            onClick={(event) => onOpen('there', event)}
+                        >
+                            <span className='vntv-hours-where'>{there === '' ? 'Another time zone' : `in ${zoneWords(there).city}`}</span>
+                            <span
+                                className='vntv-hours-chevron'
+                                aria-hidden={true}
+                            ><ChevronIcon size={10}/></span>
+                        </button>
+                    )}
                 </div>
             </div>
             <RemoveButton

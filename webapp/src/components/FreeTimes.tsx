@@ -136,6 +136,7 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
                     >
                         {view.days.slice(from, from + 7).map((item, offset) => {
                             const start = item.best?.start;
+                            const name = cellName(item, crew, zone);
 
                             return (
                                 <span
@@ -147,7 +148,8 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
                                         type='button'
                                         className='vntv-free-day'
                                         data-state={cellState(item)}
-                                        aria-label={cellName(item, crew, zone)}
+                                        aria-label={name}
+                                        title={name}
                                         aria-pressed={item === chosen}
                                         aria-disabled={start === undefined ? true : undefined}
                                         tabIndex={from + offset === stop ? 0 : -1}

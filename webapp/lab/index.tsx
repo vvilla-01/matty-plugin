@@ -1026,9 +1026,9 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
 
             <Row label='Work hours'>
                 {([
-                    ['crew', 'everybody but Victor', 'Bob in Chicago, Caro in Berlin with a night shift on Fridays, Dave with no fixed hours, and Erin in London, away in Tokyo for a week from the day after tomorrow. Victor is asked to add his'],
+                    ['crew', 'everybody but Victor', 'Bob in Chicago, Caro in Berlin with a night shift on Fridays, Dave with no fixed hours, and Erin in London, away for a week from the day after tomorrow. Victor is asked to add his'],
                     ['all', 'Victor too', 'The same, and Victor in New York, with a night shift on Saturdays, a holiday in Tokyo off work and one day away'],
-                    ['offWork', 'Erin off work', 'The same, and Erin’s week in Tokyo is time off she is up for plans in'],
+                    ['offWork', 'Erin off work', 'The same, and Erin’s week is time off she is up for plans in, in Tokyo'],
                     ['bob', 'only Bob', 'One person’s hours are nobody to find a time with: one sentence'],
                     ['mine', 'only Victor', 'His own alone: he is told to ask the others'],
                     ['none', 'nobody', 'Nobody has said a word yet'],
@@ -1044,7 +1044,7 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 ))}
                 {([
                     ['old', 'server before 4.14', 'The snapshot says nothing of free times: the sheet is the form alone'],
-                    ['fails', 'reads fail', 'GET /free-times and GET /me/hours answer 503: what was there stays, and nothing comes where nothing was'],
+                    ['fails', 'reads fail', 'GET /free-times and GET /me/hours answer 503: what was there stays, and nothing comes where nothing was, but that a member’s sheet says so, with Try again'],
                 ] as const).map(([mode, label, note]) => (
                     <button
                         key={mode}

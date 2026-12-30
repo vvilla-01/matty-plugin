@@ -96,7 +96,10 @@ export const WhenPicker: React.FC<Props> = ({value, earliest, latest, onChange, 
     const chosen = new Date(value);
     const day = startOfDay(chosen);
     const hour = chosen.getHours();
-    const minute = Math.round(chosen.getMinutes() / MINUTE_STEP) * MINUTE_STEP;
+
+    // The mark nearest to it. A phone's clock sets any minute, and 58 is
+    // nearest to the last mark: there is no 60 on the dial.
+    const minute = Math.min(60 - MINUTE_STEP, Math.round(chosen.getMinutes() / MINUTE_STEP) * MINUTE_STEP);
 
     const [step, setStep] = React.useState<Step>(only === 'time' ? 'hour' : 'date');
     const [month, setMonth] = React.useState(() => new Date(chosen.getFullYear(), chosen.getMonth(), 1));
@@ -105,13 +108,23 @@ export const WhenPicker: React.FC<Props> = ({value, earliest, latest, onChange, 
     const dial = React.useRef<SVGSVGElement>(null);
 
     // Only days: the month follows the day it is handed, which goes from a
-    // holiday's first to its last.
+    // holiday's first to its last. That day has focus from the start, as the
+    // dial does, and again when focus was on a day of the month before.
     const chosenMonth = (day.getFullYear() * 12) + day.getMonth();
+    const grid = React.useRef<HTMLDivElement>(null);
+    const focusDay = React.useRef(only === 'day');
     React.useEffect(() => {
         if (only === 'day') {
+            focusDay.current = focusDay.current || Boolean(grid.current?.contains(document.activeElement));
             setMonth(new Date(Math.floor(chosenMonth / 12), chosenMonth % 12, 1));
         }
     }, [only, chosenMonth]);
+    React.useEffect(() => {
+        if (focusDay.current) {
+            focusDay.current = false;
+            grid.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll: true});
+        }
+    }, [month]);
 
     // Set when the calendar gives way to the dial, so the dial takes focus
     // once it has been drawn; and from the start when it is only a clock.
@@ -122,14 +135,6 @@ export const WhenPicker: React.FC<Props> = ({value, earliest, latest, onChange, 
             dial.current?.focus();
         }
     }, [step]);
-
-    // Only days: the chosen one has focus from the start, as the dial does.
-    const grid = React.useRef<HTMLDivElement>(null);
-    React.useEffect(() => {
-        if (only === 'day') {
-            grid.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll: true});
-        }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     const inWindow = React.useCallback(
         (at: number) => at >= earliest && at <= latest,
@@ -286,9 +291,13 @@ export const WhenPicker: React.FC<Props> = ({value, earliest, latest, onChange, 
         return Array.from({length: 7}, (_, index) => format.format(new Date(2024, 0, 7 + weekStart + index)));
     }, [weekStart]);
 
+    const stepMonth = (by: 1 | -1) => setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
+
     const monthLabel = new Intl.DateTimeFormat(undefined, {month: 'long', year: 'numeric'}).format(monthStart);
     const dateLabel = new Intl.DateTimeFormat(undefined, {weekday: 'short', day: 'numeric', month: 'short'}).format(day);
 
+    // Never disabled, which would drop the focus of somebody who pressed one
+    // until there was no further to go.
     const backAMonth = dayOpen(new Date(month.getFullYear(), month.getMonth(), 0));
     const onAMonth = dayOpen(new Date(month.getFullYear(), month.getMonth() + 1, 1));
 
@@ -338,16 +347,16 @@ export const WhenPicker: React.FC<Props> = ({value, earliest, latest, onChange, 
                             type='button'
                             className='vntv-cal-step'
                             aria-label='Previous month'
-                            disabled={!backAMonth}
-                            onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+                            aria-disabled={backAMonth ? undefined : true}
+                            onClick={() => backAMonth && stepMonth(-1)}
                         >{'‹'}</button>
                         <span className='vntv-cal-month'>{monthLabel}</span>
                         <button
                             type='button'
                             className='vntv-cal-step'
                             aria-label='Next month'
-                            disabled={!onAMonth}
-                            onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+                            aria-disabled={onAMonth ? undefined : true}
+                            onClick={() => onAMonth && stepMonth(1)}
                         >{'›'}</button>
                     </div>
                     <div

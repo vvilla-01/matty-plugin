@@ -145,6 +145,22 @@ export function enoughPeople(view: FreeTimes): boolean {
     return view.people.length >= 2;
 }
 
+// Who is counted, over the days: "everyone" is these people. '' while there
+// is nobody to be free with.
+export function countingWords(view: FreeTimes, me: string): string {
+    const {people} = view;
+    if (!enoughPeople(view)) {
+        return '';
+    }
+
+    return `Counting ${people.length > 3 ? `${people.length} people` : listed(namesOf(people.map(({userId}) => userId), {people, me}))}`;
+}
+
+// Whether the best of a day has begun, which makes it nothing to offer.
+export function bestPassed(view: FreeTimes | null, now: number): boolean {
+    return Boolean(view?.days.some(({best}) => best && best.start <= now));
+}
+
 // A cell: everybody free, most of them, or no good time that day.
 export function cellState(day: FreeDay): 'all' | 'some' | 'none' {
     if (!day.best) {

@@ -114,7 +114,9 @@ Each of these sheets is drawn as Mattermost draws its own menus, in the theme's 
 line and a soft shadow, and has a heading, a line under it when there is something worth saying,
 anything it can do to itself, and an **×**. Pressing its tool again closes it, and so does **Escape** from anywhere in it.
 In a sheet with a bearer token bar, the first Escape clears an error and the next one closes. Inside
-a service's steps under Connected accounts, Escape goes back to the list, as the arrow does. Focus
+a service's steps under Connected accounts, Escape goes back to the list, as the arrow does, and in
+**Your hours** it goes back to the plan: with something changed there, the arrow, Escape and the ×
+ask **Discard changes?** first, and it takes a second press. **Remove my hours** takes two as well. Focus
 goes back to the tool that opened it. Only the clips sheet also closes when you click elsewhere. The
 others may hold something half typed, which a stray click should not throw away.
 

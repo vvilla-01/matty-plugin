@@ -5,14 +5,18 @@ import {BackIcon, CloseIcon} from './icons';
 type Props = {
     title: string;
     note?: string;
-    onClose: () => void;
+    onClose: (event: React.MouseEvent) => void;
     children?: React.ReactNode;
 
     // A sheet turned into one step of something it lists (a service's flow
     // in Connected accounts, design/3.4.0.md 5.2): an arrow back to the
     // list, before the title, with its name.
-    onBack?: () => void;
+    onBack?: (event: React.MouseEvent) => void;
     backLabel?: string;
+
+    // What the arrow asks before it goes, in its place, while it waits for
+    // its second press (twoClicks.ts).
+    backAsks?: string;
 
     // The heading's words, focusable by script only, for a sheet that opens
     // onto its words rather than into a field.
@@ -25,16 +29,17 @@ type Props = {
 // in a sheet. Its own module so the sheets that live in their own files
 // (AccountSheet, TwitchConnect) draw the same head as the ones in
 // Sidebar.tsx.
-export const SheetHead: React.FC<Props> = ({title, note, onClose, children, onBack, backLabel, headingRef}) => (
+export const SheetHead: React.FC<Props> = ({title, note, onClose, children, onBack, backLabel, backAsks, headingRef}) => (
     <div className='vntv-sheet-head'>
         {onBack ? (
             <button
                 type='button'
                 className='vntv-sheet-back'
-                aria-label={backLabel || 'Back'}
+                data-armed={backAsks ? 'true' : undefined}
+                aria-label={backAsks || backLabel || 'Back'}
                 title={backLabel || 'Back'}
                 onClick={onBack}
-            ><BackIcon size={14}/></button>
+            >{backAsks || <BackIcon size={14}/>}</button>
         ) : null}
         <span
             ref={headingRef}

@@ -1,6 +1,7 @@
 import React from 'react';
 
 import {askFreeTimes, closeFreeTimes, getFreeTimes, onFreeTimes, openFreeTimes, readFreeTimes} from './freeTimes';
+import {bestPassed} from './freeTimesLogic';
 import {dateOf, viewerZone} from './time';
 import type {FreeTimes} from './types';
 
@@ -27,11 +28,25 @@ export function useFreeTimes(news: string | null, at?: number, plan?: string): F
             return undefined;
         }
 
+        // Looked at again now and then, for a time or a day that has gone.
+        const timer = window.setInterval(() => bump((value) => value + 1), 30000);
+
         return () => {
+            window.clearInterval(timer);
             open.current = false;
             closeFreeTimes();
         };
     }, [on]);
+
+    // A time on offer that has begun is news as well. Asked about once: a
+    // clock ahead of the server's finds the next answer's begun too, and must
+    // not ask over and over.
+    const passed = on && bestPassed(getFreeTimes(), Date.now());
+    React.useEffect(() => {
+        if (passed && open.current) {
+            void readFreeTimes();
+        }
+    }, [passed]);
 
     React.useEffect(() => {
         if (!on) {

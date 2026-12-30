@@ -376,6 +376,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // it: a server without it, or a reader who may only watch.
     const freeTimesNews = mayJoinPlans(access, reader) ? freeNews(snapshot.freeTimes, snapshot.schedule) : null;
     const freeAlone = !linked && freeTimesNews !== null;
+    const planWords = freeTimesNews === null ? PLAN_TITLE : `${PLAN_TITLE}, or see when everyone’s free`;
     React.useEffect(() => {
         if (!linked && !freeAlone) {
             closeSheet('plan');
@@ -2004,10 +2005,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                     ref={planButtonRef}
                                     type='button'
                                     className='vntv-bar-tool'
-                                    aria-label={PLAN_TITLE}
+                                    aria-label={planWords}
                                     aria-expanded={planning}
                                     aria-controls={planning ? footerIds.plan : undefined}
-                                    title={PLAN_TITLE}
+                                    title={planWords}
                                     onClick={togglePlanning}
                                 ><CalendarPlusIcon size={17}/></button>
                             </span>

@@ -8,11 +8,11 @@ import type {FreeTimes} from './types';
 // its calendar at once and only the news changes in it.
 //
 // It is read as the sheet opens, when the snapshot says somebody's hours or
-// the plans have moved while it is open, and as a time is chosen, once the
-// choice has rested for a moment; the newest question's answer wins, and one
-// about a time no longer chosen is dropped. A read that fails leaves what is
-// there. Nothing polls. A 403, signing out and the plugin stopping all empty
-// it.
+// the plans have moved while it is open, once a time it offers has begun, and
+// as a time is chosen, once the choice has rested for a moment; the newest
+// question's answer wins, and one about a time no longer chosen is dropped. A
+// read that fails leaves what is there. Nothing polls. A 403, signing out and
+// the plugin stopping all empty it.
 //
 // No React here, so check-free-times.mjs can load it; useFreeTimes.ts is the
 // hook.
@@ -22,6 +22,10 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 
 let view: FreeTimes | null = null;
+
+// Why the last read failed, in the server's words; '' from an opening or an
+// answer on.
+let failure = '';
 
 // The zone the view's days are counted in.
 let viewZone = '';
@@ -43,6 +47,10 @@ export function getFreeTimes(): FreeTimes | null {
     return view;
 }
 
+export function getFreeFailure(): string {
+    return failure;
+}
+
 export function onFreeTimes(listener: Listener): () => void {
     listeners.add(listener);
 
@@ -51,9 +59,10 @@ export function onFreeTimes(listener: Listener): () => void {
     };
 }
 
-function take(next: FreeTimes | null): void {
-    if (next !== view) {
+function take(next: FreeTimes | null, why = ''): void {
+    if (next !== view || why !== failure) {
         view = next;
+        failure = why;
         Array.from(listeners).forEach((listener) => listener());
     }
 }
@@ -75,8 +84,9 @@ export function readFreeTimes(): Promise<void> {
             take({...answer, people: answer.people || [], days: answer.days || []});
         }
     }, (reason: unknown) => {
-        if (ticket === asked && reason instanceof RequestError && reason.status === 403) {
-            take(null);
+        if (ticket === asked) {
+            const refused = reason instanceof RequestError && reason.status === 403;
+            take(refused ? null : view, reason instanceof Error ? reason.message : String(reason));
         }
     });
 }
@@ -85,10 +95,8 @@ export function readFreeTimes(): Promise<void> {
 // meanwhile, unless they are another day's or another zone's.
 export function openFreeTimes(at?: number, plan?: string): Promise<void> {
     question = {at, plan};
-    if (view) {
-        const stale = viewZone !== zoneNow() || view.days[0]?.date !== dateOf(Date.now(), viewZone);
-        take(stale ? null : {...view, asked: undefined});
-    }
+    const stale = !view || viewZone !== zoneNow() || view.days[0]?.date !== dateOf(Date.now(), viewZone);
+    take(view && !stale ? {...view, asked: undefined} : null);
 
     return readFreeTimes();
 }

@@ -29,14 +29,26 @@ const WORKWEEK: WorkShift = {days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00'};
 // years ago. The new name is the one people look for, so it is the one shown
 // and searched for; the one saved is the browser's own.
 const RENAMED: Record<string, string> = {
+    'Africa/Asmera': 'Africa/Asmara',
+    'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+    'America/Catamarca': 'America/Argentina/Catamarca',
+    'America/Coral_Harbour': 'America/Atikokan',
+    'America/Cordoba': 'America/Argentina/Cordoba',
+    'America/Godthab': 'America/Nuuk',
+    'America/Indianapolis': 'America/Indiana/Indianapolis',
+    'America/Jujuy': 'America/Argentina/Jujuy',
+    'America/Louisville': 'America/Kentucky/Louisville',
+    'America/Mendoza': 'America/Argentina/Mendoza',
     'Asia/Calcutta': 'Asia/Kolkata',
     'Asia/Katmandu': 'Asia/Kathmandu',
     'Asia/Rangoon': 'Asia/Yangon',
     'Asia/Saigon': 'Asia/Ho_Chi_Minh',
     'Atlantic/Faeroe': 'Atlantic/Faroe',
-    'Europe/Kiev': 'Europe/Kyiv',
-    'America/Godthab': 'America/Nuuk',
     'Etc/UTC': 'UTC',
+    'Europe/Kiev': 'Europe/Kyiv',
+    'Pacific/Enderbury': 'Pacific/Kanton',
+    'Pacific/Ponape': 'Pacific/Pohnpei',
+    'Pacific/Truk': 'Pacific/Chuuk',
 };
 
 export function currentName(zone: string): string {
@@ -157,7 +169,7 @@ export function withFirst(off: DaysOff, first: string): DaysOff {
 // The days either end may be: from today, or from the day it already starts
 // on when that has been, to as far ahead as the server takes.
 export function holidayBounds(off: DaysOff, end: 'first' | 'last', now: number, zone: string): {from: string; to: string} {
-    const today = dateOf(now, off.zone || zone);
+    const today = dateOf(now, elsewhere(off, zone) ? off.zone : zone);
     const furthest = dateAfter(today, AHEAD_DAYS);
     if (end === 'first') {
         return {from: off.first < today ? off.first : today, to: furthest};
@@ -175,9 +187,11 @@ export function holidayDates(off: DaysOff): string {
     return off.first === off.last ? day(off.first) : `${day(off.first)} – ${day(off.last)}`;
 }
 
-// Whether a holiday is spent on another clock than the hours'.
+// Whether a holiday is spent on another clock than the hours'. One they are
+// away on never is: nobody waits for them. The zone chosen before Away was is
+// kept in the draft, for Free to come back to.
 export function elsewhere(off: DaysOff, zone: string): boolean {
-    return Boolean(off.zone) && !sameZone(off.zone || '', zone);
+    return !off.away && Boolean(off.zone) && !sameZone(off.zone || '', zone);
 }
 
 // ---- Saving ----
@@ -196,13 +210,9 @@ export function bodyOf(draft: Draft): Draft {
     };
 }
 
-// Whether the editor holds anything else than what is saved. The server
+// Whether the editor would send anything else than it opened with. The server
 // keeps the holidays in the order they start, so their order is no change.
-export function changedFrom(saved: WorkHours, draft: Draft): boolean {
-    if (!saved.set) {
-        return true;
-    }
-
+export function changedFrom(opened: Draft, draft: Draft): boolean {
     const words = (hours: Draft) => {
         const body = bodyOf(hours);
         const off = body.off.map((item) => JSON.stringify([item.first, item.last, item.away, item.zone ? currentName(item.zone) : '']));
@@ -210,10 +220,16 @@ export function changedFrom(saved: WorkHours, draft: Draft): boolean {
         return JSON.stringify([currentName(body.zone), body.shifts, off.sort()]);
     };
 
-    return words(draftOf(saved, saved.zone || '')) !== words(draft);
+    return words(opened) !== words(draft);
 }
 
 // A block with no day chosen is one the server refuses, so Save waits for it.
-export function maySave(saved: WorkHours, draft: Draft): boolean {
-    return changedFrom(saved, draft) && draft.shifts.every((shift) => shift.days.length > 0);
+export function daysChosen(draft: Draft): boolean {
+    return draft.shifts.every((shift) => shift.days.length > 0);
+}
+
+// The working week a first opening starts with is no change, and can be saved
+// as it is.
+export function maySave(saved: WorkHours, opened: Draft, draft: Draft): boolean {
+    return (!saved.set || changedFrom(opened, draft)) && daysChosen(draft);
 }

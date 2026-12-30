@@ -3,17 +3,21 @@
 // the contract's words are said to the letter, with its own fixture and with
 // the cases the fixture has no room for; which day of the calendar is which,
 // and where the arrow keys go; what the editor starts with, changes and
-// sends; and when the server is asked, whose answer is taken, and what is
-// left when it gives none.
+// sends; when the server is asked, whose answer is taken, and what is left
+// when it gives none; and how the editor, its clock and its list are drawn.
 //
 // webapp/src/freeTimesLogic.ts and hoursLogic.ts import only time.ts, so
 // they are transpiled with the project's own TypeScript, imported from a
 // data URL and run here, as check-people.mjs does with planLogic.ts;
-// freeTimes.ts, the store, is handed a stand-in for the server as well. Run
-// from the project root (make check-webapp).
+// freeTimes.ts, the store, is handed a stand-in for the server as well. The
+// components are drawn to HTML with the panel's own React, as
+// check-announce.mjs draws its editor. Run from the project root (make
+// check-webapp).
 
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {posix} from 'node:path';
 
 import * as ts from './typescript.mjs';
 
@@ -30,7 +34,7 @@ const fixture = (name) => JSON.parse(read(`contract/fixtures/${name}`));
 
 function transpile(file) {
     return ts.transpileModule(sourceOf(`src/${file}`), {
-        compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020},
+        compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React},
         fileName: file,
     }).outputText;
 }
@@ -172,6 +176,17 @@ await check('the fixture, as its reader reads it', () => {
     assert.equal(words.askedOf({...view, people: view.people.slice(0, 1)}, view.asked.start), null, 'one person’s hours are nobody to be free with');
 });
 
+await check('who is counted: up to three by name, the reader last, and nobody until there are two', () => {
+    const say = (...names) => words.countingWords({...crewOf(names), days: []}, 'u-dave');
+    assert.equal(say(), '');
+    assert.equal(say('Dave'), '');
+    assert.equal(say('Bob', 'Dave'), 'Counting Bob and you');
+    assert.equal(say('Bob', 'Carol', 'Dave'), 'Counting Bob, Carol and you');
+    assert.equal(say('Bob', 'Carol', 'Erin'), 'Counting Bob, Carol and Erin', 'the reader has entered nothing');
+    assert.equal(say('Bob', 'Carol', 'Dave', 'Erin'), 'Counting 4 people');
+    assert.equal(words.countingWords(view, 'uid-dave'), 'Counting Bob, Carol and you');
+});
+
 await check('nobody to find a time with, and no time to be found', () => {
     const bob = {userId: 'u-bob', who: 'Bob'};
     const none = [{date: '2026-10-05'}, {date: '2026-10-06'}];
@@ -205,6 +220,14 @@ await check('the day chosen: the one asked for, or the server’s, or the first 
     assert.equal(words.chosenDay({people: [], days: [{date: '2026-10-05'}]}, ''), undefined);
 });
 
+await check('a best that has begun is nothing to offer', () => {
+    const {best} = dayOf('2026-10-05');
+    assert.equal(words.bestPassed(view, best.start - 1), false);
+    assert.equal(words.bestPassed(view, best.start), true);
+    assert.equal(words.bestPassed({...view, days: [{date: '2026-10-05'}]}, best.start), false);
+    assert.equal(words.bestPassed(null, best.start), false);
+});
+
 await check('the arrow keys, in two rows of seven, never off the ends', () => {
     const go = (from, key) => words.stepCell(from, key, 14);
     assert.deepEqual([go(0, 'ArrowRight'), go(6, 'ArrowRight'), go(13, 'ArrowRight')], [1, 7, 13]);
@@ -221,12 +244,13 @@ const unset = fixture('hours-none.json');
 await check('the editor opens with what is saved, or a working week nobody has saved yet', () => {
     const first = hours.draftOf(unset, 'Europe/London');
     assert.deepEqual(first, {zone: 'Europe/London', shifts: [{days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00'}], off: []});
-    assert.equal(hours.maySave(unset, first), true, 'it is not saved, so it can be');
+    assert.equal(hours.changedFrom(first, first), false, 'leaving it as it is loses nothing');
+    assert.equal(hours.maySave(unset, first, first), true, 'it is not saved, so it can be');
 
     const draft = hours.draftOf(saved, 'Europe/London');
     assert.equal(draft.zone, 'America/Chicago', 'their own zone, wherever they are now');
     assert.equal(hours.changedFrom(saved, draft), false);
-    assert.equal(hours.maySave(saved, draft), false, 'nothing to save');
+    assert.equal(hours.maySave(saved, draft, draft), false, 'nothing to save');
 
     const {set: _set, savedAt: _savedAt, ...sent} = saved;
     assert.deepEqual(hours.bodyOf(draft), sent, 'what is sent is what the contract takes');
@@ -241,8 +265,9 @@ await check('days on and off, in order, and Save waits for a block with none', (
 
     const bare = {...draft, shifts: [week, hours.withDay(night, 6)]};
     assert.equal(hours.changedFrom(saved, bare), true);
-    assert.equal(hours.maySave(saved, bare), false);
-    assert.equal(hours.maySave(saved, {...draft, shifts: []}), true, 'no fixed hours is an answer');
+    assert.equal(hours.daysChosen(bare), false);
+    assert.equal(hours.maySave(saved, draft, bare), false);
+    assert.equal(hours.maySave(saved, draft, {...draft, shifts: []}), true, 'no fixed hours is an answer');
 
     assert.equal(hours.endsNextDay(week), false);
     assert.equal(hours.endsNextDay(night), true);
@@ -274,8 +299,25 @@ await check('a holiday: tomorrow, moved, bounded, read, and sent with its zone o
     assert.equal('zone' in body.off[0], false);
 
     const draft = hours.draftOf(saved, CHICAGO);
+    const [work, away, tokyo] = draft.off;
     assert.equal(hours.changedFrom(saved, {...draft, off: draft.off.slice().reverse()}), false, 'the server puts them in order');
-    assert.equal(hours.changedFrom(saved, {...draft, off: [{...draft.off[0], away: true}, draft.off[1]]}), true);
+    assert.equal(hours.changedFrom(saved, {...draft, off: [{...work, away: true}, away, tokyo]}), true);
+});
+
+await check('a holiday away has no time zone, and keeps the one chosen while it was free', () => {
+    const draft = hours.draftOf(saved, CHICAGO);
+    const [work, away, tokyo] = draft.off;
+    assert.equal(hours.elsewhere(tokyo, CHICAGO), true);
+
+    const gone = {...tokyo, away: true};
+    assert.equal(gone.zone, 'Asia/Tokyo', 'what Free comes back to');
+    assert.equal(hours.elsewhere(gone, CHICAGO), false);
+    assert.deepEqual(hours.bodyOf({...draft, off: [gone]}).off, [{first: tokyo.first, last: tokyo.last, away: true}]);
+    assert.equal(hours.changedFrom({...draft, off: [work, {...away, zone: 'Asia/Tokyo'}, tokyo]}, draft), false, 'compared as it would be sent');
+
+    const evening = at('2026-10-07T20:00:00Z');
+    assert.equal(hours.holidayBounds(tokyo, 'first', evening, CHICAGO).from, '2026-10-08', 'today is Tokyo’s');
+    assert.equal(hours.holidayBounds(gone, 'first', evening, CHICAGO).from, '2026-10-07', 'today is that of the hours');
 });
 
 await check('time zones: the device’s first, the names people look for, and a search by any word', () => {
@@ -287,6 +329,8 @@ await check('time zones: the device’s first, the names people look for, and a 
     assert.deepEqual(hours.zoneWords('Asia/Calcutta'), {city: 'Kolkata', region: 'Asia'});
     assert.deepEqual(hours.zoneWords('America/Argentina/Buenos_Aires'), {city: 'Buenos Aires', region: 'America/Argentina'});
     assert.deepEqual(hours.zoneWords('UTC'), {city: 'UTC', region: ''});
+    assert.equal(hours.sameZone('America/Indianapolis', 'America/Indiana/Indianapolis'), true, 'the browser’s name, and a phone’s');
+    assert.equal(hours.sameZone('America/Indianapolis', 'America/Indiana/Knox'), false);
 
     assert.deepEqual(hours.searchZones(list, 'new'), ['America/North_Dakota/New_Salem', 'America/New_York']);
     assert.deepEqual(hours.searchZones(list, 'new y'), ['America/New_York']);
@@ -393,6 +437,27 @@ await check('a read that fails leaves what is there, and a refusal for access em
     assert.equal(store.getFreeTimes(), null);
 });
 
+await check('why there is nothing is kept, in the server’s words, until there is an answer', async () => {
+    assert.equal(store.getFreeFailure(), 'Link your stream first.');
+
+    let told = 0;
+    const stop = store.onFreeTimes(() => told++);
+    world.asked.length = 0;
+    void store.openFreeTimes();
+    assert.equal(store.getFreeFailure(), '', 'an opening is a new question');
+    world.asked[0].reject(new world.RequestError('The free times could not be worked out just now.', 503));
+    await settled();
+    assert.deepEqual([store.getFreeTimes(), store.getFreeFailure()], [null, 'The free times could not be worked out just now.']);
+    assert.equal(told, 2, 'whoever shows it hears of both');
+
+    void store.readFreeTimes();
+    world.asked[1].resolve(answer());
+    await settled();
+    assert.equal(store.getFreeFailure(), '');
+    assert.equal(store.getFreeTimes().people.length, 3);
+    stop();
+});
+
 await check('closed, it takes nothing more; opened again, it has its days and no word on another time; signed out, nothing', async () => {
     world.asked.length = 0;
     void store.openFreeTimes(6000);
@@ -424,6 +489,86 @@ await check('closed, it takes nothing more; opened again, it has its days and no
     await settled();
     void store.openFreeTimes(9000);
     assert.equal(store.getFreeTimes(), null);
+});
+
+// ---- As it is drawn ----
+
+// A component with everything it imports, but for what is stood in for here:
+// the server, which a drawing never asks.
+const react = new URL('../webapp/node_modules/react/index.js', import.meta.url).href;
+const {renderToStaticMarkup} = createRequire(import.meta.url)('../webapp/node_modules/react-dom/server');
+const React = (await import(react)).default;
+const built = new Map([['client.ts', dataURL('export const removeMyHours = null, saveMyHours = null;')]]);
+function componentURL(file) {
+    if (!built.has(file)) {
+        built.set(file, dataURL(transpile(file).replace(/from 'react'/, `from '${react}'`).replace(/from '(\.[^']*)'/g, (_, path) => {
+            const found = posix.join(posix.dirname(file), path);
+
+            return `from '${componentURL(['.ts', '.tsx'].map((end) => found + end).find((name) => existsSync(new URL(`../webapp/src/${name}`, import.meta.url))))}'`;
+        })));
+    }
+
+    return built.get(file);
+}
+const load = (name) => import(componentURL(`components/${name}.tsx`));
+const {HoursEditor, HOURS_NOTE} = await load('HoursEditor');
+const {ZonePicker} = await load('ZonePicker');
+const {WhenPicker} = await load('WhenPicker');
+const {FreeCalendar} = await load('FreeTimes');
+const draw = (component, props) => renderToStaticMarkup(React.createElement(component, props));
+const drawHours = (more = {}) => draw(HoursEditor, {id: 'sheet', saved: {...saved, ...more}, held: {current: ''}, onSaved: () => {}});
+const NEEDS_DAYS = 'Choose at least one day of the week for each of your hours.';
+
+await check('the editor’s own words are the contract’s', () => {
+    const contract = read('contract/README.md');
+    const editor = sourceOf('src/components/HoursEditor.tsx');
+    assert.ok(contract.includes(`| ${HOURS_NOTE} |`));
+    assert.ok(contract.includes(`| ${NEEDS_DAYS} |`));
+    for (const words of ['Free: off work, up for plans. Away: not free at all.', 'Remove your hours?']) {
+        assert.ok(contract.includes(`| ${words} |`) && editor.includes(`'${words}'`), words);
+    }
+
+    const html = draw(ZonePicker, {zones: [], chosen: '', now: 0, onPick: () => {}});
+    const [, box, none] = html.match(/placeholder="([^"]+)".*<p class="vntv-zones-none">([^<]+)<\/p>/);
+    assert.ok(contract.includes(`| ${box} · ${none} |`));
+});
+
+await check('the editor: another time zone only for a holiday they are free on, and what Save waits for', () => {
+    const html = drawHours();
+    assert.equal(html.match(/vntv-hours-dates"/g).length, 3);
+    assert.deepEqual(Array.from(html.matchAll(/class="vntv-hours-where">([^<]+)</g), ([, words]) => words), ['Another time zone', 'in Tokyo']);
+    assert.equal(html.includes(NEEDS_DAYS), false);
+    assert.equal(html.includes('aria-describedby'), false);
+
+    const bare = drawHours({shifts: [...saved.shifts, {days: [], from: '09:00', to: '17:00'}]});
+    assert.match(bare, new RegExp(`<p id="sheet-days" class="vntv-hours-hint">${NEEDS_DAYS}</p>`));
+    assert.match(bare, /class="vntv-sheet-primary" disabled="" aria-describedby="sheet-days"/);
+});
+
+await check('the clock has no 60 for a time a phone set, and a holiday’s months are never disabled', () => {
+    const [from, to] = [new Date(2024, 0, 10).getTime(), new Date(2024, 0, 10, 23, 59).getTime()];
+    const dial = (hour, minute) => draw(WhenPicker, {only: 'time', value: new Date(2024, 0, 10, hour, minute).getTime(), earliest: from, latest: to}).
+        match(/aria-valuetext="([^"]+)"/)[1];
+    assert.deepEqual([dial(17, 58), dial(23, 59), dial(9, 7), dial(9, 0)], ['17:55', '23:55', '09:05', '09:00']);
+
+    const month = draw(WhenPicker, {only: 'day', value: from, earliest: from, latest: to});
+    assert.match(month, /aria-label="Previous month" aria-disabled="true"/);
+    assert.match(month, /aria-label="Next month" aria-disabled="true"/);
+});
+
+await check('the zone chosen is marked under either of its names', () => {
+    const marked = (chosen, more = {}) => Array.from(draw(ZonePicker, {zones: ['Asia/Calcutta', 'Europe/Kiev'], chosen, now: 0, onPick: () => {}, ...more}).
+        matchAll(/aria-selected="true"[^>]*><span class="vntv-zone-name">([^<]+)/g), ([, city]) => city);
+    assert.deepEqual(marked('Asia/Kolkata'), ['Kolkata']);
+    assert.deepEqual(marked('Asia/Calcutta'), ['Kolkata']);
+    assert.deepEqual(marked('', {same: true}), ['Same as your hours']);
+});
+
+await check('a day says who is missing to whoever points at it, as to a screen reader', () => {
+    const html = draw(FreeCalendar, {view, me: 'uid-dave'});
+    const days = Array.from(html.matchAll(/class="vntv-free-day"[^>]*aria-label="([^"]+)" title="([^"]+)"/g));
+    assert.equal(days.length, 14);
+    days.forEach(([, label, title]) => assert.equal(title, label));
 });
 
 // ---- The rest of the panel ----

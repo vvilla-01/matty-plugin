@@ -51,7 +51,6 @@ function midnightOf(date: string, zone: string): number {
 
 const dayAfter = (date: string, days: number) => dateOf(noonOf(date) + (days * DAY), 'UTC');
 const minutesOf = (time: string) => (Number(time.slice(0, 2)) * 60) + Number(time.slice(3, 5));
-const isOff = (hours: WorkHours, date: string) => hours.off.some((off) => date >= off.first && date <= off.last);
 
 function offAt(hours: WorkHours, at: number): DaysOff | undefined {
     return hours.off.find((off) => {
@@ -64,14 +63,17 @@ function offAt(hours: WorkHours, at: number): DaysOff | undefined {
 const zoneAt = (hours: WorkHours, at: number) => offAt(hours, at)?.zone || hours.zone || 'UTC';
 
 function worksAt(hours: WorkHours, at: number): boolean {
-    const {date, day, minutes} = localOf(at, hours.zone || 'UTC');
+    const {day, minutes} = localOf(at, hours.zone || 'UTC');
+
+    // No shift starts on a holiday, whose days are where it is spent.
+    const began = (ago: number) => !offAt(hours, at - (ago * MINUTE));
 
     return hours.shifts.some((shift) => {
         const from = minutesOf(shift.from);
         const to = minutesOf(shift.to);
         const over = to <= from;
-        const today = shift.days.includes(day) && !isOff(hours, date) && minutes >= from && (over || minutes < to);
-        const lastNight = over && shift.days.includes((day + 6) % 7) && !isOff(hours, dayAfter(date, -1)) && minutes < to;
+        const today = shift.days.includes(day) && minutes >= from && (over || minutes < to) && began(minutes - from);
+        const lastNight = over && shift.days.includes((day + 6) % 7) && minutes < to && began((minutes + 1440) - from);
 
         return today || lastNight;
     });
@@ -166,12 +168,15 @@ export function labFreeTimes(crew: LabHours[], plans: ScheduleItem[], me: string
     const view: FreeTimes = {people: people.map(({userId, who}) => ({userId, who})), days, ...(pick ? {pick} : {})};
     if (at !== undefined && at > now && at <= now + (90 * DAY)) {
         const out = outAt(at);
-        const {minutes} = localOf(at, zone);
-        const near = (start: number) => Math.abs(localOf(start, zone).minutes - minutes);
+
+        // The small hours count with the evening before them.
+        const local = localOf(at, zone);
+        const small = local.minutes < 240;
+        const day = small ? dayAfter(local.date, -1) : local.date;
+        const near = (start: number) => Math.abs(localOf(start, zone).minutes - local.minutes - (small ? 1440 : 0));
         let better: FreeStart | undefined;
         [0, 1, -1, 2, -2, 3, -3].forEach((ahead) => {
-            const date = dayAfter(localOf(at, zone).date, ahead);
-            better = bestOf(slotsOf(date), near, better ? better.out.length : out.length) || better;
+            better = bestOf(slotsOf(dayAfter(day, ahead)), near, better ? better.out.length : out.length) || better;
         });
         view.asked = {start: at, ...whoAt(at, out), ...(better ? {better} : {})};
     }
@@ -200,7 +205,8 @@ export function labHoursKept(sent: Pick<WorkHours, 'zone' | 'shifts' | 'off'>, n
         set: true,
         zone,
         shifts: sent.shifts.map((shift) => ({...shift, days: shift.days.slice().sort((a, b) => a - b)})),
-        off: sent.off.filter((off) => off.last >= yesterday).sort((a, b) => (a.first < b.first ? -1 : Number(a.first > b.first))),
+        off: sent.off.filter((off) => off.last >= yesterday).map(({zone: there, ...off}) => (
+            off.away || !there || there === zone ? off : {...off, zone: there})).sort((a, b) => (a.first < b.first ? -1 : Number(a.first > b.first))),
         savedAt: now,
     };
 }
@@ -210,8 +216,8 @@ const WEEK = [1, 2, 3, 4, 5];
 
 // The lab's people: Bob in Chicago, nine to five; Carol in Berlin with late
 // shifts and one night a week; Dave with no fixed hours, on this device's
-// clock; and Erin in London, away in Tokyo for a week from the day after
-// tomorrow, or, one of the scenes, off work and up for plans there.
+// clock; and Erin in London, away for a week from the day after tomorrow, or,
+// one of the scenes, off work and up for plans in Tokyo.
 export function labCrew(now: number, erinAway = true): Record<string, WorkHours> {
     const today = localOf(now, 'Europe/London').date;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -224,7 +230,7 @@ export function labCrew(now: number, erinAway = true): Record<string, WorkHours>
         'u-erin': kept({
             zone: 'Europe/London',
             shifts: [shift(WEEK, '09:00', '17:30')],
-            off: [{first: dayAfter(today, 2), last: dayAfter(today, 8), away: erinAway, zone: 'Asia/Tokyo'}],
+            off: [{first: dayAfter(today, 2), last: dayAfter(today, 8), away: erinAway, ...(erinAway ? {} : {zone: 'Asia/Tokyo'})}],
         }),
     };
 }

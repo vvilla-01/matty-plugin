@@ -1,6 +1,6 @@
 import React from 'react';
 
-import {searchZones, zoneWords} from '../hoursLogic';
+import {sameZone, searchZones, zoneWords} from '../hoursLogic';
 import {composing} from '../keys';
 import {clockTime} from '../time';
 
@@ -112,7 +112,7 @@ export const ZonePicker: React.FC<Props> = ({zones, chosen, now, onPick, same = 
                             id={optionId(index)}
                             className='vntv-zones-option'
                             role='option'
-                            aria-selected={zone === chosen}
+                            aria-selected={sameZone(zone, chosen)}
                             data-active={index === active ? 'true' : undefined}
                             onMouseMove={() => setActive(index)}
                             onClick={() => onPick(zone)}
@@ -126,7 +126,7 @@ export const ZonePicker: React.FC<Props> = ({zones, chosen, now, onPick, same = 
                     );
                 })}
             </ul>
-            {found.length === 0 ? <p className='vntv-zones-none'>{'No time zone by that name.'}</p> : null}
+            {found.length === 0 ? <p className='vntv-zones-none'>{'Not in the list. Try a bigger city with the same time.'}</p> : null}
         </div>
     );
 };

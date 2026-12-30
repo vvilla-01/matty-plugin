@@ -1,13 +1,17 @@
 import React from 'react';
 
 import {fetchMyHours} from '../client';
-import {readFreeTimes} from '../freeTimes';
+import {useFocusHome} from '../focusHome';
+import {getFreeFailure, readFreeTimes} from '../freeTimes';
+import {countingWords, enoughPeople} from '../freeTimesLogic';
 import {composing} from '../keys';
+import {useTwoClicks} from '../twoClicks';
 import type {FreeTimes, ScheduleItem, WorkHours} from '../types';
 import {useFreeTimes} from '../useFreeTimes';
 
 import {FREE_TITLE, FreeCalendar, HoursButton} from './FreeTimes';
 import {HOURS_NOTE, HOURS_TITLE, HoursEditor} from './HoursEditor';
+import type {Held} from './HoursEditor';
 import {Reveal} from './Reveal';
 import {ScheduleControls} from './ScheduleControls';
 import {SheetHead} from './SheetHead';
@@ -16,7 +20,8 @@ import {SheetHead} from './SheetHead';
 // under the form when everybody is free (contract/README.md, "Work hours and
 // free times"). "Your hours" turns the same sheet into the editor of the
 // reader's own, with an arrow back; the form waits behind it as it was, so
-// nothing typed in it is lost on the way.
+// nothing typed in it is lost on the way. Changed hours are not lost without
+// a word either: leaving with some asks first.
 //
 // Somebody who may join plans and not make them, a member let in by Let
 // everybody in, has the calendar and their hours and no form.
@@ -83,6 +88,8 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
     // heading, and back to the button that opened it, when it was in the
     // sheet to begin with.
     const editing = hours !== null;
+    const twice = useTwoClicks();
+    const {disarm} = twice;
     const wasEditing = React.useRef(editing);
     React.useEffect(() => {
         if (wasEditing.current === editing) {
@@ -97,14 +104,26 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
         if (sheetRef.current) {
             sheetRef.current.scrollTop = 0;
         }
-    }, [editing, sheetRef]);
+        if (!editing) {
+            hoursButton.current?.scrollIntoView?.({block: 'nearest'});
+            disarm();
+        }
+    }, [editing, sheetRef, disarm]);
 
     const openHours = () => {
         setReading(true);
         setError('');
         fetchMyHours().then((answer) => {
-            if (alive.current) {
-                setEntered(answer.set);
+            if (!alive.current) {
+                return;
+            }
+
+            // Not over somebody who went on typing in the form, or in
+            // Mattermost: the rest of their words would go into its message
+            // box. A browser that gives a pressed button no focus gives it to
+            // what the button is in.
+            setEntered(answer.set);
+            if (!document.activeElement || document.activeElement.contains(hoursButton.current)) {
                 setHours(answer);
             }
         }, (reason: unknown) => {
@@ -118,7 +137,20 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
         });
     };
 
-    const closeHours = React.useCallback(() => setHours(null), []);
+    // Leaving the editor: at once with nothing changed, on the second press
+    // with something, and going back waits for the answer to a save.
+    const held = React.useRef<Held>('');
+    const asks = twice.armed === 'discard' ? 'Discard changes?' : '';
+    const leave = (to: () => void, event: {detail: number}) => {
+        if (held.current !== 'changes' || twice.press('discard', event)) {
+            to();
+        }
+    };
+    const goBack = (event: {detail: number}) => {
+        if (held.current !== 'save') {
+            leave(() => setHours(null), event);
+        }
+    };
 
     // Saved or removed: the calendar is asked for again at once, rather than
     // when the snapshot says so.
@@ -163,12 +195,17 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
             role='group'
             aria-label={editing ? HOURS_TITLE : named}
 
-            // The planning form has Escape first, from anywhere in it.
+            // The planning form has Escape first, from anywhere in it. Held
+            // down, it is one press of the editor's.
             onKeyDown={(event) => {
                 if (event.key === 'Escape' && !composing(event)) {
                     event.preventDefault();
                     event.stopPropagation();
-                    (editing ? closeHours : onClose)();
+                    if (!editing) {
+                        onClose();
+                    } else if (!event.repeat) {
+                        goBack({detail: 0});
+                    }
                 }
             }}
         >
@@ -176,14 +213,21 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                 <>
                     <SheetHead
                         title={HOURS_TITLE}
-                        onClose={onClose}
-                        onBack={closeHours}
+                        onClose={(event) => leave(onClose, event)}
+                        onBack={goBack}
                         backLabel={plans ? 'Back to the plan' : `Back to ${FREE_TITLE}`}
+                        backAsks={asks}
                         headingRef={heading}
                     />
+                    <span
+                        className='vntv-sr-only'
+                        role='status'
+                    >{asks}</span>
                     <p className='vntv-hours-note'>{HOURS_NOTE}</p>
                     <HoursEditor
+                        id={id}
                         saved={hours}
+                        held={held}
                         onSaved={hoursChanged}
                     />
                 </>
@@ -216,7 +260,10 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                                         {view ? (
                                             <div className='vntv-free vntv-free-under'>
                                                 <div className='vntv-free-head'>
-                                                    <p className='vntv-accounts-heading'>{FREE_TITLE}</p>
+                                                    <div className='vntv-free-heading'>
+                                                        <p className='vntv-accounts-heading'>{FREE_TITLE}</p>
+                                                        {enoughPeople(view) && <p className='vntv-free-counting'>{countingWords(view, me)}</p>}
+                                                    </div>
                                                     {hoursKey(view)}
                                                 </div>
                                                 <FreeCalendar
@@ -249,7 +296,8 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
 
 // The calendar with no form over it, for somebody who may join plans and not
 // make them: the sheet's own head is the calendar's, and the day pressed is
-// said under it, there being no time in a form to say it under.
+// said under it, there being no time in a form to say it under. With nothing
+// else in the sheet, a first read that fails says so, and is tried again.
 const FreeAlone: React.FC<{
     news: string | null;
     me: string;
@@ -259,18 +307,45 @@ const FreeAlone: React.FC<{
     children: React.ReactNode;
 }> = ({news, me, title, onClose, hoursKey, children}) => {
     const view = useFreeTimes(news);
+    const failure = view ? '' : getFreeFailure();
+    const [checking, setChecking] = React.useState(false);
 
     // Nothing in it to type in, so it opens onto its words.
     const heading = React.useRef<HTMLSpanElement | null>(null);
     React.useEffect(() => heading.current?.focus({preventScroll: true}), []);
+    const keepFocus = useFocusHome(() => heading.current);
 
     return (
         <>
             <SheetHead
                 title={title}
+                note={view ? countingWords(view, me) : undefined}
                 onClose={onClose}
                 headingRef={heading}
             >{view ? hoursKey(view) : null}</SheetHead>
+            {failure === '' ? null : (
+                <div
+                    className='vntv-free-failed'
+                    onFocus={keepFocus.onFocus}
+                    onBlur={keepFocus.onBlur}
+                >
+                    <span
+                        className='vntv-hint vntv-notice-error'
+                        role='alert'
+                    >{failure}</span>
+                    <button
+                        type='button'
+                        className='vntv-pill'
+                        aria-disabled={checking ? true : undefined}
+                        onClick={() => {
+                            if (!checking) {
+                                setChecking(true);
+                                void readFreeTimes().then(() => setChecking(false));
+                            }
+                        }}
+                    >{checking ? 'Checking…' : 'Try again'}</button>
+                </div>
+            )}
             <Reveal
                 show={view !== null}
                 label={title}

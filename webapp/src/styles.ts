@@ -4489,7 +4489,7 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     line-height: 1;
 }
 
-.vntv-cal-step:hover:enabled {
+.vntv-cal-step:not([aria-disabled="true"]):hover {
     background: var(--vntv-fill-hover);
     color: var(--vntv-icon-hover);
 }
@@ -4499,7 +4499,7 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     box-shadow: 0 0 0 2px var(--vntv-focus);
 }
 
-.vntv-cal-step:disabled {
+.vntv-cal-step[aria-disabled="true"] {
     cursor: default;
     color: rgba(var(--vntv-fg-rgb), 0.32);
 }
@@ -6174,6 +6174,7 @@ button.vntv-pill.vntv-pill-on {
     flex-direction: column;
     gap: 8px;
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* Under the form: a hairline, as every part of a sheet under its first has. */
@@ -6191,8 +6192,30 @@ button.vntv-pill.vntv-pill-on {
     min-width: 0;
 }
 
+.vntv-free-heading {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
 .vntv-free-head .vntv-accounts-heading {
     margin: 0;
+}
+
+/* Who is counted, as quiet as the line under a sheet's own title, and whole:
+   the names are what it is for. */
+.vntv-free-counting {
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 11px;
+    line-height: 14px;
+}
+
+.vntv-sheet-head:has(> .vntv-free-hours) .vntv-sheet-note {
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .vntv-free-hours {
@@ -6246,7 +6269,7 @@ button.vntv-pill.vntv-pill-on {
     align-items: center;
     justify-content: center;
     min-width: 0;
-    height: 42px;
+    min-height: 42px;
     padding: 0;
     border: 1px solid transparent;
     border-radius: 4px;
@@ -6298,12 +6321,28 @@ button.vntv-pill.vntv-pill-on {
     box-shadow: 0 0 0 2px var(--vntv-focus);
 }
 
-/* The narrowest panel: the heading and its button still share a line, the
-   times keep clear of their cells' edges, and where the heading is the
-   sheet's own, with its x beside it, the button goes under it. */
+/* The narrowest panel: the heading and its button still share a line, with
+   who is counted under both, the times keep clear of their cells' edges, and
+   where the heading is the sheet's own, with its x beside it, the button goes
+   under it. */
 @container vntv-plan (max-width: 279px) {
+    .vntv-free-head {
+        flex-wrap: wrap;
+        gap: 3px 8px;
+    }
+
+    .vntv-free-heading {
+        display: contents;
+    }
+
     .vntv-free-head .vntv-accounts-heading {
+        flex: 1 1 0;
         letter-spacing: 0.03em;
+    }
+
+    .vntv-free-counting {
+        flex: 1 0 100%;
+        order: 1;
     }
 
     .vntv-free-week {
@@ -6372,6 +6411,7 @@ button.vntv-pill.vntv-pill-on {
     align-items: center;
     gap: 6px 10px;
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .vntv-free-asked-line {
@@ -6461,7 +6501,8 @@ button.vntv-pill.vntv-pill-on {
     transform: rotate(90deg);
 }
 
-.vntv-hours-device {
+.vntv-hours-device,
+.vntv-free-failed {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -6717,6 +6758,11 @@ button.vntv-pill.vntv-pill-on {
     margin-right: -6px;
 }
 
+.vntv-hours-remove-all[data-armed="true"] {
+    background: var(--vntv-danger-fill);
+    color: var(--vntv-on-danger);
+}
+
 .vntv-hours-day:focus-visible,
 .vntv-hours-time:focus-visible,
 .vntv-hours-dates:focus-visible,
@@ -6749,7 +6795,7 @@ button.vntv-pill.vntv-pill-on {
 
     .vntv-hours-there:hover,
     .vntv-hours-remove:hover,
-    .vntv-hours-remove-all:hover {
+    .vntv-hours-remove-all:not([data-armed="true"]):hover {
         background: var(--vntv-fill-hover);
         color: var(--vntv-fg);
     }
@@ -13937,6 +13983,30 @@ textarea.vntv-announce-input {
     display: block;
 }
 
+/* Asking before it goes: in danger's fill, as every second press is, and in
+   sight over what has scrolled, up to the sheet's own edge, for it may have
+   been Escape further down that asked. */
+.vntv-sheet-back[data-armed="true"] {
+    width: auto;
+    margin: -6px 0 0;
+    padding: 0 12px;
+    background: var(--vntv-danger-fill);
+    color: var(--vntv-on-danger);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.vntv-sheet-head:has(> .vntv-sheet-back[data-armed="true"]) {
+    position: sticky;
+    z-index: 1;
+    top: -12px;
+    margin: -12px 0 -6px;
+    padding: 12px 0 6px;
+    background: var(--vntv-bg);
+}
+
 .vntv-sheet-back:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--vntv-focus);
@@ -13952,7 +14022,7 @@ textarea.vntv-announce-input {
 }
 
 @media (hover: hover) {
-    .vntv-sheet-back:hover {
+    .vntv-sheet-back:not([data-armed="true"]):hover {
         background: var(--vntv-fill-hover);
         color: var(--vntv-icon-hover);
     }
