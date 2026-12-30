@@ -57,8 +57,9 @@ export type NtfyStatus = {
     now: number;
 };
 
-// What came of a test in one topic, or without one why there is none.
-export type NtfyTested = {topic?: string; error?: string};
+// What came of a test, in the server's words: what ntfy took, and what it did
+// not.
+export type NtfyTested = {done?: string; failed?: string};
 
 export type NtfyLine = {text: string; tone: 'plain' | 'quiet' | 'warning' | 'error'};
 
@@ -93,7 +94,17 @@ export function ntfyHead(status: NtfyStatus): string {
         return 'Some notices do not get through.';
     }
 
-    return status.sentAt ? 'Notices go to ntfy.' : 'Nothing has been sent yet.';
+    if (status.sentAt) {
+        return 'Notices go to ntfy.';
+    }
+
+    return tried(status) ? 'Only a test has been sent yet.' : 'Nothing has been sent yet.';
+}
+
+// Whether a test already went where these settings point, before they were
+// saved or while ntfy was off: any other notice that ntfy took sets sentAt.
+function tried(status: NtfyStatus): boolean {
+    return status.log.some((entry) => !entry.error && entry.server === status.host && entry.topic === status.topic);
 }
 
 const SIGN_IN: Record<NtfyStatus['signIn'], string> = {
@@ -142,8 +153,8 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
         const announcements = status.announceTopic && status.announceTopic !== status.topic ? `, announcements to ${status.announceTopic}` : '';
         lines.push({text: `To the topic ${status.topic}${announcements}, on ${status.host}. ${SIGN_IN[status.signIn]}.`, tone: 'quiet'});
     }
-    if (!status.problem && lines.every((line) => line.tone !== 'error') && !status.sentAt) {
-        lines.push({text: 'Send a test to see whether it arrives on your phone.', tone: 'plain'});
+    if (!status.problem && lines.every((line) => line.tone !== 'error') && !status.sentAt && !tried(status)) {
+        lines.push({text: 'Press Send a test above to see whether one arrives on your phone.', tone: 'plain'});
     }
 
     return lines;
@@ -188,14 +199,17 @@ export function ntfyTopicHint(status: NtfyStatus): string {
 // any minute: a new token, for one, looks the same as the old one here.
 export const ntfyMayChange = (status: NtfyStatus): boolean => status.on && status.waiting.length > 0;
 
-// What a test came to: words for the note, or for the error.
-export function ntfyTestWords(results: NtfyTested[]): {note: string; error: string} {
-    const failed = results.filter((result) => result.error);
-    const sent = results.filter((result) => !result.error).map((result) => result.topic);
+// A test is among the last notices, which another card shows
+// (components/AdminNtfyTest.tsx, components/AdminNtfy.tsx).
+const listeners = new Set<() => void>();
 
-    return {
-        note: sent.length > 0 ? `ntfy has taken the test for ${sent.join(' and ')}. It should be on your phone now, if the ntfy app there follows ${sent.length === 1 ? 'that topic' : 'those topics'}.` : '',
-        error: failed.map((result) => (result.topic ? `${result.topic}: ${result.error}` : result.error)).join(' '),
+export const ntfyWasTested = (): void => listeners.forEach((listener) => listener());
+
+export function onNtfyTested(listener: () => void): () => void {
+    listeners.add(listener);
+
+    return () => {
+        listeners.delete(listener);
     };
 }
 

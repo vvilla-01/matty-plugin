@@ -1446,7 +1446,7 @@
                         "key": "EnableNtfy",
                         "display_name": "Send notices to ntfy",
                         "type": "bool",
-                        "help_text": "Sends what this server has to tell its admins to a topic of the ntfy server below, and lets system admins write notices of their own.\nEach kind of notice has its own switch below. The card at the end shows what was sent and what still waits, and sends a test.\n**Outside services:** the notices go to the ntfy server entered below, and to no other. Whoever runs it can read them, and so can everybody who may read the topic. The plugin's own notices hold no names and nothing that people wrote; announcements and what an admin writes go as they are. A phone gets them from ntfy itself, which may pass them on to Google or Apple.\n**Kept:** a notice until ntfy has taken it, for a day at most, and the titles of the last 30, or how one without a title begins.\nOff: nothing is asked of any ntfy server, and what waits is thrown away.",
+                        "help_text": "Sends what this server has to tell its admins to a topic of the ntfy server below, and lets system admins write notices of their own.\nEach kind of notice has its own switch below. The card at the end shows what was sent and what still waits.\n**Outside services:** the notices go to the ntfy server entered below, and to no other. Whoever runs it can read them, and so can everybody who may read the topic. The plugin's own notices hold no names and nothing that people wrote; announcements and what an admin writes go as they are. A phone gets them from ntfy itself, which may pass them on to Google or Apple.\n**Kept:** a notice until ntfy has taken it, for a day at most, and the titles of the last 30, or how one without a title begins.\nOff: nothing is asked of any ntfy server, except for a test you send yourself, and what waits is thrown away.",
                         "default": false
                     },
                     {
@@ -1494,6 +1494,12 @@
                         "default": "/etc/ntfy/credentials.conf"
                     },
                     {
+                        "key": "NtfyTest",
+                        "display_name": "Test these settings",
+                        "type": "custom",
+                        "help_text": "Sends a test to each topic with what is entered here, saved or not, and says what ntfy answered.\nIt also works while ntfy is switched off. A test goes to everybody who follows the topic."
+                    },
+                    {
                         "key": "NtfyUpdates",
                         "display_name": "Tell of new versions",
                         "type": "bool",
@@ -1532,7 +1538,7 @@
                         "key": "NtfyNotices",
                         "display_name": "Notices",
                         "type": "custom",
-                        "help_text": "Whether notices arrive, a test, a notice of your own, and the last ones sent. Acts at once, with no Save."
+                        "help_text": "Whether notices arrive, a notice of your own, and the last ones sent. Acts at once, with no Save."
                     }
                 ]
             },

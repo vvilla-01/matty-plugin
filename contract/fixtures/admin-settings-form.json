@@ -93,6 +93,31 @@
       "console": [
         "Results"
       ]
+    },
+    {
+      "key": "ntfy",
+      "title": "ntfy",
+      "subtitle": "Notices about this server on your phone, through an ntfy server you enter.",
+      "settings": [
+        {
+          "key": "NtfyServer",
+          "name": "ntfy server",
+          "type": "text",
+          "help": "The address of the ntfy server, such as https://ntfy.example",
+          "placeholder": "https://ntfy.example.com",
+          "value": ""
+        },
+        {
+          "key": "NtfyTest",
+          "name": "Test these settings",
+          "type": "test",
+          "help": "Sends a test to each topic with what is entered here, saved",
+          "route": "/admin/ntfy/test"
+        }
+      ],
+      "console": [
+        "Notices"
+      ]
     }
   ]
 }

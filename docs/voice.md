@@ -34,7 +34,8 @@ This connection, and the one more for each person [talking from Matty](#talking-
 same Mumble server, are the plugin's only outbound connections besides Broadcast Box itself — and,
 only if an admin switches them on, the title lookups (TMDB, Steam and IGDB), Twitch live (Twitch),
 Steam status (Steam), Hytale names (Hytale), the plugin's updates and **Minimum Matty version** at
-the latest release (GitHub), notices to ntfy (the server an admin enters), UnifiedPush
+the latest release (GitHub), notices to ntfy (the server an admin enters, which also gets the test an
+admin sends before switching it on), UnifiedPush
 [push notifications](push.md), to the push servers people's phones name, and
 [copies of pictures from other sites](pictures.md), from the sites they are on.
 

@@ -468,7 +468,9 @@ phones by push server only.
 
 **ntfy, only if an admin switches on "Send notices to ntfy"** (off by default, under **ntfy**). When there is
 something to tell, the Mattermost server sends one `POST` with the notice as JSON to the ntfy server the
-admin entered, and to no other; taking a notice back is one `DELETE`. It carries the access token, or the
+admin entered, and to no other; taking a notice back is one `DELETE`. **Send a test** sends one to each topic
+with what is on the settings page, also while the switch is off or the address is not saved yet, and logs who
+sent it and to which host. It carries the access token, or the
 user name and password, in `Authorization`, and `User-Agent: MattyPlugin`. The notice waits in the store
 until ntfy has taken it, for a day at most, tried again after one minute at first and every fifteen later.
 The client uses no proxy from the environment and follows no redirect; it gives up after 5 seconds to

@@ -18,6 +18,7 @@ import * as ts from './typescript.mjs';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const SOURCE = read('webapp/src/ntfyAdmin.ts');
 const CARD = read('webapp/src/components/AdminNtfy.tsx');
+const TEST = read('webapp/src/components/AdminNtfyTest.tsx');
 const EDITOR = read('webapp/src/components/AnnounceEditor.tsx');
 const SETTINGS = read('webapp/src/adminSettings.ts');
 const RULES = read('server/ntfy.go');
@@ -103,10 +104,21 @@ check('on, it says where notices go and with which sign-in, never the token', ()
     assert.ok(!fieldsOf(API, 'ntfyStatus').some((field) => /token|password|secret/i.test(field)));
 });
 
-check('before the first notice it asks for a test', () => {
+check('before the first notice it asks for a test, which is above it', () => {
     const fresh = status({sentAt: undefined});
     assert.equal(ntfy.ntfyHead(fresh), 'Nothing has been sent yet.');
-    assert.equal(texts(fresh).at(-1), 'Send a test to see whether it arrives on your phone.');
+    assert.equal(texts(fresh).at(-1), 'Press Send a test above to see whether one arrives on your phone.');
+    const early = status({sentAt: undefined, log: [{id: 'a', kind: 'test', server: 'ntfy.example.com', topic: 'Server', title: 'a test', at: NOW}]});
+    assert.equal(ntfy.ntfyHead(early), 'Only a test has been sent yet.', 'one from before the settings were saved');
+    assert.ok(!texts(early).some((text) => text.includes('Send a test')));
+    for (const more of [{error: 'No.'}, {server: 'ntfy.sh'}, {topic: 'other'}]) {
+        const never = status({sentAt: undefined, log: [{...early.log[0], ...more}]});
+        assert.equal(ntfy.ntfyHead(never), 'Nothing has been sent yet.', JSON.stringify(more));
+        assert.ok(texts(never).some((text) => text.includes('Send a test')));
+    }
+    const keys = SECTION.settings.map((s) => s.key);
+    assert.ok(keys.indexOf('NtfyTest') < keys.indexOf('NtfyNotices'));
+    assert.match(TEST, />\{'Send a test'\}</);
 });
 
 check('a problem and trouble come first, as errors, with the server’s own words', () => {
@@ -127,7 +139,7 @@ check('what holds up one topic is said of that topic, and the rest goes on', () 
     assert.deepEqual(ntfy.ntfyLines(typed)[0], {text: 'Announcements cannot go out: No such topic.', tone: 'error'});
     const refused = status({sentAt: undefined, adminsTrouble: {since: NOW, at: NOW, words: 'Not allowed.'}});
     assert.match(texts(refused)[0], /^Notices for the admins have not got through since .*: Not allowed\.$/);
-    assert.ok(!texts(refused).some((text) => text.startsWith('Send a test')));
+    assert.ok(!texts(refused).some((text) => text.includes('Send a test')));
     assert.equal(ntfy.ntfyLines(status({announceProblem: 'a', announceTrouble: {since: NOW, at: NOW, words: 'a'}})).filter((line) => line.tone === 'error').length, 1, 'not twice');
 });
 
@@ -174,13 +186,31 @@ check('the last notices: where, who, what came of them, and which can be taken b
     assert.equal(ntfy.ntfyTopicHint(status({topic: '', adminsProblem: 'Enter a topic.'})), 'Enter one: the topic for the admins is missing or not valid. Announcements go to Members.');
 });
 
-check('a test to two topics says which of them failed', () => {
-    const both = ntfy.ntfyTestWords([{topic: 'Server'}, {topic: 'Members', error: 'Not allowed.'}]);
-    assert.match(both.note, /^ntfy has taken the test for Server\. .*that topic\.$/);
-    assert.equal(both.error, 'Members: Not allowed.');
-    assert.match(ntfy.ntfyTestWords([{topic: 'Server'}, {topic: 'Members'}]).note, /for Server and Members\. .*those topics\.$/);
-    assert.equal(ntfy.ntfyTestWords([{topic: 'Server', error: 'No.'}]).note, '');
-    assert.equal(ntfy.ntfyTestWords([{topic: 'Server'}, {error: 'No such topic.'}]).error, 'No such topic.');
+check('the test is beside the settings it tests, and sends the ones that are not saved', () => {
+    assert.match(SETTINGS, /\{key: 'ntfytest', component: AdminNtfyTest\}/);
+    const keys = SECTION.settings.map((s) => s.key);
+    const tried = Array.from(API.match(/\tway := struct \{([\s\S]*?)\n\t\}\{/)[1].matchAll(/^\t\t([A-Za-z]+) +\*/gm), (match) => match[1]);
+    assert.deepEqual(keys.slice(0, keys.indexOf('NtfyTest')), tried, 'every setting above it is one the server tests with');
+    assert.match(TEST, /const changes = useUnsaved\('ntfy'\);/);
+    assert.match(TEST, /testNtfy\(changes\)/);
+    // No unsaved changes before an edit and none after its save look the same,
+    // so what is compared is whether anything changed since, not with what.
+    assert.match(TEST, /const now = JSON\.stringify\(changes\);\s+React\.useEffect\(\(\) => \{\s+page\.current\+\+;\s+setTested\(\{\}\);\s+\}, \[now\]\);/);
+    assert.match(TEST, /if \(page\.current === sent\) \{\s+setTested\(answer\);/);
+});
+
+check('what a test came to is said in the server’s words, and the last notices are read again', () => {
+    const fields = Array.from(SOURCE.match(/export type NtfyTested = \{(.*)\};/)[1].matchAll(/([a-z]+)\?:/g), (match) => match[1]);
+    assert.deepEqual(fields, ['done', 'failed']);
+    assert.deepEqual(fields.filter((field) => !fieldsOf(API, 'ntfyTested').includes(field)), []);
+    let told = 0;
+    const stop = ntfy.onNtfyTested(() => told++);
+    ntfy.ntfyWasTested();
+    stop();
+    ntfy.ntfyWasTested();
+    assert.equal(told, 1);
+    assert.match(TEST, /ntfyWasTested\(\)/);
+    assert.match(CARD, /onNtfyTested\(load\)/);
 });
 
 check('what is wrong with a notice is said before it is sent', () => {
@@ -244,10 +274,10 @@ check('a draft with anything in it is not thrown away at one press', () => {
     assert.match(CARD, /confirm\.press\('cancel'/);
 });
 
-check('Send does not become Send a test under a key that is still down', () => {
+check('Send does not become Write a notice under a key that is still down', () => {
     const pills = CARD.slice(CARD.indexOf("<div className='vntv-admin-actions'>"), CARD.indexOf('<AdminStatus'));
-    assert.deepEqual(Array.from(pills.matchAll(/<AdminPill\s+key='([a-z]+)'/g), (match) => match[1]), ['send', 'cancel', 'test', 'write', 'refresh']);
-    assert.equal(pills.match(/<AdminPill/g).length, 5);
+    assert.deepEqual(Array.from(pills.matchAll(/<AdminPill\s+key='([a-z]+)'/g), (match) => match[1]), ['send', 'cancel', 'write', 'refresh']);
+    assert.equal(pills.match(/<AdminPill/g).length, 4);
 });
 
 check('half a date and time is not taken for now', () => {
