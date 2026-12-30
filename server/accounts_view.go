@@ -11,10 +11,11 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 )
 
-// GET /api/v1/accounts (design/3.4.0.md §2.9): everybody's Steam status and
-// Hytale username, for whoever may watch the panel, linked or let in, in one
-// answer from memory. No KV read and no outside request: it is built from the
-// loop's cached link documents joined to the Steam statuses.
+// GET /api/v1/accounts (design/3.4.0.md §2.9): everybody's Steam status,
+// Hytale username and Twitch channel, for whoever may watch the panel, linked
+// or let in, in one answer from memory. No KV read and no outside request: it
+// is built from the loop's cached link documents joined to the Steam statuses,
+// and from Twitch live's cached one.
 //
 // Not the snapshot, and not /streams. Both reach everybody, locked people
 // included: the snapshot is published to every connection and /streams is
@@ -27,6 +28,7 @@ type accountsView struct {
 	V      string                        `json:"v"` // the first 12 hex of sha256 of people as sent
 	Steam  accountsViewSteam             `json:"steam"`
 	Hytale accountsViewService           `json:"hytale"`
+	Twitch accountsViewService           `json:"twitch"`
 	People map[string]accountsViewPerson `json:"people"` // always an object, {} when nobody: never omitempty
 }
 
@@ -53,11 +55,12 @@ type accountsViewSteam struct {
 type accountsViewPerson struct {
 	Steam  *accountsViewSteamPerson  `json:"steam,omitempty"`
 	Hytale *accountsViewHytalePerson `json:"hytale,omitempty"`
+	Twitch *accountsViewTwitchPerson `json:"twitch,omitempty"`
 
 	// What they are doing, in a line: "Playing" or "Streaming" a game, as
 	// accounts_activity.go decides it. Also for somebody connected to
-	// neither service whose own stream says which game it is, who is in
-	// people for this alone.
+	// no service whose own stream says which game it is, who is in people
+	// for this alone.
 	Activity *accountsViewActivity `json:"activity,omitempty"`
 }
 
@@ -73,11 +76,21 @@ type accountsViewHytalePerson struct {
 	Name string `json:"name"`
 }
 
+// accountsViewTwitchPerson is whose channel somebody connected: the login is
+// what its page's address is made of, the name how Twitch writes it. Whether
+// they are live there is the snapshot's business, not this answer's.
+type accountsViewTwitchPerson struct {
+	Login string `json:"login"`
+	Name  string `json:"name"`
+}
+
 // buildViewLocked is the answer as memory has it now, with lock held. Only
 // services that are on contribute; a document set aside contributes nothing;
 // people blocked, or found deactivated or gone, are left out (rule 2: the
-// cached documents, joined to the statuses by SteamID).
-func (s *accountsStore) buildViewLocked(cfg *configuration, now time.Time) accountsView {
+// cached documents, joined to the statuses by SteamID). twitch is who has
+// connected a Twitch channel (connectedPeople), read before lock was taken:
+// Twitch live keeps that list under a lock of its own.
+func (s *accountsStore) buildViewLocked(cfg *configuration, now time.Time, twitch map[string]accountsViewTwitchPerson) accountsView {
 	view := accountsView{People: map[string]accountsViewPerson{}}
 
 	// Who Steam reports in a game, for the line that says what they are
@@ -128,6 +141,20 @@ func (s *accountsStore) buildViewLocked(cfg *configuration, now time.Time) accou
 		}
 	}
 
+	if cfg.twitchLiveOn() {
+		view.Twitch = accountsViewService{On: true}
+
+		for userID, channel := range twitch {
+			if s.inactive[userID] {
+				continue
+			}
+
+			person := view.People[userID]
+			person.Twitch = &channel
+			view.People[userID] = person
+		}
+	}
+
 	s.addActivitiesLocked(&view, steamGames)
 
 	view.V = accountsPeopleV(view.People)
@@ -165,20 +192,24 @@ func (s *accountsStore) rebuildView(cfg *configuration, now time.Time) {
 // buildView is the answer as of now, built under the lock and let go by a
 // defer.
 func (s *accountsStore) buildView(cfg *configuration) accountsView {
+	twitch := s.plugin.twitchLive().connectedPeople(cfg)
+
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	return s.buildViewLocked(cfg, s.now())
+	return s.buildViewLocked(cfg, s.now(), twitch)
 }
 
 // keepView builds the answer and keeps it, and is whether v moved. The lock
 // is let go by a defer: building the answer is real work, and a panic in it
 // must not leave every reader of the accounts waiting for good.
 func (s *accountsStore) keepView(cfg *configuration, now time.Time) bool {
+	twitch := s.plugin.twitchLive().connectedPeople(cfg)
+
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	view := s.buildViewLocked(cfg, now)
+	view := s.buildViewLocked(cfg, now, twitch)
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		return false

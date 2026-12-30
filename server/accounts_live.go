@@ -30,6 +30,12 @@ import (
 // memory, and on a cluster that read is how a connection made on another
 // node shows here.
 //
+// The view names the Twitch channel somebody connected too. Who has is kept by
+// Twitch live (twitch_live.go), which reads its own document and says here when
+// the list changes (twitchPeopleChanged). While Twitch alone is on, this loop
+// steps for the Mattermost lookup only, so that somebody deactivated is not
+// shown for a channel either.
+//
 // Four rules keep a Disconnect from coming back while a step of the loop is
 // out:
 //
@@ -52,7 +58,9 @@ import (
 // Lock order: runLock (starting and stopping the loop), then a service's
 // write lock (its link writes), then lock (the data). No stats lock is ever
 // taken, and eventLock (the accounts event) and warnLock are only ever taken
-// alone. Stopping waits with no lock held, and every request a step makes
+// alone. Twitch live may hold its own link-write lock when it says its list
+// changed, so nothing here takes one of Twitch's locks but the one its list is
+// read under, for that moment and with none of these held. Stopping waits with no lock held, and every request a step makes
 // uses the loop's context, so a stop ends within one request.
 
 const (
@@ -504,6 +512,17 @@ func (p *Plugin) accountsChanged() {
 	s.kick()
 }
 
+// twitchPeopleChanged is told whenever who has connected Twitch, or what their
+// channel is called, is no longer what it was: the view is built again, and
+// every panel told if it moved. The loop has nothing to read for it, but looks
+// the people up soon: it may have stepped before the list was first read, and
+// whoever has been deactivated since must not stand here for a minute.
+func (p *Plugin) twitchPeopleChanged() {
+	s := p.accounts()
+	s.rebuildView(p.getConfiguration(), s.now())
+	s.kick()
+}
+
 // UserHasBeenDeactivated takes a deactivated person out of everybody's view
 // at once and forgets their Steam status, so nobody here sees it and Steam is
 // not asked about them; the loop's next step, which this kicks, agrees. It
@@ -545,9 +564,9 @@ func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, user *model.User) {
 // Client ID and Secret now replaced: an admin who has just fixed them is not
 // told to fix them again until a sign-in says so. A service switched off lets
 // go of everything held about it at once, and the view is built again, so its
-// rows go with the next event. The loop starts again while either service is
-// on; with both off nothing is read, asked or started. previous is nil at
-// activation.
+// rows go with the next event. The loop starts again while either service, or
+// Twitch live, is on; with all of them off nothing is read, asked or started.
+// previous is nil at activation.
 func (p *Plugin) restartAccountsLive(previous *configuration) {
 	cfg := p.getConfiguration()
 	s := p.accounts()
@@ -571,7 +590,7 @@ func (p *Plugin) restartAccountsLive(previous *configuration) {
 	}
 	s.rebuildView(cfg, s.now())
 
-	if cfg.steamOn() || cfg.hytaleOn() {
+	if cfg.accountsLoopOn() {
 		s.startLoopLocked()
 	}
 }
@@ -678,8 +697,8 @@ type accountsRead struct {
 //  1. For each service that is on, the link-write counter is noted, then the
 //     document read fresh. Bytes that will not decode are set aside, and the
 //     service contributes nothing.
-//  2. One GetUsersByIds for everybody connected to a service that is on, and
-//     everybody on the air.
+//  2. One GetUsersByIds for everybody connected to a service that is on,
+//     Twitch included, and everybody on the air.
 //     Nobody it does not return, or returns deactivated, is asked about or
 //     shown. When it fails, the step ends there: Steam is asked nothing, and
 //     the last view stands.
@@ -735,7 +754,7 @@ func (s *accountsStore) step(ctx context.Context, cfg *configuration, now time.T
 		return
 	}
 
-	inactive, ok := s.lookUpPeople(reads)
+	inactive, ok := s.lookUpPeople(reads, p.twitchLive().connectedPeople(cfg))
 	if !ok {
 		return
 	}
@@ -773,12 +792,15 @@ func (s *accountsStore) step(ctx context.Context, cfg *configuration, now time.T
 // Mattermost hands back deactivated accounts too, with DeleteAt set, and
 // leaves out an account that was deleted. false when Mattermost did not
 // answer, which ends the step.
-func (s *accountsStore) lookUpPeople(reads []accountsRead) (map[string]bool, bool) {
+func (s *accountsStore) lookUpPeople(reads []accountsRead, twitch map[string]accountsViewTwitchPerson) (map[string]bool, bool) {
 	connected := map[string]bool{}
 	for _, read := range reads {
 		for userID := range read.users {
 			connected[userID] = true
 		}
+	}
+	for userID := range twitch {
+		connected[userID] = true
 	}
 	s.lock.Lock()
 	for userID := range s.onAir {
@@ -790,7 +812,7 @@ func (s *accountsStore) lookUpPeople(reads []accountsRead) (map[string]bool, boo
 	if len(connected) > 0 {
 		users, appErr := s.plugin.API.GetUsersByIds(sortedIDs(connected))
 		if appErr != nil {
-			s.warnOnce("accounts-users", "Could not look up the Mattermost accounts of the people connected to Steam or Hytale, so Steam was not asked this time.")
+			s.warnOnce("accounts-users", "Could not look up the Mattermost accounts of the people connected to Steam, Hytale or Twitch, so Steam was not asked this time.")
 			return nil, false
 		}
 

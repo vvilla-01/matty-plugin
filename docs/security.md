@@ -140,9 +140,10 @@ What that produced, beyond the fixes themselves:
   in headers, never in an address, and are never logged or sent to a browser or an app. Nor is a
   Steam or Hytale sign-in, a code, a token, a ticket or state, or anybody's Steam ID, Hytale profile
   id or username logged.
-- **Steam status and Hytale names reach only people who can open the panel**: they are served by
-  their own route behind the access gate, never in the stream list, which every signed-in browser
-  receives. Nobody's Steam status is shown in the System Console, which works for a locked admin.
+- **Steam status, Hytale names and the Twitch channels people connected reach only people who can
+  open the panel**: they are served by their own route behind the access gate, never in the stream
+  list, which every signed-in browser receives. That list names somebody's Twitch channel only while
+  they are live there. Nobody's Steam status is shown in the System Console, which works for a locked admin.
 - **Twitch's player, when an admin allows it, runs in a frame with Twitch's own permissions:** it can
   play sound, autoplay, go fullscreen, show browser dialogs, and open windows that are not sandboxed
   (in the desktop app, including the app's built-in window for plugin pages, which carries the

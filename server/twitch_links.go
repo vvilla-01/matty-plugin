@@ -1025,6 +1025,9 @@ func (p *Plugin) deleteAllTwitchData(now time.Time) error {
 	p.forgetMonthPodiums()
 	p.refreshSoon()
 
+	// Nobody has a channel connected any more.
+	p.twitchPeopleChanged()
+
 	// Everybody's open panels read /me again.
 	p.tellEverybodyMe()
 

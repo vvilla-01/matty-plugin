@@ -1,5 +1,5 @@
 {
-  "v": "37cfc38f216d",
+  "v": "49e35706408d",
   "steam": {
     "on": true,
     "fresh": true
@@ -7,8 +7,15 @@
   "hytale": {
     "on": true
   },
+  "twitch": {
+    "on": true
+  },
   "people": {
     "acbobk00000000000000000000": {
+      "twitch": {
+        "login": "bob_tv",
+        "name": "Bob_TV"
+      },
       "activity": {
         "kind": "streaming",
         "title": "Hades",
@@ -39,6 +46,10 @@
       },
       "hytale": {
         "name": "Steve_Hytale"
+      },
+      "twitch": {
+        "login": "dave_tv",
+        "name": "Dave_TV"
       },
       "activity": {
         "kind": "streaming",
