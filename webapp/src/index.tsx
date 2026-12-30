@@ -40,6 +40,7 @@ import {forgetPlanLink} from './planLink';
 import {PLAN_POST_TYPE} from './planLogic';
 import {forgetSoundboard, heardSound} from './soundboard';
 import {accountsEventHeard, clearAccounts, followAccountsAccess} from './accounts';
+import {clearFreeTimes} from './freeTimes';
 import {SidebarTitle} from './components/SidebarTitle';
 import {BrandIcon} from './components/BrandIcon';
 import {installTwitch} from './twitch';
@@ -325,6 +326,7 @@ export default class Plugin {
             forgetSoundboard();
             forgetPlanLink();
             clearAccounts();
+            clearFreeTimes();
             setIdentity(null);
         });
 
@@ -530,6 +532,7 @@ export default class Plugin {
         forgetSoundboard();
         forgetPlanLink();
         clearAccounts();
+        clearFreeTimes();
         setIdentity(null);
         setMattermostStore(null);
         removeStyles();

@@ -38,7 +38,7 @@ whether a tool has a known hole.
 ```bash
 make check                # both halves below
 make check-server         # go vet, go test -race (the server, the stand-ins, the release checker and the copies in `third_party`), gofmt, and that plugin.json and the server agree on the version
-make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs), build/check-away.mjs, build/check-twitch.mjs, build/check-accounts.mjs, build/check-awards.mjs, build/check-sounds.mjs, build/check-mentions.mjs, build/check-player.mjs, build/check-reads.mjs, build/check-voice.mjs, build/check-update.mjs, build/check-appcheck.mjs, build/check-thumbs.mjs, build/check-birthdays.mjs, build/check-banner.mjs, build/check-looks.mjs and build/check-pictures.mjs
+make check-webapp         # the React rule, tsc, the stylesheet checks (check-styles.py, check-squeeze.mjs) and every build/check-*.mjs the Makefile lists
 make e2e                  # the real-time WebRTC tests that make check leaves out
 make e2e E2EFLAGS=-race   # the same under the race detector
 ```
@@ -297,7 +297,7 @@ that had already cost two debugging sessions. It is now a compile error.
 **The lock** has rows of its own too, and every state of it can be reached:
 
 - **Access** sets what the lab's server says about Victor as a fresh page would hear it: **linked**,
-  **let in**, **locked**, **unknown** (the NO SIGNAL face), **starting** (the first answer held for
+  **let in**, **member**, **locked**, **unknown** (the NO SIGNAL face), **starting** (the first answer held for
   two seconds), **signed in after load**, and **signed out, back locked**, where somebody locked signs
   in on the same page after Victor signs out with tiles playing.
 - **Access changes** presses the very handlers the real event, timer and reconnect use:
@@ -325,6 +325,10 @@ that had already cost two debugging sessions. It is now a compile error.
   can be seen being refused.
 - **Show › System Console** includes the **Access** card, with lists of every kind and an add refused
   with each of the server's codes.
+
+**Work hours** sets who has entered hours, for the days under **Plan a stream**: everybody but Victor,
+Victor too, one person, nobody, or people who are never free together. Its last two make the lab a
+server before 4.14.0, or one whose reads fail.
 
 Where the panel would ask Mattermost something only once, because in Mattermost it never changes
 under you — who you are, whether you are an admin, your stream note — the lab remounts the panel
@@ -610,6 +614,10 @@ from 4.11.0, about connecting Twitch the same way.
 | `GET /looks` | anybody signed in, from 4.8.0 | — | `{"version", "people": {"<user id>": {"name"?, "nameOnDark"?, "nameOnLight"?, "background"?, "chosenBackground"?, "accent"?, "accentOnDark"?, "accentOnLight"?, "text"?, "picture"?: {"v", "type", "crop"?}}}}` (`contract/README.md`, "Profile looks"); `304` to a client that sends back the `ETag` of the answer it holds | `conflict` (looks are off), `store` |
 | `PUT /me/look` | regular members (not guests, not bots), 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null` | the look as one `people` entry | `bad_look` (up to 4.11.0), `bad_request`, `conflict`, `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or looks are off | `store` |
+| `GET /me/hours` | anybody signed in, from 4.14.0 | — | the caller's own work hours, and nobody else's (`contract/README.md`, "Work hours and free times") | `store` |
+| `PUT /me/hours` | linked, or a member, 30 in 10 minutes, from 4.14.0 | `{"zone", "shifts": [{"days", "from", "to"}], "off": [{"first", "last", "away", "zone"?}]}`, all of it every time | as the `GET` | `bad_request`, `full`, `locked`, `watch_only`, `rate_limited`, `store` |
+| `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | — | `{"ok": true}`, also when there were none | `store` |
+| `GET /free-times?zone=&at=&plan=` | linked, or a member, 60 a minute, from 4.14.0 | — | when everybody is free on each of the next fourteen days, who isn't free at `at`, and a better time close to it (`contract/README.md`, "Work hours and free times") | `bad_request`, `locked`, `watch_only`, `rate_limited`, `store` |
 | `POST /me/look/picture` | regular members, 6 in 10 minutes, from 4.8.0 | the picture, `Content-Type: image/webp`, `image/jpeg` or `image/gif`; `?crop=x,y,w,h` for a GIF | `201 {"v", "type", "crop"?}` | `bad_look` (up to 4.11.0), `bad_image`, `too_large`, `bad_crop`, `conflict` (pictures are off), `forbidden`, `rate_limited`, `store` |
 | `PUT /me/look/picture/crop` | regular members, 30 in 10 minutes, from 4.8.0 | as `PUT /me/banner/crop` | `{"v", "type", "crop"?}` | `bad_crop`, `not_found`, `conflict`, `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or pictures are off | `store` |

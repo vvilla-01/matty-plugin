@@ -63,6 +63,7 @@ import {LabCentre, LabClipLink, LabPostBody, LabSharedClips, postTypeOf, useClip
 import {LabGallery320, Rows320, labHooks320, useGallery} from './rows320';
 import {Rows340, labHooks340, playingStaysAtStart} from './rows340';
 import {clearAccounts, followAccountsAccess} from '../src/accounts';
+import {clearFreeTimes} from '../src/freeTimes';
 import {installBoards, loadBoards} from '../src/boards';
 import {labClipPlayer} from './clipPlayer';
 import {installLabPostUtils} from './atMention';
@@ -135,6 +136,7 @@ import {
     RADIO_HANDLE,
     labAdminNews,
     setLabAdminNews,
+    setHoursScene,
     LAB_VOICE_CHANNELS,
 } from './world';
 
@@ -504,6 +506,9 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
     const away = useAway();
     const switches = useSwitches();
     let accessMode: string = known ? latestAccess() : 'unknown';
+    if (accessMode === 'letIn' && world.member) {
+        accessMode = 'member';
+    }
     if (switches.signingIn) {
         accessMode = signingInAs;
     }
@@ -1019,6 +1024,41 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 ))}
             </Row>
 
+            <Row label='Work hours'>
+                {([
+                    ['crew', 'everybody but Victor', 'Bob in Chicago, Caro in Berlin with a night shift on Fridays, Dave with no fixed hours, and Erin in London, away for a week from the day after tomorrow. Victor is asked to add his'],
+                    ['all', 'Victor too', 'The same, and Victor in New York, with a night shift on Saturdays, a holiday in Tokyo off work and one day away'],
+                    ['offWork', 'Erin off work', 'The same, and Erin’s week is time off she is up for plans in, in Tokyo'],
+                    ['bob', 'only Bob', 'One person’s hours are nobody to find a time with: one sentence'],
+                    ['mine', 'only Victor', 'His own alone: he is told to ask the others'],
+                    ['none', 'nobody', 'Nobody has said a word yet'],
+                    ['never', 'no good time', 'Three people who work from 08:00 to midnight every day'],
+                ] as const).map(([scene, label, note]) => (
+                    <button
+                        key={scene}
+                        type='button'
+                        className='lab-chip'
+                        title={note}
+                        onClick={() => setHoursScene(scene)}
+                    >{label}</button>
+                ))}
+                {([
+                    ['old', 'server before 4.14', 'The snapshot says nothing of free times: the sheet is the form alone'],
+                    ['fails', 'reads fail', 'GET /free-times and GET /me/hours answer 503: what was there stays, and nothing comes where nothing was, but that a member’s sheet says so, with Try again'],
+                ] as const).map(([mode, label, note]) => (
+                    <button
+                        key={mode}
+                        type='button'
+                        className='lab-chip'
+                        aria-pressed={world.freeTimes === mode}
+                        title={note}
+                        onClick={() => change((current) => {
+                            current.freeTimes = current.freeTimes === mode ? 'on' : mode;
+                        })}
+                    >{label}</button>
+                ))}
+            </Row>
+
             <Row label='What’s on?'>
                 <button
                     type='button'
@@ -1491,6 +1531,7 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 {([
                     ['linked', 'linked', 'Victor unlocked the panel with his bearer token: the whole panel. As a fresh page would know him: no lock line, nothing waiting'],
                     ['letIn', 'let in', 'A system admin let Victor in without a token: the watch-only panel — Up next read-only with × on his own plan (every plan while he is an admin), no scissors, no Pop out, the Clips dialog with nothing to act with, and WATCH ONLY in the footer with Link your stream'],
+                    ['member', 'member', 'Let in by Let everybody in, as a member: the watch-only panel with Join on every plan and the calendar button, which opens When everyone’s free alone, with nothing to plan'],
                     ['locked', 'locked', 'Neither: the lock screen, and nothing of the panel behind it. The header is the wordmark alone, and no small player ever shows'],
                     ['unknown', 'unknown', '“me” could not be read on a fresh page: the lock’s NO SIGNAL face with Try again, never LOCKED. (A linked page keeps its panel: see Store blip below)'],
                     ['starting', 'starting', '“me” held for 2 s on a fresh page: the lock frame, black for 250 ms and then the emblem at a quarter, until it comes'],
@@ -3340,7 +3381,8 @@ let labShowConsole: (on: boolean) => void = () => undefined;
     toggleErinBroadcastBox,
     pauseErinOnePoll,
     setTwitchLedger,
-    freshPage: (mode: 'linked' | 'letIn' | 'locked') => freshPage(mode),
+    freshPage: (mode: 'linked' | 'letIn' | 'member' | 'locked') => freshPage(mode),
+    setHoursScene,
     showPanel: labShowPanel,
     watch: (handle: string) => {
         const stream = snapshotOf().streams.find((item) => item.handle === handle);
@@ -3389,6 +3431,7 @@ const knowMe = () => {
         String(me.isAdmin),
         JSON.stringify(fields.media || null),
         fields.access || '',
+        JSON.stringify(fields.can || null),
         String(fields.popOut || false),
         String(fields.alsoLetIn || false),
         String(fields.configured),
@@ -3490,12 +3533,13 @@ function changeUnseen(apply: (current: ReturnType<typeof getWorld>) => void): vo
 // after a reload. Nothing carries over — no tiles, nothing waiting, no reason
 // for a lock — and the panel mounts again and reads "me", which unknown holds
 // back altogether and starting holds back for two seconds.
-function freshPage(mode: 'linked' | 'letIn' | 'locked' | 'unknown' | 'starting'): void {
+function freshPage(mode: 'linked' | 'letIn' | 'member' | 'locked' | 'unknown' | 'starting'): void {
     setSwitch('held', false);
     signedOut();
     resetClips();
     forgetTagSearch();
     clearAccounts();
+    clearFreeTimes();
     change((current) => {
         const key = mode === 'linked' ? 'live-victor' : '';
         if (key !== current.me.streamKey) {
@@ -3505,7 +3549,8 @@ function freshPage(mode: 'linked' | 'letIn' | 'locked' | 'unknown' | 'starting')
             ));
         }
         current.me = {...current.me, streamKey: key};
-        current.letIn = mode === 'letIn';
+        current.letIn = mode === 'letIn' || mode === 'member';
+        current.member = mode === 'member';
         current.letInPeople = current.letInPeople.filter((person) => person.userId !== ME_ID).concat(
             mode === 'letIn' ? [{userId: ME_ID, username: 'victor', name: 'Victor', at: Date.now(), byUsername: 'victor', state: 'active'}] : [],
         );
@@ -3718,6 +3763,7 @@ followSignIn(labStore, () => {
     resetClips();
     forgetTagSearch();
     clearAccounts();
+    clearFreeTimes();
     setIdentity(null);
 });
 

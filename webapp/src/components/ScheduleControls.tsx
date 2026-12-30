@@ -1,13 +1,17 @@
 import React from 'react';
 
 import {editPlan, planStream} from '../client';
+import {enoughPeople} from '../freeTimesLogic';
 import {useIdentity} from '../identity';
 import {composing} from '../keys';
 import {formatWhen, viewerZone} from '../time';
-import type {MediaResult, ScheduleItem} from '../types';
+import type {FreeTimes, MediaResult, ScheduleItem} from '../types';
+import {useFreeTimes} from '../useFreeTimes';
 
 import {CATEGORIES, CategoryIcon} from './categories';
+import {FreeAskedLine} from './FreeTimes';
 import {CheckIcon} from './icons';
+import {Reveal} from './Reveal';
 import {ShareClipButton, ShareClipStatus, useShare} from './ShareClipButton';
 import {TitleSearch} from './TitleSearch';
 import {WhenPicker} from './WhenPicker';
@@ -49,6 +53,15 @@ type Props = {
     // footer can slide its sheet shut. Every opening is a fresh form: the panel keys it, so
     // nothing typed the last time survives to the next.
     onDone: () => void;
+
+    // When everybody is free, for a reader who is shown it (PlanSheet.tsx):
+    // when to ask again, who is reading, and the calendar that goes under the
+    // form. It is given the time in the form, and what puts another in.
+    free?: {
+        news: string;
+        me: string;
+        calendar: (view: FreeTimes | null, at: number, onTake: (start: number) => void) => React.ReactNode;
+    } | null;
 };
 
 // An hour from now, rounded up to the next half hour: close enough to be
@@ -156,7 +169,7 @@ const PlanSaved: React.FC<{saved: Saved; onDone: () => void}> = ({saved, onDone}
     );
 };
 
-export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone}) => {
+export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone, free = null}) => {
     const [saved, setSaved] = React.useState<Saved | null>(null);
     const [picking, setPicking] = React.useState(false);
     const [title, setTitle] = React.useState(() => plan?.title || '');
@@ -245,6 +258,9 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone}) => 
             alive.current = false;
         };
     }, []);
+
+    // Who is free then, asked of the server once the time has rested.
+    const freeTimes = useFreeTimes(free && !saved ? free.news : null, startsAt, plan?.id);
 
     const whenRef = React.useRef<HTMLButtonElement | null>(null);
 
@@ -399,6 +415,27 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone}) => 
                 ><CheckIcon size={16}/></button>
             </div>
 
+            {free ? (
+                <Reveal
+                    show={freeTimes !== null && enoughPeople(freeTimes)}
+                    label='Who is free then'
+                    className='vntv-reveal-free'
+                >
+                    {freeTimes ? (
+                        <FreeAskedLine
+                            view={freeTimes}
+                            me={free.me}
+                            at={startsAt}
+                            now={now}
+                            onTake={(start) => {
+                                setStartsAt(start);
+                                whenRef.current?.focus();
+                            }}
+                        />
+                    ) : null}
+                </Reveal>
+            ) : null}
+
             {picking && (
                 <WhenPicker
                     value={startsAt}
@@ -410,6 +447,14 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone}) => 
             )}
 
             {error !== '' && <span className='vntv-hint vntv-notice-error'>{error}</span>}
+
+            {/* Out of sight while the month's own calendar is open: one
+                calendar at a time. */}
+            {free ? (
+                <div hidden={picking}>
+                    {free.calendar(freeTimes, startsAt, setStartsAt)}
+                </div>
+            ) : null}
         </div>
     );
 };

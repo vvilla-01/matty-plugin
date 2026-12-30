@@ -1398,6 +1398,10 @@ func (p *Plugin) resetPollFailures() {
 // origin hiccupped would be a poor way to learn that. Standing in voice is
 // the same, and is put on by addVoice.
 func (p *Plugin) addCommunity(current *snapshot) {
+	// The word that moves with anybody's work hours goes with it: both are
+	// what people say of when they are around, whatever the origin does.
+	current.FreeTimes = p.freeTimesWord()
+
 	schedule, ok := p.scheduleItems(nowMillis())
 	if !ok {
 		// The store would not answer. Publishing an empty list would tell
