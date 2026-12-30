@@ -167,10 +167,12 @@ var ntfyKinds = map[string]struct {
 
 // ---------------------------------------------------------------- the settings
 
-// ntfyWay is where notices go and as whom.
+// ntfyWay is where notices go and as whom. file is the token file, where the
+// token came from one.
 type ntfyWay struct {
 	server ntfy.Server
 	auth   ntfy.Auth
+	file   string
 }
 
 // ntfyWayNow reads the settings and the token file.
@@ -179,12 +181,16 @@ func (c *configuration) ntfyWayNow() (ntfyWay, error) {
 	if err != nil {
 		return ntfyWay{}, err
 	}
-	auth, _, err := c.ntfySignIn(ntfy.StandardTokenFile)
+	auth, how, err := c.ntfySignIn(ntfy.StandardTokenFile)
 	if err != nil {
 		return ntfyWay{}, err
 	}
+	way := ntfyWay{server: server, auth: auth}
+	if how == "file" {
+		way.file = c.NtfyTokenFile
+	}
 
-	return ntfyWay{server: server, auth: auth}, nil
+	return way, nil
 }
 
 // ntfySignIn is who notices go out as, and how, in the words of ntfyStatus.

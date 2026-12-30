@@ -185,6 +185,19 @@ export function savedValue(setting: SchemaSetting, props: SettingProps): unknown
     return worth(setting, plugins[PLUGIN_ID]?.[setting.key.toLowerCase()]);
 }
 
+// The settings of a section that are not saved yet, by their key in
+// plugin.json, as the plugin's own settings form takes them
+// (PUT /admin/settings/form): a secret only when it was typed or removed.
+export function useUnsaved(section: string): Record<string, unknown> {
+    const now = useSettings();
+    const known = sections().find((candidate) => candidate.key === section)?.settings || [];
+
+    return Object.fromEntries(known.
+        map((setting): [SchemaSetting, SettingProps | undefined] => [setting, now[setting.key.toLowerCase()]]).
+        filter(([setting, props]) => isUnsaved(setting, props)).
+        map(([setting, props]) => [setting.key, shownValue(setting, props)]));
+}
+
 // Whether what is on the page differs from what is saved.
 export function isUnsaved(setting: SchemaSetting, props: SettingProps | undefined): boolean {
     if (!props || (setting.type === 'custom' && props.value === undefined)) {

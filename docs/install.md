@@ -541,9 +541,10 @@ not mark `secret`.
 | Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
 | User name | *(blank)* | Only for signing in with a password, which then goes above. |
 | File with the access token | `/etc/ntfy/credentials.conf` | A file on the server the token is read from for every notice, for scripts that replace it. This one is used where it is there. Another one's own name, or its folder's, has to have `ntfy` in it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
+| Test these settings | | **Send a test** tries what is entered above, saved or not. See [Sending a test](ntfy.md#sending-a-test). |
 | Tell of new versions, of trouble, of the nightly cleanups, of inactive accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
 | Tell of every start | off | Each time the plugin starts. |
-| Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
+| Notices | | Whether notices get through, **Write a notice**, and the last ones with **Take back**. |
 | **Appearance › Name and artwork** | | |
 | Name | `Matty` | What people on this server see it called, up to 32 characters; blank is Matty. See [Name and artwork](#name-and-artwork). |
 | Emblem, icon and ghost | Matty's icon; no emblem, no ghost | Upload any of the three, or take it away again; applied at once. See [Name and artwork](#name-and-artwork). |

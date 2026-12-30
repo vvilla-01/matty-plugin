@@ -72,7 +72,8 @@ pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
 [connecting Twitch](#connecting-twitch). From 4.12.0, copies of the pictures people post from other
 sites: `pictures` in `GET /access` and `GET /picture`, in
-[pictures from other sites](#pictures-from-other-sites).
+[pictures from other sites](#pictures-from-other-sites). From 4.14.0, a button in the settings that
+tries the ones beside it out: the `type` `test`, in [the settings page](#the-settings-page).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -1416,6 +1417,7 @@ placeholder, options, value}`, where `type` says what `value` is:
 | `bool` | `true` or `false`. |
 | `dropdown` | One of `options`, each `{name, value}`. A value that is none of them was never chosen. |
 | `minimum` | `""` for none, `latest`, or a version such as `0.1.32`. |
+| `test` | None: it is a button. From 4.14.0, see below. |
 
 A client leaves out a setting whose `type` it does not know. `help` is the System Console's Markdown.
 A `secret` setting never carries its value: `set` says whether one is saved. `console` names what a
@@ -1433,6 +1435,13 @@ limit for one, and `form` is the settings as they are now, to go on from.
   shut out, the Matty that asks or everybody in a browser. Show them, and send the same change with
   `confirm: true` once the admin agrees. The System Console opens after either.
 - **`400 bad_setting`**: `setting` is the key of the one that cannot hold what was sent.
+
+**A `test`** tries the settings of its section out as they are on the client's page, saved or not. It has a
+`route`, a path under `/api/v1/admin/`, and is named for what pressing it does. Send a `POST` there with
+`{changes}`, the section's settings not saved yet, as the `PUT` takes them; nothing is saved. The answer
+(`fixtures/admin-ntfy-test.json`) has `done`, what worked, `failed`, what did not, or both, each to show as it
+is. A refusal says in `error` why nothing could be tried. It is no setting: a `PUT` with its key is a
+`bad_setting`. There is one, for [ntfy](#notices-to-ntfy).
 
 ## For system admins
 
@@ -1651,11 +1660,11 @@ you do not know as it is.
 
 | Read | Does |
 | --- | --- |
-| `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic?, error?}]}`, without `topic` for one that is not set up. |
+| `POST /admin/ntfy/test` `{"changes"?}` | Sends a test to each topic now, whether ntfy is on or not. `{results: [{topic?, error?}], done?, failed?}`, without `topic` for one that is not set up; `done` and `failed` are the same in words. `changes`, `done` and `failed` are from 4.14.0: settings of the ntfy section that are not saved yet, by `key`, which the test uses in place of the saved ones. Before that it was `409` while ntfy is off. |
 | `POST /admin/ntfy/send` `{"id"?, "title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead, not together with `email`, `call` or `notKept`; `id` is 26 letters and digits of your own making, the same when you send the same notice again; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
 | `POST /admin/ntfy/retract` `{"id","topic"?}` | Takes one in `log` back. `topic` says which, where one ID went to two topics. `{ok: true}`. |
 
-`400` says what about the notice cannot be sent, `404` is one that is not in the list any more, `409` that
+`400` says what about the notice or the changes cannot be sent, `404` is one that is not in the list any more, `409` that
 ntfy is off, not set up or did not take it, with ntfy's reason, or that another ntfy server took the notice, and
 `429` too many in a minute.
 

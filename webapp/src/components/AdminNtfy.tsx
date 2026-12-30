@@ -1,10 +1,10 @@
 import React from 'react';
 
-import {fetchNtfy, retractNtfy, sendNtfy, testNtfy} from '../client';
+import {fetchNtfy, retractNtfy, sendNtfy} from '../client';
 import {PLUGIN_ID} from '../manifest';
 import {
     NTFY_MOST_BUTTONS, NTFY_PRIORITIES, blankNtfyButton, blankNtfyDraft, ntfyCanTakeBack, ntfyDraftProblem, ntfyEntryLine, ntfyEntryNote, ntfyHead,
-    ntfyLines, ntfyMayChange, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTestWords, ntfyTopicHint, ntfyWritten,
+    ntfyLines, ntfyMayChange, ntfyRequest, ntfyRoom, ntfySavedKey, ntfySentWords, ntfyTopicHint, ntfyWritten, onNtfyTested,
 } from '../ntfyAdmin';
 import type {NtfyButton, NtfyDraft, NtfyEntry, NtfyStatus} from '../ntfyAdmin';
 
@@ -12,9 +12,10 @@ import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardConfirm, useCardFoc
 import {Check, TextBox} from './AnnounceEditor';
 
 // The card of System Console > Plugins > Matty > ntfy: whether notices get
-// through, a test, a notice of the admin's own with everything ntfy can do
-// with one, and the last ones sent, each of which can be taken back. The words
-// come from ntfyAdmin.ts.
+// through, a notice of the admin's own with everything ntfy can do with one,
+// and the last ones sent, each of which can be taken back. The words come from
+// ntfyAdmin.ts. The test is a card of its own, beside the settings it tests
+// (AdminNtfyTest.tsx).
 //
 // It edits no setting, so it takes no value prop and never calls onChange.
 // Everything here acts at once, with the settings as saved.
@@ -307,6 +308,8 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
         };
     }, [load, saved]);
 
+    React.useEffect(() => onNtfyTested(load), [load]);
+
     const again = busy === '' && status !== null && ntfyMayChange(status);
     React.useEffect(() => {
         if (!again) {
@@ -329,12 +332,6 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
         setError('');
         work().catch((reason: unknown) => setError(words(reason))).then(load).then(() => setBusy(''));
     };
-
-    const test = () => act('test', () => testNtfy().then((answer) => {
-        const said = ntfyTestWords(answer.results);
-        setNote(said.note);
-        setError(said.error);
-    }));
 
     const problem = draft ? ntfyDraftProblem(draft, Date.now()) : '';
     const when = React.useRef<HTMLInputElement | null>(null);
@@ -408,8 +405,8 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                 />
             ) : null}
 
-            {/* With keys, so that Send is never the button that becomes Send a
-                test under a key still held down. */}
+            {/* With keys, so that Send is never the button that becomes Write a
+                notice under a key still held down. */}
             <div className='vntv-admin-actions'>
                 {draft ? (
                     <>
@@ -432,15 +429,6 @@ export const AdminNtfy: React.FC<Props> = ({id, label, disabled, config}) => {
                     </>
                 ) : (
                     <>
-                        <AdminPill
-                            key='test'
-                            tone='primary'
-                            off={!ready}
-                            waiting={busy !== ''}
-                            working={busy === 'test'}
-                            workingWords='Sending…'
-                            onPress={test}
-                        >{'Send a test'}</AdminPill>
                         <AdminPill
                             key='write'
                             off={!ready}

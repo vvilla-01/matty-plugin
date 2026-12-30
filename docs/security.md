@@ -278,8 +278,8 @@ What that produced, beyond the fixes themselves:
   chat or, once the password has been reset, choosing a new one with "Forgot your password?" on the sign-in
   page. System admins' own accounts are left alone, and they are told what was done to whom. See
   [Inactive accounts](inactive.md).
-- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
-  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on, apart from
+  a test they send with what is on the settings page. It is off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
   can read them. The access token goes to that server alone, with no redirect followed, and is never logged
   or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name or its
