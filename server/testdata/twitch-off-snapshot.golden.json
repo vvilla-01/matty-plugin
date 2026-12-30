@@ -374,6 +374,9 @@
     "banners": {
       "version": "44136fa355b3678a"
     },
+    "freeTimes": {
+      "version": "0"
+    },
     "pictures": {
       "types": [
         "image/webp"

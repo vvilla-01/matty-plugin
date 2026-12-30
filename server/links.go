@@ -264,6 +264,7 @@ func (p *Plugin) setLink(userID, streamKey, token string) error {
 		// panel locks for them unless an admin has let them in.
 		p.clipsLinkChanged(owner)
 		p.accessChanged(owner)
+		p.hoursAfterUnlink(owner)
 	}
 
 	// Order matters: write the reverse mapping and the token before the forward

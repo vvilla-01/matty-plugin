@@ -120,6 +120,7 @@ var settingsNotIncluded = []string{
 	"What was done to inactive accounts: the list lives in the plugin's store",
 	"Everybody's XP from levels: use Export in the Levels section",
 	"Name colours and pictures behind names, which each person chooses: they live in the plugin's store and on the server's disk",
+	"Work hours and holidays, which each person enters: they live in the plugin's store",
 	"The notices to ntfy: what was sent and what still waits live in the plugin's store",
 }
 

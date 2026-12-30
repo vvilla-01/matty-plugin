@@ -118,6 +118,9 @@
     "version": "44136fa355b3678a",
     "pictures": true
   },
+  "freeTimes": {
+    "version": "0"
+  },
   "pictures": {
     "types": [
       "image/webp"

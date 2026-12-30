@@ -642,6 +642,7 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 	p.refreshSoon()
 	p.clipsLinkChanged(user.Id)
 	p.accessChanged(user.Id)
+	p.hoursAfterUnlink(user.Id)
 
 	if key != "" {
 		p.API.LogInfo("A system admin unlinked somebody's stream", "user_id", adminID, "unlinked_user_id", user.Id)

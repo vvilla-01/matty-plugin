@@ -4489,7 +4489,7 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     line-height: 1;
 }
 
-.vntv-cal-step:hover:enabled {
+.vntv-cal-step:not([aria-disabled="true"]):hover {
     background: var(--vntv-fill-hover);
     color: var(--vntv-icon-hover);
 }
@@ -4499,7 +4499,7 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     box-shadow: 0 0 0 2px var(--vntv-focus);
 }
 
-.vntv-cal-step:disabled {
+.vntv-cal-step[aria-disabled="true"] {
     cursor: default;
     color: rgba(var(--vntv-fg-rgb), 0.32);
 }
@@ -6150,6 +6150,656 @@ button.vntv-pill.vntv-pill-on {
 
 .vntv-sheet .vntv-field:focus-within {
     border-color: var(--vntv-accent);
+}
+
+/* ---- When everyone's free ----
+   Two weeks of days under the planning form (FreeTimes.tsx), each with the
+   best time to start: filled softly when everybody is free, only outlined
+   when somebody isn't, faint with no time when none is good, and in the full
+   accent while it is chosen, as the month's own calendar has it. */
+.vntv-plan-face {
+    container: vntv-plan / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.vntv-plan-face[hidden] {
+    display: none;
+}
+
+.vntv-free {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Under the form: a hairline, as every part of a sheet under its first has. */
+.vntv-free-under {
+    margin-top: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--vntv-line);
+}
+
+.vntv-free-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vntv-free-heading {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.vntv-free-head .vntv-accounts-heading {
+    margin: 0;
+}
+
+/* Who is counted, as quiet as the line under a sheet's own title, and whole:
+   the names are what it is for. */
+.vntv-free-counting {
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 11px;
+    line-height: 14px;
+}
+
+.vntv-sheet-head:has(> .vntv-free-hours) .vntv-sheet-note {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.vntv-free-hours {
+    flex: 0 0 auto;
+}
+
+.vntv-free-hours[aria-disabled="true"] {
+    cursor: progress;
+}
+
+/* What comes with the first answer comes in as the panel's own rows do.
+   Closed, it gives back the form's gap above it, and open it lets a focus
+   ring past its edge. */
+.vntv-reveal-free[data-open="false"] {
+    margin-top: -7px;
+}
+
+.vntv-reveal-free[data-open="true"] > .vntv-reveal-inner {
+    overflow: clip;
+    overflow-clip-margin: 4px;
+}
+
+.vntv-free-instead {
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.vntv-free-days {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.vntv-free-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.vntv-free-cell {
+    display: flex;
+    min-width: 0;
+}
+
+.vntv-free-day {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-fg);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    line-height: 17px;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.vntv-free-time {
+    color: var(--vntv-second);
+    font-size: 10px;
+    line-height: 13px;
+}
+
+.vntv-free-day[data-state="all"] {
+    background: rgba(var(--vntv-accent-rgb), 0.12);
+    color: var(--vntv-accent);
+    font-weight: 600;
+}
+
+.vntv-free-day[data-state="all"] .vntv-free-time {
+    color: inherit;
+    font-weight: 400;
+}
+
+.vntv-free-day[data-state="some"] {
+    border-color: rgba(var(--vntv-accent-rgb), 0.32);
+}
+
+.vntv-free-day[data-state="none"] {
+    color: rgba(var(--vntv-fg-rgb), 0.32);
+    cursor: default;
+}
+
+.vntv-free-day[aria-pressed="true"],
+.vntv-free-day[aria-pressed="true"] .vntv-free-time {
+    border-color: var(--vntv-accent);
+    background: var(--vntv-accent);
+    color: var(--vntv-on-accent);
+}
+
+.vntv-free-day:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--vntv-focus);
+}
+
+/* The narrowest panel: the heading and its button still share a line, with
+   who is counted under both, the times keep clear of their cells' edges, and
+   where the heading is the sheet's own, with its x beside it, the button goes
+   under it. */
+@container vntv-plan (max-width: 279px) {
+    .vntv-free-head {
+        flex-wrap: wrap;
+        gap: 3px 8px;
+    }
+
+    .vntv-free-heading {
+        display: contents;
+    }
+
+    .vntv-free-head .vntv-accounts-heading {
+        flex: 1 1 0;
+        letter-spacing: 0.03em;
+    }
+
+    .vntv-free-counting {
+        flex: 1 0 100%;
+        order: 1;
+    }
+
+    .vntv-free-week {
+        gap: 3px;
+    }
+
+    .vntv-free-time {
+        letter-spacing: -0.04em;
+    }
+
+    .vntv-sheet-head:has(> .vntv-free-hours) {
+        flex-wrap: wrap;
+    }
+
+    .vntv-sheet-head:has(> .vntv-free-hours) > .vntv-sheet-heading {
+        flex-basis: calc(100% - 32px);
+    }
+
+    .vntv-sheet-head > .vntv-free-hours {
+        order: 1;
+    }
+}
+
+/* The day chosen, in words: two lines of room, so that going from day to day
+   moves nothing under it. */
+.vntv-free-said {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 38px;
+    color: var(--vntv-fg);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.vntv-free-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    margin: 0;
+}
+
+.vntv-free-line b {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.vntv-free-stretch,
+.vntv-free-quiet {
+    margin: 0;
+    color: var(--vntv-second);
+}
+
+.vntv-free-piece {
+    display: inline-block;
+    max-width: 100%;
+}
+
+/* Under the time in the form: who isn't free then, and a better time close
+   by. The line has its room before it has its words. */
+.vntv-free-asked {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 6px 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.vntv-free-asked-line {
+    min-height: 18px;
+    margin: 0;
+    color: var(--vntv-fg);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.vntv-pill.vntv-free-better {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- Your hours ----
+   The editor the same sheet turns into (HoursEditor.tsx): the time zone, the
+   hours, the holidays, and Save. */
+.vntv-hours-note {
+    margin: -6px 0 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+    text-wrap: pretty;
+}
+
+/* As wide as is easily read across: in a wide panel an x stays near what it
+   takes away. */
+.vntv-hours {
+    container: vntv-hours / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    max-width: 640px;
+}
+
+.vntv-hours-part {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.vntv-hours-under {
+    padding-top: 12px;
+    border-top: 1px solid var(--vntv-line);
+}
+
+.vntv-hours-zone {
+    width: 100%;
+    min-height: 32px;
+    font-family: inherit;
+    font-weight: 400;
+}
+
+.vntv-hours-zone-label {
+    flex: 0 0 auto;
+    color: var(--vntv-second);
+}
+
+.vntv-zone-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vntv-zone-region {
+    margin-left: 3px;
+    color: var(--vntv-second);
+}
+
+.vntv-zone-time {
+    flex: 0 0 auto;
+    color: var(--vntv-second);
+    font-variant-numeric: tabular-nums;
+}
+
+.vntv-hours-chevron {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--vntv-icon);
+    transform: rotate(90deg);
+}
+
+.vntv-hours-device,
+.vntv-free-failed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+/* The list of time zones, in place under what opened it. */
+.vntv-zones {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--vntv-line);
+    border-radius: 4px;
+    background: var(--vntv-bg);
+    box-shadow: var(--vntv-raised);
+}
+
+.vntv-zones .vntv-zones-input {
+    flex: 0 0 auto;
+}
+
+.vntv-zones-list {
+    max-height: min(216px, 30vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--vntv-fg-rgb), 0.24) transparent;
+}
+
+.vntv-zones-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.vntv-zones-option[data-active="true"] {
+    background: var(--vntv-fill-hover);
+}
+
+.vntv-zones-option[aria-selected="true"] {
+    color: var(--vntv-accent);
+}
+
+.vntv-zones-none {
+    margin: 0;
+    padding: 2px 8px 6px;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+/* A block of hours, or a holiday: which days with the x at their end, how
+   under them, and under both what one of its buttons opened. Where there is
+   room the first two are one line, in every row or in none. */
+.vntv-hours-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+}
+
+.vntv-hours-row + .vntv-hours-row {
+    margin-top: 8px;
+}
+
+.vntv-hours-row > .vntv-pop,
+.vntv-hours-row > .vntv-zones {
+    grid-column: 1 / -1;
+}
+
+.vntv-hours-main {
+    display: contents;
+}
+
+.vntv-hours-days {
+    display: flex;
+    gap: 4px;
+}
+
+.vntv-hours-day {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--vntv-line);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--vntv-second);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.vntv-hours-day[aria-pressed="true"] {
+    border-color: var(--vntv-accent);
+    background: var(--vntv-accent);
+    color: var(--vntv-on-accent);
+}
+
+.vntv-hours-times,
+.vntv-hours-how {
+    display: flex;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+}
+
+.vntv-hours-time,
+.vntv-hours-dates {
+    flex: 0 0 auto;
+    justify-content: center;
+    justify-self: start;
+    min-width: 54px;
+    min-height: 30px;
+    padding: 3px 9px;
+    font-variant-numeric: tabular-nums;
+}
+
+.vntv-hours-next {
+    margin-left: 2px;
+}
+
+.vntv-hours-end {
+    color: var(--vntv-second);
+    font-size: 12px;
+}
+
+@container vntv-hours (min-width: 420px) {
+    .vntv-hours-row + .vntv-hours-row {
+        margin-top: 0;
+    }
+
+    .vntv-hours-main {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        min-width: 0;
+    }
+
+    .vntv-hours-dates {
+        min-width: 112px;
+    }
+}
+
+@container vntv-hours (max-width: 279px) {
+    .vntv-hours-zone .vntv-zone-region {
+        display: none;
+    }
+}
+
+/* Free or Away: the segments of Your awards, at the height of the buttons
+   beside them and in the page's own words. */
+.vntv-hours-segments {
+    flex: 0 0 auto;
+    padding: 2px;
+}
+
+.vntv-hours-segments .vntv-segment {
+    padding: 4px 10px;
+    font-family: inherit;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+/* Words to press, and nothing round them until they are pointed at. */
+.vntv-hours-add,
+.vntv-hours-there,
+.vntv-hours-remove-all {
+    min-width: 0;
+    margin: 0;
+    padding: 4px 6px;
+    overflow: hidden;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-second);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vntv-hours-there {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 0;
+}
+
+.vntv-hours-where {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vntv-hours-add {
+    align-self: flex-start;
+    margin-left: -6px;
+    color: var(--vntv-accent);
+    font-weight: 600;
+}
+
+.vntv-hours-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-right: -8px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-icon);
+    cursor: pointer;
+}
+
+.vntv-hours-none,
+.vntv-hours-hint {
+    margin: 0;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.vntv-hours-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.vntv-hours-remove-all {
+    margin-right: -6px;
+}
+
+.vntv-hours-remove-all[data-armed="true"] {
+    margin-right: 0;
+    background: var(--vntv-danger-fill);
+    color: var(--vntv-on-danger);
+}
+
+.vntv-hours-day:focus-visible,
+.vntv-hours-time:focus-visible,
+.vntv-hours-dates:focus-visible,
+.vntv-hours-zone:focus-visible,
+.vntv-hours-add:focus-visible,
+.vntv-hours-there:focus-visible,
+.vntv-hours-remove:focus-visible,
+.vntv-hours-remove-all:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--vntv-focus);
+}
+
+/* A holiday's days from its first to its last, in the month's calendar. */
+.vntv-cal-day[data-between="true"]:not([aria-pressed="true"]) {
+    background: rgba(var(--vntv-accent-rgb), 0.12);
+}
+
+@media (hover: hover) {
+    .vntv-free-day:not([aria-disabled="true"]):not([aria-pressed="true"]):hover {
+        border-color: var(--vntv-accent);
+    }
+
+    .vntv-hours-day:hover {
+        border-color: rgba(var(--vntv-fg-rgb), 0.48);
+    }
+
+    .vntv-hours-add:hover {
+        background: rgba(var(--vntv-accent-rgb), 0.08);
+    }
+
+    .vntv-hours-there:hover,
+    .vntv-hours-remove:hover,
+    .vntv-hours-remove-all:not([data-armed="true"]):hover {
+        background: var(--vntv-fill-hover);
+        color: var(--vntv-fg);
+    }
 }
 
 /* What's on?'s picker: the planning form's first row and nothing else. */
@@ -13334,6 +13984,35 @@ textarea.vntv-announce-input {
     display: block;
 }
 
+/* Asking before it goes: in danger's fill, as every second press is, and in
+   sight over what has scrolled, up to the sheet's own edge, for it may have
+   been Escape further down that asked. */
+.vntv-sheet-back[data-armed="true"] {
+    width: auto;
+    margin: -6px 0 0;
+    padding: 0 8px;
+    background: var(--vntv-danger-fill);
+    color: var(--vntv-on-danger);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* On its one line beside that, in the narrowest panel too. */
+.vntv-sheet-back[data-armed="true"] + .vntv-sheet-heading > .vntv-sheet-title {
+    white-space: nowrap;
+}
+
+.vntv-sheet-head:has(> .vntv-sheet-back[data-armed="true"]) {
+    position: sticky;
+    z-index: 1;
+    top: -12px;
+    margin: -12px 0 -6px;
+    padding: 12px 0 6px;
+    background: var(--vntv-bg);
+}
+
 .vntv-sheet-back:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--vntv-focus);
@@ -13349,7 +14028,7 @@ textarea.vntv-announce-input {
 }
 
 @media (hover: hover) {
-    .vntv-sheet-back:hover {
+    .vntv-sheet-back:not([data-armed="true"]):hover {
         background: var(--vntv-fill-hover);
         color: var(--vntv-icon-hover);
     }
@@ -16244,6 +16923,7 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     .vntv-field-save[data-busy="true"] { animation: none; }
     .vntv-marquee[data-moving="true"] .vntv-marquee-track { animation: none; }
     .vntv-factrow-dot { animation: none; }
+    .vntv-free-day, .vntv-hours-day { transition: none; }
     .vntv-suggest { animation: none; }
     .vntv-picked { animation: none; }
     .vntv-suggest-spinner { animation-duration: 2s; }

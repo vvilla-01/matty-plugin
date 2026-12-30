@@ -33,7 +33,8 @@ use the default; on a server with a name of its own, that name stands where they
 - **Up next.** Planned streams sit in a row of cards under the set, soonest on the left, each one
   in the reader's own timezone and carrying the streamer's face. The row is there only while
   something is planned. Everybody who can open the panel sees it. For anybody with their stream
-  linked, the calendar in the bar at the bottom of the panel is the way to plan one. Arrows move
+  linked, the calendar in the bar at the bottom of the panel is the way to plan one. It also
+  shows [when everyone's free](up-next.md#when-everyones-free), from the work hours people enter. Arrows move
   the row one plan at a time. It shows on the streamer's profile too. Scheduling one is a calendar
   and a clock, with nothing to type.
 - **Who is in voice.** One row at the top of the panel listing whoever is on the Mumble server,
@@ -173,8 +174,8 @@ use the default; on a server with a name of its own, that name stands where they
   the admin allows it, a picture behind their name. Off by default; see
   [Profile looks](panel.md#profile-looks).
 - **Everybody in.** If an admin switches **Let everybody in** on, everybody signed in who is not a
-  guest or a bot can use Matty without a token: watch, upvote clips, join plans and choose their own
-  awards. Off by default; see [Let everybody in](unlocking.md#let-everybody-in).
+  guest or a bot can use Matty without a token: watch, upvote clips, join plans, enter their work
+  hours and choose their own awards. Off by default; see [Let everybody in](unlocking.md#let-everybody-in).
 - **Where to stream to.** An admin can set the WHIP address people paste into OBS, and the panel and
   Matty show it to everybody who can open the panel. See [Where to stream to](panel.md#where-to-stream-to).
 
@@ -514,7 +515,7 @@ not mark `secret`.
 | Hytale connections | — | The Redirect URI to register with Hytale, with Copy, whether the application is set up, who has connected, Disconnect, block and **Delete all Hytale data**. Works with the switch off too. |
 | **Access › Access** | | |
 | Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
-| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
+| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans, entering their work hours and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
 | Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it, or **Deactivate inactive accounts**, is turned on, or the plugin starts. With both off nothing is noted, and with this off nobody is shown it. See [Last online](security.md#last-online). |
 | **Access › App check** | | |
 | Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Check, and show the result**, **Off**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** is on. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
@@ -703,6 +704,7 @@ pressing **Save** on that stale form would put every one of them straight back.
   nothing for a day.
 - **What was done to inactive accounts.** The list lives in the plugin's store. A server set up from the
   backup resets and deactivates nobody for a day.
+- **Work hours and holidays**, which each person enters. They live in the plugin's store.
 - **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
   the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.

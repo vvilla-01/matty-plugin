@@ -1,0 +1,326 @@
+{
+  "people": [
+    {
+      "userId": "uid-bob",
+      "who": "Bob"
+    },
+    {
+      "userId": "uid-carol",
+      "who": "Carol"
+    },
+    {
+      "userId": "uid-dave",
+      "who": "Dave"
+    }
+  ],
+  "days": [
+    {
+      "date": "2026-10-05",
+      "best": {
+        "start": 1791239400000,
+        "from": 1791237600000,
+        "to": 1791250200000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-06",
+      "best": {
+        "start": 1791325800000,
+        "from": 1791324000000,
+        "to": 1791336600000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-07",
+      "best": {
+        "start": 1791428400000,
+        "from": 1791428400000,
+        "to": 1791435600000,
+        "out": [
+          "uid-bob"
+        ],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-08",
+      "best": {
+        "start": 1791514800000,
+        "from": 1791514800000,
+        "to": 1791522000000,
+        "out": [
+          "uid-bob"
+        ],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "best": {
+        "start": 1791585000000,
+        "from": 1791583200000,
+        "to": 1791595800000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-10",
+      "best": {
+        "start": 1791671400000,
+        "from": 1791637200000,
+        "to": 1791682200000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "best": {
+        "start": 1791757800000,
+        "from": 1791723600000,
+        "to": 1791768600000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-12",
+      "best": {
+        "start": 1791844200000,
+        "from": 1791822600000,
+        "to": 1791855000000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-13",
+      "best": {
+        "start": 1791930600000,
+        "from": 1791909000000,
+        "to": 1791941400000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-14",
+      "best": {
+        "start": 1791997200000,
+        "from": 1791995400000,
+        "to": 1792004400000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-15",
+      "best": {
+        "start": 1792119600000,
+        "from": 1792119600000,
+        "to": 1792126800000,
+        "out": [
+          "uid-bob"
+        ],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "best": {
+        "start": 1792189800000,
+        "from": 1792188000000,
+        "to": 1792200600000,
+        "out": [],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          },
+          {
+            "userId": "uid-carol",
+            "offset": -240
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-17",
+      "best": {
+        "start": 1792274400000,
+        "from": 1792242000000,
+        "to": 1792287000000,
+        "out": [
+          "uid-carol"
+        ],
+        "holiday": [
+          "uid-carol"
+        ],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          }
+        ]
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "best": {
+        "start": 1792360800000,
+        "from": 1792328400000,
+        "to": 1792373400000,
+        "out": [
+          "uid-carol"
+        ],
+        "holiday": [
+          "uid-carol"
+        ],
+        "clocks": [
+          {
+            "userId": "uid-bob",
+            "offset": 60
+          }
+        ]
+      }
+    }
+  ],
+  "pick": "2026-10-05",
+  "asked": {
+    "start": 1791421200000,
+    "out": [
+      "uid-bob",
+      "uid-carol"
+    ],
+    "clocks": [
+      {
+        "userId": "uid-bob",
+        "offset": 60
+      },
+      {
+        "userId": "uid-carol",
+        "offset": -240
+      }
+    ],
+    "better": {
+      "start": 1791329400000,
+      "from": 1791324000000,
+      "to": 1791336600000,
+      "out": [],
+      "clocks": [
+        {
+          "userId": "uid-bob",
+          "offset": 60
+        },
+        {
+          "userId": "uid-carol",
+          "offset": -240
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "error": "Choose at least one day of the week for each of your hours.",
+  "code": "bad_request"
+}
