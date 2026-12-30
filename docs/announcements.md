@@ -14,7 +14,7 @@ change them. They are kept in **System Console > Plugins > Matty > Announcements
 - **Post announcements.** Off, the default: nothing is posted, and the list is kept. On: each
   announcement posts when it is due. Save the page after changing it.
 - **Announcements.** The list, with **New announcement**. Everything on it acts at once, with no
-  Save needed.
+  Save needed. It starts with a [ready-made one](#the-ready-made-announcement).
 
 Each copy is an ordinary post by the bot with a message attachment, which Mattermost's own apps,
 its web and desktop app and Matty all draw. Nothing has to be installed or changed anywhere else.
@@ -56,6 +56,36 @@ paused, or finished) and what it posted last. Beside it:
 
 A server keeps up to 100 announcements.
 
+## The ready-made announcement
+
+Every server's list starts with one announcement, **Get the Matty apps**: an advertisement for the
+official Matty apps, with a large picture, a button to download Matty for Android, another for Matty
+on Linux and the TV, and links for keeping both up to date. It serves as an example too. It is an
+announcement like any other, so change it, pause it or delete it as you like.
+
+- It posts **every 2 weeks on Saturday at 12:00**, once **Post announcements** is on. While that is
+  off, as it is by default, it posts nothing. Its first Saturday is at least a day after it came to
+  the list, so there is time to change it.
+- It posts in **Town Square** of the oldest team, the channel everybody in that team is in. It
+  notifies nobody, and each new copy takes the one before it away.
+- Its noon is in the time zone set for [birthdays](voice.md#birthdays) or, where none is set, in
+  that of the system admin who has been here longest. Where Mattermost knows neither, it is UTC. The
+  editor shows the zone, under **When**.
+
+The plugin puts it in the list once in a server's life, at the first start of a version that has it.
+It needs the **Site URL** and a team, and waits for both. A deleted one never comes back, and an
+update of the plugin does not change it. Its pictures follow the **Site URL** when that changes, in
+the copies posted from then on. To have it again after deleting it, make a new one: the pictures
+stay at `/plugins/ceo.villa.matty/static/announce/` followed by `6d61747479000001` (the large one),
+`6d61747479000002` and `6d61747479000003` (the buttons).
+
+It shows how a picture becomes a button. In the card's text,
+`[![Get Matty](https://example.com/button.png =300x83)](https://example.com/get)` is a picture 300
+wide that leads to a link. A large picture is drawn larger from the card's text than from **Large
+picture**: Mattermost draws it up to 350 high there. Matty for Android and Matty Plasma draw both the
+same way from the versions after 0.1.45 and 0.43.0. Before that, Matty for Android shows each button as
+a link with its words, and Matty Plasma shows the button's Markdown as it is written.
+
 ## The editor
 
 **New announcement** and **Edit** open the editor over the whole window: the form on the left and,
@@ -90,7 +120,8 @@ typed. On a narrow window the preview is under the form.
   only each announcement's last 50 copies count. It is never removed in its first 24 hours. Once a
   day the plugin removes the uploaded pictures nothing uses any more, so a picture uploaded and
   never saved, or replaced, goes a day or so later.
-- **When.** **Once**, at a date and time; **Every few days**, every 1 to 365 days from a first day;
+- **When.** **Once**, at a date and time; **Every few days**, every 1 to 365 days from a first day,
+  such as 14 for every second Saturday when the first day is one;
   or **Weekly**, on the days of the week chosen. A time zone of its own, which starts as the admin's
   own Mattermost time zone. Every few days and Weekly can have a last day.
 - **Remove the previous copy when posting.** Each new copy takes the one before it in that channel
@@ -179,24 +210,28 @@ them for a client that is not the System Console.
 - `POST /api/v1/admin/announcements/image`, the picture as the body: `{"url"}`.
 - `GET /api/v1/admin/announcements/channels?q=<words or team/channel>`: `{"channels": [{"id",
   "name", "private"?}], "note"?}`, at most 20.
-- `GET /static/announce/<id>`: an uploaded picture, with no session needed; 404 when there is none,
+- `GET /static/announce/<id>`: an uploaded picture, or one of the ready-made announcement's, with no
+  session needed; 404 when there is none,
   and 503, never cached, when too many others are being read just then.
 
 ## For testers
 
 What only a real server shows:
 
-1. Switch on **Post announcements** and save. Make an announcement for a channel, with a message, a
-   card with a picture uploaded and a title link, weekly on today, two minutes ahead. The preview
-   follows each change.
-2. Press **Send a test to me**. The bot's direct message has the message and the card, with no
+1. On a server that never had the plugin, or an earlier version of it, the list has **Get the Matty
+   apps**, with its first Saturday at least a day away. Switch on **Post announcements**, save, and
+   press **Post now**: Town Square has one copy with the large picture and both buttons, and each
+   button opens its page. Delete it and restart the plugin: it stays away.
+2. Make an announcement for a channel, with a message, a card with a picture uploaded and a title
+   link, weekly on today, two minutes ahead. The preview follows each change.
+3. Press **Send a test to me**. The bot's direct message has the message and the card, with no
    @here, and the card is laid out as the preview draws it.
-3. Wait for the time. One copy appears in the channel at about two seconds past the minute; on a
+4. Wait for the time. One copy appears in the channel at about two seconds past the minute; on a
    cluster, still one.
-4. Turn on **Pin the newest copy** and **Remove the previous copy when posting**, reply to the copy
+5. Turn on **Pin the newest copy** and **Remove the previous copy when posting**, reply to the copy
    as another person, and press **Post now** twice. The new copy is pinned, the old one stays and
    is unpinned, and **History** says "kept: it has replies".
-5. Edit the message with **Also change the last copy posted in each channel** ticked and save. The
+6. Edit the message with **Also change the last copy posted in each channel** ticked and save. The
    newest copy changes in place, in the browser and in Matty.
-6. Stop the server for ten minutes over a due time and start it again. The copy is posted late,
+7. Stop the server for ten minutes over a due time and start it again. The copy is posted late,
    and **History** says so.

@@ -68,6 +68,9 @@ export type AnnounceView = Announcement & {
     next?: number;
     finished?: boolean;
     last?: AnnounceCopy;
+
+    // Whether it is the one the plugin came with, unchanged.
+    readyMade?: boolean;
     channelNames: Record<string, string>;
 };
 
@@ -117,6 +120,9 @@ export const ANNOUNCE_TEXT = {
     obtainium: 'For Obtainium, use the https link Obtainium\u2019s own site gives for adding an app, which opens Obtainium from the browser.',
     keptReplies: 'kept: it has replies',
 } as const;
+
+// Under the one the plugin came with (server/announce_apps.go).
+export const READY_MADE = 'Comes with Matty. Change it, pause it or delete it as you like.';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -247,12 +253,16 @@ export function attachmentOf(draft: Pick<Announcement, 'name' | 'message' | 'car
 const MENTION = /(^|[^\p{L}\p{N}])@(here|channel|all)($|[^\p{L}\p{N}])/iu;
 const SCHEME = /\]\(\s*<?([A-Za-z][A-Za-z0-9+.-]*):|(?:^|[^A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*):\/\//g;
 
+// A whole https link. A link inside one, as in the one Obtainium's own site
+// gives, is that page's to open.
+const WEB_LINK = /(^|[^A-Za-z0-9+.-])https?:\/\/[^\s<>()[\]]*/gi;
+
 // A sentence for each kind of link other than https, http and email the
 // texts hold, as the server warns of them on Save.
 export function linkWarnings(...texts: string[]): string[] {
     const schemes = new Set<string>();
     for (const text of texts) {
-        for (const match of (text || '').matchAll(SCHEME)) {
+        for (const match of (text || '').replace(WEB_LINK, '$1 ').matchAll(SCHEME)) {
             const scheme = (match[1] || match[2] || '').toLowerCase();
             if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto') {
                 schemes.add(scheme);
@@ -403,6 +413,8 @@ export function timeProblem(s: AnnounceSchedule, now: number): string {
 }
 
 // "Every Monday and Thursday at 09:00, Europe/London, until 2027-03-01".
+// Every so many days that make whole weeks is said with the weekday it falls
+// on: "Every 2 weeks on Saturday at 12:00 from 2027-01-09, Europe/London".
 export function scheduleWords(s: AnnounceSchedule): string {
     const until = s.kind !== 'once' && s.end ? `, until ${s.end}` : '';
     const where = s.zone ? `, ${s.zone}` : '';
@@ -411,7 +423,12 @@ export function scheduleWords(s: AnnounceSchedule): string {
     case 'once':
         return `Once, on ${s.date} at ${s.time}${where}`;
     case 'days': {
-        const every = s.every === 1 ? 'Every day' : `Every ${s.every} days`;
+        const days = s.every || 0;
+        const weekday = WEEKDAYS[new Date(`${s.date}T12:00:00Z`).getUTCDay()];
+        let every = days === 1 ? 'Every day' : `Every ${s.every} days`;
+        if (days > 0 && days % 7 === 0 && weekday) {
+            every = days === 7 ? `Every ${weekday}` : `Every ${days / 7} weeks on ${weekday}`;
+        }
 
         return `${every} at ${s.time} from ${s.date}${where}${until}`;
     }

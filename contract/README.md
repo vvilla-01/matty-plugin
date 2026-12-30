@@ -1537,6 +1537,7 @@ the admin's own time zone, to begin a new one with. An announcement is
   "ntfy"?: true,                                       // it also goes to ntfy
   // the server's own: what a client sends in these is not used, nor what it sends in "paused"
   "dueFrom": 1790942400000, "madeBy"?, "madeAt"?, "changedBy"?, "changedAt"?,
+  "readyMade"?: true,                                  // came with the plugin, and nobody has changed it yet
   "next"?, "finished"?, "last"?, "channelNames": { "<channel id>": "Team / Channel" }
 }
 ```

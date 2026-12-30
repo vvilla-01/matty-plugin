@@ -44,6 +44,8 @@ import (
 //	                     stay while the copies stand
 //	announce_sweep_<day> the claim on one day's sweep of pictures (2 days)
 //	announce_on_since    when Post announcements was last switched on
+//	announce_apps        that the list was given the ready-made announcement
+//	                     (announce_apps.go)
 
 const (
 	kvAnnounceIndex         = "announce_index"
@@ -277,6 +279,9 @@ var (
 	// bare text.
 	announceLinkSchemeRE = regexp.MustCompile(`\]\(\s*<?([A-Za-z][A-Za-z0-9+.-]*):|(?:^|[^A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*)://`)
 
+	// A whole https link, with what is before it.
+	announceWebLinkRE = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9+.-])https?://[^\s<>()\[\]]*`)
+
 	announceImagePathRE = regexp.MustCompile(`^/plugins/` + regexp.QuoteMeta(manifestID) + `/static/announce/[0-9a-f]{16}$`)
 )
 
@@ -418,10 +423,12 @@ func announcePictureOK(address, siteURL string) bool {
 
 // announceLinkWarnings is a sentence for each kind of link, other than
 // https, http and email, that the texts hold: such a link opens only where
-// an app takes it, and never from Matty.
+// an app takes it, and never from Matty. One inside an https link, as in the
+// link Obtainium's own site gives, is that page's to open.
 func announceLinkWarnings(texts ...string) []string {
 	schemes := map[string]bool{}
 	for _, text := range texts {
+		text = announceWebLinkRE.ReplaceAllString(text, "$1 ")
 		for _, match := range announceLinkSchemeRE.FindAllStringSubmatch(text, -1) {
 			scheme := strings.ToLower(match[1] + match[2])
 			switch scheme {
@@ -594,6 +601,7 @@ func (p *Plugin) loadAnnouncement(id string) (*announcement, error) {
 	if json.Unmarshal(raw, &a) != nil {
 		return nil, errAnnounceStore
 	}
+	p.builtInPicturesHere(&a)
 
 	return &a, nil
 }
@@ -611,6 +619,7 @@ func (p *Plugin) changeAnnouncement(id string, change func(a *announcement) erro
 		if json.Unmarshal(old, &a) != nil {
 			return nil, errAnnounceStore
 		}
+		p.builtInPicturesHere(&a)
 		if err := change(&a); err != nil {
 			return nil, err
 		}

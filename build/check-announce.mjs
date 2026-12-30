@@ -187,6 +187,10 @@ check('the card is the message attachment the server posts, trimmed as it trims'
 
 check('a link only an app opens is warned of in the server’s words, Obtainium with its own advice', () => {
     assert.deepEqual(logic.linkWarnings('See [docs](https://example.com), [mail](mailto:erin@example.com) and http://example.com'), []);
+    assert.deepEqual(logic.linkWarnings('[Add](https://apps.example.com/redirect.html?r=obtainium://add/https://example.com/app)'), [],
+        'the https link that opens Obtainium is what the warning asks for');
+    assert.equal(logic.linkWarnings('https://example.com/?r=fdroid://repo obtainium://add/example.com').length, 1);
+    assert.equal(logic.linkWarnings('[https://example.com](tel:+1234)').length, 1, 'one whose words are a web link');
     assert.deepEqual(logic.linkWarnings('[Add](obtainium://add/https://example.com/app)'), [
         `${goText('announceAppLinkText').replace('%s', 'obtainium')} ${goText('announceObtainiumText')}`,
     ]);
@@ -328,6 +332,12 @@ check('a schedule and a history line in plain words', () => {
         'Every day at 18:30 from 2027-01-01, Europe/London');
     assert.equal(logic.scheduleWords({kind: 'days', zone: 'UTC', date: '2027-01-01', time: '18:30', every: 3}),
         'Every 3 days at 18:30 from 2027-01-01, UTC');
+    assert.equal(logic.scheduleWords({kind: 'days', zone: 'Europe/London', date: '2027-01-09', time: '12:00', every: 14}),
+        'Every 2 weeks on Saturday at 12:00 from 2027-01-09, Europe/London');
+    assert.equal(logic.scheduleWords({kind: 'days', zone: 'UTC', date: '2027-01-01', time: '18:30', every: 7, end: '2027-02-01'}),
+        'Every Friday at 18:30 from 2027-01-01, UTC, until 2027-02-01');
+    assert.equal(logic.scheduleWords({kind: 'days', zone: 'UTC', date: '', time: '18:30', every: 14}),
+        'Every 14 days at 18:30 from , UTC', 'a day not chosen yet names no weekday');
     assert.equal(logic.scheduleWords({kind: 'once', zone: 'UTC', date: '2027-01-01', time: '18:30', end: '2027-02-01'}),
         'Once, on 2027-01-01 at 18:30, UTC');
 

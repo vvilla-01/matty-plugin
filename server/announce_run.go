@@ -75,6 +75,10 @@ type announceRuntime struct {
 	// swept is the UTC day this node last looked at sweeping the pictures.
 	swept string
 
+	// appsSettled is whether the list has had the ready-made announcement
+	// (announce_apps.go), so that it is not looked for every minute.
+	appsSettled bool
+
 	// What tests replace.
 	now func() time.Time
 
@@ -138,6 +142,11 @@ func (p *Plugin) stopAnnouncements() {
 func (p *Plugin) announceLoop(ctx context.Context) {
 	r := p.announcer()
 
+	// Before the first minute is over, so that the list has it from the start.
+	passSafely(ctx, p.API, "adding the announcement of the Matty apps", 0, func() {
+		p.addAppsAnnouncement(r.now())
+	})
+
 	for {
 		now := r.now()
 		wait := now.Truncate(time.Minute).Add(time.Minute + announceWakeAfter).Sub(now)
@@ -151,6 +160,7 @@ func (p *Plugin) announceLoop(ctx context.Context) {
 		}
 
 		passSafely(ctx, p.API, "posting announcements", loopPanicPause, func() {
+			p.addAppsAnnouncement(r.now())
 			p.announcePass(r.now())
 		})
 	}
