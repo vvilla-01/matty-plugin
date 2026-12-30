@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -339,40 +340,75 @@ func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID s
 	// to an address that is in no settings.
 	asSaved := sameNtfyWay(saved, cfg)
 	p.API.LogInfo("A system admin sends a test to ntfy", "user_id", userID, "host", way.server.Host(), "as_saved", asSaved)
+	if host, plain := plainHTTPElsewhere(cfg.NtfyServer); plain && (!saved.EnableNtfy || saved.NtfyServer != cfg.NtfyServer) {
+		// Nothing has said so of this address yet.
+		p.API.LogWarn(ntfyPlainWarning, "host", host)
+	}
 
-	tested, signIn := ntfyTested{Results: []ntfySent{}}, false
+	tests := []ntfyTest{}
 	for _, kind := range []string{ntfyKindTest, ntfyKindAnnouncement} {
 		if kind == ntfyKindAnnouncement && (cfg.ntfyFor(kind) == ntfyForAdmins || cfg.NtfyAnnounceTopic == cfg.NtfyTopic) {
 			break
 		}
 		topic, err := cfg.ntfyTopicOf(kind)
 		if err != nil {
-			tested.Results = append(tested.Results, ntfySent{Error: err.Error()})
+			tests = append(tests, ntfyTest{outcome: ntfy.Outcome{Result: ntfy.Never, Words: err.Error()}})
 			continue
 		}
 		item := p.ntfyItemOf(ntfyNotice{
 			Kind: ntfyKindTest, Title: "a test", Tags: []string{"wave"},
 			Message: "Notices from **" + p.brandName() + "** arrive in this topic.",
 		})
-		outcome := p.ntfyNow(r.Context(), way, ntfy.Message{
+		tests = append(tests, ntfyTest{message: ntfy.Message{
 			Topic: topic, Title: item.Title, Message: item.Message, Markdown: true, Tags: item.Tags, Click: item.Click, SequenceID: item.ID,
-		}, ntfyLine{Kind: ntfyKindTest, By: userID})
-		result := ntfySent{Topic: topic}
-		if outcome.Result != ntfy.Done {
-			result.Error = ntfyFailedWords(outcome)
-			signIn = signIn || outcome.Status == http.StatusUnauthorized || outcome.Status == http.StatusForbidden
+		}})
+	}
+	// Both at once: a server that does not answer takes the client's whole time
+	// for each, and the admin's own client does not wait for two of them.
+	var sending sync.WaitGroup
+	for i := range tests {
+		if test := &tests[i]; test.message.Topic != "" {
+			sending.Go(func() { test.outcome = p.ntfys().client.Publish(r.Context(), way.server, way.auth, test.message) })
+		}
+	}
+	sending.Wait()
+
+	tested, account := ntfyTested{Results: []ntfySent{}}, false
+	for _, test := range tests {
+		result := ntfySent{Topic: test.message.Topic}
+		if test.outcome.Result == ntfy.Done {
+			p.ntfySentNow(way, test.message, ntfyLine{Kind: ntfyKindTest, By: userID}, test.outcome, asSaved && cfg.EnableNtfy)
+		} else {
+			result.Error = ntfyFailedWords(test.outcome)
+			account = account || test.outcome.Account
 		}
 		tested.Results = append(tested.Results, result)
 	}
 	tested.inWords(saved, cfg)
-	if signIn && way.file != "" {
-		// Not the one typed in the setting, which an admin may just have changed.
-		tested.Failed += " The access token came from the file " + way.file + "."
+	if entered := cfg.NtfyToken != "" || cfg.NtfyUsername != ""; way.file != "" && (account || entered) {
+		// One that is entered beside the file was not tried, which matters as much
+		// when the test went well.
+		from := " The access token came from the file " + way.file
+		if entered {
+			from += ", and the one entered was not used"
+		}
+		if account {
+			tested.Failed += from + "."
+		} else if tested.Done != "" {
+			tested.Done += from + "."
+		}
 	}
 	if tested.Done != "" && cfg.EnableNtfy && asSaved {
 		p.ntfyTryNow(true)
 	}
 	writeJSON(w, http.StatusOK, tested)
+}
+
+// ntfyTest is a test to one topic, and what came of it. One without a topic
+// could not be sent.
+type ntfyTest struct {
+	message ntfy.Message
+	outcome ntfy.Outcome
 }
 
 // inWords fills in the words for a test with cfg, while saved is in force.
@@ -413,23 +449,29 @@ func (t *ntfyTested) inWords(saved, cfg *configuration) {
 	case len(reasons) == 0 && cfg.EnableNtfy && !sameNtfyWay(saved, cfg):
 		t.Done += " Save to have notices go out this way."
 	}
+	if host, plain := plainHTTPElsewhere(cfg.NtfyServer); plain {
+		t.Done += " The address is http://, so the access token and the notices travel unencrypted to " + host + "."
+	}
 }
 
 // ntfyNow sends a notice there and then, for an admin who waits for the
 // answer.
 func (p *Plugin) ntfyNow(ctx context.Context, way ntfyWay, message ntfy.Message, line ntfyLine) ntfy.Outcome {
 	outcome := p.ntfys().client.Publish(ctx, way.server, way.auth, message)
-	if outcome.Result != ntfy.Done {
-		return outcome
+	if outcome.Result == ntfy.Done {
+		p.ntfySentNow(way, message, line, outcome, true)
 	}
 
+	return outcome
+}
+
+// ntfySentNow lists a notice that ntfy has just taken.
+func (p *Plugin) ntfySentNow(way ntfyWay, message ntfy.Message, line ntfyLine, outcome ntfy.Outcome, asSaved bool) {
 	line.ID, line.Server, line.Topic, line.Title, line.Priority = message.SequenceID, way.server.Host(), message.Topic, message.Title, message.Priority
 	if line.Title == "" {
 		line.Title = ntfy.PlainLine(message.Message)
 	}
-	p.ntfyNote(line, outcome)
-
-	return outcome
+	p.ntfyNote(line, outcome, asSaved)
 }
 
 // ntfyFailedWords is why something an admin asked for did not go through, and

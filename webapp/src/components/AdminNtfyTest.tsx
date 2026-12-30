@@ -18,19 +18,32 @@ export const AdminNtfyTest: React.FC<AdminCardProps> = ({id, label, disabled}) =
     const changes = useUnsaved('ntfy');
     const [busy, setBusy] = React.useState(false);
 
-    // What came of the last test, and of which changes: once they are others,
-    // saved among them, it says nothing of what is on the page any more.
-    const [last, setLast] = React.useState<{of: string; tested: NtfyTested} | null>(null);
+    // What came of the last test. Once anything on the page is edited or saved it
+    // says nothing of what is there any more, and it does not come back with the
+    // same changes either: none before an edit and none after its save are not
+    // the same settings. That goes for an answer that comes late too.
+    const [tested, setTested] = React.useState<NtfyTested>({});
+    const page = React.useRef(0);
     const now = JSON.stringify(changes);
-    const tested: NtfyTested = !busy && last && last.of === now ? last.tested : {};
+    React.useEffect(() => {
+        page.current++;
+        setTested({});
+    }, [now]);
 
     const test = () => {
+        const sent = page.current;
+        const say = (answer: NtfyTested) => {
+            if (page.current === sent) {
+                setTested(answer);
+            }
+        };
         setBusy(true);
+        setTested({});
         testNtfy(changes).then((answer) => {
-            setLast({of: now, tested: answer});
+            say(answer);
             ntfyWasTested();
         }).catch((reason: unknown) => {
-            setLast({of: now, tested: {failed: reason instanceof Error ? reason.message : String(reason)}});
+            say({failed: reason instanceof Error ? reason.message : String(reason)});
         }).then(() => setBusy(false));
     };
 

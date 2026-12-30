@@ -96,7 +96,8 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters (also for a test they send before
+  switching it on), and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;

@@ -43,8 +43,9 @@ account of your own, the topic's name is all that keeps others out, so make it h
 where that is another, and says what ntfy answered. It takes what is on the page, so an address, a topic or a
 token can be tried before it is saved, and before ntfy is switched on. Nothing is saved by it.
 
-When ntfy does not know the token and it came from a file, the answer names the file: while there is one, the
-token entered in the settings is [not used](#replacing-the-access-token-from-a-script).
+While there is a [file with the access token](#replacing-the-access-token-from-a-script), the test uses that one
+and not the token entered in the settings. The answer says so when a token is entered too, or when ntfy does not
+let the one from the file in.
 
 Everybody who follows a topic gets the test, so one of a topic that members follow goes to all of them.
 
@@ -174,7 +175,7 @@ file, and never what is in it. Only `/etc/ntfy/credentials.conf` may be missing,
 then. It counts as missing too where the folder `/etc/ntfy` is closed to Mattermost's user account.
 
 The token in the file goes to the ntfy server in the settings, whichever that is. If the file is for another
-one, empty **File with the access token** before you switch ntfy on.
+one, empty **File with the access token** before you send a test or switch ntfy on.
 
 **Without a file**, a script can put the token in Mattermost's `config.json`, as `ntfytoken` under
 `PluginSettings.Plugins["ceo.villa.matty"]`, and have it read again:
@@ -215,8 +216,8 @@ passwords and keys** ticked. The names of the topics are in it either way.
   the page, with the token there or the saved one, also before you save it. No redirect is
   followed and no proxy used, and the addresses other outgoing requests of the plugin may never reach, such
   as a cloud's metadata service, are refused here too. Your own network and this machine are allowed.
-- **Over `http://` the access token and the notices can be read** by whoever is on the way. The card and the
-  log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
+- **Over `http://` the access token and the notices can be read** by whoever is on the way. The card, the answer
+  to a test and the log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
 - **ntfy's server can read every notice**, and so can everybody who may read the topic. A phone may get them
   through Google's or Apple's push service, as the ntfy server is set up.
 - **The access token** is kept with Mattermost's other settings, or in your file. It is never logged and

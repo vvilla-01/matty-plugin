@@ -108,6 +108,11 @@ check('before the first notice it asks for a test, which is above it', () => {
     const fresh = status({sentAt: undefined});
     assert.equal(ntfy.ntfyHead(fresh), 'Nothing has been sent yet.');
     assert.equal(texts(fresh).at(-1), 'Press Send a test above to see whether one arrives on your phone.');
+    const early = status({sentAt: undefined, log: [{id: 'a', kind: 'test', topic: 'Server', title: 'a test', at: NOW}]});
+    assert.equal(ntfy.ntfyHead(early), 'Only a test has been sent yet.', 'one from before the settings were saved');
+    assert.ok(!texts(early).some((text) => text.includes('Send a test')));
+    const never = status({sentAt: undefined, log: [{id: 'a', kind: 'trouble', topic: 'Server', title: 'x', at: NOW, error: 'No.'}]});
+    assert.equal(ntfy.ntfyHead(never), 'Nothing has been sent yet.');
     const keys = SECTION.settings.map((s) => s.key);
     assert.ok(keys.indexOf('NtfyTest') < keys.indexOf('NtfyNotices'));
     assert.match(TEST, />\{'Send a test'\}</);
@@ -185,6 +190,10 @@ check('the test is beside the settings it tests, and sends the ones that are not
     assert.deepEqual(keys.slice(0, keys.indexOf('NtfyTest')), tried, 'every setting above it is one the server tests with');
     assert.match(TEST, /const changes = useUnsaved\('ntfy'\);/);
     assert.match(TEST, /testNtfy\(changes\)/);
+    // No unsaved changes before an edit and none after its save look the same,
+    // so what is compared is whether anything changed since, not with what.
+    assert.match(TEST, /const now = JSON\.stringify\(changes\);\s+React\.useEffect\(\(\) => \{\s+page\.current\+\+;\s+setTested\(\{\}\);\s+\}, \[now\]\);/);
+    assert.match(TEST, /if \(page\.current === sent\) \{\s+setTested\(answer\);/);
 });
 
 check('what a test came to is said in the server’s words, and the last notices are read again', () => {

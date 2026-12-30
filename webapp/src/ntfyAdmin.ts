@@ -94,7 +94,17 @@ export function ntfyHead(status: NtfyStatus): string {
         return 'Some notices do not get through.';
     }
 
-    return status.sentAt ? 'Notices go to ntfy.' : 'Nothing has been sent yet.';
+    if (status.sentAt) {
+        return 'Notices go to ntfy.';
+    }
+
+    return tried(status) ? 'Only a test has been sent yet.' : 'Nothing has been sent yet.';
+}
+
+// Whether ntfy took a test before these settings were saved, or while it was
+// off: any other notice that it took sets sentAt.
+function tried(status: NtfyStatus): boolean {
+    return status.log.some((entry) => !entry.error);
 }
 
 const SIGN_IN: Record<NtfyStatus['signIn'], string> = {
@@ -143,7 +153,7 @@ export function ntfyLines(status: NtfyStatus): NtfyLine[] {
         const announcements = status.announceTopic && status.announceTopic !== status.topic ? `, announcements to ${status.announceTopic}` : '';
         lines.push({text: `To the topic ${status.topic}${announcements}, on ${status.host}. ${SIGN_IN[status.signIn]}.`, tone: 'quiet'});
     }
-    if (!status.problem && lines.every((line) => line.tone !== 'error') && !status.sentAt) {
+    if (!status.problem && lines.every((line) => line.tone !== 'error') && !status.sentAt && !tried(status)) {
         lines.push({text: 'Press Send a test above to see whether one arrives on your phone.', tone: 'plain'});
     }
 

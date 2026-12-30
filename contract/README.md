@@ -1436,8 +1436,9 @@ limit for one, and `form` is the settings as they are now, to go on from.
   `confirm: true` once the admin agrees. The System Console opens after either.
 - **`400 bad_setting`**: `setting` is the key of the one that cannot hold what was sent.
 
-**A `test`** tries the settings of its section out as they are on the client's page, saved or not. It has a
-`route`, a path under `/api/v1/admin/`, and is named for what pressing it does. Send a `POST` there with
+**A `test`** tries the settings of its section out as they are on the client's page, saved or not. It is named
+for what pressing it does. Its `route`, such as `/admin/ntfy/test`, goes after `/plugins/ceo.villa.matty/api/v1`
+like every other here, and always begins with `/admin/`: do not send to any other. Send a `POST` there with
 `{changes}`, the section's settings not saved yet, as the `PUT` takes them; nothing is saved. The answer
 (`fixtures/admin-ntfy-test.json`) has `done`, what worked, `failed`, what did not, or both, each to show as it
 is. A refusal says in `error` why nothing could be tried. It is no setting: a `PUT` with its key is a
@@ -1651,7 +1652,7 @@ what is kept. The settings decide where to; these routes show how it stands and 
 | `host?`, `plain?` | The ntfy server's host and port, and that the token travels to it unencrypted. |
 | `signIn` | `file`, `token`, `password` or `none`: what the plugin signs in to ntfy with. Never the secret itself. |
 | `topic`, `announceTopic` | Where the admins' notices go, and where announcements do. |
-| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
+| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one that went the way the saved settings say: a test of others, or while ntfy is off, is only in `log`. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
 | `waiting` | `{id, kind, title, at}` of each that is still to go out. |
 | `log` | The last 30 that are done with, newest first: `{id, kind, server?, topic?, title, priority?, at, due?, error?, by?, byName?, back?}`. `server` is the ntfy server that took it, as `host` has it, and only that one can take it back; `due` is when ntfy sends it, for one with a time; `error` why it was given up; `by` and `byName` who wrote it; `back` when it was taken back. |
 

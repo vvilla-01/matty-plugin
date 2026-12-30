@@ -1421,6 +1421,40 @@ func TestATestOfOtherSettingsSaysNothingOfTheSavedOnes(t *testing.T) {
 	require.NotNil(t, before.Trouble)
 	require.NotEmpty(t, s.tested(map[string]any{"NtfyToken": ntfyTestToken}).Done)
 	require.Equal(t, before, s.box(), "what waits still does")
+	require.Len(t, s.state().Log, 1)
+	require.Zero(t, s.state().SentAt, "or the card said that notices go out")
+	s.token = ntfyRotatedToken
+	require.NotEmpty(t, s.tested(nil).Done)
+	require.NotZero(t, s.state().SentAt)
+}
+
+// A server that does not answer takes the client's whole time, and the browser
+// or app that asked waits for about as long as two of those.
+func TestATestToTwoTopicsWaitsOnce(t *testing.T) {
+	s := newNtfyScene(t)
+	var both sync.WaitGroup
+	both.Add(2)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		both.Done()
+		both.Wait()
+		_, _ = io.WriteString(w, `{"id":"abc","event":"message"}`)
+	}))
+	defer slow.Close()
+	require.Equal(t, []ntfySent{{Topic: "Server"}, {Topic: "Members"}}, s.tested(map[string]any{"NtfyServer": slow.URL, "NtfyAnnounceTopic": "Members"}).Results)
+}
+
+func TestATestSaysThatHTTPIsPlain(t *testing.T) {
+	s := newNtfyScene(t)
+	s.tested(nil)
+	require.NotContains(t, strings.Join(s.logged, "\n"), ntfyPlainWarning, "on the same machine")
+	s.tested(map[string]any{"NtfyServer": "http://ntfy.invalid"})
+	require.Contains(t, strings.Join(s.logged, "\n"), `LogWarn "`+ntfyPlainWarning+`" "host" "ntfy.invalid"`)
+
+	cfg := *s.cfg
+	cfg.NtfyServer = "http://10.0.0.7:8080"
+	tested := ntfyTested{Results: []ntfySent{{Topic: "Server"}}}
+	tested.inWords(&cfg, &cfg)
+	require.Equal(t, ntfyTakenOne+" The address is http://, so the access token and the notices travel unencrypted to 10.0.0.7:8080.", tested.Done)
 }
 
 func TestATestWorksWhileNtfyIsOff(t *testing.T) {
@@ -1428,6 +1462,7 @@ func TestATestWorksWhileNtfyIsOff(t *testing.T) {
 	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
 	require.Equal(t, ntfyTakenOne+" Nothing else goes out until Send notices to ntfy is on and saved.", s.tested(nil).Done)
 	require.Equal(t, ntfyTakenOne+" Save to have notices go out this way.", s.tested(map[string]any{"EnableNtfy": true}).Done)
+	require.Zero(t, s.state().SentAt)
 	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = true })
 	require.Equal(t, ntfyTakenOne, s.tested(map[string]any{"EnableNtfy": false}).Done)
 }
@@ -1443,8 +1478,21 @@ func TestATestSaysWhereARefusedTokenCameFrom(t *testing.T) {
 	s := newNtfyScene(t)
 	path := filepath.Join(t.TempDir(), "ntfy-token")
 	require.NoError(t, os.WriteFile(path, []byte(ntfyRotatedToken), 0o600))
-	require.Equal(t, "Server: "+ntfyStranger+" The access token came from the file "+path+".", s.tested(map[string]any{"NtfyTokenFile": path}).Failed)
+	from := " The access token came from the file " + path
+	require.Equal(t, "Server: "+ntfyStranger+from+", and the one entered was not used.", s.tested(map[string]any{"NtfyTokenFile": path}).Failed)
+	require.Equal(t, "Server: "+ntfyStranger+from+".", s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Failed)
 
+	s.token = ntfyRotatedToken
+	require.Equal(t, ntfyTakenOne+" Save to have notices go out this way."+from+", and the one entered was not used.",
+		s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": "tk_wrong"}).Done, "or a wrong one would pass for tried")
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Done, path)
+
+	s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "<h1>Forbidden</h1>")
+		return true
+	}
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Failed, path, "a proxy in front knows nothing of tokens")
 	s.down()
 	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path}).Failed, path, "the token is not what is wrong")
 }
@@ -1454,12 +1502,15 @@ func TestATestSaysWhereARefusedTokenCameFrom(t *testing.T) {
 func TestContractNtfyTest(t *testing.T) {
 	s := newNtfyScene(t)
 	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
-	s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
-		if s.asked == 2 {
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		members := bytes.Contains(raw, []byte(`"Members"`))
+		if members {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"code":40301,"http":403,"error":"forbidden"}`)
 		}
-		return s.asked == 2
+		return members
 	}
 	code, body := s.ask(http.MethodPost, "/test", "uid-admin", map[string]any{"changes": map[string]any{"NtfyUsername": ""}})
 	require.Equal(t, http.StatusOK, code)

@@ -126,9 +126,9 @@ func TestWhatAnAnswerMeans(t *testing.T) {
 		header [2]string
 		want   Outcome
 	}{
-		"an unknown token": {account, 401, `{"code":40101,"http":401,"error":"unauthorized"}`, [2]string{}, Outcome{Result: Refused, Words: wordsUnknown}},
-		"another topic":    {account, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNotAllowed}},
-		"nobody":           {Auth{}, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNobody}},
+		"an unknown token": {account, 401, `{"code":40101,"http":401,"error":"unauthorized"}`, [2]string{}, Outcome{Result: Refused, Words: wordsUnknown, Account: true}},
+		"another topic":    {account, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNotAllowed, Account: true}},
+		"nobody":           {Auth{}, 403, `{"code":40301,"http":403,"error":"forbidden"}`, [2]string{}, Outcome{Result: Refused, Words: wordsNobody, Account: true}},
 		"a proxy's no":     {account, 403, `<html>Forbidden</html>`, [2]string{}, Outcome{Result: Refused, Words: wordsInFront}},
 		"too many":         {account, 429, `{"code":42901,"error":"limit reached"}`, [2]string{"Retry-After", "90"}, Outcome{Result: Later, Words: wordsBusy, RetryAfter: 90 * time.Second}},
 		"a silly wait":     {account, 429, ``, [2]string{"Retry-After", "99999999999"}, Outcome{Result: Later, Words: wordsBusy, RetryAfter: time.Hour}},
