@@ -1349,7 +1349,7 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 		response.Access = level.String()
 		response.Everybody, response.Can = accessCan(level)
 		response.Whip = whipFor(level, cfg)
-		response.PublishKey = p.publishKeyWordFor(userID, level, key, cfg)
+		response.PublishKey = p.publishKeyWordFor(sessionID, userID, level, key, cfg)
 	}
 
 	writeJSON(w, http.StatusOK, response)
@@ -1405,7 +1405,7 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		response.Access = level.String()
 		response.Everybody, response.Can = accessCan(level)
 		response.Whip = whipFor(level, cfg)
-		response.PublishKey = p.publishKeyWordFor(userID, level, key, cfg)
+		response.PublishKey = p.publishKeyWordFor(sessionID, userID, level, key, cfg)
 	}
 
 	if withKey {

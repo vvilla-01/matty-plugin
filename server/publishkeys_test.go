@@ -493,6 +493,38 @@ func TestWhoCannotSetUpStreaming(t *testing.T) {
 	require.Empty(t, s.p.kvKeysWithPrefix(kvPublishKeyUser, kvPublishKeyName))
 }
 
+// An app signed in with a personal access token is offered nothing, as every
+// press from there is refused.
+func TestAnAccessTokenIsOfferedNoStream(t *testing.T) {
+	s := newKeyScene(t, false)
+	told := func(session, path string) *publishKeyWord {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Mattermost-User-Id", sceneLocked)
+		recorder := httptest.NewRecorder()
+		s.p.ServeHTTP(&plugin.Context{SessionId: session}, recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var answer struct {
+			Access     string          `json:"access"`
+			PublishKey *publishKeyWord `json:"publishKey"`
+		}
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &answer))
+		require.NotEqual(t, accessUnknown, answer.Access)
+
+		return answer.PublishKey
+	}
+
+	for _, wanted := range []*publishKeyWord{{CanMake: true}, {Made: true}} {
+		if wanted.Made {
+			s.setUp(t, sceneLocked)
+		}
+		for _, path := range []string{"/api/v1/access", "/api/v1/me", "/api/v1/me?key=no"} {
+			require.Equal(t, wanted, told("session-"+sceneLocked, path), path)
+			require.Nil(t, told("pat-"+sceneLocked, path), path)
+		}
+		require.Equal(t, http.StatusForbidden, s.pressIn("pat-"+sceneLocked, sceneLocked, "").Code)
+	}
+}
+
 func TestSettingUpStreamingIsMetered(t *testing.T) {
 	s := newKeyScene(t, false)
 	s.setUp(t, sceneLocked)
