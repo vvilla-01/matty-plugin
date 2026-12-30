@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 
 import {searchAnnouncementChannels, saveAnnouncement, testAnnouncement, uploadAnnouncementImage} from '../announceClient';
 import type {AnnounceChannel, AnnounceSaved} from '../announceClient';
-import {WEEKDAYS, contentProblem, draftProblem, linkWarnings, markedTexts, timeProblem} from '../announceLogic';
+import {WEEKDAYS, contentProblem, draftProblem, linkWarnings, markedTexts, timeProblem, weekdayOfMonth} from '../announceLogic';
 import type {AnnounceCard, AnnounceField, AnnounceKind, AnnounceNotify, Announcement} from '../announceLogic';
 import {trapTab} from '../focusTrap';
 import {pickedToSend} from '../pictureMake';
@@ -44,6 +44,7 @@ const KINDS: Array<{kind: AnnounceKind; label: string}> = [
     {kind: 'once', label: 'Once'},
     {kind: 'days', label: 'Every few days'},
     {kind: 'weekly', label: 'Weekly'},
+    {kind: 'monthly', label: 'Monthly'},
 ];
 
 // An id for a label to point at, the same for the life of the control.
@@ -576,6 +577,9 @@ export const AnnounceEditor: React.FC<Props> = ({initial, names, hasCopies, botN
                                     />
                                 ))}
                             </datalist>
+                            {s.kind === 'monthly' && weekdayOfMonth(s.date) ? (
+                                <p className='vntv-admin-line vntv-admin-quiet'>{`The first day says which one: the ${weekdayOfMonth(s.date)} of every month.`}</p>
+                            ) : null}
                         </fieldset>
 
                         <fieldset className='vntv-announce-group'>

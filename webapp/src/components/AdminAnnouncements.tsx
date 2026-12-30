@@ -2,7 +2,7 @@ import React from 'react';
 
 import {deleteAnnouncement, fetchAnnouncementHistory, fetchAnnouncements, pauseAnnouncement, postAnnouncementNow} from '../announceClient';
 import type {AnnounceList, AnnounceSaved} from '../announceClient';
-import {blankAnnouncement, copyWords, duplicateOf, pauseWords, postNowWords, scheduleWords, todayIn, whenWords} from '../announceLogic';
+import {READY_MADE, blankAnnouncement, copyWords, duplicateOf, pauseWords, postNowWords, scheduleWords, todayIn, whenWords} from '../announceLogic';
 import type {AnnounceCopy, AnnounceView, Announcement} from '../announceLogic';
 import {PLUGIN_ID} from '../manifest';
 
@@ -185,6 +185,9 @@ export const AdminAnnouncements: React.FC<Props> = ({id, label, disabled, config
                                 </span>
                                 <div className='vntv-admin-row-main'>
                                     <p className='vntv-admin-row-title'>{view.name}</p>
+                                    {view.readyMade ? (
+                                        <p className='vntv-admin-row-meta'>{READY_MADE}</p>
+                                    ) : null}
                                     <p className='vntv-admin-row-meta'>{`${scheduleWords(view.schedule)}. In ${channels}.`}</p>
                                     <p className='vntv-admin-row-meta'>{state}</p>
                                     {view.last ? (

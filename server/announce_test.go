@@ -975,6 +975,11 @@ func TestALinkAnAppOpensIsWarnedOf(t *testing.T) {
 	}, saved.Warnings)
 
 	require.Empty(t, announceLinkWarnings("[a](https://example.com) <mailto:a@example.com> http://example.com"))
+
+	// The https link that opens Obtainium is what the warning asks for.
+	require.Empty(t, announceLinkWarnings("[Add it](https://apps.example.com/redirect.html?r=obtainium://add/https://example.com/molly)"))
+	require.Len(t, announceLinkWarnings("https://example.com/?r=fdroid://repo obtainium://add/example.com"), 1)
+	require.Len(t, announceLinkWarnings("[https://example.com](tel:+1234)"), 1, "one whose words are a web link")
 }
 
 // Pictures uploaded here are served with no session, and only pictures are

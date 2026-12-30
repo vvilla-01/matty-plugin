@@ -2,9 +2,9 @@
 
 # Getting started
 
-Matty Plugin is the companion to Matty, the Android app for Mattermost: your own Broadcast Box's live
-streams in a panel beside chat, in Mattermost on the web and the desktop, and in Matty. This chapter
-is for an admin setting it up on a server that has never had it.
+Matty Plugin is the companion of Matty for Android and Matty Plasma, two apps for Mattermost: your own
+Broadcast Box's live streams in a panel beside chat, in Mattermost on the web and the desktop, and in
+both apps. This chapter is for an admin setting it up on a server that has never had it.
 
 Mattermost lists it as **Matty**, and that is also what people see it called until an admin gives it
 a name of their own (see [Name and artwork](#name-and-artwork)). The sentences quoted in this manual
@@ -152,8 +152,8 @@ use the default; on a server with a name of its own, that name stands where they
   looks on GitHub for a newer Matty Plugin and tells the system admins, who install it from the
   System Console or from Matty. Off by default. See [Plugin updates](updates.md).
 - **Announcements.** If an admin switches them on, the bot posts a message with a card under it,
-  in the channels a system admin chooses, once or on a schedule in a time zone of its own. Off by
-  default; see [Announcements](announcements.md).
+  in the channels a system admin chooses, once or on a schedule in a time zone of its own. The list
+  starts with one for the Matty apps. Off by default; see [Announcements](announcements.md).
 - **History cleanup.** If an admin switches it on, and then counts and confirms, messages older than
   a number of days (30 by default) are deleted every night, pinned messages kept. Off by default;
   see [History cleanup](history.md).
