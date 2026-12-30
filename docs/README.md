@@ -1,7 +1,7 @@
 # Matty Plugin
 
-Matty Plugin is the companion to Matty, the Android app for
-Mattermost: one panel beside chat for your own
+Matty Plugin is the companion of [Matty for Android](https://github.com/vvilla-01/matty) and
+[Matty Plasma](https://github.com/vvilla-01/matty-plasma), two apps for Mattermost: one panel beside chat for your own
 [Broadcast Box](https://github.com/Glimesh/broadcast-box)'s live streams. Today that means watching
 them without leaving Mattermost, clipping and sharing their best moments, planning streams and
 sharing the plans, seeing who is in Mumble, awards and achievements, birthdays and, when an admin
