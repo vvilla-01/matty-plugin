@@ -44,8 +44,8 @@ where that is another, and says what ntfy answered. It takes what is on the page
 token can be tried before it is saved, and before ntfy is switched on. Nothing is saved by it.
 
 While there is a [file with the access token](#replacing-the-access-token-from-a-script), the test uses that one
-and not the token entered in the settings. The answer says so when a token is entered too, or when ntfy does not
-let the one from the file in.
+and not the token entered in the settings. When a token is entered too, the answer to a test that worked says so.
+When ntfy does not let the one from the file in, the answer names the file.
 
 Everybody who follows a topic gets the test, so one of a topic that members follow goes to all of them.
 
@@ -217,7 +217,7 @@ passwords and keys** ticked. The names of the topics are in it either way.
   followed and no proxy used, and the addresses other outgoing requests of the plugin may never reach, such
   as a cloud's metadata service, are refused here too. Your own network and this machine are allowed.
 - **Over `http://` the access token and the notices can be read** by whoever is on the way. The card, the answer
-  to a test and the log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
+  to a test that worked and the log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
 - **ntfy's server can read every notice**, and so can everybody who may read the topic. A phone may get them
   through Google's or Apple's push service, as the ntfy server is set up.
 - **The access token** is kept with Mattermost's other settings, or in your file. It is never logged and

@@ -1414,7 +1414,7 @@ func TestATestTriesSettingsThatAreNotSaved(t *testing.T) {
 
 func TestATestOfOtherSettingsSaysNothingOfTheSavedOnes(t *testing.T) {
 	s := newNtfyScene(t)
-	s.save(s.p, func(cfg *configuration) { cfg.NtfyToken = ntfyRotatedToken })
+	s.start(func(cfg *configuration) { cfg.NtfyToken = ntfyRotatedToken })
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	before := s.box()
@@ -1486,6 +1486,7 @@ func TestATestSaysWhereARefusedTokenCameFrom(t *testing.T) {
 	require.Equal(t, ntfyTakenOne+" Save to have notices go out this way."+from+", and the one entered was not used.",
 		s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": "tk_wrong"}).Done, "or a wrong one would pass for tried")
 	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Done, path)
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": "", "NtfyUsername": "matty"}).Done, path, "no token is entered")
 
 	s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
 		w.WriteHeader(http.StatusForbidden)
@@ -1495,6 +1496,12 @@ func TestATestSaysWhereARefusedTokenCameFrom(t *testing.T) {
 	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Failed, path, "a proxy in front knows nothing of tokens")
 	s.down()
 	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path}).Failed, path, "the token is not what is wrong")
+}
+
+func TestATestEndsWhatNtfySays(t *testing.T) {
+	tested := ntfyTested{Results: []ntfySent{{Topic: "docs", Error: "ntfy refused it: topic name is not allowed"}, {Topic: "Members", Error: ntfyStranger}}}
+	tested.inWords(&configuration{}, &configuration{})
+	require.Equal(t, "docs: ntfy refused it: topic name is not allowed. Members: "+ntfyStranger, tested.Failed)
 }
 
 // What a client that draws the settings form reads: here one topic takes the

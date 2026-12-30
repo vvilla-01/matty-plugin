@@ -108,11 +108,14 @@ check('before the first notice it asks for a test, which is above it', () => {
     const fresh = status({sentAt: undefined});
     assert.equal(ntfy.ntfyHead(fresh), 'Nothing has been sent yet.');
     assert.equal(texts(fresh).at(-1), 'Press Send a test above to see whether one arrives on your phone.');
-    const early = status({sentAt: undefined, log: [{id: 'a', kind: 'test', topic: 'Server', title: 'a test', at: NOW}]});
+    const early = status({sentAt: undefined, log: [{id: 'a', kind: 'test', server: 'ntfy.example.com', topic: 'Server', title: 'a test', at: NOW}]});
     assert.equal(ntfy.ntfyHead(early), 'Only a test has been sent yet.', 'one from before the settings were saved');
     assert.ok(!texts(early).some((text) => text.includes('Send a test')));
-    const never = status({sentAt: undefined, log: [{id: 'a', kind: 'trouble', topic: 'Server', title: 'x', at: NOW, error: 'No.'}]});
-    assert.equal(ntfy.ntfyHead(never), 'Nothing has been sent yet.');
+    for (const more of [{error: 'No.'}, {server: 'ntfy.sh'}, {topic: 'other'}]) {
+        const never = status({sentAt: undefined, log: [{...early.log[0], ...more}]});
+        assert.equal(ntfy.ntfyHead(never), 'Nothing has been sent yet.', JSON.stringify(more));
+        assert.ok(texts(never).some((text) => text.includes('Send a test')));
+    }
     const keys = SECTION.settings.map((s) => s.key);
     assert.ok(keys.indexOf('NtfyTest') < keys.indexOf('NtfyNotices'));
     assert.match(TEST, />\{'Send a test'\}</);

@@ -385,7 +385,7 @@ func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID s
 		tested.Results = append(tested.Results, result)
 	}
 	tested.inWords(saved, cfg)
-	if entered := cfg.NtfyToken != "" || cfg.NtfyUsername != ""; way.file != "" && (account || entered) {
+	if entered := cfg.NtfyToken != ""; way.file != "" && (account || entered) {
 		// One that is entered beside the file was not tried, which matters as much
 		// when the test went well.
 		from := " The access token came from the file " + way.file
@@ -431,6 +431,10 @@ func (t *ntfyTested) inWords(saved, cfg *configuration) {
 	for i, reason := range reasons {
 		if topics := refused[reason]; len(topics) > 0 {
 			reasons[i] = strings.Join(topics, " and ") + ": " + reason
+		}
+		if !strings.HasSuffix(reason, ".") && !strings.HasSuffix(reason, "…") {
+			// ntfy's own words, and another sentence may follow.
+			reasons[i] += "."
 		}
 	}
 

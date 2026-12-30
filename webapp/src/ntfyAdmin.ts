@@ -101,10 +101,10 @@ export function ntfyHead(status: NtfyStatus): string {
     return tried(status) ? 'Only a test has been sent yet.' : 'Nothing has been sent yet.';
 }
 
-// Whether ntfy took a test before these settings were saved, or while it was
-// off: any other notice that it took sets sentAt.
+// Whether a test already went where these settings point, before they were
+// saved or while ntfy was off: any other notice that ntfy took sets sentAt.
 function tried(status: NtfyStatus): boolean {
-    return status.log.some((entry) => !entry.error);
+    return status.log.some((entry) => !entry.error && entry.server === status.host && entry.topic === status.topic);
 }
 
 const SIGN_IN: Record<NtfyStatus['signIn'], string> = {
