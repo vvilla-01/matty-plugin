@@ -96,7 +96,8 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters (also for a test they send before
+  switching it on), and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
@@ -279,8 +280,8 @@ What that produced, beyond the fixes themselves:
   chat or, once the password has been reset, choosing a new one with "Forgot your password?" on the sign-in
   page. System admins' own accounts are left alone, and they are told what was done to whom. See
   [Inactive accounts](inactive.md).
-- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
-  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on, apart from
+  a test they send with what is on the settings page. It is off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
   can read them. The access token goes to that server alone, with no redirect followed, and is never logged
   or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name or its

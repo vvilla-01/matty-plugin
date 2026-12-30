@@ -1336,37 +1336,48 @@ func TestTheCardSaysHowItStands(t *testing.T) {
 	}
 }
 
+// tested asks for a test, with changes that are not saved, as an admin.
+func (s *ntfyScene) tested(changes map[string]any) ntfyTested {
+	s.t.Helper()
+	code, body := s.ask(http.MethodPost, "/test", "uid-admin", map[string]any{"changes": changes})
+	require.Equal(s.t, http.StatusOK, code, body)
+	var tested ntfyTested
+	require.NoError(s.t, json.Unmarshal([]byte(body), &tested))
+
+	return tested
+}
+
+const (
+	ntfyTakenOne = "ntfy has taken the test for Server. It should be on your phone now, if the ntfy app there follows that topic."
+	ntfyTakenTwo = "ntfy has taken the test for Server and Members. It should be on your phone now, if the ntfy app there follows those topics."
+	ntfyStranger = "ntfy does not know this access token, or user name and password."
+)
+
 func TestATestSaysWhichTopicIsNone(t *testing.T) {
 	s := newNtfyScene(t)
 	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "all of us" })
-	code, body := s.ask(http.MethodPost, "/test", "uid-admin", nil)
-	require.Equal(t, http.StatusOK, code)
-	require.JSONEq(t, `{"results":[{"topic":"Server"},{"error":"`+string(errNtfyAnnounceShape)+`"}]}`, body)
+	require.Equal(t, ntfyTested{
+		Results: []ntfySent{{Topic: "Server"}, {Error: string(errNtfyAnnounceShape)}},
+		Done:    ntfyTakenOne, Failed: string(errNtfyAnnounceShape),
+	}, s.tested(nil))
 
 	s.save(s.p, func(cfg *configuration) { cfg.NtfyTopic, cfg.NtfyAnnounceTopic = "", "" })
-	_, body = s.ask(http.MethodPost, "/test", "uid-admin", nil)
-	require.JSONEq(t, `{"results":[{"error":"Enter a topic."}]}`, body)
+	require.Equal(t, ntfyTested{Results: []ntfySent{{Error: "Enter a topic."}}, Failed: "Enter a topic."}, s.tested(nil))
 }
 
 func TestATestGoesToBothTopics(t *testing.T) {
 	s := newNtfyScene(t)
-	code, body := s.ask(http.MethodPost, "/test", "uid-admin", nil)
-	require.Equal(t, http.StatusOK, code)
-	require.JSONEq(t, `{"results":[{"topic":"Server"}]}`, body)
+	require.Equal(t, ntfyTested{Results: []ntfySent{{Topic: "Server"}}, Done: ntfyTakenOne}, s.tested(nil))
 
 	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
-	s.token = ntfyRotatedToken
-	_, body = s.ask(http.MethodPost, "/test", "uid-admin", nil)
-	const unknown = "ntfy does not know this access token, or user name and password."
-	require.JSONEq(t, `{"results":[{"topic":"Server","error":"`+unknown+`"},{"topic":"Members","error":"`+unknown+`"}]}`, body)
-	require.Nil(t, s.box().Trouble, "nothing waits because of it")
+	require.Equal(t, ntfyTested{Results: []ntfySent{{Topic: "Server"}, {Topic: "Members"}}, Done: ntfyTakenTwo}, s.tested(nil))
 
-	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
-	asked := s.asked
-	code, body = s.ask(http.MethodPost, "/test", "uid-admin", nil)
-	require.Equal(t, http.StatusConflict, code)
-	require.Contains(t, body, "ntfy is off.")
-	require.Equal(t, asked, s.asked)
+	s.token = ntfyRotatedToken
+	require.Equal(t, ntfyTested{
+		Results: []ntfySent{{Topic: "Server", Error: ntfyStranger}, {Topic: "Members", Error: ntfyStranger}},
+		Failed:  "Server and Members: " + ntfyStranger,
+	}, s.tested(nil))
+	require.Nil(t, s.box().Trouble, "nothing waits because of it")
 }
 
 func TestATestThatWorksSetsTheRestGoing(t *testing.T) {
@@ -1375,9 +1386,166 @@ func TestATestThatWorksSetsTheRestGoing(t *testing.T) {
 	s.p.ntfySend(ntfyReport)
 	s.pass(s.p)
 	s.answer = nil
-	s.ask(http.MethodPost, "/test", "uid-admin", nil)
+	s.tested(nil)
 	s.pass(s.p)
 	require.Equal(t, []string{"Our server: a test", "Our server: history cleanup"}, s.titles())
+}
+
+// What is on the page is tried before it is saved, and nothing of it is kept.
+func TestATestTriesSettingsThatAreNotSaved(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyServer, cfg.NtfyToken = "https://ntfy.invalid", ntfyRotatedToken })
+	before := *s.p.getConfiguration()
+
+	tested := s.tested(map[string]any{
+		"NtfyServer": " " + s.origin.URL + "/ ", "NtfyAnnounceTopic": "Members", "NtfyToken": "Bearer " + ntfyTestToken, "NtfyUpdates": false, "BrandName": 7,
+	})
+	require.Equal(t, ntfyTested{
+		Results: []ntfySent{{Topic: "Server"}, {Topic: "Members"}}, Done: ntfyTakenTwo + " Save to have notices go out this way.",
+	}, tested)
+	require.Equal(t, before, *s.p.getConfiguration())
+
+	state := s.state()
+	require.Len(t, state.Log, 2)
+	require.Equal(t, strings.TrimPrefix(s.origin.URL, "http://"), state.Log[0].Server, "only that one can take it back")
+	require.Contains(t, strings.Join(s.logged, "\n"), `"host" "`+state.Log[0].Server+`" "as_saved" false`)
+	s.nothingSecretIsLogged()
+}
+
+func TestATestOfOtherSettingsSaysNothingOfTheSavedOnes(t *testing.T) {
+	s := newNtfyScene(t)
+	s.start(func(cfg *configuration) { cfg.NtfyToken = ntfyRotatedToken })
+	s.p.ntfySend(ntfyReport)
+	s.pass(s.p)
+	before := s.box()
+	require.NotNil(t, before.Trouble)
+	require.NotEmpty(t, s.tested(map[string]any{"NtfyToken": ntfyTestToken}).Done)
+	require.Equal(t, before, s.box(), "what waits still does")
+	require.Len(t, s.state().Log, 1)
+	require.Zero(t, s.state().SentAt, "or the card said that notices go out")
+	s.token = ntfyRotatedToken
+	require.NotEmpty(t, s.tested(nil).Done)
+	require.NotZero(t, s.state().SentAt)
+}
+
+// A server that does not answer takes the client's whole time, and the browser
+// or app that asked waits for about as long as two of those.
+func TestATestToTwoTopicsWaitsOnce(t *testing.T) {
+	s := newNtfyScene(t)
+	var both sync.WaitGroup
+	both.Add(2)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		both.Done()
+		both.Wait()
+		_, _ = io.WriteString(w, `{"id":"abc","event":"message"}`)
+	}))
+	defer slow.Close()
+	require.Equal(t, []ntfySent{{Topic: "Server"}, {Topic: "Members"}}, s.tested(map[string]any{"NtfyServer": slow.URL, "NtfyAnnounceTopic": "Members"}).Results)
+}
+
+func TestATestSaysThatHTTPIsPlain(t *testing.T) {
+	s := newNtfyScene(t)
+	s.tested(nil)
+	require.NotContains(t, strings.Join(s.logged, "\n"), ntfyPlainWarning, "on the same machine")
+	s.tested(map[string]any{"NtfyServer": "http://ntfy.invalid"})
+	require.Contains(t, strings.Join(s.logged, "\n"), `LogWarn "`+ntfyPlainWarning+`" "host" "ntfy.invalid"`)
+
+	cfg := *s.cfg
+	cfg.NtfyServer = "http://10.0.0.7:8080"
+	tested := ntfyTested{Results: []ntfySent{{Topic: "Server"}}}
+	tested.inWords(&cfg, &cfg)
+	require.Equal(t, ntfyTakenOne+" The address is http://, so the access token and the notices travel unencrypted to 10.0.0.7:8080.", tested.Done)
+}
+
+func TestATestWorksWhileNtfyIsOff(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = false })
+	require.Equal(t, ntfyTakenOne+" Nothing else goes out until Send notices to ntfy is on and saved.", s.tested(nil).Done)
+	require.Equal(t, ntfyTakenOne+" Save to have notices go out this way.", s.tested(map[string]any{"EnableNtfy": true}).Done)
+	require.Zero(t, s.state().SentAt)
+	s.save(s.p, func(cfg *configuration) { cfg.EnableNtfy = true })
+	require.Equal(t, ntfyTakenOne, s.tested(map[string]any{"EnableNtfy": false}).Done)
+}
+
+// The secret as a browser has it is the saved one, and "" is none.
+func TestATestWithTheSavedToken(t *testing.T) {
+	s := newNtfyScene(t)
+	require.NotEmpty(t, s.tested(map[string]any{"NtfyToken": redactedSetting, "NtfyTopic": "Server"}).Done)
+	require.Equal(t, "Server: "+ntfyStranger, s.tested(map[string]any{"NtfyToken": ""}).Failed)
+}
+
+func TestATestSaysWhereARefusedTokenCameFrom(t *testing.T) {
+	s := newNtfyScene(t)
+	path := filepath.Join(t.TempDir(), "ntfy-token")
+	require.NoError(t, os.WriteFile(path, []byte(ntfyRotatedToken), 0o600))
+	from := " The access token came from the file " + path
+	require.Equal(t, "Server: "+ntfyStranger+from+", and the one entered was not used.", s.tested(map[string]any{"NtfyTokenFile": path}).Failed)
+	require.Equal(t, "Server: "+ntfyStranger+from+".", s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Failed)
+
+	s.token = ntfyRotatedToken
+	require.Equal(t, ntfyTakenOne+" Save to have notices go out this way."+from+", and the one entered was not used.",
+		s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": "tk_wrong"}).Done, "or a wrong one would pass for tried")
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Done, path)
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": "", "NtfyUsername": "matty"}).Done, path, "no token is entered")
+
+	s.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "<h1>Forbidden</h1>")
+		return true
+	}
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path, "NtfyToken": ""}).Failed, path, "a proxy in front knows nothing of tokens")
+	s.down()
+	require.NotContains(t, s.tested(map[string]any{"NtfyTokenFile": path}).Failed, path, "the token is not what is wrong")
+}
+
+func TestATestEndsWhatNtfySays(t *testing.T) {
+	tested := ntfyTested{Results: []ntfySent{{Topic: "docs", Error: "ntfy refused it: topic name is not allowed"}, {Topic: "Members", Error: ntfyStranger}}}
+	tested.inWords(&configuration{}, &configuration{})
+	require.Equal(t, "docs: ntfy refused it: topic name is not allowed. Members: "+ntfyStranger, tested.Failed)
+}
+
+// What a client that draws the settings form reads: here one topic takes the
+// test, and the other does not.
+func TestContractNtfyTest(t *testing.T) {
+	s := newNtfyScene(t)
+	s.save(s.p, func(cfg *configuration) { cfg.NtfyAnnounceTopic = "Members" })
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		members := bytes.Contains(raw, []byte(`"Members"`))
+		if members {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"code":40301,"http":403,"error":"forbidden"}`)
+		}
+		return members
+	}
+	code, body := s.ask(http.MethodPost, "/test", "uid-admin", map[string]any{"changes": map[string]any{"NtfyUsername": ""}})
+	require.Equal(t, http.StatusOK, code)
+	contractFixture(t, "admin-ntfy-test.json", []byte(body))
+}
+
+func TestATestThatCannotGoOut(t *testing.T) {
+	s := newNtfyScene(t)
+	for words, changes := range map[string]any{
+		"Enter the address of the ntfy server.": map[string]any{"NtfyServer": ""},
+		"The token file is not there.":          map[string]any{"NtfyTokenFile": "/nonexistent/ntfy-token"},
+	} {
+		code, body := s.ask(http.MethodPost, "/test", "uid-admin", map[string]any{"changes": changes})
+		require.Equal(t, http.StatusConflict, code)
+		require.Contains(t, body, words)
+	}
+	for _, changes := range []any{map[string]any{"NtfyServer": 7}, "all of them", []string{"NtfyServer"}} {
+		code, body := s.ask(http.MethodPost, "/test", "uid-admin", map[string]any{"changes": changes})
+		require.Equal(t, http.StatusBadRequest, code)
+		require.Contains(t, body, ntfyBadRequest)
+	}
+	require.Zero(t, s.asked)
+
+	// As the card of 4.12.0 asks, with nothing at all.
+	w := httptest.NewRecorder()
+	s.p.handleNtfyTest(w, httptest.NewRequest(http.MethodPost, "/api/v1/admin/ntfy/test", nil), "uid-admin")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, 1, s.asked)
 }
 
 func TestAnAdminWritesANotice(t *testing.T) {

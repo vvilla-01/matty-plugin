@@ -1,0 +1,13 @@
+{
+  "results": [
+    {
+      "topic": "Server"
+    },
+    {
+      "topic": "Members",
+      "error": "ntfy does not let this account publish to this topic."
+    }
+  ],
+  "done": "ntfy has taken the test for Server. It should be on your phone now, if the ntfy app there follows that topic.",
+  "failed": "Members: ntfy does not let this account publish to this topic."
+}
