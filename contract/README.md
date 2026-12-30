@@ -72,7 +72,8 @@ pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
 [connecting Twitch](#connecting-twitch). From 4.12.0, copies of the pictures people post from other
 sites: `pictures` in `GET /access` and `GET /picture`, in
-[pictures from other sites](#pictures-from-other-sites).
+[pictures from other sites](#pictures-from-other-sites). From 4.14.0, `twitch` in `GET /accounts`:
+who has connected which Twitch channel, in [what somebody is doing](#what-somebody-is-doing).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -143,7 +144,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting, or **Deactivate inactive accounts**, was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when either was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
 | `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
 | `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
-| `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
+| `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, from 4.14.0 the Twitch channel each connected, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
 | `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
@@ -670,6 +671,7 @@ everything they depend on is known (`server/people.go`), and that is the only de
   "<Mattermost user id>": {
     "steam":    { "name": "...", "url": "...", "state": "online", "inGame": true, "game": "ELDEN RING" },
     "hytale":   { "name": "..." },
+    "twitch":   { "login": "dave_tv", "name": "Dave_TV" },   // from 4.14.0
     "activity": { "kind": "playing" | "streaming", "title": "ELDEN RING", "source": "steam" | "panel" | "twitch" }
   }
 }
@@ -689,8 +691,12 @@ everything they depend on is known (`server/people.go`), and that is the only de
   the line to Steam, or to nothing.)
 - **A client prints it.** It does not put Steam's game and the stream's tag together itself, and it
   does not compare game names.
-- Somebody connected to neither service, on the air with a game, a movie or a show on their card, is
-  in `people` for `activity` alone.
+- **`twitch`, from 4.14.0, is the channel somebody connected**, whether or not they are live there: its
+  page is `https://www.twitch.tv/<login>`, and `name` is how Twitch writes it. `twitch: {"on": …}`
+  beside `steam` and `hytale` says whether Twitch is on at all; an older plugin sends neither. Who is
+  live there stays the snapshot's to say.
+- Somebody connected to no service, on the air with a game, a movie or a show on their card, is in
+  `people` for `activity` alone.
 - It is in `GET /accounts` because part of it is Steam's, and whatever is derived from Steam is for
   readers who may watch: it is never in the snapshot. When a stream changes it (somebody goes live, or
   picks, changes or takes down a game, a movie or a show), the `accounts` event says to read again, as when Steam does. That event is sent at
@@ -698,9 +704,9 @@ everything they depend on is known (`server/people.go`), and that is the only de
   to ten seconds.
 - Somebody whose Mattermost account is deactivated has no line, connected to a service or not, from
   the moment the server knows of it: at once when they are deactivated while the plugin runs, and
-  otherwise at the accounts loop's next look (a minute at most), which runs only while Steam or
-  Hytale is on. Let back in, they have it again from the next look: the accounts loop's, or, with
-  both services off, the moment their stream next starts.
+  otherwise at the accounts loop's next look (a minute at most), which runs only while Steam, Hytale
+  or Twitch is on. Let back in, they have it again from the next look: the accounts loop's, or, with
+  all of them off, the moment their stream next starts.
 
 Two more things the snapshot says so that no client works them out:
 
@@ -2105,8 +2111,9 @@ channel may still say deafened, and a later one follows once the voice server ta
 3. **Ask after a refusal.** An answer coded `locked` or `watch_only` from any route means what the
    client holds about the reader is behind: ask `GET /access` (not more than once in two seconds).
    And show the refusal's own sentence: see "A refusal".
-4. **Show a locked reader nothing about anybody's Steam or Hytale**, whatever was fetched before
-   the lock: drop it when access goes.
+4. **Show a locked reader nothing about anybody's Steam or Hytale, or which Twitch channel they
+   connected**, whatever was fetched before the lock: drop it when access goes. Who is live on Twitch
+   is in the snapshot, which everybody gets.
 5. **Never put a token in a query string.**
 6. **Read conditionally.** Send the tag of the copy in hand with every re-read of `/streams`,
    `/accounts`, `/boards` and `/banners`. After the client's own write, the change arrives as a push or an

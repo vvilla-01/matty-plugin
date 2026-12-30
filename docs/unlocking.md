@@ -16,8 +16,8 @@ name, Matty ("Matty is locked."). A server that has given the plugin a name of i
 A system admin can also **let people in** without a token, in System Console > Plugins > Matty >
 **Access**. They can watch streams and clips, and nothing more.
 
-Outside the panel nothing is hidden but people's Steam status and Hytale names, which only people
-who can open the panel see. Live badges, medals, the profile popover and shared clip cards show for
+Outside the panel nothing is hidden but people's Steam status, Hytale names and connected Twitch
+channels, which only people who can open the panel see. Live badges, medals, the profile popover and shared clip cards show for
 everyone, and their Watch buttons open the lock. The server holds to every part of this,
 whatever a browser does.
 
@@ -34,6 +34,7 @@ whatever a browser does.
 | Connect Twitch, when an admin has switched it on | No | No | Yes |
 | Disconnect Twitch, for somebody who has it connected | Yes | Yes | Yes |
 | People's Steam status and Hytale names, in the panel and in profile popovers | No | Yes | Yes |
+| Who has connected which Twitch channel, on profiles in Matty for Android and Matty Plasma | No | Yes | Yes |
 | Connect Steam or Hytale, when an admin has switched it on | No | No | Yes |
 | Disconnect Steam or Hytale, for somebody who has it connected | Yes | Yes | Yes |
 | Badges, medals, the profile popover, shared clip cards | Shown; Watch opens the lock | As before | As before |
@@ -184,7 +185,8 @@ without a token**. A let-in person can:
 
 - watch streams, in the panel and in the small player;
 - see Live now with its pictures and faces, Up next, who is in voice, and the Trophies card;
-- see people's Steam status and Hytale names, on the Playing line and in profile popovers;
+- see people's Steam status and Hytale names, on the Playing line and in profile popovers, and on
+  profiles in Matty for Android and Matty Plasma also the Twitch channel they connected;
 - list and watch clips, and see shared cards with their pictures;
 - search a stream title's hashtags;
 - cancel their own plans and leave plans they joined.
@@ -351,7 +353,8 @@ and plan cards. What changes for somebody locked is what their buttons do:
 
 **The one exception is Steam status and Hytale names**, from 3.4.0: only people who can open the
 panel see them, in the profile popover as inside it. A locked reader's popover has no Steam or
-Hytale row, and their browser never asks for them. When they change, every signed-in session, locked
+Hytale row, and their browser never asks for them. From 4.14.0 the Twitch channel somebody connected
+is with them, for profiles in Matty for Android and Matty Plasma. When they change, every signed-in session, locked
 ones included, gets a signal that carries nothing but "something changed", so a locked reader can
 tell only that, never who or what. See [Steam (optional)](up-next.md#steam-optional).
 
