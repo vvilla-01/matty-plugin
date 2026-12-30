@@ -493,6 +493,38 @@ func TestWhoCannotSetUpStreaming(t *testing.T) {
 	require.Empty(t, s.p.kvKeysWithPrefix(kvPublishKeyUser, kvPublishKeyName))
 }
 
+// An app signed in with a personal access token is offered nothing, as every
+// press from there is refused.
+func TestAnAccessTokenIsOfferedNoStream(t *testing.T) {
+	s := newKeyScene(t, false)
+	told := func(session, path string) *publishKeyWord {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Mattermost-User-Id", sceneLocked)
+		recorder := httptest.NewRecorder()
+		s.p.ServeHTTP(&plugin.Context{SessionId: session}, recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var answer struct {
+			Access     string          `json:"access"`
+			PublishKey *publishKeyWord `json:"publishKey"`
+		}
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &answer))
+		require.NotEqual(t, accessUnknown, answer.Access)
+
+		return answer.PublishKey
+	}
+
+	for _, wanted := range []*publishKeyWord{{CanMake: true}, {Made: true}} {
+		if wanted.Made {
+			s.setUp(t, sceneLocked)
+		}
+		for _, path := range []string{"/api/v1/access", "/api/v1/me", "/api/v1/me?key=no"} {
+			require.Equal(t, wanted, told("session-"+sceneLocked, path), path)
+			require.Nil(t, told("pat-"+sceneLocked, path), path)
+		}
+		require.Equal(t, http.StatusForbidden, s.pressIn("pat-"+sceneLocked, sceneLocked, "").Code)
+	}
+}
+
 func TestSettingUpStreamingIsMetered(t *testing.T) {
 	s := newKeyScene(t, false)
 	s.setUp(t, sceneLocked)
@@ -958,6 +990,41 @@ func TestANewPasswordWhileBroadcastBoxIsDown(t *testing.T) {
 	profile, _ := s.box.profile(key)
 	require.NotEqual(t, old, profile.token())
 	require.Equal(t, profile.token(), s.p.getLinkedToken(sceneLocked))
+}
+
+// Somebody asks for a new token, Broadcast Box makes it, and its answer is
+// lost. The old one is refused by then, so they get another one, and are told.
+func TestANewTokenWhoseAnswerIsLost(t *testing.T) {
+	s := newKeyScene(t, false)
+	key := s.setUp(t, sceneLocked)
+	old := s.token(t, sceneLocked, "/show")
+
+	reset := false
+	s.box.refuseWith(func(r *http.Request) int {
+		if strings.HasSuffix(r.URL.Path, "/reset-token") {
+			reset = true
+		} else if reset {
+			return http.StatusInternalServerError
+		}
+
+		return 0
+	})
+	require.Equal(t, http.StatusBadGateway, s.press(sceneLocked, "/new").Code)
+	lost, _ := s.box.profile(key)
+	require.NotEqual(t, old, lost.token())
+
+	s.box.refuseWith(nil)
+	s.looks(t)
+	profile, _ := s.box.profile(key)
+	require.NotEqual(t, old, profile.token())
+	require.Equal(t, profile.token(), s.p.getLinkedToken(sceneLocked))
+	require.Equal(t, &publishKeyWord{Made: true, Replaced: true}, s.word(t, sceneLocked))
+	require.Equal(t, profile.token(), s.token(t, sceneLocked, "/show"))
+	require.Equal(t, &publishKeyWord{Made: true}, s.word(t, sceneLocked))
+
+	s.box.askedFor()
+	s.looks(t)
+	require.Empty(t, s.box.askedFor(), "it is owed no longer")
 }
 
 // Broadcast Box doesn't have somebody's profile for a while: its folder is not

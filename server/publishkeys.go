@@ -258,9 +258,14 @@ func (p *Plugin) mayHavePublishKey(userID string) (*model.User, bool, error) {
 }
 
 // publishKeyWordFor is what a reader is told, given their access and the key
-// they have linked. What can't be read is left out.
-func (p *Plugin) publishKeyWordFor(userID string, level access, key string, cfg *configuration) *publishKeyWord {
+// they have linked. What can't be read is left out. A session that is known and
+// is an integration's, as when an app is signed in with an access token, is
+// told nothing, since every press from it is refused (handlePublishKey).
+func (p *Plugin) publishKeyWordFor(sessionID, userID string, level access, key string, cfg *configuration) *publishKeyWord {
 	if !cfg.makesPublishKeys() {
+		return nil
+	}
+	if sessionID != "" && !p.interactiveSession(&plugin.Context{SessionId: sessionID}, userID) {
 		return nil
 	}
 	if level != accessLinked {
@@ -612,7 +617,11 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 	case profile == nil:
 		profile, err = p.profileFor(ctx, cfg, record.Key, listed)
 	case renew || due:
-		profile, err = p.renewToken(ctx, cfg, profile)
+		// Written down first: if Broadcast Box replaces the token and its answer
+		// is lost, the look makes another one, and the panel tells them.
+		if err = p.owePublishKey(userID); err == nil {
+			profile, err = p.renewToken(ctx, cfg, profile)
+		}
 	}
 	if err != nil {
 		return "", false, err

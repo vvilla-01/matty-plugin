@@ -193,7 +193,7 @@ picture and is not in it: whoever opens, copies or saves the picture has it with
 dots high or wide, such as an icon in a line, have no mark, and the full-screen view has none.
 
 There is nothing to switch on. Browsers and Mattermost's desktop app show it while the plugin runs, Matty for
-Android from the version after 0.1.46 and Matty Plasma from the one after 0.44.0. On a shared clip in a browser the
+Android from 0.1.47 and Matty Plasma from 0.45.0. On a shared clip in a browser the
 mark is in the top left corner, because the clip's rank is in the other.
 
 ## What is kept, and for how long

@@ -2,6 +2,51 @@
 
 # Upgrading
 
+## Upgrading to 4.15.0
+
+4.15.0 goes with Matty 0.1.47 for Android and Matty Plasma 0.45.0, and needs Mattermost 12.2 as 4.14.0
+does. Every setting keeps its name and its value, and nothing has to be saved again. Older versions of the
+apps go on working, and any of the three can be updated first.
+
+**Different without anybody switching it on:**
+
+- **Every picture and GIF has a small mark** in the chat and in the GIF picker, for everybody who uses a browser
+  or Mattermost's desktop app: a faint shield where it came from this server, and a yellow triangle where it came
+  straight from another site, which then saw the address of whoever looked. A page that is open has it when it is
+  next loaded again. Expect questions where Mattermost's image proxy is off, because every picture from another
+  site has a triangle there. Matty for Android has it from 0.1.47 and Matty Plasma from 0.45.0. See
+  [The mark on a picture](pictures.md#the-mark-on-a-picture).
+- **A message with somebody's own bearer token anywhere in it** is refused, for people who are linked. Until now
+  that was so only for a message that was nothing else. See
+  [A token pasted in the wrong place](unlocking.md#a-token-pasted-in-the-wrong-place).
+- **Streams with a dot in their name** play, and those with a name such as `adam` have their picture. The plugin
+  handed such a name to Broadcast Box in a form that it misread.
+
+**New, and off until an admin switches it on:**
+
+- **Set up streaming** gives everybody but guests and bots a stream and a bearer token of their own with one
+  button, in the panel and, from the versions above, in both apps. That unlocks the whole panel for them. The
+  token is replaced within a minute of their password being reset or changed, and when an admin unlinks or
+  deactivates them. Tokens you gave out by hand are never touched. It needs three things on Broadcast Box first,
+  and a restart of it, which ends running streams: `FRONTEND_ADMIN_TOKEN`, `STREAM_PROFILE_POLICY=RESERVED`, and a
+  folder for its profiles that outlives a restart. Then enter **Broadcast Box admin token** under **Streams**,
+  **Broadcast Box**, and press **Check it**. The steps are under
+  [Set up streaming](unlocking.md#set-up-streaming). Whoever an admin unlinked before this version can press the
+  button too, as only an unlink from now on keeps somebody from it: press **Unlink** for them once more to keep them out.
+
+**No contract change.** Everything is an addition to revision 4: `publishKey` in `GET /access` and `GET /me` with the
+`/me/publish-key` routes, `GET /admin/publish-keys` with its `allow`, a `test` for Broadcast Box's admin token in the
+settings, and `not_yours` from `POST /me/link`.
+
+**Going back to 4.14.0:**
+
+- **Set up streaming**: empty **Broadcast Box admin token** and save first. 4.14.0 does not know that it is a secret,
+  and Mattermost then shows it to whoever may read its configuration. If that was forgotten, give Broadcast Box
+  another one. Everybody who set up streaming stays linked, and their tokens go on working, but nobody can look at
+  theirs any more, and 4.14.0 replaces none: not after a new password, and not when you unlink somebody. Remove such
+  a token on Broadcast Box. With the next upgrade, and the admin token entered again, all of it is back, and the
+  tokens of those whose password changed in between are replaced then.
+
 ## Upgrading to 4.14.0
 
 4.14.0 goes with Matty 0.1.46 for Android and Matty Plasma 0.44.0, and needs Mattermost 12.2 as 4.13.0
