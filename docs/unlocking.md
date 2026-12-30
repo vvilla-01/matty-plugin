@@ -236,7 +236,8 @@ the panel and Matty without a token, as a **member**, with their Mattermost name
 member can do everything somebody let in can, and also:
 
 - upvote clips, and their upvotes count for Best Clipper and the 3 most upvoted clips;
-- join plans in Up next and on shared plan cards;
+- join plans in Up next and on shared plan cards, and enter their work hours, so that
+  [Plans counts them](up-next.md#when-everyones-free);
 - see their own awards and achievements on the Trophies card's **You** tab, and choose which awards
   show beside their name;
 - be counted on Top Snoopers, for biggest fans and for the watching achievements, as a linked person

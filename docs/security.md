@@ -856,6 +856,31 @@ yourself.
   forgets nothing already kept, and each node lets go at once of what it held in memory; switching
   it on again goes on from there.
 
+## Work hours
+
+From 4.14.0 people can enter when they work and when they are on holiday, for
+[When everyone's free](up-next.md#when-everyones-free). Nobody has to, and somebody who has not is not
+counted.
+
+- **What is kept**: the days and times of day, the holidays, the time zones and when they were saved, for at
+  most 100 people, in one document in the plugin's key-value store, `work_hours`. It is in a backup of
+  Mattermost's database like everything there, and whoever can read the database can read it.
+- **Who sees the hours**: the person themselves, through `GET /api/v1/me/hours`, which answers its own caller and
+  nobody else. No other route gives them, not to a system admin either, and nothing of them is
+  written to the log or to the settings backup.
+- **What others see**: linked people, and members while Let everybody in is on, see whether somebody is free at a
+  time, whether they are away on holiday then, and what their clock reads, which Mattermost shows on
+  a profile as well. Why somebody isn't free is not said: work, another plan and the night look the
+  same. Asking about one time after another does add up to a picture of when somebody is free, as
+  asking them would; that is what the feature is for, and sixty questions a minute is the most.
+- **In the snapshot**, which everybody signed in is sent, there is one random word that changes when anybody's
+  hours do. It is not made from the hours, so it says nothing about them, or about whose they were.
+- **Taking them away**: **Remove my hours** in the editor deletes them at once. So does unlinking, one's own or by
+  an admin, unless the person is still a member. An account that is deactivated is not counted, and
+  its hours are dropped once it is deleted for good and the room is needed. While somebody has
+  neither a linked stream nor Let everybody in, their hours are kept and not counted, and
+  `DELETE /api/v1/me/hours` still removes them.
+
 ## Pictures from other sites
 
 With **Keep copies of pictures from other sites** on (off by default), what somebody posts decides
