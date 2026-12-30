@@ -1,0 +1,290 @@
+package giphy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+// giphyStandIn is GIPHY, as far as a Client can tell: what answers in its place,
+// and what it was asked.
+type giphyStandIn struct {
+	answer func(r *http.Request) (*http.Response, error)
+	asked  []*http.Request
+}
+
+func (s *giphyStandIn) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.asked = append(s.asked, r)
+
+	return s.answer(r)
+}
+
+func answered(status int, body string, header ...string) *http.Response {
+	response := &http.Response{
+		StatusCode: status, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{},
+		Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)),
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		response.Header.Set(header[i], header[i+1])
+	}
+
+	return response
+}
+
+func always(status int, body string, header ...string) *giphyStandIn {
+	return &giphyStandIn{answer: func(*http.Request) (*http.Response, error) { return answered(status, body, header...), nil }}
+}
+
+func queryOf(t *testing.T, trending bool, raw string) Query {
+	t.Helper()
+	values, err := url.ParseQuery(raw)
+	require.NoError(t, err)
+	query, err := ParseQuery(trending, values)
+	require.NoError(t, err)
+
+	return query
+}
+
+func through(address Address) string { return "/through?url=" + url.QueryEscape(address.String()) }
+
+const (
+	gifBytes  = "GIF89a\x01\x00\x01\x00rest"
+	webpBytes = "RIFF\x10\x00\x00\x00WEBPVP8 rest"
+)
+
+func TestOnlyWhatIsSearchedForIsPassedOn(t *testing.T) {
+	for _, c := range []struct{ name, from, to string }{
+		{"as the web's picker asks", "api_key=Key1&q=happy+cat&limit=10&offset=20&rating=pg&lang=pt-BR&pingback_id=me&type=gifs&sort=relevant",
+			"search?api_key=Key1&lang=pt-BR&limit=10&offset=20&q=happy+cat&rating=pg"},
+		{"nothing but the search", "api_key=Key1&q=cat", "search?api_key=Key1&limit=25&offset=0&q=cat&rating=g"},
+		{"past the limits", "api_key=Key1&q=cat&limit=5000&offset=99999", "search?api_key=Key1&limit=50&offset=4999&q=cat&rating=g"},
+		{"below them", "api_key=Key1&q=cat&limit=0&offset=-5", "search?api_key=Key1&limit=1&offset=0&q=cat&rating=g"},
+		{"a rating and a language GIPHY has not", "api_key=Key1&q=cat&rating=x&lang=en%26api_key%3Dother", "search?api_key=Key1&limit=25&offset=0&q=cat&rating=g"},
+		{"signs that mean something in an address", "api_key=Key1&q=a%26b%3Dc%23%2F..%3Fd", "search?api_key=Key1&limit=25&offset=0&q=a%26b%3Dc%23%2F..%3Fd&rating=g"},
+	} {
+		require.Equal(t, "https://api.giphy.com/v1/gifs/"+c.to, queryOf(t, false, c.from).Direct(), c.name)
+	}
+	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=10&offset=0&rating=g",
+		queryOf(t, true, "api_key=Key1&limit=10&q=cat&lang=en").Direct(), "what is trending has no search")
+
+	for name, from := range map[string]string{
+		"no key": "q=cat", "a key that is none": "q=cat&api_key=a%20b", "a very long one": "q=cat&api_key=" + strings.Repeat("a", 129),
+		"no search": "api_key=Key1", "an empty one": "api_key=Key1&q=+++", "a very long search": "api_key=Key1&q=" + strings.Repeat("ä", 201),
+		"not text": "api_key=Key1&q=%ff", "no number": "api_key=Key1&q=cat&limit=ten", "nor here": "api_key=Key1&q=cat&offset=1e3",
+	} {
+		values, err := url.ParseQuery(from)
+		require.NoError(t, err)
+		_, err = ParseQuery(false, values)
+		require.ErrorIs(t, err, ErrQuery, name)
+	}
+}
+
+func TestOnlyGiphysOwnPictures(t *testing.T) {
+	for _, address := range []string{
+		"https://media0.giphy.com/media/v1.Y2lk.abc/xT4uQulxzV39haRFjG/200w.webp?cid=790b7611&ep=v1_gifs_search&rid=200w.webp&ct=g",
+		"https://media.giphy.com/media/xT4uQulxzV39haRFjG/200.gif", "https://i.giphy.com/xT4uQulxzV39haRFjG.gif", "https://media123.giphy.com/a.webp",
+	} {
+		got, err := ParsePicture(address)
+		require.NoError(t, err, address)
+		require.Equal(t, address, got.String())
+	}
+	for _, address := range []string{
+		"", "a", "http://media0.giphy.com/a.gif", "https://giphy.com/a.gif", "https://api.giphy.com/v1/gifs/search?q=a.gif", "https://api.giphy.com/a.gif",
+		"https://media0.giphy.com.example.com/a.gif", "https://example.com/a.gif", "https://media0.giphy.com@example.com/a.gif",
+		"https://user@media0.giphy.com/a.gif", "https://media0.giphy.com:8443/a.gif", "https://media0.giphy.com/a.mp4", "https://media0.giphy.com/a.gif/b",
+		"https://media0.giphy.com/a?b=.gif", "https://media0.giphy.com/a.gif#b", "//media0.giphy.com/a.gif", "https:media0.giphy.com/a.gif",
+		"https://127.0.0.1/a.gif", "https://[::1]/a.gif", "https://media0.giphy.com/" + strings.Repeat("a", 2048) + ".gif", "https://media0.giphy.com/\n.gif",
+	} {
+		_, err := ParsePicture(address)
+		require.ErrorIs(t, err, ErrAddress, address)
+	}
+}
+
+// testdata/search.json was put together after GIPHY's documentation of its answer
+// to a search: two GIFs, a third with an address of somebody else's in it, and a
+// fourth that could not be posted without leading elsewhere. page.json is what a
+// client gets of it; VILLANET_UPDATE_GOLDEN=1 writes it anew.
+func TestAPageLeadsBackHere(t *testing.T) {
+	raw, err := os.ReadFile("testdata/search.json")
+	require.NoError(t, err)
+	giphy := always(http.StatusOK, string(raw))
+
+	page, err := newClient(giphy).Page(context.Background(), queryOf(t, false, "api_key=Key1&q=cat"), through)
+	require.NoError(t, err)
+
+	encoded, err := json.MarshalIndent(page, "", "  ")
+	require.NoError(t, err)
+	if os.Getenv("VILLANET_UPDATE_GOLDEN") != "" {
+		require.NoError(t, os.WriteFile("testdata/page.json", append(encoded, '\n'), 0o600))
+	}
+	want, err := os.ReadFile("testdata/page.json")
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(encoded), string(encoded))
+
+	text := string(encoded)
+	require.NotContains(t, text, "example.com", "nothing that isn't GIPHY's")
+	for _, never := range []string{"analytics", "pingback", "bottle", "tags", "username", "mp4"} {
+		require.NotContains(t, text, never)
+	}
+	require.Len(t, page.Data, 3)
+	require.Equal(t, number("0"), page.Data[2].Images["fixed_width"].Height, "a height that is no number")
+	require.Empty(t, page.Data[2].Images["fixed_width"].URL)
+	require.Empty(t, page.Data[2].URL)
+	for _, gif := range page.Data[:2] {
+		require.True(t, strings.HasPrefix(gif.Images[Posted].URL, "https://media"), "what is posted is GIPHY's own address")
+		require.True(t, strings.HasPrefix(gif.Images[Posted].WebP, "/through?url="))
+		for size, image := range gif.Images {
+			require.NotEqual(t, number(""), image.Width, size)
+			if size != Posted {
+				require.True(t, strings.HasPrefix(image.URL, "/through?url="), size)
+			}
+		}
+	}
+
+	require.Len(t, giphy.asked, 1)
+	asked := giphy.asked[0]
+	require.Equal(t, http.Header{"User-Agent": {userAgent}, "Accept": {"application/json"}}, asked.Header, "nothing about who asked")
+	require.Equal(t, http.MethodGet, asked.Method)
+}
+
+func TestAPageThatIsNone(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer *giphyStandIn
+		want   error
+	}{
+		{"the key's limit", always(http.StatusTooManyRequests, `{}`), ErrLimited},
+		{"a key it doesn't know", always(http.StatusUnauthorized, `{}`), ErrKey},
+		{"a key it has blocked", always(http.StatusForbidden, `{}`), ErrKey},
+		{"broken", always(http.StatusInternalServerError, `{}`), ErrRefused},
+		{"not JSON", always(http.StatusOK, `<html>`), ErrRefused},
+		{"JSON of another kind", always(http.StatusOK, `{"data":"none"}`), ErrRefused},
+		{"more than any page has", always(http.StatusOK, `{"data":["`+strings.Repeat("a", maxAnswer)+`"]}`), ErrRefused},
+		{"cut off", always(http.StatusOK, `{"data":[{"id":"a"`), ErrUnavailable},
+		{"sent elsewhere, with the key", always(http.StatusFound, "", "Location", "https://media0.giphy.com/a.gif"), ErrRefused},
+		{"not there", &giphyStandIn{answer: func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("dial https://api.giphy.com/?api_key=Key1&q=cat")
+		}}, ErrUnavailable},
+	} {
+		page, err := newClient(c.answer).Page(context.Background(), queryOf(t, false, "api_key=Key1&q=cat"), through)
+		require.ErrorIs(t, err, c.want, c.name)
+		require.Equal(t, c.want.Error(), err.Error(), "never the address: %s", c.name)
+		require.Empty(t, page.Data)
+		require.Len(t, c.answer.asked, 1, c.name)
+	}
+}
+
+func TestAnEmptyPageIsAListToo(t *testing.T) {
+	page, err := newClient(always(http.StatusOK, `{"data":[null,5,{"title":"no id"}],"pagination":{"count":0,"offset":0},"meta":{"status":200,"msg":"OK"}}`)).
+		Page(context.Background(), queryOf(t, true, "api_key=Key1"), through)
+	require.NoError(t, err)
+	encoded, err := json.Marshal(page)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"data":[],"pagination":{"count":0,"offset":0},"meta":{"status":200,"msg":"OK","response_id":"none"}}`, string(encoded))
+}
+
+func addressOf(t *testing.T, text string) Address {
+	t.Helper()
+	address, err := ParsePicture(text)
+	require.NoError(t, err)
+
+	return address
+}
+
+func TestAPictureIsWhatItsBytesSay(t *testing.T) {
+	address := addressOf(t, "https://media0.giphy.com/media/a/200w.webp?rid=200w.webp")
+	for _, c := range []struct {
+		name   string
+		answer *giphyStandIn
+		kind   string
+		want   error
+	}{
+		{"a GIF", always(http.StatusOK, gifBytes, "Content-Type", "text/html"), "image/gif", nil},
+		{"a WebP", always(http.StatusOK, webpBytes, "Content-Type", "image/webp"), "image/webp", nil},
+		{"a page that says it is one", always(http.StatusOK, "<html><script>", "Content-Type", "image/gif"), "", ErrRefused},
+		{"an SVG", always(http.StatusOK, "<svg xmlns='http://www.w3.org/2000/svg'/>", "Content-Type", "image/gif"), "", ErrRefused},
+		{"nothing", always(http.StatusOK, ""), "", ErrRefused},
+		{"too large", always(http.StatusOK, gifBytes+strings.Repeat("a", MaxPicture)), "", ErrRefused},
+		{"gone", always(http.StatusNotFound, ""), "", ErrGone},
+		{"a size it doesn't have", always(http.StatusForbidden, ""), "", ErrGone},
+		{"broken", always(http.StatusBadGateway, ""), "", ErrRefused},
+	} {
+		body, kind, err := newClient(c.answer).Picture(context.Background(), address)
+		require.ErrorIs(t, err, c.want, c.name)
+		require.Equal(t, c.kind, kind, c.name)
+		require.Equal(t, c.want == nil, len(body) > 0, c.name)
+		require.Equal(t, http.Header{"User-Agent": {userAgent}, "Accept": {"image/webp, image/gif"}}, c.answer.asked[0].Header, c.name)
+	}
+
+	// Too large without saying so.
+	unsaid := answered(http.StatusOK, gifBytes+strings.Repeat("a", MaxPicture))
+	unsaid.ContentLength = -1
+	_, _, err := newClient(&giphyStandIn{answer: func(*http.Request) (*http.Response, error) { return unsaid, nil }}).Picture(context.Background(), address)
+	require.ErrorIs(t, err, ErrRefused)
+}
+
+func TestAPictureIsNeverFetchedElsewhere(t *testing.T) {
+	address := addressOf(t, "https://media0.giphy.com/a.gif")
+	leads := func(to ...string) *giphyStandIn {
+		turn := 0
+
+		return &giphyStandIn{answer: func(*http.Request) (*http.Response, error) {
+			if turn >= len(to) {
+				return answered(http.StatusOK, gifBytes), nil
+			}
+			turn++
+
+			return answered(http.StatusFound, "", "Location", to[turn-1]), nil
+		}}
+	}
+
+	near := leads("https://media1.giphy.com/b.webp")
+	_, _, err := newClient(near).Picture(context.Background(), address)
+	require.NoError(t, err)
+	require.Len(t, near.asked, 2)
+	require.Empty(t, near.asked[1].Header.Get("Referer"))
+
+	for _, to := range []string{"https://example.com/a.gif", "http://media0.giphy.com/a.gif", "https://127.0.0.1/a.gif", "https://api.giphy.com/v1/gifs/search?q=.gif", "/a.html"} {
+		away := leads(to)
+		_, _, err = newClient(away).Picture(context.Background(), address)
+		require.ErrorIs(t, err, ErrRefused, to)
+		require.Len(t, away.asked, 1, to)
+	}
+
+	round := leads("/1.gif", "/2.gif", "/3.gif", "/4.gif", "/5.gif")
+	_, _, err = newClient(round).Picture(context.Background(), address)
+	require.ErrorIs(t, err, ErrRefused)
+	require.Len(t, round.asked, 1+maxRedirects)
+}
+
+func TestWhoeverLeftIsNotFetchedFor(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	waits := &giphyStandIn{answer: func(r *http.Request) (*http.Response, error) {
+		cancel()
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(5 * time.Second):
+			return answered(http.StatusOK, gifBytes), nil
+		}
+	}}
+	_, _, err := newClient(waits).Picture(ctx, addressOf(t, "https://media0.giphy.com/a.gif"))
+	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+func TestTheClientThatIsUsed(t *testing.T) {
+	transport, ok := New().http.Transport.(*http.Transport)
+	require.True(t, ok)
+	require.False(t, transport.TLSClientConfig.InsecureSkipVerify)
+	require.NotNil(t, transport.Proxy, "a server that reaches the internet through a proxy reaches GIPHY too")
+	require.Nil(t, New().http.Jar, "no cookies")
+}

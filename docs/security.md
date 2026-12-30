@@ -94,15 +94,17 @@ What that produced, beyond the fixes themselves:
   each time. What is kept of the server's channels and people is bounded (32 MB; channels more than
   100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go. The
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
-- **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
+- **What the server contacts besides Broadcast Box**, each only when an admin has switched it on, but
+  for GIPHY, which is on until an admin switches it off:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
   servers people's phones name, the ntfy server an admin enters (also for a test they send before
-  switching it on), and GitHub. That is the Mumble server for voice, talking from Matty
+  switching it on), GIPHY and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
   the UnifiedPush push servers for push notifications; the ntfy server for
-  [the admins' notices](ntfy.md#what-is-sent-where); and GitHub for **Look for updates** and for
+  [the admins' notices](ntfy.md#what-is-sent-where); GIPHY (`api.giphy.com` and its picture servers)
+  for [the GIF picker](#the-gif-picker), while Mattermost has one and somebody uses it; and GitHub for **Look for updates** and for
   **Minimum Matty version** set to the latest release (`api.github.com` for each look, and, for
   **Look for updates**, `github.com` and GitHub's file hosts under `githubusercontent.com` only when
   a system admin presses Install). `LOCKDOWN.md` lists them host by host, and gives the push
@@ -1040,6 +1042,39 @@ hidden data out of a picture, and it knows nothing of **Sites to leave alone**.
   browsers.
 - Link previews, which are on in Mattermost by default, already ask in the same way. Only a firewall
   rule for the Mattermost server keeps an address safe from all three.
+
+## The GIF picker
+
+With **Load the GIF picker through this server** on, as it is until an admin switches it off, anybody signed
+in can have this server ask GIPHY for a search, for what is trending, and for the previews.
+[The GIF picker](pictures.md#the-gif-picker) says what for. What holds it to that:
+
+- **Nothing a member types decides which server is asked.** It is `api.giphy.com` for a search, and for a
+  preview an `https` address at `media.giphy.com`, `media` with a number, or `i.giphy.com`, on the usual port,
+  that ends in `.gif` or `.webp`. Certificates are checked, from TLS 1.2 on. A search follows no redirect, a
+  preview only one to another such address. A proxy from the environment is used, unlike for the pictures people
+  post: which server is asked is known here before any proxy is.
+- **What GIPHY gets** is the key, the words, the language, the rating and the place in the list, each checked
+  for its form, and a fixed `User-Agent`. No cookie, no address, no referrer, and not the number that its library
+  gives each browser. The key is the one Mattermost hands to everybody who signs in, and comes with the
+  request: this server has no key of its own here, so it can't give one away.
+- **What a reader gets** is made anew from GIPHY's answer: the names, the sizes and the addresses of the
+  pictures, each only where it is one of GIPHY's. Its advertisers' addresses and what its library reports with
+  are left out. A preview has to be a GIF or a WebP by its first bytes, of at most 6 MB, and goes out with
+  that type, `nosniff`, a `Content-Security-Policy` that lets nothing run and
+  `Cross-Origin-Resource-Policy: same-origin`. A request made by another site's page gets nothing.
+- **How much.** One person can search 120 times a minute, and load 900 previews a minute and 1 GB an hour,
+  200 unanswered at a time and eight being fetched. The server fetches 48 at a time, and once half of that is
+  taken it begins another only for somebody who has none under way. What waits in memory for
+  somebody slow to read it is held to 48 MB a person and 256 MB in all.
+- **Nothing is kept or logged**, so no answer comes sooner because somebody else searched for the same. An
+  error names neither the search nor the key.
+- **When GIPHY can't be reached, or refuses, the picker stays empty.** Nobody is sent to GIPHY instead, except
+  while the setting is off: a browser page whose picker was open before is then sent on to GIPHY.
+
+What remains: somebody signed in can use up the key's searches for everybody, as they can without this, since
+they have the key. And whoever can read the reverse proxy's access log can read what people searched for
+([how to leave it out](pictures.md#the-gif-picker)).
 
 ## Notes and limitations
 

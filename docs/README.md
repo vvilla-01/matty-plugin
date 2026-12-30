@@ -37,7 +37,7 @@ with a name of its own, that name stands there instead.
 13. [History cleanup](history.md): Deleting messages older than a number of days every night, pinned messages kept: what is and is not deleted, threads, counting and confirming, the nightly run and its log.
 14. [Database cleanup](database-cleanup.md): Removing deleted messages from Mattermost's database for good every night, with their files: what goes and what never does, how long deleted messages are kept, the nightly run, its report, and coming from a script of your own.
 15. [Inactive accounts](inactive.md): Resetting the passwords of accounts nobody has used for 30 days and deactivating them after 60: the warning before each, and when it is emailed, what counts as using one, who is left alone, and letting somebody back in.
-16. [Pictures from other sites](pictures.md): Keeping copies of the GIFs and pictures people post from other sites and of link previews: switching it on, browsers and the reverse proxy, GIPHY, what is kept and for how long, and what is sent where.
+16. [Pictures from other sites](pictures.md): Keeping copies of the GIFs and pictures people post from other sites and of link previews: switching it on, browsers and the reverse proxy, GIPHY, the GIF picker through this server, what is kept and for how long, and what is sent where.
 17. [Notices to ntfy](ntfy.md): Telling the admins of new versions, trouble and nightly cleanups on their phones through an ntfy server, sending announcements there too, writing a notice, and replacing the access token from a script.
 
 Also in this repository: [LOCKDOWN.md](../LOCKDOWN.md), on putting Broadcast Box behind a reverse

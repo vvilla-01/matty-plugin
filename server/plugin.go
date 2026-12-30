@@ -538,6 +538,10 @@ type Plugin struct {
 	keeperOnce  sync.Once
 	keeperState *pictureKeeper
 
+	// The GIF picker through this server, made on first use. See gifPicker.
+	gifsOnce  sync.Once
+	gifsState *gifPicker
+
 	// The admin's Twitch application and the one app access token held for
 	// it, made on first use. See twitchApp.
 	twitchOnce  sync.Once
@@ -1223,6 +1227,9 @@ func (p *Plugin) stopUsual() {
 	// off; the jobs end their own.
 	p.lent.end()
 
+	// The connections to GIPHY that no request is using.
+	p.gifs().source.Close()
+
 	// Database cleanup's job ended, and a run under way stopped at the step it
 	// is at and waited for, a few seconds at most.
 	p.stopPurge()
@@ -1415,10 +1422,11 @@ func (p *Plugin) OnConfigurationChange() error {
 		// again when the app check's setting or what it accepts has changed,
 		// and proves itself if its verdict no longer counts, or when the
 		// oldest Matty this server answers has, or what is said of the copies
-		// of pictures: one event for any of them.
+		// of pictures or of the GIF picker: one event for any of them.
 		minimumChanged := previous != nil && p.appMinimumFor(previous) != p.appMinimumFor(&cfg)
 		picturesChanged := previous != nil && (previous.KeepPictures != cfg.KeepPictures || previous.KeepPicturesExcept != cfg.KeepPicturesExcept)
-		if (previous != nil && previous.Name != cfg.Name) || appCheckChanged || minimumChanged || picturesChanged {
+		gifsChanged := previous != nil && !sameGifSearch(previous, &cfg)
+		if (previous != nil && previous.Name != cfg.Name) || appCheckChanged || minimumChanged || picturesChanged || gifsChanged {
 			p.tellEverybodyMe()
 		}
 

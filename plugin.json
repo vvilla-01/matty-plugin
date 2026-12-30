@@ -888,6 +888,22 @@
                 ]
             },
             {
+                "key": "gifpicker",
+                "title": "GIF picker",
+                "subtitle": "Whether searching for a GIF goes through this server or straight to GIPHY.",
+                "custom": true,
+                "fallback": true,
+                "settings": [
+                    {
+                        "key": "ProxyGifPicker",
+                        "display_name": "Load the GIF picker through this server",
+                        "type": "bool",
+                        "help_text": "People's GIF searches and the previews they see go through this server, so GIPHY sees this server's address, not theirs.\nIn **Matty** from 0.1.46, in **Matty Plasma** from 0.44.0 and in **browsers** and Mattermost's desktop app, with nothing to set up: Mattermost's own picker stays as it is, but no longer tells GIPHY who saw and chose which GIF. A page that is open while this is switched on follows at its next reload. Whether there is a GIF picker at all, and its key, stay under Integrations > GIF.\n**Outside services:** this server asks api.giphy.com and GIPHY's picture servers, with the picker's key and what is searched for, and nothing about who asked. It has to be able to reach them, or nobody finds a GIF. GIPHY's rules for apps that use its API say that people's devices should ask it themselves, and it can switch off the key: to keep to the rules, switch this off, or list giphy.com under Pictures from other sites, Sites to leave alone, which switches this off as well.\n**Kept:** nothing, neither searches nor previews. What is searched for is part of an address, though, so your reverse proxy's access log can have it: see docs/pictures.md.\nOff: every device asks GIPHY itself, as Mattermost has it.",
+                        "default": true
+                    }
+                ]
+            },
+            {
                 "key": "formats",
                 "title": "Picture format",
                 "subtitle": "What Matty's own pictures are made of. They are WebP; this section is for trying the next one.",

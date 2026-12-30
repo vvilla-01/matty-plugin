@@ -271,6 +271,10 @@ type configuration struct {
 	KeepPicturesGB     int
 	KeepPicturesExcept string
 
+	// 4.14.0: the GIF picker's searches and previews go through this server
+	// (gif_picker.go). On unless an admin switches it off.
+	ProxyGifPicker bool
+
 	// Notices to ntfy (ntfy.go), off unless an admin switches it on: the
 	// server; the topic for the admins' notices and the one for
 	// announcements, blank for the same; the access token, or with a user

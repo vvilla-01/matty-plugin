@@ -1,0 +1,53 @@
+{
+  "data": [
+    {
+      "type": "gif",
+      "id": "JIX9t2j0ZTN9S",
+      "url": "https://giphy.com/gifs/cat-JIX9t2j0ZTN9S",
+      "title": "Cat Working GIF",
+      "alt_text": "A cat at a keyboard",
+      "images": {
+        "fixed_height": {
+          "width": "360",
+          "height": "200",
+          "url": "https://media2.giphy.com/media/v1.Y2lkPTc5/JIX9t2j0ZTN9S/200.gif?rid=200.gif",
+          "webp": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F200.webp%3Frid%3D200.webp"
+        },
+        "fixed_height_small": {
+          "width": "360",
+          "height": "200",
+          "url": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F100.gif%3Frid%3D100.gif",
+          "webp": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F100.webp%3Frid%3D100.webp"
+        },
+        "fixed_width": {
+          "width": "360",
+          "height": "200",
+          "url": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F200w.gif%3Frid%3D200w.gif",
+          "webp": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F200w.webp%3Frid%3D200w.webp"
+        },
+        "fixed_width_small": {
+          "width": "360",
+          "height": "200",
+          "url": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F100w.gif%3Frid%3D100w.gif",
+          "webp": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2F100w.webp%3Frid%3D100w.webp"
+        },
+        "original": {
+          "width": "360",
+          "height": "200",
+          "url": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2Fgiphy.gif%3Frid%3Dgiphy.gif",
+          "webp": "/mm/plugins/ceo.villa.matty/api/v1/gifs/picture?url=https%3A%2F%2Fmedia2.giphy.com%2Fmedia%2Fv1.Y2lkPTc5%2FJIX9t2j0ZTN9S%2Fgiphy.webp%3Frid%3Dgiphy.webp"
+        }
+      }
+    }
+  ],
+  "pagination": {
+    "total_count": 500,
+    "count": 1,
+    "offset": 0
+  },
+  "meta": {
+    "status": 200,
+    "msg": "OK",
+    "response_id": "b1x2"
+  }
+}

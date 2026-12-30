@@ -73,10 +73,61 @@ GIFs, the GIF is kept. This server converts nothing for it: it copies what GIPHY
 
 Copies save GIPHY's servers the loading, not searches: those still go to its API and count towards your
 key's limit. GIPHY's documentation does not say that loading a GIF counts. Only GIFs in messages are
-copied, never the ones shown while somebody searches.
+copied, never the ones shown while somebody searches: for those, see [The GIF picker](#the-gif-picker). Matty
+Plasma up to 0.43.0 is the exception: where browsers get the copies as well (step 3), it loads its search
+results the same way, and they stay until the daily look finds that no message shows them.
 
 Mattermost's own image proxy, while it is on, passes GIPHY's GIFs through your server whatever the list
 says: it has none of its own.
+
+## The GIF picker
+
+Searching for a GIF is a matter of its own. Without this, everybody's app asks GIPHY itself, for the search and
+for each of the previews, so GIPHY sees who looks for what, by their address. In browsers its library also
+reports which GIFs somebody saw, pointed at and chose.
+
+**Load the GIF picker through this server**, under **System Console > Plugins > Matty > GIF picker**, has this
+server ask in their place. **It is on unless you switch it off**, and there is nothing to set up:
+
+- **Browsers and Mattermost's desktop app**: Mattermost's own picker looks and works as before. A page that is
+  open while you switch this on follows when it is next loaded again. Nothing is reported to GIPHY any more.
+- **Matty for Android** from 0.1.46 and **Matty Plasma** from 0.44.0 follow at once. Older ones, and
+  Mattermost's own app for phones, go on asking GIPHY themselves.
+- **The reverse proxy needs no change**, whether or not you have the lines of step 3 in it. They are for the
+  pictures in messages, and these requests don't pass through them.
+
+GIPHY then sees this server's address, the picker's key and what is searched for, and nothing that tells one
+person from another. The GIF that somebody posts is still GIPHY's own address, and
+loads as [any picture from another site](#what-it-is) does. Whether there is a picker at all, and its key, stay
+Mattermost's: **System Console > Integrations > GIF**.
+
+- **It is against GIPHY's rules** ([Prohibited Integration Practices](https://developers.giphy.com/docs/)): they
+  say that searches come from people's own devices, and that neither they nor the pictures pass through a
+  server. GIPHY can switch a key off. To keep to the rules, switch this off, or put `giphy.com` in Sites to leave
+  alone, which switches it off too.
+- **This server has to reach `api.giphy.com` and the hosts `media.giphy.com`, `media0.giphy.com` to
+  `media4.giphy.com` and `i.giphy.com`**, over https. If it can't, nobody finds a GIF, and the server log says why.
+  No app asks GIPHY itself in place of it, which would show GIPHY what this hides.
+- **The key's limit is the same.** A beta key has 100 searches an hour for everybody together, with this or
+  without it.
+- **It costs traffic.** A page of previews is one to six megabytes, which your server now loads and sends. One
+  person can have at most 1 GB an hour of them, 900 a minute, and 120 searches a minute.
+- **Nothing is kept or written down**, neither a search nor a preview. But what somebody searches for is part of
+  the address their app asks for, so **your reverse proxy's access log has it**, with their address. If you keep
+  such a log and don't want that in it, put this beside the other lines, with Mattermost's address in place of
+  `192.168.1.10:8065`:
+
+  ```nginx
+  location /plugins/ceo.villa.matty/api/v1/gifs/ {
+      access_log off;
+      proxy_pass http://192.168.1.10:8065;
+      proxy_http_version 1.1;
+      proxy_set_header Host              $host;
+      proxy_set_header X-Real-IP         $remote_addr;
+      proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+  }
+  ```
 
 ## What is kept, and for how long
 
@@ -174,7 +225,8 @@ looked at.
 
 Matty and Mattermost ask your server for a picture with its address in the query
 (`…/picture?url=…`), so your reverse proxy's access log has the addresses of the pictures people look
-at, as it has with Mattermost's own image proxy.
+at, as it has with Mattermost's own image proxy. [The GIF picker](#the-gif-picker) says what it has of
+searches, and how to leave them out.
 
 What keeps this from being used against you is in
 [Security posture](security.md#pictures-from-other-sites).
