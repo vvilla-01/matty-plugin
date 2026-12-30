@@ -33,9 +33,15 @@ export const TOKEN_COPIED = 'Copied';
 export const NEW_TOKEN = 'Make a new one';
 export const NEW_TOKEN_QUESTION = 'Make a new token? The old one stops working, so put the new one into OBS before you stream again.';
 
+// They asked for a new one, and haven't seen it yet.
+export const TOKEN_MADE = 'You have a new bearer token. The old one no longer works, so put the new one into OBS.';
+
 // Why it was, the server doesn't say: a new password, an account that was
 // switched off for a while, or an admin's Unlink.
-export const TOKEN_REPLACED = 'You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes.';
+export const TOKEN_REPLACED = `${TOKEN_MADE} This happens when your password or your account changes.`;
+
+// They asked for a new one, and no answer came: the server may have made it.
+export const TOKEN_UNSURE = 'Your bearer token may have been replaced. Check that OBS has the one you have now.';
 
 // The clipboard was refused, so it is shown and selected instead.
 export const TOKEN_PICKED = 'Your browser did not allow copying it. It is selected here, for you to copy.';
@@ -53,6 +59,19 @@ export function hasOwnToken(me: OwnTokenMe, access: string): boolean {
 
 export function tokenWasReplaced(me: OwnTokenMe, access: string): boolean {
     return hasOwnToken(me, access) && me?.publishKey?.replaced === true;
+}
+
+// What a page knows of a token that the server has given out and the reader has
+// not seen: the sheet was closed before the answer came, say, or the answer was
+// lost. The server counts it as seen (ownToken.ts keeps this).
+export type TokenUnseen = '' | 'replaced' | 'made' | 'unsure';
+
+const UNSEEN_WORDS: Record<TokenUnseen, string> = {'': '', replaced: TOKEN_REPLACED, made: TOKEN_MADE, unsure: TOKEN_UNSURE};
+
+// What there is to say of a token the reader has not seen, or '': the server's
+// word first, as it knows.
+export function tokenNews(replaced: boolean, unseen: TokenUnseen): string {
+    return replaced ? TOKEN_REPLACED : UNSEEN_WORDS[unseen];
 }
 
 // Where the token goes: with the address over it, or without one.

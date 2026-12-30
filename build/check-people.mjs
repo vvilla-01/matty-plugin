@@ -377,7 +377,23 @@ check('Set up streaming is on the lock and in the let-in footer’s sheet, by ma
     const sidebar = sourceOf('src/components/Sidebar.tsx');
     assert.match(sidebar, /setUp=\{maySetUp\(me, access\)\}/);
     assert.match(sidebar, /if \(ownTokenAsked && ownTokenThere && takeOwnTokenRequest\(\)\) \{\n[^}]*linkFocusElsewhere\.current = [^}]*openLink\(linkKeyRef\.current\);/);
-    assert.match(sidebar, /tokenWasReplaced\(me, access\) && !editingLink \? \(/, 'a replaced one is said over the bar');
+    assert.match(sidebar, /ownTokenNews !== '' && !editingLink \? \(/, 'a replaced one is said over the bar');
+    assert.match(sidebar, /ownTokenNews = ownTokenThere \? tokenNews\(tokenWasReplaced\(me, access\), ownTokenUnseen\) : '';/);
+});
+
+check('a new token is said until the reader has seen it, also once the server counts it as seen', () => {
+    assert.equal(tokens.tokenNews(false, ''), '');
+    assert.equal(tokens.tokenNews(true, ''), tokens.TOKEN_REPLACED);
+    assert.equal(tokens.tokenNews(true, 'unsure'), tokens.TOKEN_REPLACED, 'the server knows');
+    assert.equal(tokens.tokenNews(false, 'replaced'), tokens.TOKEN_REPLACED);
+    assert.equal(tokens.tokenNews(false, 'made'), 'You have a new bearer token. The old one no longer works, so put the new one into OBS.');
+    assert.equal(tokens.tokenNews(false, 'unsure'), 'Your bearer token may have been replaced. Check that OBS has the one you have now.');
+    assert.equal(tokens.TOKEN_REPLACED, `${tokens.TOKEN_MADE} This happens when your password or your account changes.`);
+
+    const own = sourceOf('src/components/OwnToken.tsx');
+    assert.equal(own.match(/\bseen\(/g).length, 4, 'shown, made, copied, or there to be copied');
+    assert.match(own, /setToken\(answer\);\n\s+seen\(false\);/);
+    assert.match(own, /setToken\(answer\);\n\s+seen\(true\);/);
 });
 
 check('a press of Set up streaming is with the server as a token is, and its refusal is not the bar’s', () => {

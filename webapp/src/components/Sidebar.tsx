@@ -63,8 +63,8 @@ import {TryAgain} from './TryAgain';
 import {BOOT_MS, CRT_OFF_MS, GLIDE_MS, LEAVE_MS, reducedMotion} from '../motion';
 import {useArtwork, useName} from '../name';
 import {isMember, accessAfterUnlink, letInWord, mayJoinPlans, unlinkConfirmWords, whipShown} from '../memberLogic';
-import {OWN_TOKEN_HEAD, TOKEN_REPLACED, hasOwnToken, maySetUp, tokenWasReplaced} from '../ownTokenLogic';
-import {takeOwnTokenRequest, useOwnTokenRequest} from '../ownToken';
+import {OWN_TOKEN_HEAD, hasOwnToken, maySetUp, tokenNews, tokenWasReplaced} from '../ownTokenLogic';
+import {takeOwnTokenRequest, useOwnTokenRequest, useTokenUnseen} from '../ownToken';
 import {OwnToken} from './OwnToken';
 import {WhipLine} from './WhipLine';
 import {composing} from '../keys';
@@ -839,6 +839,8 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     const linkFocusElsewhere = React.useRef(false);
     const ownTokenAsked = useOwnTokenRequest();
     const ownTokenThere = hasOwnToken(me, access);
+    const ownTokenUnseen = useTokenUnseen(me?.streamKey ?? '');
+    const ownTokenNews = ownTokenThere ? tokenNews(tokenWasReplaced(me, access), ownTokenUnseen) : '';
     React.useEffect(() => {
         if (ownTokenAsked && ownTokenThere && takeOwnTokenRequest()) {
             const active = document.activeElement;
@@ -1817,16 +1819,16 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                     first (design/twitch-live.md 4.5, design/3.4.0.md 5.6). */}
                 {me && linked ? <AccountNotices me={me}/> : null}
 
-                {/* Their bearer token was replaced, so what they stream with
-                    has one that no longer works: said over the bar until they
+                {/* Their bearer token was replaced, or may have been, so what they
+                    stream with has one that no longer works: said over the bar until they
                     have seen the new one, which the link key's sheet shows
                     (OwnToken.tsx says it there too). */}
-                {tokenWasReplaced(me, access) && !editingLink ? (
+                {ownTokenNews !== '' && !editingLink ? (
                     <div
                         className='vntv-bar-alert'
                         role='status'
                     >
-                        <span className='vntv-bar-alert-text'>{TOKEN_REPLACED}</span>
+                        <span className='vntv-bar-alert-text'>{ownTokenNews}</span>
                         <button
                             type='button'
                             className='vntv-sheet-action'
@@ -2253,6 +2255,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                         {ownTokenThere ? (
                                             <OwnToken
                                                 key={me.streamKey}
+                                                stream={me.streamKey}
                                                 address={whipShown(me, access)}
                                                 replaced={tokenWasReplaced(me, access)}
                                             />

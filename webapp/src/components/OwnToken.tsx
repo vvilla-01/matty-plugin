@@ -4,7 +4,9 @@ import {newOwnToken, RequestError, showOwnToken} from '../client';
 import type {OwnTokenAnswer} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {refreshIdentity} from '../identity';
-import {COPY_TOKEN, HIDDEN_TOKEN, NEW_TOKEN, NEW_TOKEN_QUESTION, OWN_TOKEN, TOKEN_COPIED, TOKEN_PICKED, TOKEN_REPLACED, whereItGoes} from '../ownTokenLogic';
+import {setTokenUnseen, tokenUnseen, useTokenUnseen} from '../ownToken';
+import {COPY_TOKEN, HIDDEN_TOKEN, NEW_TOKEN, NEW_TOKEN_QUESTION, OWN_TOKEN, TOKEN_COPIED, TOKEN_PICKED, tokenNews, whereItGoes} from '../ownTokenLogic';
+import type {TokenUnseen} from '../ownTokenLogic';
 
 // The linked reader's own bearer token, for one the server made
 // (server/publishkeys.go), in the relink key's sheet: hidden, with Show, Copy
@@ -19,12 +21,15 @@ const SHOWN_MS = 15000;
 const COPIED_MS = 2000;
 
 type Props = {
+    // The linked stream, whose token it is.
+    stream: string;
+
     // The address it goes with, or '' (memberLogic.ts whipShown).
     address: string;
     replaced: boolean;
 };
 
-export const OwnToken: React.FC<Props> = ({address, replaced}) => {
+export const OwnToken: React.FC<Props> = ({stream, address, replaced}) => {
     const [token, setToken] = React.useState('');
     const [busy, setBusy] = React.useState<'' | 'show' | 'copy' | 'new'>('');
     const [asking, setAsking] = React.useState(false);
@@ -32,8 +37,11 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
     const [picked, setPicked] = React.useState(false);
 
     // Another token than they last saw came with an answer. "me" says so only
-    // until then, or not at all, so it stays said while this is open.
-    const [news, setNews] = React.useState(false);
+    // until then, or not at all, so it stays said while this is open; and after
+    // that too, if the answer came and nobody could see it.
+    const [news, setNews] = React.useState<TokenUnseen>('');
+    const unseen = useTokenUnseen(stream);
+    const said = tokenNews(replaced, unseen || news);
     const [error, setError] = React.useState('');
     const tokenRef = React.useRef<HTMLSpanElement | null>(null);
     const newRef = React.useRef<HTMLButtonElement | null>(null);
@@ -126,21 +134,44 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
                 throw new Error('No bearer token came back. Try again in a moment.');
             }
 
-            if (alive.current) {
-                setNews((said) => answer.replaced === true || (said && what !== 'new'));
+            // The server counts it as seen from here on, whoever is there.
+            if (what === 'new') {
+                setTokenUnseen(stream, 'made');
+            } else if (replaced || answer.replaced === true) {
+                setTokenUnseen(stream, 'replaced');
             }
-
-            // Seen, or about to be: "me" no longer says that it was replaced.
             if (replaced) {
                 void refreshIdentity();
             }
 
             return answer.token;
+        }, (reason: unknown) => {
+            // No answer at all, though the server sees it through all the same.
+            if (!(reason instanceof RequestError) || reason.status === 0) {
+                if (replaced) {
+                    setTokenUnseen(stream, 'replaced');
+                } else if (what === 'new') {
+                    setTokenUnseen(stream, 'unsure');
+                }
+            }
+            throw reason;
         }).finally(() => {
             if (alive.current) {
                 setBusy('');
             }
         });
+    };
+
+    // The reader has the token before them, or in their clipboard. Of one they
+    // asked for themselves there is nothing more to say.
+    const seen = (made: boolean) => {
+        const what = tokenUnseen(stream);
+        if (alive.current) {
+            setNews((before) => (made ? '' : what || before));
+        }
+        if (what !== '') {
+            setTokenUnseen(stream, '');
+        }
     };
 
     const show = () => {
@@ -156,6 +187,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
         fetchIt('show', showOwnToken).then((answer) => {
             if (alive.current && document.visibilityState !== 'hidden') {
                 setToken(answer);
+                seen(false);
             }
         }, refused);
     };
@@ -171,7 +203,10 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
         fetchIt('new', newOwnToken).then((answer) => {
             if (alive.current) {
                 setAsking(false);
-                setToken(answer);
+                if (document.visibilityState !== 'hidden') {
+                    setToken(answer);
+                    seen(true);
+                }
             }
         }, (reason: unknown) => {
             if (alive.current) {
@@ -189,6 +224,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
         }
         setToken(value);
         setPicked(true);
+        seen(false);
         window.requestAnimationFrame(() => {
             const selection = window.getSelection();
             if (tokenRef.current && selection) {
@@ -198,6 +234,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
     };
 
     const done = () => {
+        seen(false);
         if (!alive.current) {
             return;
         }
@@ -235,7 +272,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
 
     return (
         <div className='vntv-owntoken'>
-            {replaced || news ? <p className='vntv-owntoken-news'>{TOKEN_REPLACED}</p> : null}
+            {said === '' ? null : <p className='vntv-owntoken-news'>{said}</p>}
 
             <div className='vntv-owntoken-line'>
                 <span className='vntv-owntoken-label'>{OWN_TOKEN}</span>

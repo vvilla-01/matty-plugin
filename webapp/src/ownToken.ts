@@ -2,6 +2,7 @@ import React from 'react';
 
 import {now as clockNow} from './clock';
 import {fresh} from './lockLogic';
+import type {TokenUnseen} from './ownTokenLogic';
 
 // Set up streaming was pressed, on the lock or in the let-in footer, and the
 // server made a token: the panel that opens next opens the sheet that shows it
@@ -33,7 +34,7 @@ export function takeOwnTokenRequest(): boolean {
     return waiting;
 }
 
-export function useOwnTokenRequest(): boolean {
+function useListener(): void {
     const [, forceRender] = React.useState(0);
 
     React.useEffect(() => {
@@ -44,6 +45,28 @@ export function useOwnTokenRequest(): boolean {
             listeners.delete(listener);
         };
     }, []);
+}
+
+export function useOwnTokenRequest(): boolean {
+    useListener();
 
     return fresh(askedAt, clockNow(), ASKED_MS);
+}
+
+// What is known of the linked stream's token that the reader has not seen, for
+// the bar and the sheet to say until they have (ownTokenLogic.ts tokenNews). Of
+// that stream alone: never of one they link next.
+let unseen: {stream: string; what: TokenUnseen} = {stream: '', what: ''};
+
+export function setTokenUnseen(stream: string, what: TokenUnseen): void {
+    unseen = {stream, what};
+    listeners.forEach((listener) => listener());
+}
+
+export const tokenUnseen = (stream: string): TokenUnseen => (unseen.stream === stream ? unseen.what : '');
+
+export function useTokenUnseen(stream: string): TokenUnseen {
+    useListener();
+
+    return tokenUnseen(stream);
 }
