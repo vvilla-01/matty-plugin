@@ -422,14 +422,15 @@ sees it come and go, and shouts the sound into your channel from there.
   and again before every 20 ms of the sound, whatever the panel shows: a press sent anyway is
   refused, and muting, leaving or moving channel in the middle of a sound stops it there.
 - **A wait, and one at a time.** After your sound ends you wait 10 seconds (**Wait between
-  sounds**): the tile you pressed sweeps round and counts the seconds down, the others dim, and the
-  sheet says "Ready again in 7 seconds". Only one sound plays on the whole server at a time, then a
-  quarter of a second of quiet; while somebody else's plays a thin bar in the theme's accent empties
-  under the head and the sheet says "Another sound is playing." Nothing ever queues. At most 8 sounds a minute play on
-  the server in all, or as many as one person could play with the wait an admin has set, when that is
-  more: 60 with a wait of 1 second, 30 with 2, 12 with 5. Somebody pressing faster than the panel
-  allows is held to 90 presses a minute. Presses sent at the same moment, from one person in several tabs or from five people, give
-  exactly one sound.
+  sounds**): the ring that filled round the tile you pressed while it played empties again in grey,
+  with the seconds left in the tile's corner; the others dim, and the sheet says "Ready again in 7
+  seconds". Only one sound plays on the whole server at a time, then a quarter of a second of quiet;
+  while somebody else's plays a thin bar in the theme's accent empties under the head and the sheet
+  says "Another sound is playing." Nothing ever queues. At most 8 sounds a minute play on the server
+  in all, or as many as one person could play with the wait an admin has set, when that is more: 60
+  with a wait of 1 second, 30 with 2, 12 with 5. Somebody pressing faster than the panel allows is
+  held to 90 presses a minute. Presses sent at the same moment, from one person in several tabs or
+  from five people, give exactly one sound.
 - **Two sessions are one too many.** Somebody whom the plugin finds in Mumble twice is told to leave one
   before they can play. It can only happen through **Names that differ**, since Mumble never lets
   two people share a name.

@@ -15047,17 +15047,18 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
 /* Somebody else's sound: a thin bar in the accent under the head, emptying,
    as stock's progress is drawn. It keeps
    its place while hidden, so the sheet is the same height in every state
-   and its top edge never moves when a sound starts or a wait ends. */
+   and its top edge never moves when a sound starts or ends. */
 .vntv-snd-busy {
     height: 2px;
     margin: -6px 0 -4px;
     overflow: hidden;
     border-radius: 1px;
     background: var(--vntv-fill-hover);
+    visibility: hidden;
 }
 
-.vntv-snd-busy[data-kind="none"] {
-    visibility: hidden;
+.vntv-snd-busy[data-on="true"] {
+    visibility: visible;
 }
 
 .vntv-snd-busy span {
@@ -15065,10 +15066,6 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     height: 100%;
     background: var(--vntv-accent);
     transform-origin: left center;
-}
-
-.vntv-snd-busy[data-kind="cooldown"] span {
-    background: rgba(var(--vntv-fg-rgb), 0.48);
 }
 
 /* ---- The grid, and a sound in it ----
@@ -15214,8 +15211,10 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     display: block;
 }
 
-/* ---- Your sound playing: a ring in the accent runs once round the tile's
-   edge over the sound's length. ---- */
+/* ---- Your sound, and the wait after it: a ring in the accent fills once
+   round the tile's edge over the sound's length, then empties the way it came
+   in grey until you may play again, with the seconds left in the tile's
+   corner. ---- */
 .vntv-snd-ring {
     position: absolute;
     inset: -1px;
@@ -15233,6 +15232,11 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     stroke-width: 3;
     stroke-linecap: round;
     rx: 6px;
+    transition: stroke 200ms ease;
+}
+
+.vntv-snd-tile[data-pressed="true"] .vntv-snd-ring rect {
+    stroke: rgba(var(--vntv-fg-rgb), 0.48);
 }
 
 /* No glow (stock has none): the line and a faint fill of the accent. */
@@ -15246,18 +15250,6 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
 .vntv-snd-grid[data-phase="playing"] .vntv-snd-cell:not([data-active="true"], [data-add="true"]),
 .vntv-snd-grid[data-phase="cooldown"] .vntv-snd-cell:not([data-active="true"], [data-add="true"]) {
     opacity: 0.45;
-}
-
-/* ---- The wait after your sound: a sweep receding clockwise over the one
-   you pressed, as a cooldown does in a game, with the seconds left in its
-   corner, and the grey bar under the head. The sweep is the
-   sheet's own ground laid over the tile, so it dims it on every theme. ---- */
-.vntv-snd-sweep {
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    background: conic-gradient(transparent calc((1 - var(--vntv-snd-left)) * 360deg), rgba(var(--vntv-bg-rgb), 0.72) 0);
-    pointer-events: none;
 }
 
 .vntv-snd-count {
@@ -16312,9 +16304,9 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     button.vntv-postclip-up { transition: none; }
 
     /* The soundboard: tiles change at once and a new one does not pulse.
-       The ring round a playing tile and the cooldown's sweep stay: they
-       say how long, and they move with the sound, not for show. */
-    .vntv-snd-face, .vntv-snd-more, .vntv-snd-source { transition: none; }
+       The ring round a tile stays, through the wait too: it says how long,
+       and it moves with the sound, not for show. */
+    .vntv-snd-face, .vntv-snd-more, .vntv-snd-source, .vntv-snd-ring rect { transition: none; }
     .vntv-snd-tile[data-fresh="true"] .vntv-snd-face { animation: none; }
     .vntv-snd-tile:active:not([aria-disabled="true"]) .vntv-snd-face { transform: none; }
 
