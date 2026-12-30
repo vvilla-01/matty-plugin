@@ -10,6 +10,7 @@ import {installBoards} from './boards';
 import {installLevels} from './levels';
 import {installLooks} from './looks';
 import {installGifPicker} from './gifPicker';
+import {installPictureWays} from './pictureWay';
 import {followSignIn, refreshIdentity, setIdentity} from './identity';
 import {installReconciler, resetWatching, setSidebarOpener} from './watching';
 import {installSessions, stopAllSessions} from './sessions';
@@ -176,6 +177,7 @@ export default class Plugin {
     private uninstallLevels: (() => void) | null = null;
     private uninstallLooks: (() => void) | null = null;
     private uninstallGifPicker: (() => void) | null = null;
+    private uninstallPictureWays: (() => void) | null = null;
     private unfollowAccounts: (() => void) | null = null;
     private unfollowName: (() => void) | null = null;
 
@@ -210,6 +212,10 @@ export default class Plugin {
         // Mattermost's GIF picker asks this server and not GIPHY, until "me"
         // says that this is off (gifPicker.ts).
         this.uninstallGifPicker = installGifPicker();
+
+        // The mark on every picture in the chat and the GIF picker that says
+        // whether it came through this server (pictureWay.ts).
+        this.uninstallPictureWays = installPictureWays();
 
         // Everybody's Steam status and Hytale names, read as soon as "me"
         // says the reader may watch, and emptied as soon as it says not
@@ -514,6 +520,8 @@ export default class Plugin {
         this.uninstallLooks = null;
         this.uninstallGifPicker?.();
         this.uninstallGifPicker = null;
+        this.uninstallPictureWays?.();
+        this.uninstallPictureWays = null;
         this.unfollowAccounts?.();
         this.unfollowAccounts = null;
         this.unfollowName?.();
