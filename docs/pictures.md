@@ -170,6 +170,32 @@ sees it at once, and the key's limit lasts longer: it counts searches, not previ
 Switched off, all of it is deleted, and nothing is kept. GIPHY's rules forbid keeping it, as they forbid passing it
 through a server.
 
+## The mark on a picture
+
+Every picture and GIF in the chat and in the GIF picker has a small mark in its bottom left corner that says
+which way it came to whoever is looking:
+
+- **A faint shield**: from this server. That is a picture from another site that came as a copy, through
+  Mattermost's image proxy or through [the GIF picker](#the-gif-picker), and everything that people attach to a
+  message themselves. The site it is from did not see who looks at it. (Who searches for a GIF is another matter:
+  GIPHY sees that wherever this server does not search for them.)
+- **A yellow warning triangle**: straight from another site, which saw the address of whoever looks. In a browser,
+  resting the pointer on the picture says which site.
+
+**If you see triangles**, Mattermost's image proxy is off, for browsers and Mattermost's own apps, or a picture has
+no copy and the image proxy is off, for Matty: do [step 3](#switching-it-on). In the GIF picker, **Load the GIF
+picker through this server** is off. A YouTube video that plays in the chat always has one, because it is YouTube's
+own page. With Mattermost's image proxy set to `atmos/camo` instead of `local`, pictures come from that other server,
+which sees who looks, so they have triangles too.
+
+The mark goes by where the picture was really loaded from, not by what the settings say. It is drawn over the
+picture and is not in it: whoever opens, copies or saves the picture has it without. Pictures that are less than 36
+dots high or wide, such as an icon in a line, have no mark, and the full-screen view has none.
+
+There is nothing to switch on. Browsers and Mattermost's desktop app show it while the plugin runs, Matty for
+Android from the version after 0.1.46 and Matty Plasma from the one after 0.44.0. On a shared clip in a browser the
+mark is in the top left corner, because the clip's rank is in the other.
+
 ## What is kept, and for how long
 
 - **GIF, PNG, JPEG and WebP**, up to 20 MB each, [without what is hidden in them](#hidden-data-and-names),

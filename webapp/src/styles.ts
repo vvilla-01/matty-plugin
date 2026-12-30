@@ -16886,6 +16886,70 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     font-weight: 600;
 }
 
+/* ---- Which way a picture came ----
+   A small plate in the bottom left corner of every picture in the chat and the
+   GIF picker (pictureWay.ts puts the attribute there): a faint shield on what
+   this server handed out itself, a warning triangle, less faint, on what came
+   straight from another site. It is drawn over the picture and never in it, and
+   takes no pointer, so the picture is opened, dragged and saved as before.
+
+   The corner is the one nothing else of Mattermost's is in: its buttons come at
+   the top right under the pointer, a video's length stands at the bottom right.
+   On a shared clip's picture the rank is there, so the mark goes above it. */
+[data-vntv-way] {
+    position: relative;
+}
+
+[data-vntv-way]::before,
+.post .post-image__column:not(.file-preview) > .post-image__thumbnail:has(> .post-image)::before {
+    content: '';
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    z-index: 3;
+    box-sizing: border-box;
+    width: clamp(16px, 7%, 22px);
+    aspect-ratio: 1;
+    border-radius: 27%;
+    background: rgba(0, 0, 0, 0.42) url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23ffffff'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%203.2%205%205.9v5.3c0%204.4%202.9%208.2%207%209.6%204.1-1.4%207-5.2%207-9.6V5.9L12%203.2z'/%3E%3C/svg%3E") center / 72% no-repeat;
+    opacity: 0.62;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+[data-vntv-way="site"]::before {
+    background-color: rgba(0, 0, 0, 0.62);
+    background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23ffc233'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%204%202.8%2019.6h18.4L12%204z'/%3E%3Cpath%20d='M12%2010.2v4'/%3E%3Cpath%20d='M12%2016.9h.01'/%3E%3C/svg%3E");
+    opacity: 0.95;
+}
+
+[data-vntv-way]:hover::before {
+    opacity: 1;
+}
+
+/* A video that plays in the message has its own controls down there. */
+.video-playing[data-vntv-way]:hover::before {
+    opacity: 0;
+}
+
+.vntv-postclip-pic[data-vntv-way]::before {
+    top: 4px;
+    bottom: auto;
+}
+
+/* Pictures among files of other kinds are small tiles, 40 pixels in the middle
+   of a box of 63, whose picture is a background and so is never heard to load.
+   They are always this server's. A .file-preview is one that is being written. */
+.post .post-image__column:not(.file-preview) > .post-image__thumbnail:has(> .post-image) {
+    position: relative;
+}
+
+.post .post-image__column:not(.file-preview) > .post-image__thumbnail:has(> .post-image)::before {
+    bottom: 13px;
+    left: 13px;
+    width: 14px;
+}
+
 /* ---- Less motion ----
    LAST in the sheet, and it has to be. These rules add no specificity to the
    ones they switch off, so they only win by coming later; this block used to
@@ -16990,6 +17054,9 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     .vntv-snd-face, .vntv-snd-more, .vntv-snd-source { transition: none; }
     .vntv-snd-tile[data-fresh="true"] .vntv-snd-face { animation: none; }
     .vntv-snd-tile:active:not([aria-disabled="true"]) .vntv-snd-face { transform: none; }
+
+    /* The mark on a picture is there, faint or not, at once. */
+    [data-vntv-way]::before { transition: none; }
 
     /* The clip player: its loading ring turns slowly, and its line and its
        handle change at once. */

@@ -35,8 +35,9 @@
 #                      profile looks (build/check-looks.mjs), what the pictures
 #                      are made as (build/check-pictures.mjs), when everyone's
 #                      free and your hours (build/check-free-times.mjs), where
-#                      the GIF picker asks (build/check-gifs.mjs) and the
-#                      settings page (build/check-console.mjs)
+#                      the GIF picker asks (build/check-gifs.mjs), the mark
+#                      on pictures (build/check-ways.mjs) and the settings
+#                      page (build/check-console.mjs)
 #   make e2e           the real-time WebRTC tests, which make check leaves out;
 #                      make e2e E2EFLAGS=-race runs them under the race detector
 #   make fakebb        build build/fakebb/fakebb, a stand-in for Broadcast Box
@@ -198,6 +199,7 @@ check-webapp:
 	node build/check-pictures.mjs
 	node build/check-free-times.mjs
 	node build/check-gifs.mjs
+	node build/check-ways.mjs
 	node build/check-console.mjs
 
 # Real WebRTC in real time, which under the race detector is flaky rather than
