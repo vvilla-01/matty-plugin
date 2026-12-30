@@ -1105,8 +1105,9 @@ func (p *Plugin) usualStarters() []starter {
 		{"Twitch live", p.restartTwitchLive},
 		{"the Twitch purges", p.startTwitchPurges},
 
-		// Steam statuses and Hytale names (accounts_live.go), while either is
-		// on: with both off nothing is read, asked or started.
+		// Steam statuses, Hytale names and who has connected what
+		// (accounts_live.go), while any of them or Twitch is on: with all of
+		// them off nothing is read, asked or started.
 		{"Steam and Hytale", func() { p.restartAccountsLive(nil) }},
 
 		// Push notifications' sending, whom to offer them for, and the
@@ -1464,9 +1465,10 @@ func (p *Plugin) OnConfigurationChange() error {
 			p.restartTwitchLive()
 		}
 
-		// Steam and Hytale, likewise: only when a switch, the key or the
-		// application changed. Switching one off lets go of what is held
-		// about it at once; a new Steam key is asked with at once.
+		// Steam and Hytale, likewise: only when a switch (Twitch's too, whose
+		// channels are in the same answer), the key or the application
+		// changed. Switching one off lets go of what is held about it at
+		// once; a new Steam key is asked with at once.
 		if !sameAccountsLive(previous, &cfg) {
 			p.restartAccountsLive(previous)
 		}

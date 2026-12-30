@@ -461,6 +461,11 @@ func newTwitchSceneWith(t *testing.T, cfg *configuration) *twitchScene {
 	p.refreshCh = make(chan struct{}, 1)
 	p.offlineStreak = map[string]int{}
 
+	// Told whenever who has connected Twitch changes.
+	accounts := p.accounts()
+	accounts.now = s.clock.now
+	accounts.after = never
+
 	live := p.twitchLive()
 	live.now = s.clock.now
 	live.after = never
@@ -471,6 +476,7 @@ func newTwitchSceneWith(t *testing.T, cfg *configuration) *twitchScene {
 	t.Cleanup(func() {
 		p.stopTwitchLive()
 		p.stopTwitchPurges()
+		p.stopAccountsLive()
 	})
 
 	return s

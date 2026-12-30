@@ -3304,6 +3304,11 @@ export function accountsViewOf(current: World): AccountsView {
             people[userId] = {...people[userId], hytale: {name: link.name}};
         });
     }
+    if (labTwitchOn(current)) {
+        Object.entries(current.twitchLinks).filter(([userId]) => shown(userId, current.twitchBlocked)).forEach(([userId, link]) => {
+            people[userId] = {...people[userId], twitch: {login: link.login, name: link.name}};
+        });
+    }
 
     const sorted = Object.fromEntries(Object.keys(people).sort().map((userId) => [userId, people[userId]]));
     const text = JSON.stringify(sorted);
@@ -3316,6 +3321,7 @@ export function accountsViewOf(current: World): AccountsView {
         v: hash.toString(16).padStart(12, '0').slice(0, 12),
         steam: steamOn ? {on: true, fresh} : {on: false, fresh: false},
         hytale: {on: hytaleOn},
+        twitch: {on: labTwitchOn(current)},
         people: sorted,
     };
 }

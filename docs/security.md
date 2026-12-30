@@ -96,7 +96,8 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters (also for a test they send before
+  switching it on), and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
@@ -139,9 +140,10 @@ What that produced, beyond the fixes themselves:
   in headers, never in an address, and are never logged or sent to a browser or an app. Nor is a
   Steam or Hytale sign-in, a code, a token, a ticket or state, or anybody's Steam ID, Hytale profile
   id or username logged.
-- **Steam status and Hytale names reach only people who can open the panel**: they are served by
-  their own route behind the access gate, never in the stream list, which every signed-in browser
-  receives. Nobody's Steam status is shown in the System Console, which works for a locked admin.
+- **Steam status, Hytale names and the Twitch channels people connected reach only people who can
+  open the panel**: they are served by their own route behind the access gate, never in the stream
+  list, which every signed-in browser receives. That list names somebody's Twitch channel only while
+  they are live there. Nobody's Steam status is shown in the System Console, which works for a locked admin.
 - **Twitch's player, when an admin allows it, runs in a frame with Twitch's own permissions:** it can
   play sound, autoplay, go fullscreen, show browser dialogs, and open windows that are not sandboxed
   (in the desktop app, including the app's built-in window for plugin pages, which carries the
@@ -278,8 +280,8 @@ What that produced, beyond the fixes themselves:
   chat or, once the password has been reset, choosing a new one with "Forgot your password?" on the sign-in
   page. System admins' own accounts are left alone, and they are told what was done to whom. See
   [Inactive accounts](inactive.md).
-- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
-  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on, apart from
+  a test they send with what is on the settings page. It is off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
   can read them. The access token goes to that server alone, with no redirect followed, and is never logged
   or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name or its

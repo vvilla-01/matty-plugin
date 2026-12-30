@@ -787,21 +787,26 @@ export type AccountsPerson = {
     steam?: AccountsSteam;
     hytale?: {name: string};
 
+    // Whose Twitch channel they connected, live there or not. Matty shows it
+    // as an icon beside their @username; the panel does not show it yet.
+    twitch?: {login: string; name: string};
+
     // Matty draws this under names. The panel does not show it yet: its
     // Playing strip and popover rows are Steam's alone, and say nothing of
     // streaming. Somebody on the air whose stream names a game, a movie or a
-    // show is in people for this alone, with neither service.
+    // show is in people for this alone, with no service.
     activity?: AccountsActivity;
 };
 
 // GET /api/v1/accounts (design/3.4.0.md 2.9 and 6.4): everybody's Steam
-// status and Hytale username, for readers who may watch, and never in the
+// status, Hytale username and Twitch channel, for readers who may watch, and never in the
 // snapshot, which reaches the locked too. people is {} when nobody is
 // connected, never null.
 export type AccountsView = {
     v: string;
     steam: {on: boolean; fresh: boolean};
     hytale: {on: boolean};
+    twitch: {on: boolean};
     people: Record<string, AccountsPerson>;
 };
 
