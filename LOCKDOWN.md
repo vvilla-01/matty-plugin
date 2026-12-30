@@ -288,6 +288,14 @@ request the server makes to one of these services says it comes from
 `MattyPlugin/<version> (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and never
 names your server or what you call it.
 
+**GIPHY, unless an admin switches off "Load the GIF picker through this server"** (on by default). While
+Mattermost has its GIF picker on and somebody uses it, the Mattermost server calls `api.giphy.com` for the
+search and `media.giphy.com`, `media0.giphy.com` to `media4.giphy.com` and `i.giphy.com` for the previews, all on
+port 443, with the picker's key and nothing about who asked. A firewall that keeps the server from them leaves
+the picker empty: let them through, or switch the setting off. What people search for is in the query of a
+request to `/plugins/ceo.villa.matty/api/v1/gifs/`, so the reverse proxy's access log has it:
+[The GIF picker](docs/pictures.md#the-gif-picker) says how to leave it out.
+
 **The Mumble connection** is one client connection from the Mattermost server, for who is in voice
 and the chat bridge. It never joins a voice channel, and it hears nobody: Mumble sends it the audio
 of whoever talks in the channel where it is parked (usually the root), and it drops that unheard.
