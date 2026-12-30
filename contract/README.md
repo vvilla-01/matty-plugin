@@ -72,7 +72,9 @@ pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
 [connecting Twitch](#connecting-twitch). From 4.12.0, copies of the pictures people post from other
 sites: `pictures` in `GET /access` and `GET /picture`, in
-[pictures from other sites](#pictures-from-other-sites).
+[pictures from other sites](#pictures-from-other-sites). From 4.14.0, when people work and when
+everybody is free: `snapshot.freeTimes`, `GET`, `PUT` and `DELETE /me/hours` and `GET /free-times`,
+in [work hours and free times](#work-hours-and-free-times).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -164,6 +166,9 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
 | `GET /sounds`, `POST /sounds`, `POST /sounds/play`, `/edit`, `/remove` and `/remove-mine`, `GET /sounds/audio` | linked; removing one's own for anybody signed in | The soundboard (`fixtures/sounds.json`). See [the soundboard](#the-soundboard). |
 | `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
+| `GET /me/hours`, `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | `{set, zone?, shifts, off, savedAt?}` (`fixtures/hours.json`, `fixtures/hours-none.json`): the reader's own work hours, and nobody else's. The `DELETE` removes them, and answers `{ok: true}`, also when there were none. See [work hours and free times](#work-hours-and-free-times). |
+| `PUT /me/hours` `{zone, shifts, off}` | linked, or a member let in by Let everybody in; 30 in 10 minutes; from 4.14.0 | The reader's work hours, all of them, in place of what there was. Answers as the `GET`. |
+| `GET /free-times?zone=&at=&plan=` | the same, 60 a minute, from 4.14.0 | `{people, days, pick?, asked?}` (`fixtures/free-times.json`): the best time to start on each of the next fourteen days, and what `at` means for everybody. `Cache-Control: no-store`. |
 | `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
@@ -517,6 +522,7 @@ The codes a client of the routes above meets:
 | `off`, `bad_request`, `store` | `GET /levels` and `GET /levels/person`, from 4.8.0 | Levels are off; the `id` is not a user id; the levels could not be read. |
 | `conflict`, `bad_request`, `not_found`, `rate_limited`, `store` | `POST /twitch/watch`, from 4.6.0 | Playing Twitch inside Matty is off or cannot run at this Site URL (the sentence says which); not a Twitch login; a channel this server does not follow; too many; the store did not answer. |
 | `gone`, `full`, `own_plan`, `busy`, `not_yours` | the schedule routes | The plan is no longer there, has no room, is the caller's own, is being changed by too many at once, or is somebody else's to change. |
+| `bad_request`, `full`, `rate_limited`, `store` | `PUT /me/hours` and `GET /free-times`, from 4.14.0 | Something in the hours, or the `zone` or `at`, is not one, and the sentence says what to change (`fixtures/refusal-hours-days.json`); the server already keeps the hours of 100 people; too often; not saved or read just now. |
 | `unavailable`, `not_found`, `voice_denied`, `voice_refused`, `conflict`, `bad_request`, `too_large` | the voice routes, from 4.3.0 | Talk is off or the voice server cannot be reached; no such channel; the voice server kept the reader out of the channel; the voice server refused the reader's connection; not in voice. See [Talking from Matty](#talking-from-matty). |
 | `conflict`, `rate_limited`, `store`, `stopping`, `unreachable` | `POST /admin/update/bundle`, from 4.4.0 | Updates are off, no newer version is known or it cannot be installed from here; asked for too soon, or one is being prepared; the store did not answer; the plugin stopped while it got the bundle; the download or the check failed. Each sentence is to be shown as it is. See [Plugin updates](#plugin-updates). |
 | `confirm`, `conflict`, `bad_setting`, `store` | `PUT /admin/settings/form`, from 4.10.0 | The change would shut somebody out and has to be confirmed; the settings are not those the change was made from; a setting cannot hold what was sent; the app check's records did not answer. Nothing is saved. See [The settings page](#the-settings-page). |
@@ -760,6 +766,104 @@ where `label` is "Movie", "TV series" or "Game"; `unavailable`, a sentence, when
 looked up on this server; and `incomplete`, `Steam` or `IGDB`, when games came from one of the two
 because the other did not answer. `502 unreachable` is a search that failed. `media` in `GET /me`
 says beforehand which kinds can be looked up.
+
+## Work hours and free times
+
+From 4.14.0. People say when they work and when they are on holiday, and Plans says when everybody is
+free. The server works it out, so that every client says the same and nobody's hours are sent to
+anybody.
+
+**In the snapshot**, always, which is also how a client knows that this server has them at all:
+
+```jsonc
+"freeTimes": { "version": "9f2c4e1a7b3d5068" }  // moves whenever anybody's hours do; "0" while nobody ever had any
+```
+
+**The reader's own hours** (`fixtures/hours.json`), which `GET /me/hours` answers and `PUT /me/hours`
+takes, without `set` and `savedAt`:
+
+```jsonc
+{
+  "set": true,                                   // false, with no zone and two empty lists, before they enter any
+  "zone": "America/Chicago",                     // an IANA name: the times below are on this clock
+  "shifts": [                                    // at most 14
+    { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" },  // 0 is Sunday, 6 Saturday
+    { "days": [6], "from": "22:00", "to": "06:00" }                // ends the next morning
+  ],
+  "off": [                                       // holidays, at most 20
+    { "first": "2026-10-12", "last": "2026-10-14", "away": false },
+    { "first": "2026-12-24", "last": "2027-01-02", "away": true, "zone": "Europe/London" }
+  ],
+  "savedAt": 1791230400000
+}
+```
+
+- A time is `HH:MM` on a 24 hour clock. `to` at or before `from` is on the day after, and the same time
+  twice is 24 hours. No shifts is "no fixed hours": free all day. It is not the same as `set: false`,
+  which is not being counted at all.
+- A holiday is its first and last day, both included. No shift starts on one. With `away` `false` they
+  are off work and free all day; with `true` they are not free at all. `zone`, left out when it is that
+  of the hours, is where they are then: the days are that place's days, and so are the nights.
+- The server puts the days and the holidays in order, and drops holidays that are over. A client shows
+  what the answer to its `PUT` says.
+
+**When everybody is free** (`fixtures/free-times.json`): `GET /free-times?zone=<IANA name>`, the zone being
+the one the client shows times in, with `&at=<ms>` for a time the reader is choosing, and `&plan=<id>` for
+the plan it would move, which then keeps nobody from it.
+
+```jsonc
+{
+  "people": [{ "userId": "…", "who": "Bob" }],   // who entered hours and counts, by name; maybe the reader too
+  "days": [                                      // fourteen, from the reader's today
+    { "date": "2026-10-07",
+      "best": {                                  // absent when no time that day suits enough people
+        "start": 1791428400000,                  // when to start
+        "from": 1791428400000,                   // the stretch around it in which nobody else drops out,
+        "to": 1791435600000,                     //   midnight at the latest
+        "out": ["…"],                            // who isn't free, [] when everybody is
+        "holiday": ["…"],                        // those of them who are away on holiday; absent when none is
+        "clocks": [{ "userId": "…", "offset": 60 }]  // whose clock differs from the reader's, in minutes ahead of UTC
+      } }
+  ],
+  "pick": "2026-10-05",                          // the best of the days; absent when none has a best
+  "asked": {                                     // only for an at in the next ninety days
+    "start": 1791421200000, "out": ["…"],        // with holiday and clocks as above
+    "better": { … }                              // as a best; absent when nothing close by suits more people
+  }
+}
+```
+
+- **Free** is not at work, not away on holiday, not in on another plan (for three hours from its
+  start), and not between one and eight in the morning where they are, for the two hours a stream is
+  taken to last. A best has at least two people free, and half of everybody; of those the time fewest are
+  out, nearest to eight in the evening for the people who are free. `better` is the time fewest are out
+  within three days of `at`, nearest to it.
+- **What others learn of somebody** is this answer and no more: whether they are free, whether they are
+  away on holiday, and what their clock reads. Never that they work then, and never their hours or the
+  dates of their holidays. A client says so where the hours are entered.
+- **When to read it**: when Plans opens, when `snapshot.freeTimes.version` or `snapshot.schedule` moves
+  while it is open, and as a time is chosen, once the choice has rested for a third of a second. A
+  read that fails leaves what is there.
+- **Who sees it**: a reader who is linked, or a member whose `can` holds `join`. Somebody let in only to watch, and
+  somebody locked, is shown none of it.
+
+**The words**, the same in every client. Names are `who`, and the reader is "you", last.
+
+| When | Say |
+| --- | --- |
+| nobody is out | Everyone’s free |
+| one or two are out | All but Bob · All but Bob and Erin · All but Bob and you |
+| more are out | 5 of 8 free |
+| of `asked`, nobody is out | Everyone’s free then |
+| of `asked`, one or two are out | Bob isn’t free then · You aren’t free then · Bob and you aren’t free then |
+| of `asked`, more are out | 3 of 8 aren’t free then |
+| of `asked`, all are out | Nobody’s free then |
+| somebody is in `holiday` | Bob is on holiday · You’re on holiday · Bob and Erin are on holiday · 3 people are on holiday |
+| `clocks`, by what they read, the earliest first, three at most and then “and 2 more” | 02:00 for Erin · 11:00 for Bob and Carol, with the weekday after the time when it is another day there |
+| `people` is empty | Add your work hours to see when everyone’s free. |
+| only the reader is in `people` | Only you have added your hours so far. |
+| only one other is | Only Bob has added their hours so far. |
+| two or more are, and no day has a best | No time in the next two weeks suits enough people. |
 
 ## Awards and the boards
 

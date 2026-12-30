@@ -572,6 +572,12 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/schedule/join":   {http.MethodPost: routeOpen},
 	"/api/v1/schedule/remove": {http.MethodPost: routeOpen},
 
+	// Work hours are entered by the people Plans counts, who may also see
+	// when everybody is free; reading your own and removing them are open, so
+	// that somebody who is locked out can still take them back.
+	"/api/v1/me/hours":   {http.MethodGet: routeOpen, http.MethodPut: routeMember, http.MethodDelete: routeOpen},
+	"/api/v1/free-times": {http.MethodGet: routeMember},
+
 	// Title search is for the planning form. The popover outside the panel
 	// shows now-playing art, which keeps its own fetch rule.
 	"/api/v1/media/search": {http.MethodPost: routeLinked},

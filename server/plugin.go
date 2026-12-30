@@ -367,6 +367,13 @@ type snapshot struct {
 	// does. Absent while they are off. Filled in by publish.
 	Looks *looksRef `json:"looks,omitempty"`
 
+	// When to read GET /api/v1/free-times again: a random word that moves
+	// whenever anybody's work hours do, and says nothing about them or whose
+	// they are. Always there from 4.14.0, which is how a client knows that
+	// this server has work hours at all. Put on with the schedule, by
+	// addCommunity.
+	FreeTimes *freeTimesRef `json:"freeTimes,omitempty"`
+
 	// What the uploads of small pictures take beside what they always did,
 	// and whether the AVIF test is on (pictures_avif.go). Always there from
 	// 4.12.0; a client sends an older server what it always sent. Filled in
@@ -724,6 +731,11 @@ type Plugin struct {
 	lookPicturesState *pictureStore
 	looksOnce         sync.Once
 	looksState        *looksStore
+
+	// Work hours: the document as last read, who of the people in it counts,
+	// and the meters. Made on first use. See hours.go and free_times.go.
+	hoursOnce  sync.Once
+	hoursState *hoursStore
 
 	// Twitch live: who is live on Twitch, the link document as last read, the
 	// loop that asks Twitch and the worker that purges what people withdrew.
@@ -1168,6 +1180,7 @@ func (p *Plugin) publishFirstSnapshot() {
 		TwitchEmbed:  p.getConfiguration().twitchEmbedOn(),
 		Banners:      p.banners().word(),
 		Looks:        p.looksWord(),
+		FreeTimes:    p.freeTimesWord(),
 		Pictures:     p.picturesWord(),
 	}
 	p.addClips(initial, p.getConfiguration(), time.Now())

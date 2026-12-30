@@ -689,6 +689,18 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			p.handleScheduleRemove(w, r, userID)
 		}
 
+	// Your own work hours, and when everybody is free: see hours.go and
+	// free_times.go.
+	case "/api/v1/me/hours":
+		p.handleMyHours(w, r, userID)
+
+	case "/api/v1/free-times":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleFreeTimes(w, r, userID)
+
 	// Sharing a plan into a channel (plan_share.go), metered on its own:
 	// each one is a post as the sharer.
 	case "/api/v1/schedule/share":
@@ -1572,6 +1584,7 @@ func (p *Plugin) handleUnlink(w http.ResponseWriter, userID string) {
 	p.refreshSoon()
 	p.clipsLinkChanged(userID)
 	p.accessChanged(userID)
+	p.hoursAfterUnlink(userID)
 	writeJSON(w, http.StatusOK, p.linked(userID, ""))
 }
 
