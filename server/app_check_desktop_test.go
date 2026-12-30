@@ -334,4 +334,9 @@ func TestContractDesktopAppCheck(t *testing.T) {
 	a.set(func(cfg *configuration) { cfg.AppCheckComputers = computer.fingerprint })
 	contractFixture(t, "app-attest-desktop-verified.json", a.send(a.body(t, computer, appSite, sceneLinked), plasmaAgent).Body.Bytes())
 	contractFixture(t, "access-app-desktop.json", a.call(http.MethodGet, "/api/v1/access", sceneLinked, davesLaptop, plasmaAgent, nil).Body.Bytes())
+
+	// Where no computer may pass, and there is an achievement to earn.
+	b := newDesktopScene(t, appCheckReport, "")
+	b.earning()
+	contractFixture(t, "access-app-earn.json", b.call(http.MethodGet, "/api/v1/access", sceneLinked, davesLaptop, plasmaAgent, nil).Body.Bytes())
 }

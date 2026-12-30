@@ -169,6 +169,9 @@ func TestContractSnapshot(t *testing.T) {
 	// is on Automatic.
 	require.NoError(t, g.p.setAwardChoice("u-dave", []string{awardMonth, awardAllTime, awardAchPrefix + achStreamed}, nowMillis()))
 
+	// Both have proved their phone's Matty, and Dave a computer's.
+	g.store[kvAppAchievements] = []byte(`{"v":1,"families":{"android":{"u-bob":1790000000000,"u-dave":1790000000000},"plasma":{"u-dave":1790000000000}}}`)
+
 	// Three people with a banner, a PNG and a JPEG, each kept as an upload
 	// keeps it: small pictures kept for tests, so the versions are the same
 	// on every machine. Alice chose the part of hers that shows, the middle

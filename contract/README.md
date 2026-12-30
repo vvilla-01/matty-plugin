@@ -263,7 +263,8 @@ asked for it, which certificate signed that app, and whether the phone's bootloa
 system verified. The verdict is the session's: another session of the same person, or the same
 session after a new sign-in, proves itself again.
 
-`app` is `{check, state, reason?, development?, versionCode?}`:
+`app` is `{check, state, reason?, development?, versionCode?}`, and on a computer `desktop?`, `version?`
+and `earn?` ([below](#on-a-computer)):
 
 - `check` is the server's setting: `off` (nothing is checked, and the two routes answer `403`),
   `report` (the default: checked and shown) or `require` (a Matty that has not passed is refused).
@@ -290,6 +291,10 @@ session after a new sign-in, proves itself again.
 - `versionCode` is the app's version code as Android attested it. A verdict lasts 30 days or until
   the session ends, whichever is sooner; a client proves itself again when `state` is `none` and
   `check` is not `off`, and when its own version code is not `versionCode`.
+
+From 4.14.0 the proof of a build Matty itself signed also earns its person the achievement `android`
+(see [Awards and the boards](#awards-and-the-boards)). A phone does nothing for it: it proves itself as
+above, and a session that passed before the server had the achievement earns it when it next reads `app`.
 
 Proving itself (`fixtures/app-challenge.json`, `app-attest-verified.json`,
 `app-attest-unverified.json`, `access-app-verified.json`):
@@ -360,7 +365,7 @@ to vouch for it, so it proves less, by the same two routes and with the same ref
 
 `app.desktop` says which computers may pass, and is absent while none may, or `check` is `off`:
 `approved` (a signed release, on a computer an admin approved) or `signed` (any signed release). A
-desktop app proves itself only while it is there. On a verdict given to a computer, `app.version` is
+desktop app proves itself for the check only while it is there. On a verdict given to a computer, `app.version` is
 the version of the release it proved, in place of `versionCode`: the app proves itself again when
 `state` is `none`, and when its own version is not `version`.
 
@@ -394,6 +399,19 @@ signed this challenge; both signatures over the manifest verify against Matty's 
 list. The reason for one that is not on it names the fingerprint, for the person to give an admin. A
 pass stops counting, as `none`, once computers may no longer pass or its fingerprint is taken off the
 list.
+
+**For the achievement (4.14.0).** Any proof above also earns the achievement `plasma`
+([Awards and the boards](#awards-and-the-boards)) once the release and the key's signature hold, on a
+computer no admin has approved too. While `desktop` is absent no proof is sent for the check, so
+`app.earn` asks for one: it is `"plasma"` when a proof would earn the reader the achievement
+(`fixtures/access-app-earn.json`), and absent when they have it, when they are not one the boards count,
+when achievements are off, when `desktop` is there and when `check` is `require`. It is said to a client
+whose `User-Agent` begins `Matty/` and names Linux, in `/access` and `/me`, and to no other. A desktop app
+that has a signed release then sends its proof by the same steps. The answer is the one of a server that
+accepts no computer (`unverified`, with the reason), whatever the proof is worth, nothing of it is kept,
+and `app` says `none` as before. So the client shows nobody that answer, and does not try again in the
+same run once it has one: `earn` is gone from the next reading when it worked. A `503` is a server that
+could not keep the achievement: the proof is worth sending again, later.
 
 An app without a signed release has nothing to send, and does not ask for a challenge. The manifest and
 its signatures are in every copy of a release, so they do not show what is running: only the
@@ -794,6 +812,9 @@ nothing about who holds what.
 - `kind` picks the artwork: `alltime` (a crown) and `month` (a calendar) with `rank` 1 to 3;
   `snooper`; `clipper`; `past` (a past month's medal, `rank` its best place); `fan`; `ach` (an
   achievement's coin, by `family` and `tier`). `label` is what it says to a screen reader.
+- The families are `streamed`, `snooped`, `podium`, `thumbs`, one `ch-` and twelve hex for each 24/7
+  channel with a line, and from 4.14.0 `android` and `plasma`, Matty's official apps. A client that has no
+  coin for a family draws one it has.
 - The clapperboard beside "Clipped by" is drawn for whoever has a `clipper` award in
   `people[id].awards`: beside the name is beside the name.
 
@@ -824,8 +845,15 @@ nothing about who holds what.
 
 - Everything above `people` is as the snapshot carried it until 3.6.0, under the same names. Each is
   left out while its feature is off, as before.
+- `achievementKinds` is the ladder of each family that is on: `{id, name, unit, tiers, names}`, `tiers`
+  lowest first in `unit`, and `names` what each step is called. `unit` is `hours`, `months`, `thumbs` or,
+  from 4.14.0, `app`: an official app, which somebody has opened or not. It has one step, `1`, and no
+  figure worth writing: a client says "Official" for the step, and to a reader without it what to do
+  ("Open the official app on your phone to get it."). `GET /achievements/mine` gives such a family as
+  `value` 0 and `next` 1, or 1 and 0.
 - `people[id].rows` is the whole record whatever the person shows beside their name, for everybody
-  who holds anything; `people` is `{}`, never absent, when nobody does. A row carries the facts of
+  who holds anything (at most 500 people hold achievements here: past that, some who hold only an official
+  app's are left out, though `GET /achievements/mine` tells them they have it); `people` is `{}`, never absent, when nobody does. A row carries the facts of
   its own `kind` and nothing formatted. `rank` is the place that tints the row (0 for the
   achievements, which have none). Months are newest first.
 - **When to read it.** When a board or a profile is opened, with the tag of the copy in hand; again

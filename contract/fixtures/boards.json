@@ -164,6 +164,28 @@
         "On the podium 6 months",
         "On the podium 12 months"
       ]
+    },
+    {
+      "id": "android",
+      "name": "Matty for Android",
+      "unit": "app",
+      "tiers": [
+        1
+      ],
+      "names": [
+        "Official Matty for Android"
+      ]
+    },
+    {
+      "id": "plasma",
+      "name": "Matty Plasma",
+      "unit": "app",
+      "tiers": [
+        1
+      ],
+      "names": [
+        "Official Matty Plasma"
+      ]
     }
   ],
   "achievements": [
@@ -175,6 +197,10 @@
         {
           "id": "podium",
           "tier": 1
+        },
+        {
+          "id": "android",
+          "tier": 1
         }
       ]
     },
@@ -185,6 +211,14 @@
       "have": [
         {
           "id": "podium",
+          "tier": 1
+        },
+        {
+          "id": "android",
+          "tier": 1
+        },
+        {
+          "id": "plasma",
           "tier": 1
         }
       ]
@@ -245,6 +279,11 @@
               "id": "podium",
               "tier": 1,
               "name": "On the podium 1 month"
+            },
+            {
+              "id": "android",
+              "tier": 1,
+              "name": "Official Matty for Android"
             }
           ]
         },
@@ -295,6 +334,16 @@
               "id": "podium",
               "tier": 1,
               "name": "On the podium 1 month"
+            },
+            {
+              "id": "android",
+              "tier": 1,
+              "name": "Official Matty for Android"
+            },
+            {
+              "id": "plasma",
+              "tier": 1,
+              "name": "Official Matty Plasma"
             }
           ]
         },

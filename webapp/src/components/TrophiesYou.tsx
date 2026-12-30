@@ -1,6 +1,6 @@
 import React from 'react';
 
-import {stepName} from '../awardLogic';
+import {progressWords, stepName} from '../awardLogic';
 import {askAwardsMine, keptAwardsMine} from '../awardsMine';
 import {fetchMyAchievements} from '../client';
 import {askOwn} from '../ownAnswers';
@@ -143,12 +143,11 @@ const MyProgress: React.FC<{kinds: AchievementKind[]; held: Array<{id: string; t
                     const tier = known ? kind.tiers.filter((step) => value >= step).length : (held.find((entry) => entry.id === kind.id)?.tier || 0);
                     const next = mine ? mine.next : kind.tiers[0];
                     const share = next > 0 ? Math.max(0, Math.min(1, value / next)) : 1;
-                    const unit = unitOf(kind, next || value);
                     // A space while the figure is not known, so the line
                     // keeps its height and nothing moves when it comes.
                     let meta = '\u00a0';
                     if (known) {
-                        meta = next > 0 ? `${value} of ${next} ${unit}` : 'All done.';
+                        meta = progressWords(kind, value, next);
                     }
 
                     return (
@@ -199,14 +198,3 @@ const MyProgress: React.FC<{kinds: AchievementKind[]; held: Array<{id: string; t
         </>
     );
 };
-
-function unitOf(kind: AchievementKind, count: number): string {
-    switch (kind.unit) {
-    case 'months':
-        return count === 1 ? 'month' : 'months';
-    case 'thumbs':
-        return 'thumbs up';
-    default:
-        return count === 1 ? 'hour' : 'hours';
-    }
-}
