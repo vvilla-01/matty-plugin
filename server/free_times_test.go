@@ -101,7 +101,7 @@ func TestFreeTimesOfTwoWithOfficeHours(t *testing.T) {
 
 	// Late in the evening there is only the end of today, and then nothing.
 	view = freeTimes(crew, nil, "", chicago, time.Date(2026, 10, 6, 3, 40, 0, 0, time.UTC), time.Time{})
-	require.Equal(t, "Mon 5 23:30 (23:30 to 00:00)", said(view.Days[0].Best, chicago), "22:40 there, and half an hour's notice")
+	require.Equal(t, "Mon 5 23:30 (23:30 to 01:30)", said(view.Days[0].Best, chicago), "22:40 there, half an hour's notice, and room for all of a stream")
 	view = freeTimes(crew, nil, "", chicago, time.Date(2026, 10, 6, 4, 10, 0, 0, time.UTC), time.Time{})
 	require.Equal(t, "none", said(view.Days[0].Best, chicago))
 	require.Equal(t, "2026-10-06", view.Pick)
@@ -121,7 +121,7 @@ func TestFreeTimesAcrossTimeZones(t *testing.T) {
 	require.Equal(t, "Tue 6 17:00 (14:00 to 20:30)", said(view.Days[1].Best, chicago), "eleven at night in London, three hours from eight for both")
 	require.Empty(t, freeTimes(crew, nil, "erin", chicago, freeNow, time.Time{}).Days[1].Best.Clocks, "nobody is told their own time")
 	view = freeTimes(crew, nil, "", london, freeNow, time.Time{})
-	require.Equal(t, "Tue 6 23:00 (20:00 to 00:00)", said(view.Days[1].Best, london), "the same moment on the other's calendar")
+	require.Equal(t, "Tue 6 23:00 (20:00 to 01:00)", said(view.Days[1].Best, london), "the same moment on the other's calendar")
 }
 
 func TestFreeTimesOfAShiftPastMidnight(t *testing.T) {
@@ -265,7 +265,7 @@ func TestAPlanKeepsSomebodyFromAnother(t *testing.T) {
 
 	view := freeTimes(crew, takenBy(plans, ""), "", utc, freeNow, at.Add(time.Hour))
 	require.Equal(t, []string{"alice", "bob"}, view.Asked.Out)
-	require.Equal(t, "Tue 6 23:00 (23:00 to 00:00)", said(view.Asked.Better, utc))
+	require.Equal(t, "Tue 6 23:00 (23:00 to 01:00)", said(view.Asked.Better, utc))
 	require.Equal(t, "Tue 6 18:00 (08:00 to 20:00)", said(view.Days[1].Best, utc))
 
 	view = freeTimes(crew, takenBy(plans, "plan"), "", utc, freeNow, at.Add(time.Hour))
@@ -301,7 +301,7 @@ func TestABetterTime(t *testing.T) {
 		{8, 20, 0, "[bob]", "Fri 9 20:00 (17:00 to 00:00)"},
 		{8, 21, 15, "[bob]", "Fri 9 21:00 (17:00 to 00:00)"},
 		{10, 4, 0, "[alice bob]", "Sat 10 08:00 (08:00 to 00:00)"},
-		{8, 1, 0, "[alice bob]", "Wed 7 23:30 (17:00 to 00:00)"},
+		{8, 1, 0, "[alice bob]", "Wed 7 23:30 (17:00 to 01:30)"},
 	} {
 		out, instead := better(asked.day, asked.hour, asked.minute)
 		require.Equal(t, asked.out, out, asked)

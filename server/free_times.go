@@ -107,7 +107,7 @@ type freeStart struct {
 
 	// From and To are the stretch of the reader's day around Start in which
 	// nobody else drops out. To is where the last stream would end, midnight
-	// at the latest.
+	// at the latest, or the end of one that starts at Start when that is later.
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
 
@@ -465,9 +465,15 @@ func (c *freeCount) around(slots []freeSlot, i int, ends time.Time) *freeStart {
 		last++
 	}
 
+	// To midnight at the latest, or it would run into the day after. But never
+	// short of the stream that is suggested: from half past eleven to midnight
+	// does not look like room for one, and there is.
 	to := slots[last].at.Add(freeStream)
 	if to.After(ends) {
 		to = ends
+	}
+	if own := slots[i].at.Add(freeStream); to.Before(own) {
+		to = own
 	}
 
 	return &freeStart{

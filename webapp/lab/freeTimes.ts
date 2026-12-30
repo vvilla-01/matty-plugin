@@ -130,7 +130,7 @@ export function labFreeTimes(crew: LabHours[], plans: ScheduleItem[], me: string
         return {
             start: slots[index].at,
             from: slots[first].at,
-            to: Math.min(slots[last].at + STREAM, ends),
+            to: Math.max(Math.min(slots[last].at + STREAM, ends), slots[index].at + STREAM),
             ...whoAt(slots[index].at, slots[index].out),
         };
     };

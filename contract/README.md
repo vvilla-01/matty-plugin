@@ -849,7 +849,7 @@ and not loaded.
       "best": {                                  // absent when no time that day suits enough people
         "start": 1791428400000,                  // when to start
         "from": 1791428400000,                   // the stretch around it in which nobody else drops out,
-        "to": 1791435600000,                     //   midnight at the latest
+        "to": 1791435600000,                     //   midnight at the latest, or two hours after start if that is later
         "out": ["…"],                            // who isn't free, [] when everybody is
         "holiday": ["…"],                        // those of them who are away on holiday; absent when none is
         "clocks": [{ "userId": "…", "offset": 60 }]  // whose clock differs from the reader's, in minutes ahead of UTC;
