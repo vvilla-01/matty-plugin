@@ -441,8 +441,15 @@ func accountProviderOf(path string) *accountProvider {
 	return nil
 }
 
+// accountsLoopOn is whether there is anything for the accounts loop to do:
+// links to read, or people to look up in Mattermost for GET /api/v1/accounts.
+func (c *configuration) accountsLoopOn() bool {
+	return c.steamOn() || c.hytaleOn() || c.twitchLiveOn()
+}
+
 // sameAccountsLive: nothing that changes what the accounts loop does has
 // changed (design/3.4.0.md §2.13), so a settings save need not restart it.
+// Of Twitch only whether it is on: its application is Twitch live's business.
 func sameAccountsLive(a, b *configuration) bool {
 	if a == nil || b == nil {
 		return false
@@ -452,7 +459,8 @@ func sameAccountsLive(a, b *configuration) bool {
 		a.SteamWebAPIKey == b.SteamWebAPIKey &&
 		a.EnableHytale == b.EnableHytale &&
 		a.HytaleClientID == b.HytaleClientID &&
-		a.HytaleClientSecret == b.HytaleClientSecret
+		a.HytaleClientSecret == b.HytaleClientSecret &&
+		a.twitchLiveOn() == b.twitchLiveOn()
 }
 
 // accountCredentialShaped is whether a key, a Client ID or a secret can travel
@@ -984,7 +992,7 @@ func (p *Plugin) deleteAllAccountData(prov *accountProvider, now time.Time) erro
 			keysErr = p.deleteAccountKeys(prov)
 		}
 
-		if cfg := p.getConfiguration(); wasRunning && (cfg.steamOn() || cfg.hytaleOn()) {
+		if cfg := p.getConfiguration(); wasRunning && cfg.accountsLoopOn() {
 			s.startLoopLocked()
 		}
 

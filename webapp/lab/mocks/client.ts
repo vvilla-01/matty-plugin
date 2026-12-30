@@ -3858,10 +3858,17 @@ const labNtfyLog = (entry: Partial<NtfyEntry>): string => {
 
 export const fetchNtfy = (): Promise<NtfyStatus> => answer(() => ({...labNtfy}));
 
-export const testNtfy = (): Promise<{results: NtfyTested[]}> => answer(() => {
+// An address with "wrong" in it fails, as one that is not saved yet can.
+export const testNtfy = (changes: Record<string, unknown>): Promise<NtfyTested> => answer(() => {
+    if (String(changes.NtfyServer).includes('wrong')) {
+        throw refused(409, 'conflict', 'The name of the ntfy server could not be looked up.');
+    }
     labNtfyLog({kind: 'test', title: 'A test from Mattermost'});
 
-    return {results: [{topic: labNtfy.topic}, {topic: labNtfy.announceTopic, error: 'ntfy does not let this access token send to the topic Members.'}]};
+    return {
+        done: `ntfy has taken the test for ${labNtfy.topic}. It should be on your phone now, if the ntfy app there follows that topic.${Object.keys(changes).length > 0 ? ' Save to have notices go out this way.' : ''}`,
+        failed: `${labNtfy.announceTopic}: ntfy does not let this account publish to this topic.`,
+    };
 });
 
 export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}> => answer(() => ({

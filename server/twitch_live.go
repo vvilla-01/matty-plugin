@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -633,6 +634,8 @@ func (s *twitchStore) linksUnreadable(now time.Time) {
 		if raw, appErr := s.plugin.API.KVGet(kvTwitchLinks); appErr == nil && len(raw) > 0 {
 			s.plugin.quarantine(kvTwitchLinks, raw)
 		}
+
+		s.plugin.twitchPeopleChanged()
 	}
 }
 
@@ -715,11 +718,17 @@ func (s *twitchStore) cachedLinks() (*twitchLinks, error) {
 		}
 
 		s.lock.Lock()
+		moved := false
 		if s.links == nil && s.linkWrites == noted {
+			moved = len(channelsOf(doc)) > 0
 			s.links = doc
 		}
 		links = s.links
 		s.lock.Unlock()
+
+		if moved {
+			s.plugin.twitchPeopleChanged()
+		}
 
 		if links != nil {
 			return links, nil
@@ -823,12 +832,10 @@ func (s *twitchStore) noteLinks(doc *twitchLinks) {
 
 	s.lock.Lock()
 	s.linkWrites++
-	recovered := s.cacheLinksLocked(doc)
+	recovered, moved := s.cacheLinksLocked(doc)
 	s.lock.Unlock()
 
-	if recovered {
-		s.resyncRecovered()
-	}
+	s.cachedAnew(recovered, moved)
 }
 
 // noteRead is rule 2: a fresh read becomes the cached document, unless a write
@@ -839,25 +846,69 @@ func (s *twitchStore) noteRead(doc *twitchLinks, noted uint64) {
 		s.lock.Unlock()
 		return
 	}
-	recovered := s.cacheLinksLocked(doc)
+	recovered, moved := s.cacheLinksLocked(doc)
 	s.lock.Unlock()
 
-	if recovered {
-		s.resyncRecovered()
-	}
+	s.cachedAnew(recovered, moved)
 }
 
 // cacheLinksLocked replaces the cached document with one that decoded, with
-// lock held. recovered is whether the last one read had not.
-func (s *twitchStore) cacheLinksLocked(doc *twitchLinks) (recovered bool) {
+// lock held. recovered is whether the last one read had not, and moved whether
+// it names other people or channels than the one it replaces.
+func (s *twitchStore) cacheLinksLocked(doc *twitchLinks) (recovered, moved bool) {
 	recovered = s.linksBad
+	moved = !maps.Equal(channelsOf(s.links), channelsOf(doc))
 	s.links = doc
 	s.linksBad = false
 	if s.problem == twitchLinksProblem {
 		s.problem = ""
 	}
 
-	return recovered
+	return recovered, moved
+}
+
+// cachedAnew is what follows from a document cached anew, once lock is let go.
+func (s *twitchStore) cachedAnew(recovered, moved bool) {
+	if recovered {
+		s.resyncRecovered()
+	}
+	if moved {
+		s.plugin.twitchPeopleChanged()
+	}
+}
+
+// channelsOf is who a document says has connected which channel, by Mattermost
+// user: what GET /api/v1/accounts says of them. Nobody blocked, as for Steam
+// and Hytale (leftOutLocked). A document nobody has read yet names nobody.
+func channelsOf(doc *twitchLinks) map[string]accountsViewTwitchPerson {
+	channels := map[string]accountsViewTwitchPerson{}
+	if doc == nil {
+		return channels
+	}
+
+	for userID, link := range doc.Users {
+		if _, blocked := doc.Blocked[userID]; blocked {
+			continue
+		}
+		channels[userID] = accountsViewTwitchPerson{Login: link.Login, Name: link.Name}
+	}
+
+	return channels
+}
+
+// connectedPeople is who has connected which channel, from memory alone:
+// nobody while the switch is off, before the loop's first read, or while the
+// stored document will not decode. What reads it is told when it changes
+// (twitchPeopleChanged), so it never has to read the store itself.
+func (s *twitchStore) connectedPeople(cfg *configuration) map[string]accountsViewTwitchPerson {
+	if !cfg.twitchLiveOn() {
+		return nil
+	}
+
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	return channelsOf(s.links)
 }
 
 // resyncRecovered is told that the document decodes again. While it would not,

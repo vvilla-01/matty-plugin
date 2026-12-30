@@ -9,7 +9,8 @@ With this on, the plugin sends what your server has to tell its admins to a topi
 you enter: a new version is out, voice has lost its connection, the disk is nearly full. System admins
 can also write a notice of their own, and send an announcement to ntfy as well as to its channels.
 
-**It is off by default**, and then nothing is asked of any ntfy server.
+**It is off by default**, and then nothing is asked of any ntfy server, unless a system admin
+[sends it a test](#sending-a-test).
 
 This is not [push notifications](push.md), which tell people of their messages in Matty and may go
 through ntfy too. The two know nothing of each other and share no setting.
@@ -28,13 +29,28 @@ through ntfy too. The two know nothing of each other and share no setting.
 
    The last one shows the access token, which begins with `tk_`.
 2. In **System Console > Plugins > Matty**, tab **Notifications**, section **ntfy**, switch on **Send notices
-   to ntfy**, enter the server's address, the topic and the access token, and save. A token that is already
+   to ntfy** and enter the server's address, the topic and the access token. A token that is already
    in `/etc/ntfy/credentials.conf` on the Mattermost server [is found by itself](#replacing-the-access-token-from-a-script).
-3. Press **Send a test** on the card at the end of the section. It says what ntfy answered.
-4. Follow the topic in the ntfy app on your phone.
+3. Follow the topic in the ntfy app on your phone.
+4. Press **Send a test**, under those settings, and save once it is on your phone.
 
 Pick a topic that only admins may read. On a server that lets anybody read, such as ntfy.sh without an
 account of your own, the topic's name is all that keeps others out, so make it hard to guess.
+
+## Sending a test
+
+**Send a test**, under **Test these settings**, sends a notice to the topic, and to the one for announcements
+where that is another, and says what ntfy answered. It takes what is on the page, so an address, a topic or a
+token can be tried before it is saved, and before ntfy is switched on. Nothing is saved by it.
+
+While there is a [file with the access token](#replacing-the-access-token-from-a-script), the test uses that one
+and not the token entered in the settings. When a token is entered too, the answer to a test that worked says so.
+When ntfy does not let the one from the file in, the answer names the file.
+
+Everybody who follows a topic gets the test, so one of a topic that members follow goes to all of them.
+
+Matty has the button too, in its own page with the plugin's settings: in Matty for Android from 0.1.46 and in
+Matty Plasma from 0.44.0.
 
 ## What is told
 
@@ -159,7 +175,7 @@ file, and never what is in it. Only `/etc/ntfy/credentials.conf` may be missing,
 then. It counts as missing too where the folder `/etc/ntfy` is closed to Mattermost's user account.
 
 The token in the file goes to the ntfy server in the settings, whichever that is. If the file is for another
-one, empty **File with the access token** before you switch ntfy on.
+one, empty **File with the access token** before you send a test or switch ntfy on.
 
 **Without a file**, a script can put the token in Mattermost's `config.json`, as `ntfytoken` under
 `PluginSettings.Plugins["ceo.villa.matty"]`, and have it read again:
@@ -187,6 +203,7 @@ access token** are under **Advanced** there.
 | Access token | *(empty)* | Empty where the topic needs none, and not used while the file below is there. With a user name below it is that account's password. |
 | User name | *(empty)* | Only for signing in with a password. |
 | File with the access token | `/etc/ntfy/credentials.conf` | Used where the file is there. See [above](#replacing-the-access-token-from-a-script). |
+| Test these settings | | See [Sending a test](#sending-a-test). |
 | The five kinds | | See [What is told](#what-is-told). |
 | Notices | | The card. |
 
@@ -195,11 +212,12 @@ passwords and keys** ticked. The names of the topics are in it either way.
 
 ## What is sent where
 
-- **Only to the server you enter**, from the Mattermost server, never from a browser. No redirect is
+- **Only to the server you enter**, from the Mattermost server, never from a browser. A test goes to the one on
+  the page, with the token there or the saved one, also before you save it. No redirect is
   followed and no proxy used, and the addresses other outgoing requests of the plugin may never reach, such
   as a cloud's metadata service, are refused here too. Your own network and this machine are allowed.
-- **Over `http://` the access token and the notices can be read** by whoever is on the way. The card and the
-  log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
+- **Over `http://` the access token and the notices can be read** by whoever is on the way. The card, the answer
+  to a test that worked and the log say so unless ntfy runs on the same machine. Use `https://`, or a network you trust.
 - **ntfy's server can read every notice**, and so can everybody who may read the topic. A phone may get them
   through Google's or Apple's push service, as the ntfy server is set up.
 - **The access token** is kept with Mattermost's other settings, or in your file. It is never logged and
@@ -212,11 +230,12 @@ passwords and keys** ticked. The names of the topics are in it either way.
 
 ## The routes
 
-The card uses these, under `/plugins/ceo.villa.matty`. Each needs a system admin's session, and the `GET`
+The settings page uses these, under `/plugins/ceo.villa.matty`. Each needs a system admin's session, and the `GET`
 the header `X-Requested-With: XMLHttpRequest`. The [contract](../contract/README.md#notices-to-ntfy) has
 their fields.
 
 - `GET /api/v1/admin/ntfy`: how it stands, what waits and the last notices.
-- `POST /api/v1/admin/ntfy/test`: a test to each topic.
+- `POST /api/v1/admin/ntfy/test` `{"changes"?}`: a test to each topic, with changes to the settings that are not
+  saved.
 - `POST /api/v1/admin/ntfy/send`: a notice.
 - `POST /api/v1/admin/ntfy/retract` `{"id","topic"?}`: takes one back.

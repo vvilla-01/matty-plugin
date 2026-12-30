@@ -1928,14 +1928,14 @@ export const fetchInactive = (): Promise<InactiveStatus> =>
 
 // ---- Notices to ntfy (System Console) ----
 
-// How sending stands and the last notices, a test, a notice of an admin's own
-// (ntfyAdmin.ts ntfyRequest), and taking one back: server/ntfy_api.go. System
-// admins only.
+// How sending stands and the last notices, a test with changes to the settings
+// that are not saved, a notice of an admin's own (ntfyAdmin.ts ntfyRequest),
+// and taking one back: server/ntfy_api.go. System admins only.
 export const fetchNtfy = (): Promise<NtfyStatus> =>
     requestJSON<NtfyStatus>('/api/v1/admin/ntfy');
 
-export const testNtfy = (): Promise<{results: NtfyTested[]}> =>
-    requestJSON<{results: NtfyTested[]}>('/api/v1/admin/ntfy/test', {method: 'POST'});
+export const testNtfy = (changes: Record<string, unknown>): Promise<NtfyTested> =>
+    requestJSON<NtfyTested>('/api/v1/admin/ntfy/test', {method: 'POST', body: JSON.stringify({changes})});
 
 export const sendNtfy = (notice: Record<string, unknown>): Promise<{id: string}> =>
     requestJSON<{id: string}>('/api/v1/admin/ntfy/send', {method: 'POST', body: JSON.stringify(notice)});

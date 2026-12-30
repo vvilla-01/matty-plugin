@@ -179,7 +179,8 @@ func counted(count int64, one, many string) string {
 }
 
 // stepName is a step's name, as everybody reads it: "Streamed 100 hours", "On
-// the podium 1 month", "50 thumbs up", "Lo-fi radio: 10 hours".
+// the podium 1 month", "50 thumbs up", "Lo-fi radio: 10 hours", "Official
+// Matty for Android".
 func stepName(kind achievementKind, tier int) string {
 	var step int64
 	if index := max(0, min(len(kind.Tiers), tier)-1); index < len(kind.Tiers) {
@@ -195,6 +196,8 @@ func stepName(kind achievementKind, tier int) string {
 		return "On the podium " + counted(step, "month", "months")
 	case achThumbs:
 		return fmt.Sprintf("%d thumbs up", step)
+	case achAndroid, achPlasma:
+		return "Official " + kind.Name
 	default:
 		return kind.Name + ": " + counted(step, "hour", "hours")
 	}

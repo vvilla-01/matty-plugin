@@ -590,7 +590,7 @@ from 4.11.0, about connecting Twitch the same way.
 - **Access.** `GET /access` says who the reader is (`access`: `linked`, `letIn` or `locked`), and
   so does `GET /me`, among everything else about them. Ask `GET /accounts` only when it is `linked`
   or `letIn`. A locked reader gets 403 `locked`, and must be shown nothing about anybody's Steam or
-  Hytale, in a profile included.
+  Hytale, or which Twitch channel they connected, in a profile included.
 
 **Routes.**
 
@@ -617,7 +617,7 @@ from 4.11.0, about connecting Twitch the same way.
 | `DELETE /me/look/picture` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or pictures are off | `store` |
 | `GET /look/picture?user=&v=` | anybody signed in, loaded as a picture, from 4.8.0 | — | the picture's bytes, as they were sent | `conflict` (pictures are off), `not_found` |
 | `DELETE /admin/look?user=` | system admins, whatever the settings, from 4.8.0 | — | `{"ok": true}`: the colours and the picture taken away, also when there were none | `forbidden`, `bad_request`, `store` |
-| `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, and from 3.6.0 what each person is doing (`activity`), in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
+| `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, from 3.6.0 what each person is doing (`activity`), and from 4.14.0 who connected which Twitch channel, in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
 | `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}` | `{"url", "finishAt", "expiresIn": 600}` | `locked`, `watch_only`, `interactive_only`, `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
 | `POST /steam/app-finish`, `POST /hytale/app-finish` | linked | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's>}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `busy`, `scope`, `no_profile`, `off`, `blocked`, `full`, `store` |
 | `POST /twitch/app-connect` | linked, from 4.11.0 | `{}` | `{"url", "finishAt", "expiresIn": 600}` | the same as Steam's |
@@ -681,10 +681,12 @@ people, served from the server's memory:
 {"v": "3f2a9c01b7de",
  "steam":  {"on": true, "fresh": true},
  "hytale": {"on": true},
+ "twitch": {"on": true},
  "people": {
    "<Mattermost user id>": {"steam":  {"name": "Dave", "url": "https://steamcommunity.com/profiles/76561197960287930",
                                        "state": "online", "inGame": true, "game": "ELDEN RING"},
                             "hytale": {"name": "Steve_Hytale"},
+                            "twitch": {"login": "dave_tv", "name": "Dave_TV"},
                             "activity": {"kind": "streaming", "title": "ELDEN RING", "source": "steam"}},
    "<Mattermost user id>": {"hytale": {"name": "Bob_the_Builder"}}
  }}
@@ -693,6 +695,7 @@ people, served from the server's memory:
 //        show names, not statuses)
 // inGame and game: only while Steam reports a game for a public profile; game may be "" with inGame true
 // fresh: Steam was read in the last five minutes; always sent, false while Steam is off
+// twitch (from 4.14.0): the channel they connected, live there or not; it is at https://www.twitch.tv/<login>
 // activity (from 3.6.0): the line under a name, "playing" or "streaming" (their own stream is of that
 //        very game, or, from 3.6.1, of the movie or show they tagged in What's on?), decided by the
 //        server: print it, and compare no game names yourself (contract/README.md, "What somebody

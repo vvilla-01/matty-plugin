@@ -112,6 +112,28 @@
           "On the podium 6 months",
           "On the podium 12 months"
         ]
+      },
+      {
+        "id": "android",
+        "name": "Matty for Android",
+        "unit": "app",
+        "tiers": [
+          1
+        ],
+        "names": [
+          "Official Matty for Android"
+        ]
+      },
+      {
+        "id": "plasma",
+        "name": "Matty Plasma",
+        "unit": "app",
+        "tiers": [
+          1
+        ],
+        "names": [
+          "Official Matty Plasma"
+        ]
       }
     ],
     "achievements": [

@@ -862,6 +862,7 @@ func TestARedactedSecretIsNeverTakenAsTheSecret(t *testing.T) {
 func TestSettingsNotIncludedNamesEveryStore(t *testing.T) {
 	named := map[string]string{
 		kvAwardPrefs:      "Who chose which awards to show by their name",
+		kvAppAchievements: "Who earned the achievements for Matty's official apps",
 		kvFansTotals:      "Biggest fan and 24/7 channel hours: who watched whom",
 		kvChanwatchTotals: "Biggest fan and 24/7 channel hours: who watched whom",
 		kvSounds:          "Soundboard sounds and who is blocked from the soundboard",

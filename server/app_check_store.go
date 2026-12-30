@@ -121,6 +121,12 @@ type appCheckResult struct {
 	Computer string `json:"computer,omitempty"`
 	Manifest string `json:"manifest,omitempty"`
 
+	// Signed is whether a computer's proof showed a release Matty signed,
+	// whatever the verdict: a computer no admin has approved keeps it too.
+	// Its achievement goes by it (officialAppOf). Never shown: the admins'
+	// list leaves it out.
+	Signed bool `json:"signed,omitempty"`
+
 	// Rules is the digest of the rules the verdict was judged by
 	// (appCheckRules), kept with every verdict. A verdict of not verified
 	// counts only while the rules are still these; one kept without it is

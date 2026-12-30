@@ -71,6 +71,8 @@ const KINDS = [
     {id: 'podium', name: 'Podium', unit: 'months', tiers: [1, 3, 6, 12]},
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
+    {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
+    {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ].map(lab.namedKind);
 
 // Somebody who holds whichever of the four old awards are asked for, and
@@ -225,6 +227,35 @@ check('the steps’ names are the server’s, sent with the family: one hour, on
     assert.equal(awards.stepShort(kind('streamed'), 250), '250 h');
     assert.equal(awards.familyHead(kind('streamed')), 'On air');
     assert.equal(awards.familyHead(kind('ch-1a2b3c4d5e6f')), 'Lo-fi radio');
+});
+
+check('Matty’s official apps are held or not: one step, no hours, and what to do for one that is not', () => {
+    const kind = (id) => KINDS.find((entry) => entry.id === id);
+    assert.equal(awards.stepName(kind('android'), 1), 'Official Matty for Android');
+    assert.equal(awards.stepName(kind('plasma'), 1), 'Official Matty Plasma');
+    assert.equal(awards.stepShort(kind('android'), 1), 'Official');
+    assert.equal(awards.familyHead(kind('plasma')), 'Matty Plasma');
+    assert.equal(awards.familyCounts(kind('android')), 'Opened the official app');
+    assert.equal(awards.familyCounts(kind('ch-1a2b3c4d5e6f')), 'Hours watching');
+    assert.equal(awards.progressWords(kind('android'), 0, 1), 'Open the official app on your phone to get it.');
+    assert.equal(awards.progressWords(kind('plasma'), 0, 1), 'Open the official app on your computer to get it.');
+    assert.equal(awards.progressWords(kind('plasma'), 1, 0), 'All done.');
+    assert.equal(awards.progressWords(kind('streamed'), 62, 100), '62 of 100 hours');
+    assert.equal(awards.progressWords(kind('ch-1a2b3c4d5e6f'), 0, 1), '0 of 1 hour');
+    assert.equal(awards.progressWords(kind('podium'), 1, 3), '1 of 3 months');
+    assert.equal(awards.progressWords(kind('thumbs'), 12, 50), '12 of 50 thumbs up');
+    assert.match(awards.nobodyYet(KINDS), /The quickest is opening the official Matty app\.$/);
+    assert.match(awards.nobodyYet(KINDS.slice(0, 5)), /at 10 hours streamed or watched\.$/, 'without the app check there is none to open');
+});
+
+check('each app’s coin is drawn as its artwork is', () => {
+    const drawn = readFileSync(new URL('../webapp/src/components/badges.tsx', import.meta.url), 'utf8');
+    for (const name of ['ach_android_1', 'ach_plasma_1']) {
+        const art = readFileSync(new URL(`../artwork/badges/${name}.svg`, import.meta.url), 'utf8');
+        const paths = [...art.matchAll(/ d="([^"]+)"/g)].map((found) => found[1]);
+        assert.ok(paths.length > 0, name);
+        paths.forEach((path) => assert.ok(drawn.includes(`'${path}'`), `${name}: ${path.slice(0, 20)}…`));
+    }
 });
 
 // ---- The Live now card and beside "Clipped by" ----
@@ -432,7 +463,7 @@ check('the picker while the reader’s own answer is on its way: the last one ke
 check('your achievements: no figures until yours arrive, only the steps the boards say you hold', () => {
     const you = readFileSync(new URL('../webapp/src/components/TrophiesYou.tsx', import.meta.url), 'utf8');
     assert.match(you, /const tier = known \? kind\.tiers\.filter\(\(step\) => value >= step\)\.length : \(held\.find\(\(entry\) => entry\.id === kind\.id\)\?\.tier \|\| 0\);/);
-    assert.match(you, /if \(known\) \{\n\s+meta = next > 0/, 'never "0 of 10 hours" before they are known');
+    assert.match(you, /if \(known\) \{\n\s+meta = progressWords\(kind, value, next\);/, 'never "0 of 10 hours" before they are known');
 });
 
 // ---- A shared plan's card (planLogic.ts) ----
