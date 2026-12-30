@@ -52,10 +52,14 @@ const (
 	appsLinuxPicture   = "6d61747479000003"
 	appsIconPicture    = "6d61747479000004"
 
-	appsAndroidLink   = "https://github.com/vvilla-01/matty/releases/latest"
-	appsLinuxLink     = "https://github.com/vvilla-01/matty-plasma/blob/main/docs/guide.md#install-on-fedora-45"
-	appsObtainiumLink = "https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/vvilla-01/matty"
-	appsUpdatesLink   = "https://github.com/vvilla-01/matty-plasma/blob/main/docs/updates.md"
+	appsAndroidLink = "https://github.com/vvilla-01/matty/releases/latest"
+	appsLinuxLink   = "https://github.com/vvilla-01/matty-plasma/blob/main/docs/guide.md#install-on-fedora-45"
+	appsUpdatesLink = "https://github.com/vvilla-01/matty-plasma/blob/main/docs/updates.md"
+
+	// appsObtainiumLink adds Matty to Obtainium with its description, which
+	// Obtainium takes from nowhere but such a link. It is the one in the
+	// README of Matty for Android; the app in it is JSON, percent-encoded.
+	appsObtainiumLink = "https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ceo.villa.matty%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fvvilla-01%2Fmatty%22%2C%22author%22%3A%22vvilla-01%22%2C%22name%22%3A%22Matty%22%2C%22additionalSettings%22%3A%22%7B%5C%22about%5C%22%3A%5C%22A%20native%20Android%20app%20for%20your%20own%20Mattermost%20server%3A%20its%20teams%2C%20channels%20and%20direct%20messages%2C%20and%2C%20with%20Matty%20Plugin%20on%20the%20server%2C%20live%20streams%2C%20clips%20and%20voice%20channels.%20Needs%20Android%2017.%5C%22%7D%22%7D"
 )
 
 // builtInAnnouncePictures are the pictures at /static/announce/<id> that no

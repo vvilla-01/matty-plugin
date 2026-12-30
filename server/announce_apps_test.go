@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -401,4 +402,31 @@ func TestTheBuiltInPicturesAreServed(t *testing.T) {
 		require.NoError(t, err, picture.file)
 		require.Equal(t, sizes[id], image.Point{X: decoded.Width, Y: decoded.Height}, picture.file)
 	}
+}
+
+// The link for Obtainium goes through Obtainium's own site, which hands the
+// app in it on, and says all Obtainium shows of Matty.
+func TestTheObtainiumLinkCarriesMattyAndItsDescription(t *testing.T) {
+	link, err := url.Parse(appsObtainiumLink)
+	require.NoError(t, err)
+	require.Equal(t, "https://apps.obtainium.imranr.dev/redirect", "https://"+link.Host+link.Path)
+
+	packed, found := strings.CutPrefix(link.Query().Get("r"), "obtainium://app/")
+	require.True(t, found)
+
+	var app struct{ ID, URL, Author, Name, AdditionalSettings string }
+	require.NoError(t, json.Unmarshal([]byte(packed), &app))
+	require.Equal(t, "ceo.villa.matty", app.ID)
+	require.Equal(t, "https://github.com/vvilla-01/matty", app.URL)
+	require.Equal(t, "vvilla-01", app.Author)
+	require.Equal(t, "Matty", app.Name)
+
+	var settings struct{ About string }
+	require.NoError(t, json.Unmarshal([]byte(app.AdditionalSettings), &settings))
+	require.Contains(t, settings.About, "Mattermost")
+
+	// Nothing in it ends a Markdown link early, and the editor has nothing to
+	// say about the address inside it.
+	require.NotRegexp(t, `[\s()<>"\\\x60*_|]`, appsObtainiumLink)
+	require.Empty(t, announceLinkWarnings("[Add it]("+appsObtainiumLink+")"))
 }
