@@ -60,7 +60,7 @@ func (g *giphyForTest) Page(_ context.Context, q giphy.Query, picture func(giphy
 	}, nil
 }
 
-func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address) ([]byte, string, error) {
+func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address, room func(size int) bool) ([]byte, string, error) {
 	g.lock.Lock()
 	g.pictures = append(g.pictures, address.String())
 	g.inside++
@@ -82,6 +82,9 @@ func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address) ([]by
 	}
 	if err != nil {
 		return nil, "", err
+	}
+	if !room(len(body)) {
+		return nil, "", giphy.ErrNoRoom
 	}
 
 	return []byte(body), "image/webp", nil
@@ -391,10 +394,8 @@ func TestWhoeverReadsSlowlyFillsNoMemory(t *testing.T) {
 		<-writing
 	}
 	require.Zero(t, s.p.gifs().gate.inside(), "they hold up no fetch")
-	_, before := s.giphy.counts()
 	require.Equal(t, http.StatusServiceUnavailable, s.ask(pictureOf(gifOfTest)).Code)
-	_, after := s.giphy.counts()
-	require.Equal(t, before, after, "and nothing is fetched to be held")
+	require.Equal(t, gifHeldPerPerson, s.p.gifs().held.all)
 	require.Equal(t, http.StatusOK, s.serve(http.MethodGet, pictureOf(gifOfTest), sceneLetIn, "", nil).Code)
 
 	close(let)
@@ -405,13 +406,122 @@ func TestWhoeverReadsSlowlyFillsNoMemory(t *testing.T) {
 func TestHeldBytesOfEverybody(t *testing.T) {
 	var held heldBytes
 	for i := range gifHeld / gifHeldPerPerson {
-		held.add(fmt.Sprint("uid-", i), gifHeldPerPerson)
+		require.True(t, held.take(fmt.Sprint("uid-", i), gifHeldPerPerson))
+		require.False(t, held.take(fmt.Sprint("uid-", i), 1))
 	}
-	held.add("uid-more", gifHeld%gifHeldPerPerson)
-	require.True(t, held.full("uid-nobody"))
-	held.add("uid-more", -(gifHeld % gifHeldPerPerson))
-	require.False(t, held.full("uid-nobody"))
+	require.True(t, held.take("uid-more", gifHeld%gifHeldPerPerson))
+	require.False(t, held.take("uid-nobody", 1))
+	held.leave("uid-more", gifHeld%gifHeldPerPerson)
+	require.True(t, held.take("uid-nobody", 1))
 	require.NotContains(t, held.by, "uid-more")
+}
+
+// Its size is taken before it is fetched, so that however many are fetched at
+// once, no more is in memory than may be.
+func TestManyAtOnceStayWithinTheMemory(t *testing.T) {
+	s := newGifScene(t)
+	g := s.p.gifs()
+	require.True(t, g.held.take("uid-others", gifHeldPerPerson-1))
+	for i := range gifHeld/gifHeldPerPerson - 1 {
+		require.True(t, g.held.take(fmt.Sprint("uid-", i), gifHeldPerPerson))
+	}
+	s.giphy.body, s.giphy.hold = strings.Repeat("a", 6<<20), make(chan struct{})
+	room := gifHeld - g.held.all
+
+	var all sync.WaitGroup
+	codes := make(chan int, 16)
+	for range 8 {
+		for _, who := range []string{sceneLocked, sceneLetIn} {
+			all.Add(1)
+			go func() {
+				defer all.Done()
+				w := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodGet, pictureOf(gifOfTest), nil)
+				request.Header.Set("Mattermost-User-Id", who)
+				s.p.ServeHTTP(nil, &heldAtMost{ResponseRecorder: w, held: &g.held, t: t}, request)
+				codes <- w.Code
+			}()
+		}
+	}
+	require.Eventually(t, func() bool { return g.gate.inside() == 16 }, 5*time.Second, time.Millisecond)
+	close(s.giphy.hold)
+	all.Wait()
+	close(codes)
+	served := 0
+	for code := range codes {
+		if code == http.StatusOK {
+			served++
+		} else {
+			require.Equal(t, http.StatusServiceUnavailable, code)
+		}
+	}
+	require.Positive(t, served)
+	require.Equal(t, room, gifHeld-g.held.all, "all of it was given back")
+}
+
+// heldAtMost looks at what is held while it is written to.
+type heldAtMost struct {
+	*httptest.ResponseRecorder
+
+	held *heldBytes
+	t    *testing.T
+}
+
+func (r *heldAtMost) Write(raw []byte) (int, error) {
+	r.held.lock.Lock()
+	all := r.held.all
+	r.held.lock.Unlock()
+	if all > gifHeld || len(raw) > imageWriteBytes {
+		r.t.Errorf("%d bytes held, %d written at once", all, len(raw))
+	}
+
+	return r.ResponseRecorder.Write(raw)
+}
+
+func TestWhoeverLeavesWarnsNobody(t *testing.T) {
+	s := newGifScene(t)
+	s.giphy.err = giphy.ErrUnavailable
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, target := range []string{gifSearchOfTest, pictureOf(gifOfTest)} {
+		request := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
+		request.Header.Set("Mattermost-User-Id", sceneLocked)
+		s.p.ServeHTTP(nil, httptest.NewRecorder(), request)
+	}
+	s.api.AssertNotCalled(t, "LogWarn", gifReachLog)
+}
+
+// Those that waited for their turn while somebody's share was used up don't
+// get more than it.
+func TestWhoeverWaitedIsHeldToTheirShareToo(t *testing.T) {
+	s := newGifScene(t)
+	s.giphy.hold = make(chan struct{})
+	g := s.p.gifs()
+
+	var all sync.WaitGroup
+	codes := make(chan int, 2*gifPicturesAtOncePerson)
+	for range 2 * gifPicturesAtOncePerson {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			codes <- s.ask(pictureOf(gifOfTest)).Code
+		}()
+	}
+	require.Eventually(t, func() bool {
+		_, under := s.giphy.counts()
+		return under == gifPicturesAtOncePerson
+	}, 5*time.Second, time.Millisecond)
+	g.hourly.spend(sceneLocked, 2*gifMiBAnHour, s.clock.now())
+	close(s.giphy.hold)
+	all.Wait()
+	close(codes)
+	served := 0
+	for code := range codes {
+		if code == http.StatusOK {
+			served++
+		}
+	}
+	require.Equal(t, gifPicturesAtOncePerson, served)
 }
 
 func TestAPictureThatFailsIsNotHeld(t *testing.T) {

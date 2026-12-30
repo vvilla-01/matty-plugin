@@ -110,8 +110,8 @@ Mattermost's: **System Console > Integrations > GIF**.
   No app asks GIPHY itself in place of it, which would show GIPHY what this hides.
 - **The key's limit is the same.** A beta key has 100 searches an hour for everybody together, with this or
   without it.
-- **It costs traffic.** A page of previews is one to six megabytes, which your server now loads and sends. One
-  person can have at most 1 GB an hour of them, 900 a minute, and 120 searches a minute.
+- **It costs traffic.** A page of previews is one to six megabytes, which your server now loads and sends. On
+  average, one person can have at most 1 GB an hour of them, 900 a minute, and 120 searches a minute.
 - **Nothing is kept or written down**, neither a search nor a preview. But what somebody searches for is part of
   the address their app asks for, so **your reverse proxy's access log has it**, with their address. If you keep
   such a log and don't want that in it, put this beside the other lines, with Mattermost's address in place of

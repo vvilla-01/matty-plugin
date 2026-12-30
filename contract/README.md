@@ -1220,10 +1220,10 @@ GIPHY itself, as before 4.14.0.
 `fixed_width`, `fixed_height_small` and `fixed_width_small`, each with `width`, `height`, `url` and `webp`.
 
 - **`images.fixed_height.url` is GIPHY's own address, and what a client posts.** It loads nothing from it in
-  the picker.
+  the picker. `images.fixed_height.webp` is always there.
 - **Every other address is a preview to load from here**: a path that starts with `/`, at the server's own
   origin, asked for with the session like any picture on this server. One can be `""` or absent, where GIPHY had
-  none.
+  none: such a size is left out, and not the whole page.
 - `429 rate_limited` (`fixtures/refusal-gifs-limited.json`) is always GIPHY's limit for the key, so a client
   waits a while before it asks again; there is no `retryAfterMs`. `503 unavailable` is that this server is busy or
   this person has asked for too much at once: again in a moment. `502 unreachable`
@@ -1235,10 +1235,16 @@ bytes and `Content-Type`, with `Cache-Control: private, max-age=3600`. A client 
 in an answer. `404 not_found` is that GIPHY no longer has it.
 
 **Asked while it is off**, all three answer `307` to GIPHY's own address, with the same question: for a page
-whose picker was loaded while it was on. An app goes by `gifSearch`, and does not follow this with its session. A
-search it had already sent when this was switched off, answered with `307`, or with `404` by a server whose plugin
-is gone or an older one, tells it as much as an absent `gifSearch`: it asks GIPHY itself from then on, until
-`gifSearch` is there again. A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`.
+whose picker was loaded while it was on. An app goes by `gifSearch`, and does not follow this with its session.
+
+**What an app takes as an absent `gifSearch`**, when a search it had already sent is answered so: `307`, switched
+off just now; `404`, a plugin that is gone or an older one; `501`, a server with all its plugins off; and `403` with
+`locked` or `watch_only`, which an older plugin says of any route it does not know to somebody who has not linked
+a stream, and this one never says here. It then asks GIPHY itself, until `gifSearch` is there again: so it reads
+`/access` again on Mattermost's `plugin_enabled` event for this plugin, which comes after every restart. An app that
+has not had an answer from `/access` yet can send its search here all the same, since the answer tells it.
+
+A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`.
 
 ## Clips
 

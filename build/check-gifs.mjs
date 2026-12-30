@@ -1,5 +1,5 @@
-// Where Mattermost's GIF picker asks (webapp/src/gifPicker.ts): this server while "me" says
-// gifSearch, and GIPHY otherwise. The picker's library reads window.GIPHY_API_URL once, as it
+// Where Mattermost's GIF picker asks (webapp/src/gifPicker.ts): this server until "me" says
+// nothing of gifSearch, and GIPHY then. The picker's library reads window.GIPHY_API_URL once, as it
 // loads, so all there is to hold to is what stands there. The module is run here as it is
 // written, with "me" and the browser's window played from here.
 //
@@ -35,17 +35,19 @@ const says = (me) => {
     world.told.forEach((told) => told());
 };
 
-// Nothing is known yet, then it is on, then off, then on again.
+// Nothing is known yet, then it is off, then on, then unknown, then on again.
 let uninstall = installGifPicker();
-assert.ok(!('GIPHY_API_URL' in window), 'GIPHY until this server has said anything');
+assert.equal(window.GIPHY_API_URL, HERE, 'this server until it says that it does not');
 says({access: 'locked'});
 assert.ok(!('GIPHY_API_URL' in window), 'a server that says nothing of it');
 says({access: 'locked', gifSearch: true});
 assert.equal(window.GIPHY_API_URL, HERE);
 // What the library makes of it for a search.
 assert.equal(new URL(`${window.GIPHY_API_URL}gifs/search?q=cat`).pathname, '/chat/plugins/ceo.villa.matty/api/v1/gifs/search');
+says({access: 'locked', gifSearch: false});
+assert.ok(!('GIPHY_API_URL' in window), 'switched off');
 says(null);
-assert.ok(!('GIPHY_API_URL' in window), 'signed out');
+assert.equal(window.GIPHY_API_URL, HERE, 'unknown again');
 says({access: 'linked', gifSearch: true});
 assert.equal(window.GIPHY_API_URL, HERE);
 

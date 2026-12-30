@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -200,6 +202,8 @@ func addressOf(t *testing.T, text string) Address {
 	return address
 }
 
+func anyRoom(int) bool { return true }
+
 func TestAPictureIsWhatItsBytesSay(t *testing.T) {
 	address := addressOf(t, "https://media0.giphy.com/media/a/200w.webp?rid=200w.webp")
 	for _, c := range []struct {
@@ -218,7 +222,7 @@ func TestAPictureIsWhatItsBytesSay(t *testing.T) {
 		{"a size it doesn't have", always(http.StatusForbidden, ""), "", ErrGone},
 		{"broken", always(http.StatusBadGateway, ""), "", ErrRefused},
 	} {
-		body, kind, err := newClient(c.answer).Picture(context.Background(), address)
+		body, kind, err := newClient(c.answer).Picture(context.Background(), address, anyRoom)
 		require.ErrorIs(t, err, c.want, c.name)
 		require.Equal(t, c.kind, kind, c.name)
 		require.Equal(t, c.want == nil, len(body) > 0, c.name)
@@ -228,7 +232,7 @@ func TestAPictureIsWhatItsBytesSay(t *testing.T) {
 	// Too large without saying so.
 	unsaid := answered(http.StatusOK, gifBytes+strings.Repeat("a", MaxPicture))
 	unsaid.ContentLength = -1
-	_, _, err := newClient(&giphyStandIn{answer: func(*http.Request) (*http.Response, error) { return unsaid, nil }}).Picture(context.Background(), address)
+	_, _, err := newClient(&giphyStandIn{answer: func(*http.Request) (*http.Response, error) { return unsaid, nil }}).Picture(context.Background(), address, anyRoom)
 	require.ErrorIs(t, err, ErrRefused)
 }
 
@@ -248,20 +252,20 @@ func TestAPictureIsNeverFetchedElsewhere(t *testing.T) {
 	}
 
 	near := leads("https://media1.giphy.com/b.webp")
-	_, _, err := newClient(near).Picture(context.Background(), address)
+	_, _, err := newClient(near).Picture(context.Background(), address, anyRoom)
 	require.NoError(t, err)
 	require.Len(t, near.asked, 2)
 	require.Empty(t, near.asked[1].Header.Get("Referer"))
 
 	for _, to := range []string{"https://example.com/a.gif", "http://media0.giphy.com/a.gif", "https://127.0.0.1/a.gif", "https://api.giphy.com/v1/gifs/search?q=.gif", "/a.html"} {
 		away := leads(to)
-		_, _, err = newClient(away).Picture(context.Background(), address)
+		_, _, err = newClient(away).Picture(context.Background(), address, anyRoom)
 		require.ErrorIs(t, err, ErrRefused, to)
 		require.Len(t, away.asked, 1, to)
 	}
 
 	round := leads("/1.gif", "/2.gif", "/3.gif", "/4.gif", "/5.gif")
-	_, _, err = newClient(round).Picture(context.Background(), address)
+	_, _, err = newClient(round).Picture(context.Background(), address, anyRoom)
 	require.ErrorIs(t, err, ErrRefused)
 	require.Len(t, round.asked, 1+maxRedirects)
 }
@@ -277,8 +281,144 @@ func TestWhoeverLeftIsNotFetchedFor(t *testing.T) {
 			return answered(http.StatusOK, gifBytes), nil
 		}
 	}}
-	_, _, err := newClient(waits).Picture(ctx, addressOf(t, "https://media0.giphy.com/a.gif"))
+	_, _, err := newClient(waits).Picture(ctx, addressOf(t, "https://media0.giphy.com/a.gif"), anyRoom)
 	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+func TestAPictureIsReadOnlyWhereThereIsRoom(t *testing.T) {
+	address := addressOf(t, "https://media0.giphy.com/a.gif")
+	for _, c := range []struct {
+		said  int64
+		asked int
+	}{{int64(len(gifBytes)), len(gifBytes)}, {-1, MaxPicture}} {
+		answer := answered(http.StatusOK, gifBytes)
+		answer.ContentLength = c.said
+		read := &countedBody{Reader: strings.NewReader(gifBytes)}
+		answer.Body = read
+		client := newClient(&giphyStandIn{answer: func(*http.Request) (*http.Response, error) { return answer, nil }})
+
+		var asked []int
+		_, _, err := client.Picture(context.Background(), address, func(size int) bool {
+			asked = append(asked, size)
+			return false
+		})
+		require.ErrorIs(t, err, ErrNoRoom)
+		require.Equal(t, []int{c.asked}, asked)
+		require.Zero(t, read.took, "none of it was read")
+
+		body, kind, err := client.Picture(context.Background(), address, anyRoom)
+		require.NoError(t, err)
+		require.Equal(t, "image/gif", kind)
+		require.Equal(t, gifBytes, string(body))
+	}
+}
+
+// countedBody is an answer that says how much of it was read.
+type countedBody struct {
+	io.Reader
+
+	took int
+}
+
+func (b *countedBody) Read(raw []byte) (int, error) {
+	n, err := b.Reader.Read(raw)
+	b.took += n
+
+	return n, err
+}
+
+func (b *countedBody) Close() error { return nil }
+
+// cutLine is a connection that can go dead as one behind a firewall does:
+// nothing comes any more, and nobody says so.
+type cutLine struct {
+	net.Conn
+
+	dead chan struct{}
+}
+
+func (c *cutLine) Read(raw []byte) (int, error) {
+	n, err := c.Conn.Read(raw)
+	select {
+	case <-c.dead:
+		_, _ = io.Copy(io.Discard, c.Conn)
+		return 0, net.ErrClosed
+	default:
+		return n, err
+	}
+}
+
+func (c *cutLine) Write(raw []byte) (int, error) {
+	select {
+	case <-c.dead:
+		return len(raw), nil
+	default:
+		return c.Conn.Write(raw)
+	}
+}
+
+func TestADeadConnectionIsReplaced(t *testing.T) {
+	site := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			w.WriteHeader(http.StatusHTTPVersionNotSupported)
+			return
+		}
+		_, _ = io.WriteString(w, gifBytes)
+	}))
+	site.EnableHTTP2 = true
+	site.StartTLS()
+	t.Cleanup(site.Close)
+
+	transport := newTransport()
+	require.Positive(t, transport.HTTP2.SendPingTimeout)
+	require.LessOrEqual(t, transport.HTTP2.SendPingTimeout+transport.HTTP2.PingTimeout, pageTimeout, "whoever asks first still gets an answer")
+	transport.HTTP2.SendPingTimeout, transport.HTTP2.PingTimeout = 50*time.Millisecond, 50*time.Millisecond
+	transport.Proxy = nil
+	transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // The stand-in's own certificate.
+	dialled := 0
+	dead := make(chan struct{})
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, site.Listener.Addr().String())
+		dialled++
+		if dialled == 1 && err == nil {
+			conn = &cutLine{Conn: conn, dead: dead}
+		}
+
+		return conn, err
+	}
+	client := newClient(transport)
+	t.Cleanup(client.Close)
+	address := addressOf(t, "https://media0.giphy.com/a.gif")
+
+	for range 3 {
+		_, _, err := client.Picture(context.Background(), address, anyRoom)
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, dialled)
+
+	close(dead)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _, _ = client.Picture(ctx, address, anyRoom)
+	require.NoError(t, ctx.Err(), "it is found out long before anybody has given up")
+	_, _, err := client.Picture(ctx, address, anyRoom)
+	require.NoError(t, err)
+	require.Equal(t, 2, dialled)
+}
+
+func TestAGIFWithNothingToShowFromHereIsLeftOut(t *testing.T) {
+	const posted = `"url":"https://media0.giphy.com/media/a/200.gif"`
+	for images, left := range map[string]int{
+		`{"fixed_height":{` + posted + `,"webp":"https://media0.giphy.com/media/a/200.webp"}}`: 1,
+		`{"fixed_height":{` + posted + `}}`:                                                    0,
+		`{"fixed_height":{` + posted + `,"webp":"https://example.com/a.webp"}}`:                0,
+		`{"fixed_height":{"webp":"https://media0.giphy.com/media/a/200.webp"}}`:                0,
+	} {
+		page, err := newClient(always(http.StatusOK, `{"data":[{"id":"a","images":`+images+`}]}`)).
+			Page(context.Background(), queryOf(t, true, "api_key=Key1"), through)
+		require.NoError(t, err)
+		require.Len(t, page.Data, left, images)
+	}
 }
 
 func TestTheClientThatIsUsed(t *testing.T) {

@@ -1064,10 +1064,11 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   are left out. A preview has to be a GIF or a WebP by its first bytes, of at most 6 MB, and goes out with
   that type, `nosniff`, a `Content-Security-Policy` that lets nothing run and
   `Cross-Origin-Resource-Policy: same-origin`. A request made by another site's page gets nothing.
-- **How much.** One person can search 120 times a minute, and load 900 previews a minute and 1 GB an hour,
-  200 unanswered at a time and eight being fetched. The server fetches 48 at a time, and once half of that is
-  taken it begins another only for somebody who has none under way. What waits in memory for
-  somebody slow to read it is held to 48 MB a person and 256 MB in all.
+- **How much.** On average, one person can search 120 times a minute, and load 900 previews a minute and 1 GB an
+  hour, 200 unanswered at a time and eight being fetched. Somebody who asked for nothing before can have twice
+  that in the first minute or hour. The server fetches 48 at a time, and once half of that is
+  taken it begins another only for somebody who has none under way. What is in
+  memory, from when it is fetched until it has been read, is held to 48 MB a person and 256 MB in all.
 - **Nothing is kept or logged**, so no answer comes sooner because somebody else searched for the same. An
   error names neither the search nor the key.
 - **When GIPHY can't be reached, or refuses, the picker stays empty.** Nobody is sent to GIPHY instead, except

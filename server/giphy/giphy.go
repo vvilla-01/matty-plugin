@@ -17,11 +17,13 @@
 package giphy
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -83,6 +85,9 @@ var (
 
 	// ErrGone is a picture GIPHY doesn't have, or no longer.
 	ErrGone = errors.New("GIPHY has no such picture")
+
+	// ErrNoRoom is a picture there is no room for now.
+	ErrNoRoom = errors.New("no room for another picture")
 
 	// ErrUnavailable is no answer at all, or one that broke off.
 	ErrUnavailable = errors.New("GIPHY could not be reached")
@@ -245,9 +250,21 @@ type Client struct {
 
 // New makes a Client. Its connections are kept and used again, since they all
 // lead to GIPHY: a page of previews would otherwise begin with fifty handshakes.
-func New() *Client {
-	return newClient(&http.Transport{
-		Proxy:                  http.ProxyFromEnvironment,
+func New() *Client { return newClient(newTransport()) }
+
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+
+		// An attempt goes on when whoever wanted it has left, so it has an end
+		// of its own: behind a firewall that says nothing they would pile up.
+		DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+
+		// Everything to one of GIPHY's hosts goes through one connection. One
+		// that died without a word would take all there is to it, for minutes:
+		// so it is asked whether it is there when it has been silent.
+		HTTP2: &http.HTTP2Config{SendPingTimeout: 5 * time.Second, PingTimeout: 5 * time.Second},
+
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:      true,
 		TLSHandshakeTimeout:    5 * time.Second,
@@ -256,7 +273,7 @@ func New() *Client {
 		MaxIdleConnsPerHost:    8,
 		IdleConnTimeout:        time.Minute,
 		MaxResponseHeaderBytes: 64 << 10,
-	})
+	}
 }
 
 func newClient(transport http.RoundTripper) *Client {
@@ -309,8 +326,9 @@ func (c *Client) get(ctx context.Context, timeout time.Duration, address, accept
 
 // Page is the page q asks for. Every address of a picture in it is what picture
 // makes of GIPHY's, but for that of the size that is posted, as a GIF. An
-// address that is none of GIPHY's pictures is left blank, and a GIF that could
-// not be posted is left out.
+// address that is none of GIPHY's pictures is left blank. A GIF that could not
+// be posted is left out, and so is one without a WebP of the size that is
+// posted: GIPHY's library shows the GIF then, whose address is GIPHY's own.
 func (c *Client) Page(ctx context.Context, q Query, picture func(Address) string) (Page, error) {
 	page := Page{Data: []GIF{}}
 
@@ -346,7 +364,7 @@ func (c *Client) Page(ctx context.Context, q Query, picture func(Address) string
 			if json.Unmarshal(raw, &gif) != nil || gif.ID == "" {
 				continue
 			}
-			if gif = gif.rewritten(picture); gif.Images[Posted].URL != "" {
+			if gif = gif.rewritten(picture); gif.Images[Posted].URL != "" && gif.Images[Posted].WebP != "" {
 				page.Data = append(page.Data, gif)
 			}
 		}
@@ -398,8 +416,9 @@ func (g GIF) rewritten(picture func(Address) string) GIF {
 }
 
 // Picture is one of GIPHY's pictures, whole, and what kind it is by its first
-// bytes: a GIF or a WebP.
-func (c *Client) Picture(ctx context.Context, address Address) (body []byte, kind string, err error) {
+// bytes: a GIF or a WebP. Before any of it is read, room is asked whether there
+// is room for its size, or for the largest there can be where GIPHY doesn't say.
+func (c *Client) Picture(ctx context.Context, address Address, room func(size int) bool) (body []byte, kind string, err error) {
 	err = c.get(ctx, pictureTimeout, address.text, "image/webp, image/gif", func(response *http.Response) error {
 		switch response.StatusCode {
 		case http.StatusOK:
@@ -412,11 +431,24 @@ func (c *Client) Picture(ctx context.Context, address Address) (body []byte, kin
 			return ErrRefused
 		}
 
-		var err error
-		if body, err = io.ReadAll(io.LimitReader(response.Body, MaxPicture+1)); err != nil {
+		size := MaxPicture
+		if response.ContentLength >= 0 {
+			size = int(response.ContentLength)
+		}
+		if !room(size) {
+			return ErrNoRoom
+		}
+
+		// In one piece of the right size, so that it takes no more than that.
+		var whole bytes.Buffer
+		if response.ContentLength >= 0 {
+			whole.Grow(size + bytes.MinRead)
+		}
+		if _, err := whole.ReadFrom(io.LimitReader(response.Body, int64(size)+1)); err != nil {
 			return ErrUnavailable
 		}
-		if kind = http.DetectContentType(body); len(body) > MaxPicture || kind != "image/gif" && kind != "image/webp" {
+		body = whole.Bytes()
+		if kind = http.DetectContentType(body); len(body) > size || kind != "image/gif" && kind != "image/webp" {
 			return ErrRefused
 		}
 

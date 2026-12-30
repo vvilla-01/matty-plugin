@@ -65,9 +65,9 @@ const (
 	gifPicturesPendingPerson = 200
 	gifPicturesWait          = 15 * time.Second
 
-	// gifHeldPerPerson and gifHeld are how much of what was fetched waits here
-	// for somebody to read it: they are in no hurry, and their place at the gate
-	// is given up by then.
+	// gifHeldPerPerson and gifHeld are how much of it is in memory, from when
+	// its size is known until it has been read: whoever reads it is in no hurry,
+	// and their place at the gate is given up by then.
 	gifHeldPerPerson = 48 << 20
 	gifHeld          = 256 << 20
 
@@ -82,20 +82,23 @@ const (
 	gifBusyText    = "Too many GIFs are being loaded right now. Try again in a moment."
 	gifQueryText   = "That is not a search GIPHY can be asked."
 	gifLimitedText = "GIPHY's limit for this server's key was reached. Try again in a few minutes."
-	gifKeyText     = "GIPHY does not take this server's key."
+	gifKeyText     = "GIPHY does not take the GIF picker's key."
 	gifRefusedText = "GIPHY answered with an error."
 	gifReachText   = "This server can't reach GIPHY."
 	gifGoneText    = "GIPHY has no such picture."
 
 	gifReachLog = "The GIF picker goes through this server, which can't reach GIPHY, so nobody finds a GIF. " +
 		"Let it connect to api.giphy.com and *.giphy.com over https, or switch off Load the GIF picker through this server"
-	gifKeyLog = "GIPHY does not take the key of the GIF picker (System Console > Integrations > GIF)"
+
+	// Somebody can have a key of their own, or send anything as one.
+	gifKeyLog = "GIPHY did not take the key that somebody's GIF picker sent. " +
+		"If nobody finds a GIF, see to the one in System Console > Integrations > GIF"
 )
 
 // giphySource is what asks GIPHY: a giphy.Client, but in a test.
 type giphySource interface {
 	Page(ctx context.Context, q giphy.Query, picture func(giphy.Address) string) (giphy.Page, error)
-	Picture(ctx context.Context, address giphy.Address) ([]byte, string, error)
+	Picture(ctx context.Context, address giphy.Address, room func(size int) bool) ([]byte, string, error)
 	Close()
 }
 
@@ -119,18 +122,28 @@ type heldBytes struct {
 	by   map[string]int
 }
 
-func (h *heldBytes) full(person string) bool {
+// take notes size more of them, where there is room for that.
+func (h *heldBytes) take(person string, size int) bool {
 	h.lock.Lock()
 	defer h.lock.Unlock()
 
-	return h.all >= gifHeld || h.by[person] >= gifHeldPerPerson
+	if h.all+size > gifHeld || h.by[person]+size > gifHeldPerPerson {
+		return false
+	}
+	h.add(person, size)
+
+	return true
 }
 
-// add notes size more of them, or fewer.
-func (h *heldBytes) add(person string, size int) {
+// leave notes that size of them are gone.
+func (h *heldBytes) leave(person string, size int) {
 	h.lock.Lock()
 	defer h.lock.Unlock()
 
+	h.add(person, -size)
+}
+
+func (h *heldBytes) add(person string, size int) {
 	if h.by == nil {
 		h.by = map[string]int{}
 	}
@@ -140,8 +153,8 @@ func (h *heldBytes) add(person string, size int) {
 	}
 }
 
-// errGifsBusy is a preview that has to wait until others are read.
-var errGifsBusy = errors.New("too many previews are waiting to be read")
+// errGifsBusy is a preview that has to wait.
+var errGifsBusy = errors.New("too many previews were asked for")
 
 func (p *Plugin) gifs() *gifPicker {
 	p.gifsOnce.Do(func() {
@@ -222,7 +235,7 @@ func (p *Plugin) handleGifPage(w http.ResponseWriter, r *http.Request, userID st
 		return base + url.QueryEscape(address.String())
 	})
 	if err != nil {
-		p.refuseGifs(w, err)
+		p.refuseGifs(w, r, err)
 		return
 	}
 
@@ -260,10 +273,10 @@ func (p *Plugin) handleGifPicture(w http.ResponseWriter, r *http.Request, userID
 	}
 	body, kind, err := g.fetch(r.Context(), turn, userID, address)
 	if err != nil {
-		p.refuseGifs(w, err)
+		p.refuseGifs(w, r, err)
 		return
 	}
-	defer g.held.add(userID, -len(body))
+	defer g.held.leave(userID, len(body))
 	g.hourly.spend(userID, float64(len(body))/(1<<20), g.now())
 
 	// As what it is and nothing else, as with a kept picture (writeKeptPicture).
@@ -275,24 +288,32 @@ func (p *Plugin) handleGifPicture(w http.ResponseWriter, r *http.Request, userID
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, bytes.NewReader(body))
+
+	// In pieces, each of which is copied twice on its way out.
+	_, _ = io.CopyBuffer(struct{ io.Writer }{w}, struct{ io.Reader }{bytes.NewReader(body)}, make([]byte, imageWriteBytes))
 }
 
 // fetch fetches a picture in its turn, which ends with it: whoever then takes
-// long to read it holds up nobody. It counts as held from then on.
-func (g *gifPicker) fetch(ctx context.Context, turn *pictureFetch, person string, address giphy.Address) ([]byte, string, error) {
+// long to read it holds up nobody. What it returns is held until leave.
+func (g *gifPicker) fetch(ctx context.Context, turn *pictureFetch, person string, address giphy.Address) (body []byte, kind string, err error) {
 	defer g.gate.leave(turn)
 
-	if g.held.full(person) {
+	// Those that waited with this one have had their share by now.
+	if g.hourly.wait(person, g.now()) > 0 {
 		return nil, "", errGifsBusy
 	}
-	body, kind, err := g.source.Picture(ctx, address)
-	if err != nil {
-		return nil, "", err
-	}
-	g.held.add(person, len(body))
 
-	return body, kind, nil
+	taken := 0
+	defer func() { g.held.leave(person, taken-len(body)) }()
+
+	return g.source.Picture(ctx, address, func(size int) bool {
+		if !g.held.take(person, size) {
+			return false
+		}
+		taken = size
+
+		return true
+	})
 }
 
 // gifPictureBase is what stands in front of a preview's address in the pages
@@ -320,10 +341,11 @@ func sendToGiphy(w http.ResponseWriter, address string) {
 
 // refuseGifs says why there is nothing, which is no secret: everybody here has
 // the same key and the same GIPHY. A 429 is always GIPHY's, which a client can
-// take as a sign to leave the key alone for a while.
-func (p *Plugin) refuseGifs(w http.ResponseWriter, err error) {
+// take as a sign to leave the key alone for a while. Whoever has left hears
+// nothing, and that they did says nothing of GIPHY.
+func (p *Plugin) refuseGifs(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, errGifsBusy):
+	case r.Context().Err() != nil, errors.Is(err, errGifsBusy), errors.Is(err, giphy.ErrNoRoom):
 		writeError(w, http.StatusServiceUnavailable, gifBusyText)
 	case errors.Is(err, giphy.ErrLimited):
 		writeError(w, http.StatusTooManyRequests, gifLimitedText)

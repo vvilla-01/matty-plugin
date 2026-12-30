@@ -8,8 +8,12 @@ import {PLUGIN_BASE} from './manifest';
 // loads when somebody first opens it. As it loads, and only then, it reads from
 // window.GIPHY_API_URL where GIPHY's API is, and is at api.giphy.com without
 // one. So what is set here decides for the picker of the whole page; a page
-// whose picker was open before stays with what it had until it is loaded again,
-// and the server sends it on to GIPHY once this is switched off.
+// whose picker was open before stays with what it had until it is loaded again.
+//
+// So it is set until "me" says that this is off, and not once it says that it is
+// on: whoever opens the picker sooner would have it ask GIPHY for as long as the
+// page is open. The other way round costs nothing, as the server sends a picker
+// that asks it on to GIPHY while this is off.
 //
 // The addresses of the previews are the server's, which writes them into its
 // answer. It leaves out what the library would report to GIPHY with, so nothing
@@ -29,12 +33,15 @@ export function pointGifPicker(page: Giphy, server: string, on: boolean): void {
     }
 }
 
-// Follows "me", which says whether it is on. Returns what stops that, and has
-// the picker, where it was never opened, ask GIPHY again.
+// Follows "me", which says whether it is on, or nothing yet. Returns what stops
+// that, and has the picker, where it was never opened, ask GIPHY again.
 export function installGifPicker(): () => void {
     const page = window as unknown as Giphy;
     const server = gifServer(window.location.origin, PLUGIN_BASE);
-    const follow = () => pointGifPicker(page, server, getIdentity()?.gifSearch === true);
+    const follow = () => {
+        const me = getIdentity();
+        pointGifPicker(page, server, me === null || me.gifSearch === true);
+    };
     const unfollow = onIdentityChange(follow);
     follow();
 
