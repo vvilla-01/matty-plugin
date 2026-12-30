@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +186,34 @@ func TestWeeklyPostsOnEachChosenDay(t *testing.T) {
 	require.Equal(t, []string{"2027-01-06T18:00:00Z"}, nextTimes(t, plan, utc("2027-01-06T18:00:00Z"), 1), "the very moment counts")
 }
 
+func TestMonthlyPostsOnTheSameWeekdayOfEveryMonth(t *testing.T) {
+	days := func(first, from string, n int, end string) []string {
+		plan := mustPlan(t, announceSchedule{Kind: announceMonthly, Zone: "UTC", Date: first, Time: "12:00", End: end})
+		times := nextTimes(t, plan, utc(from), n)
+		for i, at := range times {
+			times[i] = strings.TrimSuffix(at, "T12:00:00Z")
+		}
+
+		return times
+	}
+
+	require.Equal(t, []string{"2027-01-02", "2027-02-06", "2027-03-06", "2027-04-03", "2027-05-01", "2027-06-05"},
+		days("2027-01-02", "2026-12-01T00:00:00Z", 6, ""), "the first Saturday, one a month however many a month has")
+	require.Equal(t, []string{"2027-01-12", "2027-02-09", "2027-03-09"},
+		days("2027-01-12", "2027-01-01T00:00:00Z", 3, ""), "the second Tuesday")
+	require.Equal(t, []string{"2027-02-22", "2027-03-22", "2027-04-26"},
+		days("2027-02-22", "2027-02-01T00:00:00Z", 3, ""), "the fourth Monday, which is not always the last")
+	require.Equal(t, []string{"2027-01-29", "2027-02-26", "2027-03-26", "2027-04-30"},
+		days("2027-01-29", "2027-01-01T00:00:00Z", 4, ""), "a fifth Friday is the last")
+	require.Equal(t, []string{"2027-12-04", "2028-01-01"}, days("2027-01-02", "2027-11-07T00:00:00Z", 2, ""), "into another year")
+	require.Equal(t, []string{"2027-02-06"}, days("2027-01-02", "2027-01-02T12:00:01Z", 1, ""), "a second after one is the next")
+	require.Equal(t, []string{"2027-01-02", "2027-02-06"}, days("2027-01-02", "2026-12-01T00:00:00Z", 9, "2027-03-05"), "no more after its last day")
+
+	// Noon stays noon when the clocks change.
+	london := mustPlan(t, announceSchedule{Kind: announceMonthly, Zone: "Europe/London", Date: "2027-03-06", Time: "12:00"})
+	require.Equal(t, []string{"2027-03-06T12:00:00Z", "2027-04-03T11:00:00Z"}, nextTimes(t, london, utc("2027-03-01T00:00:00Z"), 2))
+}
+
 func TestTheLastDayIsTheLastItPosts(t *testing.T) {
 	plan := mustPlan(t, announceSchedule{Kind: announceDays, Zone: "Asia/Tokyo", Date: "2027-05-01", Time: "08:00", Every: 2, End: "2027-05-05"})
 	require.Equal(t, []string{"2027-04-30T23:00:00Z", "2027-05-02T23:00:00Z", "2027-05-04T23:00:00Z"},
@@ -225,7 +254,7 @@ func TestASchedulesMistakesAreSaidInTheEditorsWords(t *testing.T) {
 		change func(s *announceSchedule)
 		want   string
 	}{
-		{func(s *announceSchedule) { s.Kind = "monthly" }, announceKindText},
+		{func(s *announceSchedule) { s.Kind = "yearly" }, announceKindText},
 		{func(s *announceSchedule) { s.Zone = "" }, announceZoneText},
 		{func(s *announceSchedule) { s.Zone = "Local" }, announceZoneText},
 		{func(s *announceSchedule) { s.Zone = "Nowhere/Village" }, announceZoneText},

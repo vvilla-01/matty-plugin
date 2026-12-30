@@ -70,6 +70,9 @@ type announceView struct {
 	// Its newest copy.
 	Last *announceCopy `json:"last,omitempty"`
 
+	// Whether it is the one the plugin came with, unchanged.
+	ReadyMade bool `json:"readyMade,omitempty"`
+
 	// Each channel's "Team / Channel", by id.
 	ChannelNames map[string]string `json:"channelNames"`
 }
@@ -152,7 +155,7 @@ func (n *channelNamer) label(channel *model.Channel) string {
 
 // view is how the list shows a, now.
 func (p *Plugin) announceViewOf(a *announcement, namer *channelNamer, now time.Time) announceView {
-	view := announceView{announcement: *a, ChannelNames: map[string]string{}}
+	view := announceView{announcement: *a, ReadyMade: a.readyMade(), ChannelNames: map[string]string{}}
 
 	if plan, err := a.Schedule.plan(); err == nil {
 		from := now
@@ -783,11 +786,18 @@ func announceImageType(data []byte) string {
 }
 
 // serveAnnounceImage answers /static/announce/<id> with no session, as the
-// artwork is: whoever can see a copy can load its pictures. A picture's
-// address never changes what it holds, so a client may keep it for long.
+// artwork is: whoever can see a copy can load its pictures, uploaded or built
+// in (announce_apps.go). A picture's address never changes what it holds, so
+// a client may keep it for long.
 func (p *Plugin) serveAnnounceImage(w http.ResponseWriter, r *http.Request, id string) {
 	if !announceImageIDRE.MatchString(id) {
 		writeError(w, http.StatusNotFound, "Not found.")
+		return
+	}
+
+	const cacheControl = "public, max-age=31536000, immutable"
+	if builtIn := builtInAnnouncePicture(id); builtIn != nil {
+		writeImage(w, r, builtIn.ContentType, builtIn.Data, cacheControl)
 		return
 	}
 
@@ -811,7 +821,7 @@ func (p *Plugin) serveAnnounceImage(w http.ResponseWriter, r *http.Request, id s
 		return &stored, true, nil
 	}
 
-	if !p.servePublicPicture(w, r, key, "public, max-age=31536000, immutable", load) {
+	if !p.servePublicPicture(w, r, key, cacheControl, load) {
 		writeError(w, http.StatusNotFound, "Not found.")
 	}
 }
