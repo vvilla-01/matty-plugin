@@ -874,8 +874,8 @@ and not loaded.
   away on holiday, and what their clock reads, but not where they are away to. Never that they work
   then, and never what they entered. A client says so where the hours are entered.
 - **When to read it**: when Plans opens, when `snapshot.freeTimes.version` or `snapshot.schedule` moves
-  while it is open, and as a time is chosen, once the choice has rested for a third of a second. A
-  read that fails leaves what is there.
+  while it is open, once a `best` it holds has begun or the reader's day has turned, and as a time is
+  chosen, once the choice has rested for a third of a second. A read that fails leaves what is there.
 - **Who sees it**: a reader who is linked, or a member whose `can` holds `join`. Somebody let in only to watch, and
   somebody locked, is shown none of it.
 
@@ -900,7 +900,7 @@ reader is "you", last, and "You" at the start.
 | two or more are, and no day has a best | No time in the next two weeks suits enough people. |
 | a day without a best, to a screen reader or where a remote passes over it | No good time |
 | `better`, to take with a press | Today 20:00 · Everyone’s free · Tomorrow 20:00 · All but bob · Fri 20:00 · 5 of 8 free |
-| with the days, where two or more are in `people` | Counting bob and you · Counting bob, carol and you · Counting 8 people |
+| over the days, where two or more are in `people`, whether or not a day has a best | Counting bob and you · Counting bob, carol and you · Counting 8 people |
 | over the reader's own hours | Others see when you’re free or on holiday and your local time, never your hours. |
 | a row of hours without a day, which can't be saved | Choose at least one day of the week for each of your hours. |
 | under the holidays, when there is one | Free: off work, up for plans. Away: not free at all. |
