@@ -913,7 +913,7 @@
                         "key": "GifRating",
                         "display_name": "Rating",
                         "type": "dropdown",
-                        "help_text": "The most a GIF that people find here may be rated.\nGIPHY rates its GIFs itself. Mattermost's own picker only ever asks for G, whichever key it has. This counts for everybody, also with a key of their own, and only for finding: a GIF that is posted is seen by everybody in the channel.",
+                        "help_text": "The highest rating a GIF can have that people find here.\nGIPHY rates its GIFs itself. Mattermost's own picker only ever asks for G, whichever key it has. This counts for everybody, also with a key of their own, and only for finding: a GIF that is posted is seen by everybody in the channel.",
                         "default": "g",
                         "options": [
                             {
