@@ -219,6 +219,39 @@ func TestThePickerFindsItsPreviewsHere(t *testing.T) {
 	require.Equal(t, "https://api.giphy.com/v1/gifs/trending?api_key=Key1&limit=10&offset=0&rating=g", s.giphy.asked[1])
 }
 
+// The picker is chat's, which neither the app check nor the minimum touches:
+// whoever they refuse everything else still finds GIFs.
+func TestThePickerStaysOpenToWhomTheAppCheckRefuses(t *testing.T) {
+	a := newAppCheckScene(t, appCheckRequire)
+	source := &giphyForTest{body: "RIFF WEBP"}
+	a.p.gifs().source = source
+	cfg := a.p.getConfiguration().Clone()
+	cfg.ProxyGifPicker, cfg.GifRating, cfg.AppCheckOthers = true, "g", true
+	a.p.setConfiguration(cfg)
+	a.setMinimum("0.1.32")
+
+	for agent, refusal := range map[string]string{
+		browserAgent: codeAppUnverified, "": codeAppUnverified, mattyEqual: codeAppUnverified, plasmaAgent: codeAppUnverified, mattyOlder: codeAppOutdated,
+	} {
+		ask := func(target string) *httptest.ResponseRecorder {
+			return a.call(http.MethodGet, target, sceneLinked, davesPhone, agent, nil)
+		}
+		require.Equal(t, refusal, codedErrorOrEmpty(ask("/api/v1/streams")), agent)
+
+		me := ask("/api/v1/me")
+		require.Equal(t, true, decoded(t, me)["gifSearch"], agent)
+		for _, target := range []string{gifSearchOfTest, "/api/v1/gifs/trending?api_key=Key1&limit=10&offset=0&rating=g", pictureOf(gifOfTest)} {
+			answer := ask(target)
+			require.Equal(t, http.StatusOK, answer.Code, "%s %s: %s", agent, target, answer.Body.String())
+		}
+	}
+	require.NotEmpty(t, source.asked)
+	require.NotEmpty(t, source.pictures)
+
+	// Nobody who isn't signed in.
+	require.Equal(t, http.StatusUnauthorized, a.call(http.MethodGet, gifSearchOfTest, "", "", browserAgent, nil).Code)
+}
+
 func TestThePickerIsForWhoeverIsSignedIn(t *testing.T) {
 	s := newGifScene(t)
 	for _, target := range []string{gifSearchOfTest, "/api/v1/gifs/trending?api_key=Key1", pictureOf(gifOfTest)} {

@@ -171,6 +171,9 @@ func TestAPassBelowTheMinimumIsCheckedAgain(t *testing.T) {
 		{http.MethodGet, "/api/v1/release"},
 		{http.MethodPost, appChallengePath},
 		{http.MethodPost, appAttestPath},
+		{http.MethodGet, gifTrendingPath},
+		{http.MethodGet, gifSearchPath},
+		{http.MethodGet, gifPicturePath},
 		{http.MethodDelete, mePushPath},
 		{http.MethodPost, voiceLeavePath},
 	} {

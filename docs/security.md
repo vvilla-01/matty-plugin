@@ -561,9 +561,9 @@ one that travels with a release), and finds one of three things:
   look: System Console > Plugins > Matty > App check.
 
 **Results**, in the App check section of the System Console, starts with a line on this: **This plugin** says "This
-plugin is a signed release of Matty Plugin 4.13.0.", "This plugin is not a signed release: a
-development build, or somebody’s own build of Matty Plugin 4.13.0." or, as an error, "This plugin’s
-files are altered. They are not as the signed release of Matty Plugin 4.13.0 has them:" and why.
+plugin is a signed release of Matty Plugin 4.14.0.", "This plugin is not a signed release: a
+development build, or somebody’s own build of Matty Plugin 4.14.0." or, as an error, "This plugin’s
+files are altered. They are not as the signed release of Matty Plugin 4.14.0 has them:" and why.
 Under it is the SHA-256 of the manifest the server sent, worked out in the browser, to compare with
 the one published with the release, and, for a release that is signed or altered, what the check
 does and does not show.
@@ -572,7 +572,7 @@ The plugin runs in every state. Any signed-in reader can ask for the manifest an
 (`GET /api/v1/release`), and **Matty checks them itself**, against its own copies of the two
 certificates, with the phone's own cryptography: both signatures first, then the manifest, whose
 version must be the one the server reports. It shows the result where it lists the plugin: "Matty
-Plugin 4.13.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
+Plugin 4.14.0 · signed release (RSA + ML-DSA)", "· not a signed release", or "· release not
 verified:" and why. A phone that cannot verify ML-DSA-87 reads "not verified", never "signed" on the
 RSA signature alone. An unsigned or unverified release goes on working, in the app as in the panel.
 
@@ -726,7 +726,8 @@ program." The System Console goes on working for system admins, so that it can b
 It holds the plugin's API. The list of who is live is sent by Mattermost to every open client, as
 before, and shows there without anything that plays. The connect pages of Twitch, Steam and Hytale,
 opened in a browser, go on working. Chat and files are Mattermost's, and no plugin setting closes
-them.
+them; [the GIF picker](pictures.md#the-gif-picker) belongs to chat, and goes on finding GIFs through this
+server for everybody signed in.
 
 ## Settings from Matty
 

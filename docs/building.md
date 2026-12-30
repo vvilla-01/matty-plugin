@@ -176,13 +176,13 @@ that are already there.
 as a command, so a bundle, or an unpacked plugin folder, can be checked before it is installed:
 
 ```bash
-go run ./build/checkrelease dist/ceo.villa.matty-4.13.0-linux-amd64.tar.gz
+go run ./build/checkrelease dist/ceo.villa.matty-4.14.0-linux-amd64.tar.gz
 ```
 
 It checks both signatures before it reads anything in the manifest, then the product, the kind, the
 version and the platforms, then every listed file's size and SHA-256, and that what Mattermost loads
 (`plugin.json`, the executables and the web panel's bundle) is listed. It prints
-`signed: ceo.villa.matty 4.13.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
+`signed: ceo.villa.matty 4.14.0 linux-amd64, <n> files`, `unsigned: there is no release folder`, or
 `altered:` and why; then the manifest's SHA-256, the two certificates it checked against, and any
 files in the folder that nobody signed. It exits 0 for a signed release, 1 for anything else and 2
 when it was not asked properly. `-rsa-cert` and `-mldsa-cert` check against other certificates,
@@ -470,7 +470,8 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   who an admin has let in; see [Unlocking Matty](unlocking.md#unlocking-matty).
 - The font (Oswald — SIL Open Font License) is embedded in the plugin binary and served from the
   plugin's own endpoint. Out of the box the plugin makes **no external network requests** at
-  runtime beyond Broadcast Box and, when voice is on, Mumble; the optional exceptions are
+  runtime beyond Broadcast Box, GIPHY for [the GIF picker][gif-picker] until an admin switches that
+  off, and, when voice is on, Mumble; the optional exceptions are
   [Movies and games][movies-and-games-optional], [Twitch][twitch-optional],
   [Steam][steam-optional], [Hytale][hytale-optional], GitHub for [Plugin
   updates][updates-optional] and for **Minimum Matty version** set to the latest release,
@@ -478,7 +479,8 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   contact somebody other than this server in exactly four cases, all off by default: two for Twitch,
   one for Steam and one for Hytale; the UnifiedPush push servers and the ntfy server for the admins'
   notices are reached by the server and by phones, and GitHub, for the plugin's updates and for **Minimum Matty version** at the latest
-  release, by the server, never by a browser.** (1) The person who presses Connect Twitch and then Continue on Twitch,
+  release, and GIPHY, for the GIF picker, which is on until an admin switches it off, by the server, never by a
+  browser.** (1) The person who presses Connect Twitch and then Continue on Twitch,
   in the window that opens, reaches `id.twitch.tv` and Twitch's sign-in pages; (2) a viewer who
   presses play on a Twitch stream while **Play Twitch streams inside Matty** is on loads Twitch's
   player, which talks to Twitch and its advertising and measurement partners; (3) the person who
@@ -545,8 +547,8 @@ read them. `app`, `POST /app/challenge` and `POST /app/attest` are the app check
 shows the server, on Android's word, that it is the official build; a client that does not read
 them loses nothing while the server's **Check the Matty app** setting (under **App check**) is
 `off` or `report`, but under `require` a Matty that has not proved itself is refused with `403` and `app_unverified` on every route except
-`GET /access`, `GET /me`, `GET /release`, the two app routes, from 4.1.0 `DELETE /me/push` and,
-from 4.3.0, `POST /voice/leave` (see
+`GET /access`, `GET /me`, `GET /release`, the two app routes, from 4.1.0 `DELETE /me/push`,
+from 4.3.0 `POST /voice/leave` and, from 4.14.0, the `GET /gifs/` routes (see
 [Signed releases](security.md#signed-releases) and [The app check](security.md#the-app-check)).
 From 4.1.0 a third: `push` in `GET /access` and the `/me/push` routes, with which Matty registers
 for [push notifications](push.md) and the server sends them; a client that does not read them loses
@@ -754,6 +756,7 @@ when somebody looks at a board or a profile (`contract/README.md`, "Awards and t
 
 [movies-and-games-optional]: up-next.md#movies-and-games-optional
 [twitch-optional]: up-next.md#twitch-optional
+[gif-picker]: pictures.md#the-gif-picker
 [steam-optional]: up-next.md#steam-optional
 [hytale-optional]: up-next.md#hytale-optional
 [updates-optional]: updates.md

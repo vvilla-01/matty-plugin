@@ -549,7 +549,8 @@ checked against the same two certificates built in, and nothing more is fetched 
 **Browsers contact somebody other than this server in exactly four cases, all off by default: two
 for Twitch, one for Steam and one for Hytale; the UnifiedPush push servers and the ntfy server above are
 reached by the Mattermost server and by phones, and GitHub, for the plugin's updates and for **Minimum Matty
-version** at the latest release, by the Mattermost server, never by a browser.**
+version** at the latest release, and GIPHY, for the GIF picker, which is on until an admin switches it off, by
+the Mattermost server, never by a browser.**
 
 1. **Connect Twitch** (under "Show people live on Twitch"). The person who presses Connect Twitch
    and then Continue on Twitch has their own browser, in the window that opens, reach
@@ -594,8 +595,8 @@ Twitch's loads on a phone until somebody taps a Twitch stream or presses Connect
 
 Apart from these four cases (Twitch's two, Connect Steam and Connect Hytale), browsers talk only to
 this server; push notifications go from this server to the UnifiedPush push servers and on to the
-phones, the admins' notices to their ntfy server and on to theirs, and the plugin's updates and the newest Matty's version come from GitHub to this server,
-and no browser takes part in any of them. The page of a new release, which the panel's alert and Matty show system admins, is a link
+phones, the admins' notices to their ntfy server and on to theirs, the plugin's updates and the newest Matty's version come from GitHub to this server,
+and what the GIF picker finds from GIPHY, and no browser takes part in any of them. The page of a new release, which the panel's alert and Matty show system admins, is a link
 that opens GitHub only when pressed. The Steam profile button in a profile popover is an ordinary link: it opens
 steamcommunity.com only when pressed, like Watch on Twitch.
 

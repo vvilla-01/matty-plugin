@@ -33,17 +33,17 @@ import (
 var noOutsideContact = regexp.MustCompile(`(?i)never contact|no outside requests|no external network requests|only outbound connection|only outside connections?|other outbound connections?|talks? only to this server|in exactly \w+ cases|contacts? besides`)
 
 // noOutsideContactExceptions are what every such promise must name.
-var noOutsideContactExceptions = []string{"Twitch", "Steam", "Hytale", "UnifiedPush", "ntfy", "GitHub"}
+var noOutsideContactExceptions = []string{"Twitch", "Steam", "Hytale", "UnifiedPush", "ntfy", "GitHub", "GIPHY"}
 
 // noOutsideContactExempt are the promises that stay true with Twitch, Steam,
-// Hytale, push notifications, notices to ntfy and plugin updates on, each with
-// why.
+// Hytale, push notifications, notices to ntfy, plugin updates and the GIF picker
+// on, each with why.
 var noOutsideContactExempt = map[string]string{
-	"Browsers never contact Broadcast Box at all": "about Broadcast Box only, which none of the six changes",
+	"Browsers never contact Broadcast Box at all": "about Broadcast Box only, which none of the seven changes",
 }
 
 // namesEveryException is whether a sentence names Twitch, Steam, Hytale,
-// UnifiedPush, ntfy and GitHub.
+// UnifiedPush, ntfy, GitHub and GIPHY.
 // documents is every document a reader is given: the front page, the manual
 // (each chapter in docs/, so a chapter added later is read too) and LOCKDOWN.md.
 func documents(t *testing.T) []string {
@@ -115,7 +115,7 @@ func TestEveryNoOutsideContactPromiseNamesEveryException(t *testing.T) {
 			for phrase := range noOutsideContactExempt {
 				exempt = exempt || strings.Contains(sentence, phrase)
 			}
-			require.True(t, exempt, "this promise is not true with Twitch, Steam, Hytale, push notifications, notices to ntfy and plugin updates on, and does not name all six: %q", sentence)
+			require.True(t, exempt, "this promise is not true with Twitch, Steam, Hytale, push notifications, notices to ntfy, plugin updates and the GIF picker on, and does not name all seven: %q", sentence)
 		}
 	}
 }
@@ -165,7 +165,7 @@ func TestEverySettingPromiseOfNoOutsideContactNamesEveryException(t *testing.T) 
 	for _, text := range texts {
 		for _, sentence := range sentencesOf(text) {
 			if noOutsideContact.MatchString(sentence) {
-				require.True(t, namesEveryException(sentence), "this promise does not name Twitch, Steam, Hytale, UnifiedPush, ntfy and GitHub: %q", sentence)
+				require.True(t, namesEveryException(sentence), "this promise does not name Twitch, Steam, Hytale, UnifiedPush, ntfy, GitHub and GIPHY: %q", sentence)
 			}
 		}
 	}
