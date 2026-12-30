@@ -438,7 +438,6 @@ func TestOnlyAnOfferBroadcastBoxCanServeIsPassedOn(t *testing.T) {
 		"sendrecv":                           offerOf("", []string{"audio", "9", "a=sendrecv"}, []string{"video", "9", "a=sendrecv"}),
 		"a section over the session's":       offerOf("a=inactive\r\n", audio, video),
 		"video riding the audio's transport": offerOf("a=group:BUNDLE 0 1\r\n", audio, []string{"video", "0", "a=mid:1", "a=bundle-only", "a=recvonly"}),
-		"a data channel beside them":         offerOf("", audio, video, []string{"application", "9", "a=mid:2"}),
 
 		// One format in common is enough, however it is written and whatever
 		// is offered beside it: Broadcast Box plays any of these.
@@ -464,6 +463,7 @@ func TestOnlyAnOfferBroadcastBoxCanServeIsPassedOn(t *testing.T) {
 
 	refused := map[string]string{
 		"nothing":                                 "",
+		"a data channel beside them":              offerOf("", audio, video, []string{"application", "9", "a=mid:2"}),
 		"no sections":                             "v=0\r\ns=-\r\n",
 		"not SDP pion reads (no o= line)":         "v=0\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n",
 		"audio only":                              offerOf("", audio),

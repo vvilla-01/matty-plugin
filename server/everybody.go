@@ -227,7 +227,8 @@ const whipRefusedText = "The WHIP address for streaming software is not shown: i
 // peopleConfigured follows the settings of this file after a save: the name
 // rule from Mattermost's own settings, one warning for a WHIP address that is
 // not shown (once until it changes), and with the plugin running, every open
-// client told when Let everybody in or the WHIP address changed. rawWhip is
+// client told when Let everybody in or the WHIP address changed, or whether
+// people can set up streaming here (publishkeys.go). rawWhip is
 // the WHIP address as saved, before it was cleaned.
 func (p *Plugin) peopleConfigured(previous, cfg *configuration, rawWhip string, activated bool) {
 	if mattermost := p.API.GetConfig(); mattermost != nil {
@@ -251,7 +252,7 @@ func (p *Plugin) peopleConfigured(previous, cfg *configuration, rawWhip string, 
 		if !cfg.LetEverybodyIn {
 			p.goSafely("removing members' choices of awards", p.dropMemberAwardChoices)
 		}
-	} else if previous.WhipURL != cfg.WhipURL {
+	} else if previous.WhipURL != cfg.WhipURL || previous.makesPublishKeys() != cfg.makesPublishKeys() {
 		p.tellEverybodyMe()
 	}
 }

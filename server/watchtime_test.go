@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -863,7 +864,8 @@ func TestAPollCarriesTheWatchBoardsOnlyWhileTheyAreOn(t *testing.T) {
 
 		switch r.URL.Path {
 		case "/api/whep":
-			key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			key := string(raw)
 			issued++
 			id := fmt.Sprintf("dddddddd-0000-0000-0000-%012d", issued)
 			open[key] = append(open[key], id)

@@ -98,7 +98,7 @@ export const AdminSettingsBackup: React.FC<AdminCardProps> = ({id, label, disabl
                     disabled={disabled || busy !== ''}
                     onChange={(event) => setWithSecrets(event.target.checked)}
                 />
-                {'Include the passwords and keys (Basic Auth, Mumble, the TMDB token, the Twitch and Hytale client secrets and the Steam Web API key)'}
+                {'Include the passwords and keys (Broadcast Box’s admin token, Basic Auth, Mumble, ntfy, GIPHY, the TMDB token, the Twitch and Hytale client secrets and the Steam Web API key)'}
             </label>
 
             {/* Not "safe to keep anywhere" without them, as this used to say:

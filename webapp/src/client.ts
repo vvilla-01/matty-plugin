@@ -5,6 +5,7 @@ import {bundleProblem} from './updateAdmin';
 import type {HistoryStatus} from './historyAdmin';
 import type {InactiveStatus} from './inactiveAdmin';
 import type {PurgeStatus} from './purgeAdmin';
+import type {AdminUnlinkAnswer} from './memberLogic';
 import type {NtfyStatus, NtfyTested} from './ntfyAdmin';
 import type {
     AccountService,
@@ -27,6 +28,7 @@ import type {
     ClipSource,
     FreeTimes,
     LetInList,
+    PublishKeysList,
     LevelPerson,
     LevelsAdmin,
     LevelsList,
@@ -656,6 +658,21 @@ export const linkStream = (token: string): Promise<LinkAnswer> =>
 export const unlinkStream = (): Promise<LinkAnswer> =>
     requestJSON<LinkAnswer>('/api/v1/me/link', {method: 'DELETE'});
 
+// A bearer token the server makes (server/publishkeys.go): a stream of the
+// reader's own, made and linked in one press; its token, to show; and a new one
+// in its place. A token is in these two answers and nowhere else. replaced says
+// that it is another one than they were last shown, without their having asked.
+export type OwnTokenAnswer = {token: string; whip?: string; replaced?: boolean};
+
+export const setUpStreaming = (): Promise<LinkAnswer> =>
+    requestJSON<LinkAnswer>('/api/v1/me/publish-key', {method: 'POST'});
+
+export const showOwnToken = (): Promise<OwnTokenAnswer> =>
+    requestJSON<OwnTokenAnswer>('/api/v1/me/publish-key/show', {method: 'POST'});
+
+export const newOwnToken = (): Promise<OwnTokenAnswer> =>
+    requestJSON<OwnTokenAnswer>('/api/v1/me/publish-key/new', {method: 'POST'});
+
 // Admin only. Fetched and saved from a blob rather than being a plain <a href>.
 //
 // A link was the obvious way and it fails SILENTLY. Whether a browser downloads
@@ -715,11 +732,22 @@ export const letIn = (username: string): Promise<{ok: boolean; added: boolean; l
 export const letOut = (userId: string): Promise<{ok: boolean; removed: boolean}> =>
     requestJSON<{ok: boolean; removed: boolean}>(`/api/v1/admin/let-in?userId=${encodeURIComponent(userId)}`, {method: 'DELETE'});
 
-export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}> =>
-    requestJSON<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}>('/api/v1/admin/unlink', {
+export const adminUnlink = (username: string): Promise<{ok: boolean} & AdminUnlinkAnswer> =>
+    requestJSON<{ok: boolean} & AdminUnlinkAnswer>('/api/v1/admin/unlink', {
         method: 'POST',
         body: JSON.stringify({username}),
     });
+
+// Whom an admin has kept from setting up streaming, by unlinking them, and
+// allowing it again.
+export const fetchPublishKeys = (): Promise<PublishKeysList> => requestJSON<PublishKeysList>('/api/v1/admin/publish-keys');
+
+export const allowPublishKey = (userId: string): Promise<{ok: boolean; allowed: boolean}> =>
+    requestJSON<{ok: boolean; allowed: boolean}>(`/api/v1/admin/publish-keys?userId=${encodeURIComponent(userId)}`, {method: 'DELETE'});
+
+// Whether Broadcast Box takes the admin token, with what is on the page.
+export const testPublishKeys = (changes: Record<string, unknown>): Promise<NtfyTested> =>
+    requestJSON<NtfyTested>('/api/v1/admin/publish-keys/test', {method: 'POST', body: JSON.stringify({changes})});
 
 // Pop out, for linked people while a Public watch URL is set: a plain link to
 // the plugin, which answers with a redirect to the public watch page. The key

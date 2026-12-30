@@ -1,12 +1,12 @@
 import React from 'react';
 
-import {adminUnlink, fetchLetIn, letIn, letOut} from '../client';
+import {adminUnlink, allowPublishKey, fetchLetIn, fetchPublishKeys, letIn, letOut} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {useFocusHome} from '../focusHome';
 import {currentUserId} from '../mattermost';
 import {adminUnlinkNote} from '../memberLogic';
 import {PRODUCT_NAME} from '../name';
-import type {LetInList, LetInPerson} from '../types';
+import type {LetInList, LetInPerson, PublishKeysList} from '../types';
 
 import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardConfirm} from './adminParts';
 import type {AdminCardProps} from './adminParts';
@@ -100,10 +100,47 @@ function realName(person: LetInPerson): string {
     return person.name;
 }
 
+function displayOf(person: LetInPerson): string {
+    return realName(person) || (person.username ? `@${person.username}` : person.userId);
+}
+
+// A row's picture and words, in both of the card's lists.
+const PersonCells: React.FC<{person: LetInPerson; me: string; meta: string}> = ({person, me, meta}) => (
+    <>
+        <span
+            className='vntv-admin-thumb'
+            data-shape='circle'
+            data-size='small'
+        >
+            <Avatar
+                userId={person.state === 'gone' ? undefined : person.userId}
+                name={displayOf(person)}
+                className='vntv-admin-thumb-image'
+                decorative={true}
+            />
+        </span>
+        <div className='vntv-admin-row-main'>
+            <p className='vntv-admin-row-title'>
+                <span className='vntv-admin-row-name'>{displayOf(person)}</span>
+                {realName(person) && person.username ? <span className='vntv-access-handle'>{`@${person.username}`}</span> : null}
+                {person.userId === me ? <span className='vntv-access-handle'>{'(you)'}</span> : null}
+                {person.state === 'deactivated' ? <span className='vntv-admin-flag'>{'Deactivated'}</span> : null}
+                {person.state === 'gone' ? <span className='vntv-admin-flag'>{'Account deleted'}</span> : null}
+            </p>
+            <p className='vntv-admin-row-meta'>{meta}</p>
+        </div>
+    </>
+);
+
 // What Unlink does, always there under its heading rather than only during
 // the few seconds its second press waits (section 8.1). It does not promise
 // a lock: somebody on the let-in list keeps watching.
 const UNLINK_HINT = 'Their stream stops counting as theirs at once. They can link it again with their bearer token unless you also revoke it in Broadcast Box, which by itself does not unlink anybody here.';
+
+// The same on a server that makes people's bearer tokens (server/publishkeys.go).
+const UNLINK_HINT_MAKING = 'Their stream stops counting as theirs at once, and a bearer token made for them here stops working. They can’t set up streaming again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it there.';
+
+const BLOCKED_HEAD = 'Can’t set up streaming';
 
 export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => {
     const [list, setList] = React.useState<LetInList | null>(null);
@@ -189,6 +226,28 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
             latest.current++;
         };
     }, [load]);
+
+    // Whom an unlink keeps from setting up streaming. Only the newest answer is
+    // used; one that did not come leaves what was there, since nothing on the
+    // card depends on it.
+    const [keys, setKeys] = React.useState<PublishKeysList | null>(null);
+    const latestKeys = React.useRef(0);
+    const loadKeys = React.useCallback(() => {
+        const ticket = ++latestKeys.current;
+        fetchPublishKeys().then((next) => {
+            if (ticket === latestKeys.current) {
+                setKeys(next);
+            }
+        }).catch(() => undefined);
+    }, []);
+
+    React.useEffect(() => {
+        loadKeys();
+
+        return () => {
+            latestKeys.current++;
+        };
+    }, [loadKeys]);
 
     // A removed row's Undo lapses after its ten seconds, by the lab's clock
     // too.
@@ -395,6 +454,28 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         }).finally(() => {
             setBusy('');
             load();
+            loadKeys();
+        });
+    };
+
+    const allow = (person: LetInPerson) => {
+        if (waiting || disabled) {
+            return;
+        }
+
+        setBusy(`allow:${person.userId}`);
+        setPart('unlink');
+        setNote('');
+        setError('');
+        confirm.disarm();
+        allowPublishKey(person.userId).then(() => {
+            setNote(`${person.username ? `@${person.username}` : 'They'} can set up streaming again.`);
+            setKeys((current) => current && {...current, blocked: current.blocked.filter((row) => row.userId !== person.userId)});
+        }).catch((reason: unknown) => {
+            setError(errorText(reason));
+        }).finally(() => {
+            setBusy('');
+            loadKeys();
         });
     };
 
@@ -539,8 +620,7 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                     className='vntv-admin-list'
                 >
                     {drawn.map(({person, gone}) => {
-                        const named = realName(person);
-                        const display = named || (person.username ? `@${person.username}` : person.userId);
+                        const display = displayOf(person);
                         const keepButton = (element: HTMLButtonElement | null) => {
                             if (element) {
                                 rowButtons.current.set(person.userId, element);
@@ -555,28 +635,11 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                                 className='vntv-admin-row'
                                 data-gone={gone ? 'true' : undefined}
                             >
-                                <span
-                                    className='vntv-admin-thumb'
-                                    data-shape='circle'
-                                    data-size='small'
-                                >
-                                    <Avatar
-                                        userId={person.state === 'gone' ? undefined : person.userId}
-                                        name={display}
-                                        className='vntv-admin-thumb-image'
-                                        decorative={true}
-                                    />
-                                </span>
-                                <div className='vntv-admin-row-main'>
-                                    <p className='vntv-admin-row-title'>
-                                        <span className='vntv-admin-row-name'>{display}</span>
-                                        {named && person.username ? <span className='vntv-access-handle'>{`@${person.username}`}</span> : null}
-                                        {person.userId === me ? <span className='vntv-access-handle'>{'(you)'}</span> : null}
-                                        {person.state === 'deactivated' ? <span className='vntv-admin-flag'>{'Deactivated'}</span> : null}
-                                        {person.state === 'gone' ? <span className='vntv-admin-flag'>{'Account deleted'}</span> : null}
-                                    </p>
-                                    <p className='vntv-admin-row-meta'>{gone ? 'Taken off the list.' : `Let in${when ? ` ${when}` : ''}${by}`}</p>
-                                </div>
+                                <PersonCells
+                                    person={person}
+                                    me={me}
+                                    meta={gone ? 'Taken off the list.' : `Let in${when ? ` ${when}` : ''}${by}`}
+                                />
                                 {/* One pill in this place, whichever it is,
                                     so focus stays on it as Remove turns into
                                     Undo and back. */}
@@ -631,7 +694,7 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
             <p
                 id={ids.unlinkHint}
                 className='vntv-admin-line vntv-admin-quiet'
-            >{UNLINK_HINT}</p>
+            >{keys?.on ? UNLINK_HINT_MAKING : UNLINK_HINT}</p>
             <div className='vntv-access-entry'>
                 <label
                     className='vntv-sr-only'
@@ -695,6 +758,38 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                         }}
                     >{`Remove @${stillLetIn.username}`}</AdminPill>
                 </div>
+            ) : null}
+
+            {keys && keys.blocked.length > 0 ? (
+                <>
+                    <h4 className='vntv-admin-sub'>{BLOCKED_HEAD}</h4>
+                    <ul className='vntv-admin-list'>
+                        {keys.blocked.map((person) => {
+                            const when = whenLetIn(person.at);
+
+                            return (
+                                <li
+                                    key={person.userId}
+                                    className='vntv-admin-row'
+                                >
+                                    <PersonCells
+                                        person={person}
+                                        me={me}
+                                        meta={`Unlinked${when ? ` ${when}` : ''}${person.byUsername ? ` by @${person.byUsername}` : ''}`}
+                                    />
+                                    <AdminPill
+                                        off={disabled}
+                                        waiting={waiting}
+                                        working={busy === `allow:${person.userId}`}
+                                        workingWords='Saving…'
+                                        label={`Allow ${displayOf(person)} to set up streaming again`}
+                                        onPress={() => allow(person)}
+                                    >{'Allow again'}</AdminPill>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </>
             ) : null}
         </AdminCard>
     );

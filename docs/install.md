@@ -17,7 +17,8 @@ use the default; on a server with a name of its own, that name stands where they
   a round speech bubble.
 - **Locked until you unlock it.** The panel opens on a lock screen for everybody, system admins
   included. A streamer unlocks it once with their own **bearer token**, the token their streaming
-  software publishes with. A system admin can let anybody else in to watch. Outside the panel nothing
+  software publishes with. An admin gives it to them, or lets the plugin make it for whoever presses
+  [Set up streaming](unlocking.md#set-up-streaming). A system admin can let anybody else in to watch. Outside the panel nothing
   is hidden, and the server holds to all of it. See [Unlocking Matty](unlocking.md#unlocking-matty).
 - **Plays inside Mattermost.** Video plays in the panel over WebRTC/WHEP. No new tab, no
   Basic Auth prompt, no second password to share.
@@ -189,7 +190,8 @@ use the default; on a server with a name of its own, that name stands where they
 3. Go to **System Console > Plugins > Matty**, set the **Broadcast Box URL** and save.
 4. Under **Access** on the same page, let in anybody who should watch without a bearer token of their
    own. Streamers unlock the panel themselves with their token; see
-   [Unlocking Matty](unlocking.md#unlocking-matty).
+   [Unlocking Matty](unlocking.md#unlocking-matty). To have the plugin give people their tokens, see
+   [Set up streaming](unlocking.md#set-up-streaming).
 5. If you like, give it your server's own name and pictures under **Name and artwork**; see
    [Name and artwork](#name-and-artwork).
 
@@ -232,7 +234,8 @@ picture and sound themselves then come to each viewer's browser over UDP, straig
 Box's media port, so Broadcast Box sees viewers' addresses; see `LOCKDOWN.md`.
 
 Over plain `http://`, people's stream keys travel unencrypted between the two servers (on linking,
-on opening the panel and on saving a title), so keep that path on a network you trust, or give
+on opening the panel and on saving a title). With the **Broadcast Box admin token** entered, that token and
+everybody's bearer tokens cross it too. So keep that path on a network you trust, or give
 Broadcast Box an `https://` address. The plugin says so in the server log when the URL is
 `http://` to another machine.
 
@@ -368,6 +371,8 @@ not mark `secret`.
 | **Streams › Broadcast Box** | | |
 | Broadcast Box URL | *(blank)* | Where the server fetches `/api/status` and relays WHEP, such as `http://192.168.1.20:8080`. Use the direct LAN address; see [Broadcast Box URL](#broadcast-box-url). Blank, nothing is asked of Broadcast Box and the panel says it is not set up. |
 | WHIP address for streaming software | *(blank)* | The public address people paste into OBS to stream here (**Settings**, **Stream**, **Service** WHIP, **Server**), such as `https://tv.example.com/api/whip`. Shown as one quiet line, **Stream to**, with a copy button, to people who have linked a stream or are let in, in the panel and in Matty; never on the lock screen. Only an https address with no user name, password, query or fragment is shown; anything else is not, and the log says so once. Blank shows nothing. See [Where to stream to](panel.md#where-to-stream-to). |
+| Broadcast Box admin token | *(blank)* | The value of `FRONTEND_ADMIN_TOKEN` on Broadcast Box: a long, random text of letters and digits. With it, everybody but guests and bots can press **Set up streaming**: Broadcast Box makes a stream of their own, the plugin links it, and shows them its bearer token for OBS. That unlocks the whole panel for them. A person's token is replaced within a minute of their password being reset or changed. Blank, bearer tokens are given out by hand. A secret. See [Set up streaming](unlocking.md#set-up-streaming). |
+| Test the admin token | — | **Check it** asks Broadcast Box whether it takes the admin token as entered, saved or not, and says what to put right if it does not. It changes nothing there. |
 | Public watch URL | *(blank)* | Only for the **Pop out** link, which goes through the plugin and is offered only to people who have linked a stream. A key it hands out keeps working after an unlink, so leave this blank unless you need it; see [Why the pop-out link defaults to off](unlocking.md#why-the-pop-out-link-defaults-to-off). |
 | Refresh interval (seconds) | `15` | How often to ask who is live. |
 | Missed checks before a badge comes off | `2` | Checks in a row a stream must be missing before its badge comes off, its [What's on?](unlocking.md#whats-on) is taken down and its Clips recording stops. A check is one **Refresh interval**: the extra polls a save or a link makes do not count, and a poll that sees the stream again starts the count over. Stops flicker when OBS reconnects. |
@@ -570,8 +575,8 @@ not mark `secret`.
 | **Server › Troubleshooting** | | |
 | Log WHEP negotiation | off | Logs each playback negotiation to the server log. SDP holds session ICE credentials, so it is off unless somebody is looking into a problem. |
 
-**The seven secrets** — the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
-Web API key, Hytale's Client Secret, the Mumble server password and the ntfy access token — are kept as plain text in
+**The nine secrets** — Broadcast Box's admin token, the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
+Web API key, Hytale's Client Secret, the Mumble server password, the ntfy access token and the GIPHY API key — are kept as plain text in
 Mattermost's configuration, like every plugin
 setting, so protect configuration backups accordingly. Mattermost masks them on this page. The
 plugin never sends them to a browser, and a [settings backup](#backing-the-settings-up) leaves them out
@@ -640,9 +645,9 @@ Mattermost API will reassign to a plugin. It has no effect on anything the plugi
 
 **Backup** saves every setting on the page as one JSON file, and puts them back.
 
-**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the seven secrets above: Basic
-Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble
-and ntfy) are left out unless you tick **Include the passwords and keys**, which names the file
+**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the nine secrets above: Broadcast
+Box's admin token, Basic Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble,
+ntfy and GIPHY) are left out unless you tick **Include the passwords and keys**, which names the file
 `matty-settings-with-passwords.json`, and a file without them
 says so in its own `omitted` list — which is not the same as a file that carries an empty password.
 **Anything a backup does not mention is left exactly as it is on import**, so restoring a

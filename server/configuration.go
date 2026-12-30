@@ -29,7 +29,12 @@ type configuration struct {
 	// (brandName).
 	Name string
 
-	BroadcastBoxURL     string
+	BroadcastBoxURL string
+
+	// 4.15.0: Broadcast Box's admin token. While it is entered, people can have
+	// a bearer token made for them (publishkeys.go).
+	BroadcastBoxAdminToken string
+
 	BasicAuthUsername   string
 	BasicAuthPassword   string
 	PollIntervalSeconds int
@@ -883,11 +888,21 @@ func (c *configuration) Clone() *configuration {
 	return &clone
 }
 
+// normalizeBroadcastBox tidies the address of Broadcast Box and its admin token,
+// for what is saved and for what is being tried out.
+func (c *configuration) normalizeBroadcastBox() {
+	c.BroadcastBoxURL = strings.TrimRight(strings.TrimSpace(c.BroadcastBoxURL), "/")
+	c.BroadcastBoxAdminToken = strings.TrimSpace(c.BroadcastBoxAdminToken)
+	if c.BroadcastBoxAdminToken == redactedSetting {
+		c.BroadcastBoxAdminToken = ""
+	}
+}
+
 // normalize applies defaults and trims operator typos (trailing slashes, colons
 // around the emoji name) so the rest of the plugin can trust these values.
 func (c *configuration) normalize() {
 	c.Name = cleanName(c.Name)
-	c.BroadcastBoxURL = strings.TrimRight(strings.TrimSpace(c.BroadcastBoxURL), "/")
+	c.normalizeBroadcastBox()
 	c.BasicAuthUsername = strings.TrimSpace(c.BasicAuthUsername)
 
 	c.LiveEmoji = strings.Trim(strings.TrimSpace(c.LiveEmoji), ":")
@@ -1078,11 +1093,12 @@ func (c *configuration) validate() error {
 }
 
 // plainBroadcastBoxWarning is logged when Broadcast Box is reached over plain
-// http on another machine. Every linked person's stream key goes to Broadcast
+// http on another machine. Every linked person's bearer token goes to Broadcast
 // Box in a header, on linking, on opening the panel and on saving a title, and
-// so does the Basic Auth password on every poll. Only the host is logged
-// beside it.
-const plainBroadcastBoxWarning = "The Broadcast Box URL is plain http:// to another machine, so people's stream keys travel unencrypted to that host. Use https:// for it, or keep the path between the two servers on a network you trust."
+// so does the Basic Auth password on every poll. With the admin token entered,
+// that goes there too, and everybody's bearer tokens come back. Only the host
+// is logged beside it.
+const plainBroadcastBoxWarning = "The Broadcast Box URL is plain http:// to another machine, so people's bearer tokens, and the admin token if one is entered, travel unencrypted to that host. Use https:// for it, or keep the path between the two servers on a network you trust."
 
 // plainHTTPElsewhere is the host of an http:// address that is not this
 // machine's, and whether it is one. Loopback is left alone: what never leaves

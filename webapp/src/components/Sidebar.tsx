@@ -63,6 +63,9 @@ import {TryAgain} from './TryAgain';
 import {BOOT_MS, CRT_OFF_MS, GLIDE_MS, LEAVE_MS, reducedMotion} from '../motion';
 import {useArtwork, useName} from '../name';
 import {isMember, accessAfterUnlink, letInWord, mayJoinPlans, unlinkConfirmWords, whipShown} from '../memberLogic';
+import {OWN_TOKEN_HEAD, hasOwnToken, maySetUp, tokenNews, tokenWasReplaced} from '../ownTokenLogic';
+import {takeOwnTokenRequest, useOwnTokenRequest, useTokenUnseen} from '../ownToken';
+import {OwnToken} from './OwnToken';
 import {WhipLine} from './WhipLine';
 import {composing} from '../keys';
 import {cameBack} from '../away';
@@ -691,7 +694,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
 
             return current.streamKey === streamKey ?
                 {...current, streamKey} :
-                {...current, streamKey, clipsStreamer: undefined};
+                {...current, streamKey, clipsStreamer: undefined, publishKey: undefined};
         });
         refocusFooter.current = true;
         closeSheet('link');
@@ -708,7 +711,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     const linkedFromLetIn = React.useCallback((streamKey: string) => {
         const base = getIdentity() || me;
         if (base) {
-            setIdentity({...base, streamKey, access: 'linked', clipsStreamer: undefined});
+            setIdentity({...base, streamKey, access: 'linked', clipsStreamer: undefined, publishKey: undefined});
         }
         void refreshIdentity();
     }, [me]);
@@ -731,7 +734,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
         unlinkStream().then(() => {
             const base = getIdentity() || me;
             if (base) {
-                setIdentity({...base, streamKey: '', ...accessAfterUnlink(base), clipsStreamer: undefined});
+                setIdentity({...base, streamKey: '', ...accessAfterUnlink(base), clipsStreamer: undefined, publishKey: undefined});
             }
             void refreshIdentity();
         }).catch((reason: unknown) => {
@@ -799,6 +802,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     const footerRef = React.useRef<HTMLDivElement | null>(null);
     const titleBarRef = React.useRef<HTMLDivElement | null>(null);
     const letInKeyRef = React.useRef<HTMLButtonElement | null>(null);
+    const linkKeyRef = React.useRef<HTMLButtonElement | null>(null);
     const clipsButtonRef = React.useRef<HTMLButtonElement | null>(null);
     const refocusFooter = React.useRef(false);
     const linkFrom = React.useRef<HTMLElement | null>(null);
@@ -826,6 +830,24 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
             openLink(letInKeyRef.current);
         }
     }, [linkAsked, linked, openLink]);
+
+    // Their token was made here a moment ago, by Set up streaming on the lock or
+    // in the let-in footer: the sheet that shows it opens by itself, once "me"
+    // says that it is there. That may take a moment, so focus goes to it only
+    // from nowhere or from the panel, never from somebody who has gone on to
+    // Mattermost's message box: the rest of what they type would go into it.
+    const linkFocusElsewhere = React.useRef(false);
+    const ownTokenAsked = useOwnTokenRequest();
+    const ownTokenThere = hasOwnToken(me, access);
+    const ownTokenUnseen = useTokenUnseen(me?.streamKey ?? '');
+    const ownTokenNews = ownTokenThere ? tokenNews(tokenWasReplaced(me, access), ownTokenUnseen) : '';
+    React.useEffect(() => {
+        if (ownTokenAsked && ownTokenThere && takeOwnTokenRequest()) {
+            const active = document.activeElement;
+            linkFocusElsewhere.current = Boolean(active && active !== document.body && !panelRef.current?.contains(active));
+            openLink(linkKeyRef.current);
+        }
+    }, [ownTokenAsked, ownTokenThere, openLink]);
 
     // Only when focus fell out with the form — never when the person has
     // since moved on, to Mattermost's message box or anywhere else, while a
@@ -1302,18 +1324,24 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // your stream".
     const relinkWithRows = accountRows.length > 0 || (editingLink && accountsHeld);
 
+    const headWithout = ownTokenThere ? OWN_TOKEN_HEAD : SHEET_HEAD_WITHOUT;
+    const linkHead = relinkWithRows ? SHEET_HEAD_WITH_ACCOUNTS : headWithout;
+
     // Which of the two it opened as, decided once, as it opens: with account
     // rows, focus goes to the sheet's words, so somebody who came to connect
     // Steam is not dropped into the bearer-token box, which is one Tab away;
     // without, into the token field, as before. Rows coming or going later
     // never move focus into the field.
+    // The same goes for somebody whose own token is shown over that field.
     const relinkOpenedWithRows = React.useRef(relinkWithRows);
     if (!editingLink) {
-        relinkOpenedWithRows.current = relinkWithRows;
+        relinkOpenedWithRows.current = relinkWithRows || ownTokenThere;
     }
     const linkHeadingRef = React.useRef<HTMLSpanElement | null>(null);
     React.useEffect(() => {
-        if (editingLink && relinkOpenedWithRows.current) {
+        const elsewhere = linkFocusElsewhere.current;
+        linkFocusElsewhere.current = false;
+        if (editingLink && relinkOpenedWithRows.current && !elsewhere) {
             linkHeadingRef.current?.focus({preventScroll: true});
         }
     }, [editingLink]);
@@ -1791,6 +1819,24 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                     first (design/twitch-live.md 4.5, design/3.4.0.md 5.6). */}
                 {me && linked ? <AccountNotices me={me}/> : null}
 
+                {/* Their bearer token was replaced, or may have been, so what they
+                    stream with has one that no longer works: said over the bar until they
+                    have seen the new one, which the link key's sheet shows
+                    (OwnToken.tsx says it there too). */}
+                {ownTokenNews !== '' && !editingLink ? (
+                    <div
+                        className='vntv-bar-alert'
+                        role='status'
+                    >
+                        <span className='vntv-bar-alert-text'>{ownTokenNews}</span>
+                        <button
+                            type='button'
+                            className='vntv-sheet-action'
+                            onClick={() => openLink(linkKeyRef.current)}
+                        >{'Show me'}</button>
+                    </div>
+                ) : null}
+
                 {/* The title could not be saved: said over the bar,
                     as its other warnings are. Nothing but the strip is ever
                     under the bar; Saving is said by Save itself. */}
@@ -1989,6 +2035,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                     Lit while the stream title cannot be set,
                                     which relinking is what fixes. */}
                                 <button
+                                    ref={linkKeyRef}
                                     type='button'
                                     className='vntv-bar-tool vntv-bar-relinktool'
                                     data-attention={profile && !profile.available ? 'true' : undefined}
@@ -2158,13 +2205,13 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
 
                         <Reveal
                             show={editingLink}
-                            label={relinkWithRows ? SHEET_HEAD_WITH_ACCOUNTS : SHEET_HEAD_WITHOUT}
+                            label={linkHead}
                         >
                             <div
                                 id={footerIds.link}
                                 className='vntv-sheet'
                                 role='group'
-                                aria-label={relinkWithRows ? SHEET_HEAD_WITH_ACCOUNTS : SHEET_HEAD_WITHOUT}
+                                aria-label={linkHead}
 
                                 // Escape from anywhere in it closes it, as
                                 // every footer sheet does; in the bar, an
@@ -2199,14 +2246,23 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                 {accountFlow === '' ? (
                                     <>
                                         <SheetHead
-                                            title={relinkWithRows ? SHEET_HEAD_WITH_ACCOUNTS : SHEET_HEAD_WITHOUT}
+                                            title={linkHead}
                                             note={`Linked as ${me.streamKey}${me.linkedLive ? ' · live now' : ''}`}
                                             onClose={closeLink}
                                             headingRef={linkHeadingRef}
                                         />
                                         <WhipLine address={whipShown(me, access)}/>
+                                        {ownTokenThere ? (
+                                            <OwnToken
+                                                key={me.streamKey}
+                                                stream={me.streamKey}
+                                                address={whipShown(me, access)}
+                                                replaced={tokenWasReplaced(me, access)}
+                                            />
+                                        ) : null}
                                         <TokenBar
                                             variant='relink'
+                                            other={ownTokenThere}
                                             barRef={linkBarRef}
                                             focusOnMount={!relinkOpenedWithRows.current}
                                             onLinked={relinked}
@@ -2358,6 +2414,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                     barRef={linkBarRef}
                                     focusOnMount={true}
                                     onLinked={linkedFromLetIn}
+                                    setUp={maySetUp(me, access)}
                                     onCancel={closeLink}
                                 />
 

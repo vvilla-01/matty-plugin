@@ -180,6 +180,16 @@ export type World = {
     letEverybodyIn: boolean;
     member: boolean;
 
+    // ---- Bearer tokens the server makes (server/publishkeys.go) ----
+    // Whether the lab's Broadcast Box has an admin token, so that Set up
+    // streaming is offered; Victor's own made token, '' while his is not one
+    // made here; that it was replaced and he has not seen the new one; and
+    // whom an unlink keeps from having one made.
+    makesTokens: boolean;
+    madeToken: string;
+    tokenReplaced: boolean;
+    tokensBlocked: LetInPerson[];
+
     // ---- Work hours and free times ----
     // Everybody's hours by user id, as their own panels saved them, and how
     // often they have changed, which is the snapshot's version. "old" is a
@@ -447,6 +457,9 @@ export type LabTwitchLink = {login: string; name: string; at: number; allDay: bo
 export type LabTwitchLive = {title: string; category: string; viewers: number; startedAt: string};
 
 export type LabRecording = 'ready' | 'warming' | 'partial' | 'truncated' | 'failed' | 'unsupported' | 'full' | 'queued' | 'off' | 'dropped';
+
+// The address the lab's bearer tokens go with.
+export const LAB_WHIP = 'https://stream.example.com/api/whip';
 
 // What POST /me/link answers next: success, each refusal the server words
 // with a code, a 200 with no stream key, and no answer at all.
@@ -955,6 +968,10 @@ function starting(): World {
         letInAddError: '',
         letEverybodyIn: false,
         member: false,
+        makesTokens: false,
+        madeToken: '',
+        tokenReplaced: false,
+        tokensBlocked: [],
         hours: labCrew(Date.now()),
         hoursRev: 1,
         freeTimes: 'on',
@@ -2903,6 +2920,7 @@ export function meOf(): Me {
         ...(linked && world.publicWatch ? {popOut: true} : {}),
         ...(linked ? {alsoLetIn: world.letIn} : {}),
         ...(access === 'letIn' && world.member ? {everybody: true, can: ['vote', 'join', 'awards']} : {}),
+        ...tokensMeOf(world, access),
 
         // Twitch: there while the switch is on, and while Victor has an
         // account connected or a takeover notice even when it is off.
@@ -2933,6 +2951,21 @@ export function meOf(): Me {
         // The release and its alert (the Admin news row).
         ...labAdminMe(admin),
     };
+}
+
+// A bearer token made here, as the server says it: that Victor may have one
+// made, or that his was, with the address it goes with. Nothing at all while
+// the lab's Broadcast Box makes none.
+function tokensMeOf(current: World, access: string): Pick<Me, 'publishKey' | 'whip'> {
+    if (!current.makesTokens) {
+        return {};
+    }
+    const whip = access === 'locked' ? {} : {whip: LAB_WHIP};
+    if (access !== 'linked') {
+        return current.tokensBlocked.some((person) => person.userId === ME_ID) ? whip : {...whip, publishKey: {canMake: true}};
+    }
+
+    return current.madeToken === '' ? whip : {...whip, publishKey: {made: true, ...(current.tokenReplaced ? {replaced: true} : {})}};
 }
 
 export function profileOf(): Profile {

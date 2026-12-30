@@ -934,6 +934,11 @@ type Plugin struct {
 	// ntfy.go.
 	ntfyOnce         sync.Once
 	ntfyRuntimeState *ntfyRuntime
+
+	// Bearer tokens made here: one change at a time and the look every minute,
+	// made on first use. See publishkeys.go.
+	publishKeyOnce  sync.Once
+	publishKeyState *publishKeyRuntime
 }
 
 // featureLimiters are 3.2.0's meters, per person unless said otherwise. Made
@@ -960,6 +965,10 @@ type featureLimiters struct {
 	// Talking from Matty: joins, and moves and mute changes together.
 	voiceJoin   *rateLimiter
 	voiceChange *rateLimiter
+
+	// Setting up streaming, and having your bearer token shown or replaced,
+	// together.
+	publishKey *rateLimiter
 }
 
 func (p *Plugin) limiters() *featureLimiters {
@@ -973,6 +982,7 @@ func (p *Plugin) limiters() *featureLimiters {
 			soundAudio:  newRateLimiter(60, time.Minute),
 			voiceJoin:   newRateLimiter(6, time.Minute),
 			voiceChange: newRateLimiter(60, time.Minute),
+			publishKey:  newRateLimiter(10, 10*time.Minute),
 		}
 	})
 
@@ -1161,6 +1171,11 @@ func (p *Plugin) usualStarters() []starter {
 		// until a day after an admin has switched it on.
 		{"inactive accounts", p.startInactive},
 
+		// The look every minute after the bearer tokens made here
+		// (publishkeys.go), which does nothing until an admin has entered
+		// Broadcast Box's admin token.
+		{"bearer tokens", p.startPublishKeys},
+
 		// Notices to ntfy (ntfy.go), which asks nothing of any server until
 		// an admin has switched it on.
 		{"ntfy", p.startNtfy},
@@ -1254,6 +1269,9 @@ func (p *Plugin) stopUsual() {
 	// Inactive accounts' job ended, and a look under way stopped before its
 	// next account: first, so that none goes while the rest is waited for.
 	p.stopInactive()
+
+	// The look after the bearer tokens made here ended.
+	p.stopPublishKeys()
 
 	p.stopPoller()
 

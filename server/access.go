@@ -538,6 +538,12 @@ var routeClasses = map[string]map[string]routeClass{
 	"/api/v1/me/link": {http.MethodPost: routeOpen, http.MethodDelete: routeOpen},
 	"/api/v1/access":  {http.MethodGet: routeOpen},
 
+	// Setting up streaming here is another way through the lock, so it is open
+	// like linking; the handler asks who may (publishkeys.go).
+	"/api/v1/me/publish-key":      {http.MethodPost: routeOpen},
+	"/api/v1/me/publish-key/show": {http.MethodPost: routeOpen},
+	"/api/v1/me/publish-key/new":  {http.MethodPost: routeOpen},
+
 	// When somebody was last on, which a profile outside the panel shows to
 	// every reader: open, and the handler refuses guests (lastseen.go).
 	"/api/v1/people/seen": {http.MethodGet: routeOpen},

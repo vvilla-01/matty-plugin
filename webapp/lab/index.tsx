@@ -1630,6 +1630,30 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 >{'send a vote'}</button>
             </Row>
 
+            <Row label='Bearer tokens'>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.makesTokens}
+                    title='Broadcast Box has its admin token here, so Set up streaming is offered: on the lock, and in the let-in footer’s sheet. What Unlock gets next (Lock screen, below) goes for it too'
+                    onClick={() => makeTokens(!world.makesTokens)}
+                >{'the server makes them'}</button>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.madeToken !== ''}
+                    title='Victor linked, with a token made here: the relink key’s sheet shows it, hidden, with Show, Copy and Make a new one'
+                    onClick={() => madeToken(false)}
+                >{'linked with a made one'}</button>
+                <button
+                    type='button'
+                    className='lab-chip'
+                    aria-pressed={world.tokenReplaced}
+                    title='His password changed, so the server has replaced his token: the alert over the bar and in the sheet, until he has seen the new one'
+                    onClick={() => madeToken(true)}
+                >{'replaced'}</button>
+            </Row>
+
             <Row label='Lab clock'>
                 <button
                     type='button'
@@ -3382,6 +3406,8 @@ let labShowConsole: (on: boolean) => void = () => undefined;
     pauseErinOnePoll,
     setTwitchLedger,
     freshPage: (mode: 'linked' | 'letIn' | 'member' | 'locked') => freshPage(mode),
+    makeTokens,
+    madeToken,
     setHoursScene,
     showPanel: labShowPanel,
     watch: (handle: string) => {
@@ -3567,6 +3593,32 @@ function freshPage(mode: 'linked' | 'letIn' | 'member' | 'locked' | 'unknown' | 
         identityUnknown = false;
     }
     labRemount();
+}
+
+// Whether the lab's server makes bearer tokens; the page reads "me" again, as
+// it does once an admin has saved the setting.
+function makeTokens(on: boolean): void {
+    change((current) => {
+        current.makesTokens = on;
+        current.madeToken = '';
+        current.tokenReplaced = false;
+        current.tokensBlocked = [];
+    });
+    meHeard();
+}
+
+// Victor linked with a token made here, and one that was replaced since.
+function madeToken(replaced: boolean): void {
+    if (labAccessOf(getWorld()) !== 'linked') {
+        freshPage('linked');
+    }
+    change((current) => {
+        current.makesTokens = true;
+        current.madeToken = '1abc0000-0000-4000-8000-000000000000';
+        current.tokenReplaced = replaced;
+        current.tokensBlocked = [];
+    });
+    meHeard();
 }
 
 // Let in → let out, while watching: the server refuses from now on, and the

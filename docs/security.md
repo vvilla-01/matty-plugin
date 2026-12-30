@@ -343,7 +343,7 @@ What that produced, beyond the fixes themselves:
 - **Two hooks look at every post and every edit on the server, while the plugin runs.** First, a
   message that is nothing but a bearer token (a UUID, with or without "Bearer ") is refused: from
   anybody not linked, any such message while the plugin is set up; from somebody linked, their own
-  token; never from a bot, a webhook or Mattermost itself, and an edit only when its words change.
+  token, also with other words around it; never from a bot, a webhook or Mattermost itself, and an edit only when its words change.
   Nothing about the message is logged. See
   [A token pasted in the wrong place](unlocking.md#a-token-pasted-in-the-wrong-place). Then, a post of
   the plugin's types that it did not itself just make, for that person, channel, kind and id —
@@ -414,7 +414,8 @@ What that produced, beyond the fixes themselves:
   whole server 8 sounds a minute, or, from 4.13.0, as many as one person could play with the wait an admin has set, when that is more: 60 at a second), sound uploads 20 an hour, renaming and deleting sounds 30 a minute, and a sound's
   audio 60 a minute. From 4.1.0: push registrations 6 per 10 minutes (one the server already holds,
   or one it was sent less than 10 seconds before, costs nothing, and taking one back is never
-  metered) and test pushes 3 a minute. None of these is
+  metered) and test pushes 3 a minute. From 4.15.0: setting up streaming and having a bearer token shown or
+  replaced, 10 per 10 minutes together. None of these is
   spent by a request the
   lock refuses: the gate comes before every meter, so somebody refused never uses up what they would
   need once unlocked. On top of those, attempts at a share, a draft or a publish, refused or not,
@@ -479,8 +480,7 @@ What that produced, beyond the fixes themselves:
   bar or fetched with a command, and are refused to a request that says it is for something in a page,
   as a browser's pictures and Matty's do.
   The airtime status is counts and timestamps only, never the tables.
-  The airtime routes touch this plugin's own KV documents and nothing else; the plugin still never
-  calls Broadcast Box's `/api/admin/*`. One deliberate exception to "no key reaches a browser" lives
+  The airtime routes touch this plugin's own KV documents and nothing else. One deliberate exception to "no key reaches a browser" lives
   here: the airtime tables are *keyed by stream key*, so the export contains them. A system admin already has
   those keys — they are what **Stream names** is written in — and keying the export by the
   opaque handle instead would make a backup useless, since the handle is an HMAC under a
@@ -1207,6 +1207,21 @@ What remains:
   behind a **Show** button (on the lock, the eye, **Show token**) that re-hides it after 15 seconds, so sharing your screen after peeking
   at it does not put it on display; your own stream key, which is public anyway, appears only in the
   link key's tooltip and the Relink sheet.
+- **Bearer tokens the plugin makes** exist only once an admin has entered Broadcast Box's admin token; until
+  then the plugin calls nothing under its `/api/admin`. That token can read every bearer token on Broadcast Box
+  and delete every stream, so it is a secret setting: never in a log, a browser or a settings backup without
+  passwords, sent to the **Broadcast Box URL** alone, and never along a redirect. With it the plugin
+  reads the list of all profiles, everybody's bearer token included, and keeps none but those of the streams it
+  made. It makes and replaces only its own, hides those with their own token, and removes none. Somebody's own token goes to that person
+  alone, in answer to a `POST` from a session of their own, never to an integration or a personal access token,
+  and never in `/me`. It is worth as much as a password for their stream. So it is replaced within a minute of
+  their Mattermost password being reset or changed, however that was done, and when their account is deactivated,
+  made a guest or unlinked by an admin: somebody who got into an account can't go on streaming as its owner. A
+  password that is kept elsewhere (LDAP, SAML, GitLab or the like) is not seen to change. Where Mattermost does not
+  end sessions with a new password (`TerminateSessionsOnPasswordChange`), one from before it is not shown the
+  token. A stream that is running already goes on until it stops, and until then the new token can't start one:
+  Broadcast Box has no way to end it but a restart, which ends every stream. A token made for
+  one person can't be linked by another. See [Set up streaming](unlocking.md#set-up-streaming).
 - **A reserved profile's publish credential is the token, not the key.** Broadcast Box stores a
   profile as a file named `<streamKey>_<token>`, and `getProfileFileNameByBearerToken` matches only
   the token half — a UUID the streamer holds. Knowing someone's *key* does not let you publish as

@@ -115,7 +115,7 @@ func TestTheWHEPAnswerABrowserGetsNamesNoStreamKey(t *testing.T) {
 	require.Contains(t, answer, "videokey-dave")
 
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/whep" || r.Header.Get("Authorization") != "Bearer videokey-dave" {
+		if r.URL.Path != "/api/whep" || r.Header.Get("Authorization") != "Bearer "+publishToken("videokey-dave") {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}

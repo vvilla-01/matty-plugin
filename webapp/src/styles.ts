@@ -6094,6 +6094,95 @@ button.vntv-pill.vntv-pill-on {
     box-shadow: 0 0 0 2px var(--vntv-focus);
 }
 
+/* The reader's own bearer token, for one the server made: its label and the
+   token in a field's box, hidden until it is asked for, and its buttons. As
+   tall hidden as shown, so nothing under it moves. */
+.vntv-owntoken {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 0 16px;
+    min-width: 0;
+}
+
+.vntv-owntoken-news {
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid rgba(var(--vntv-danger-rgb), 0.32);
+    border-radius: 4px;
+    background: rgba(var(--vntv-danger-rgb), 0.08);
+    color: var(--vntv-danger);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.vntv-owntoken-line {
+    container: vntv-owntoken / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.vntv-owntoken-label {
+    color: var(--vntv-second);
+    font-family: var(--vntv-display);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.vntv-owntoken-value {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 32px;
+    padding: 7px 10px;
+    border: 1px solid var(--vntv-line);
+    border-radius: 4px;
+    background: var(--vntv-bg);
+    color: var(--vntv-second);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+}
+
+/* Two lines there, where a token needs them, so that showing it moves nothing. */
+@container vntv-owntoken (max-width: 283px) {
+    .vntv-owntoken-value {
+        min-height: 48px;
+    }
+}
+
+.vntv-owntoken-value[data-shown="true"] {
+    color: var(--vntv-fg);
+    user-select: all;
+}
+
+.vntv-owntoken-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.vntv-owntoken-question {
+    margin: 0;
+    color: var(--vntv-fg);
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+/* Set up streaming, for whoever has no token, under the bar in the let-in
+   sheet, with a line that says what it does. */
+.vntv-setup {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+}
+
 /* The bearer token bar's buttons in a sheet: Link or Save, Cancel, Unlink. */
 .vntv-token-actions {
     display: flex;
@@ -8326,6 +8415,58 @@ body.vntv-rhs-wide.vntv-rhs-full #sidebar-right:not(.sidebar--right--expanded) .
 .vntv-lock-tool:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--vntv-focus);
+}
+
+/* Set up streaming, before Unlock in the bar's row: stock's tertiary button,
+   for whoever has no token to paste. Where the panel is too narrow for both,
+   it has a row of its own over that one. */
+.vntv-lock-setup {
+    grid-area: gap;
+    align-self: end;
+    justify-self: end;
+    height: 32px;
+    margin: 0 8px 7px;
+    padding: 0 12px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 4px;
+    background: rgba(var(--vntv-accent-rgb), 0.08);
+    color: var(--vntv-accent);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vntv-lock-setup:hover {
+    background: rgba(var(--vntv-accent-rgb), 0.12);
+}
+
+.vntv-lock-setup:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--vntv-focus);
+}
+
+.vntv-lock-setup[aria-disabled="true"] {
+    cursor: progress;
+}
+
+@container vntv-lock-dock (max-width: 319px) {
+    .vntv-token-dock .vntv-lock-bar:has(.vntv-lock-setup) {
+        grid-template-rows: 46px 40px 48px;
+        grid-template-areas: "input input input input" "make make make make" "pad show gap go";
+        height: 138px;
+    }
+
+    .vntv-lock-bar .vntv-lock-setup {
+        grid-area: make;
+        align-self: center;
+        justify-self: stretch;
+        margin: 0 7px;
+    }
 }
 
 /* Unlock: stock's primary button, 32px tall, where the message box has

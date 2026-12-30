@@ -57,7 +57,7 @@ const (
 // settingsTests are the cards in plugin.json that are such a button, and their
 // routes. A route takes {"changes"} and answers with done, what worked, and
 // failed, what did not, in words.
-var settingsTests = map[string]string{"NtfyTest": "/admin/ntfy/test"}
+var settingsTests = map[string]string{"NtfyTest": "/admin/ntfy/test", "BroadcastBoxAdminTest": "/admin/publish-keys/test"}
 
 type settingsForm struct {
 	// Revision names the values below. A save carries it back, and one made

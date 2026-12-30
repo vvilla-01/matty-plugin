@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log"
@@ -426,7 +427,7 @@ func TestEveryKindOfOfferIsAnsweredAndTakesTheCodecsItOffered(t *testing.T) {
 		for _, offer := range offers {
 			b := testBox(t)
 			post(b.setLive, "/fake/live?key="+key, "")
-			answer := post(b.whep, "/api/whep", offerFrom(t, offer.video...), "Authorization", "Bearer "+key)
+			answer := post(b.whep, "/api/whep", offerFrom(t, offer.video...), "Authorization", "Bearer "+base64.StdEncoding.EncodeToString([]byte(key)))
 			if answer.Code != http.StatusCreated {
 				t.Fatalf("%s offer for %s was answered %d: %s", offer.name, key, answer.Code, answer.Body)
 			}

@@ -981,7 +981,7 @@ func fakeWHEPOrigin(t *testing.T) (*httptest.Server, func() []string) {
 	var issued []string
 
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/whep" || r.Header.Get("Authorization") != "Bearer videokey-dave" {
+		if r.URL.Path != "/api/whep" || r.Header.Get("Authorization") != "Bearer "+publishToken("videokey-dave") {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}

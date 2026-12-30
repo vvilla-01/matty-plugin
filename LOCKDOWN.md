@@ -29,7 +29,7 @@ cannot be reached around it (see [What this does not do](#what-this-does-not-do)
 ```sh
 DISABLE_FRONTEND=TRUE           # no web pages, and no catch-all for unknown paths
 STREAM_PROFILE_POLICY=RESERVED  # only reserved profiles publish, and only with their token
-FRONTEND_ADMIN_TOKEN=           # empty: the admin API refuses every call
+FRONTEND_ADMIN_TOKEN=           # empty: the admin API refuses every call; see below
 DEBUG_PRINT_ANSWER=             # off
 ```
 
@@ -40,9 +40,15 @@ plain 404 instead of the page shell, which otherwise answers `200` to any addres
 asset manifest. There is no lobby and no watch page.
 
 **The admin API is still registered.** `/api/admin/*` is not gated by `DISABLE_FRONTEND`. With
-`FRONTEND_ADMIN_TOKEN` empty every call to it is refused, but the routes exist. The plugin never
-calls them: create, delete and rotate streamers' profiles on the Broadcast Box machine itself, by
-whatever means your installation uses.
+`FRONTEND_ADMIN_TOKEN` empty every call to it is refused, but the routes exist. The plugin does not
+call them unless you want it to: create, delete and rotate streamers' profiles on the Broadcast Box
+machine itself, by whatever means your installation uses.
+
+**To let the plugin make people's bearer tokens** ([Set up streaming](docs/unlocking.md#set-up-streaming)),
+set `FRONTEND_ADMIN_TOKEN` to a long, random text of letters and digits, and enter the same one in the System
+Console. Whoever has it can read every bearer token and delete every stream, so it is worth the rest of this
+chapter: the firewall below lets only the Mattermost server and the proxy reach it, and the proxy denies
+`/api/admin`. Broadcast Box compares nothing but that token, and does not slow down guesses.
 
 ## 2. A firewall on the Broadcast Box machine
 
@@ -129,18 +135,20 @@ ways now closed.
 
 ## What the plugin touches
 
-On Broadcast Box, three endpoints at the **Broadcast Box URL**, all allowed by the firewall above,
+On Broadcast Box, three endpoints at the **Broadcast Box URL**, and three more once an admin has entered its
+admin token, all allowed by the firewall above,
 and, while Clips is on, WebRTC media from Broadcast Box to the Mattermost server:
 
 | Endpoint | Used for |
 | --- | --- |
 | `GET /api/status` | polling who is live; unauthenticated and read-only on the LAN |
 | `POST /api/whep` | relaying playback negotiation for viewers' browsers; and, while Clips is on (the default), the Mattermost server's own recorder: one receive-only session per recorded stream, opened by the server itself, with the stream key as its bearer token and no Basic Auth |
-| `GET`/`POST /api/whip/profile` | reading and writing a streamer's own note, authenticated with their token; and `GET`, to check a bearer token when somebody unlocks the panel or links their stream (Broadcast Box names the stream it belongs to) |
+| `GET /api/admin/profiles`, `POST /api/admin/profiles/add-profile` and `POST /api/admin/profiles/reset-token` | only with **Broadcast Box admin token** set, which is blank by default: having people's streams and bearer tokens made and replaced, with that token as the bearer; see [Set up streaming](docs/unlocking.md#set-up-streaming) |
+| `GET`/`POST /api/whip/profile` | reading and writing a streamer's own note, and hiding a stream the plugin made or listing it again, authenticated with their token; and `GET`, to check a bearer token when somebody unlocks the panel or links their stream (Broadcast Box names the stream it belongs to) |
 | WebRTC media, IPv4 UDP | the recorder's picture and sound, from Broadcast Box's ICE address (its UDP mux port, 3478 above) to an ephemeral port on the Mattermost server |
 
 It calls nothing else on Broadcast Box: not `/api/layer` (no simulcast layer is ever chosen) and
-not `/api/admin/*`.
+nothing else under `/api/admin`: it never removes a profile, and never reads the settings or the log there.
 
 **The recorder.** While **Let people clip streams** is on, which it is unless an admin switches it
 off, the Mattermost server records every live stream that is not a 24/7 channel and whose streamer
@@ -668,7 +676,8 @@ What the lock does **not** cover:
   that does not cooperate keeps its stream until the stream ends, which for a 24/7 channel is
   indefinitely. It cannot start another one.
 - **Revoking a token in Broadcast Box does not unlink anybody here.** A stored link is never checked
-  again, so use System Console > Plugins > Matty > **Access** > **Unlink** as well.
+  again, so use System Console > Plugins > Matty > **Access** > **Unlink** as well. For a token the plugin
+  made, that Unlink is enough by itself while **Broadcast Box admin token** is entered: the token is replaced too.
 - **A Twitch connection is no way in.** Connecting Twitch is for people who are already linked, and
   having it connected unlocks nothing. Disconnecting it, and putting away its notice, are open to
   everybody, the locked included, because Twitch's agreement says a person's data goes when they

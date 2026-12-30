@@ -219,7 +219,7 @@ func (o *e2eOrigin) serveWHEP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer "+e2eStreamKey {
+	if r.Header.Get("Authorization") != "Bearer "+publishToken(e2eStreamKey) {
 		http.Error(w, "unknown stream", http.StatusUnauthorized)
 		return
 	}

@@ -62,40 +62,41 @@ func settingsPlugin(t *testing.T, cfg *configuration, stored map[string]any) (*P
 
 func fullConfig() *configuration {
 	return &configuration{
-		BroadcastBoxURL:     "http://192.168.1.20:8080",
-		BasicAuthUsername:   "villa",
-		BasicAuthPassword:   "the-basic-auth-password",
-		PollIntervalSeconds: 10,
-		EnableLiveBadge:     true,
-		LiveEmoji:           "red_circle",
-		LiveStatusText:      "Live now",
-		MumbleServer:        "192.168.1.20",
-		MumbleUsername:      "VillaNET",
-		MumblePassword:      "the-mumble-password",
-		EnableChatBridge:    true,
-		BridgeChannel:       "whiskey-boys/b-andom",
-		EnableBirthdays:     true,
-		BirthdayHour:        9,
-		Birthdays:           `[{"name":"Villa","month":3,"day":27}]`,
-		BannerColor:         "#c8102e",
-		OfflineGraceChecks:  2,
-		MediaLookup:         true,
-		TMDBToken:           "the-tmdb-token",
-		TwitchClientID:      "the-twitch-client-id",
-		TwitchClientSecret:  "the-twitch-client-secret",
-		EnableTwitchLive:    true,
-		TwitchEmbed:         true,
-		EnableSteam:         true,
-		SteamWebAPIKey:      "the-steam-web-api-key",
-		GiphyAPIKey:         "the-giphy-api-key",
-		EnableHytale:        true,
-		HytaleClientID:      "the-hytale-client-id",
-		HytaleClientSecret:  "the-hytale-client-secret",
-		NtfyToken:           "the-ntfy-token",
-		EnablePush:          true,
-		PushAllowedHosts:    "ntfy.home.lan\n192.168.1.30:8080",
-		PushOnlyListed:      true,
-		PushContact:         "mailto:admin@example.com",
+		BroadcastBoxURL:        "http://192.168.1.20:8080",
+		BasicAuthUsername:      "villa",
+		BasicAuthPassword:      "the-basic-auth-password",
+		BroadcastBoxAdminToken: "the-broadcast-box-admin-token",
+		PollIntervalSeconds:    10,
+		EnableLiveBadge:        true,
+		LiveEmoji:              "red_circle",
+		LiveStatusText:         "Live now",
+		MumbleServer:           "192.168.1.20",
+		MumbleUsername:         "VillaNET",
+		MumblePassword:         "the-mumble-password",
+		EnableChatBridge:       true,
+		BridgeChannel:          "whiskey-boys/b-andom",
+		EnableBirthdays:        true,
+		BirthdayHour:           9,
+		Birthdays:              `[{"name":"Villa","month":3,"day":27}]`,
+		BannerColor:            "#c8102e",
+		OfflineGraceChecks:     2,
+		MediaLookup:            true,
+		TMDBToken:              "the-tmdb-token",
+		TwitchClientID:         "the-twitch-client-id",
+		TwitchClientSecret:     "the-twitch-client-secret",
+		EnableTwitchLive:       true,
+		TwitchEmbed:            true,
+		EnableSteam:            true,
+		SteamWebAPIKey:         "the-steam-web-api-key",
+		GiphyAPIKey:            "the-giphy-api-key",
+		EnableHytale:           true,
+		HytaleClientID:         "the-hytale-client-id",
+		HytaleClientSecret:     "the-hytale-client-secret",
+		NtfyToken:              "the-ntfy-token",
+		EnablePush:             true,
+		PushAllowedHosts:       "ntfy.home.lan\n192.168.1.30:8080",
+		PushOnlyListed:         true,
+		PushContact:            "mailto:admin@example.com",
 	}
 }
 
@@ -196,7 +197,7 @@ func TestABackupWithoutPasswordsLeavesTheInstalledOnesAlone(t *testing.T) {
 	require.NotContains(t, file.Settings, "NtfyToken")
 	require.Equal(t, "the-twitch-client-id", file.Settings["TwitchClientID"], "a Client ID is public, so it travels")
 	require.Equal(t, "the-hytale-client-id", file.Settings["HytaleClientID"], "Hytale's Client ID is not a secret either")
-	require.Equal(t, []string{"BasicAuthPassword", "GiphyAPIKey", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, file.Omitted)
+	require.Equal(t, []string{"BasicAuthPassword", "BroadcastBoxAdminToken", "GiphyAPIKey", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, file.Omitted)
 
 	// The same file, restored onto a server whose passwords differ.
 	installed := fullConfig()
@@ -213,7 +214,7 @@ func TestABackupWithoutPasswordsLeavesTheInstalledOnesAlone(t *testing.T) {
 
 	_, result := importFile(t, target, file)
 	require.True(t, result.OK)
-	require.Equal(t, []string{"BasicAuthPassword", "GiphyAPIKey", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
+	require.Equal(t, []string{"BasicAuthPassword", "BroadcastBoxAdminToken", "GiphyAPIKey", "HytaleClientSecret", "MumblePassword", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
 
 	require.Equal(t, "the-one-already-here", saved.at("BasicAuthPassword"))
 	require.Equal(t, "and-this-one", saved.at("MumblePassword"))
@@ -622,7 +623,7 @@ func TestAPasswordCarriedInAnyCaseIsNotReportedAsKept(t *testing.T) {
 
 	require.True(t, result.OK)
 	require.Equal(t, "from-the-file", saved.at("MumblePassword"), "the file's value is applied")
-	require.Equal(t, []string{"BasicAuthPassword", "GiphyAPIKey", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept,
+	require.Equal(t, []string{"BasicAuthPassword", "BroadcastBoxAdminToken", "GiphyAPIKey", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept,
 		"only the passwords the file really did not carry are reported as kept")
 }
 
@@ -733,7 +734,7 @@ func TestAsterisksNeverTravelAsAPassword(t *testing.T) {
 	require.True(t, result.OK)
 	require.Equal(t, "the-basic-auth-password", saved.at("BasicAuthPassword"), "kept, not overwritten with asterisks")
 	require.Equal(t, "a-real-one", saved.at("MumblePassword"))
-	require.Equal(t, []string{"BasicAuthPassword", "GiphyAPIKey", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
+	require.Equal(t, []string{"BasicAuthPassword", "BroadcastBoxAdminToken", "GiphyAPIKey", "HytaleClientSecret", "NtfyToken", "SteamWebAPIKey", "TMDBToken", "TwitchClientSecret"}, result.Kept)
 }
 
 // The Twitch application's two halves are pasted from its console page. A
