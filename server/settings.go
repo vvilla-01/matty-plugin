@@ -110,6 +110,7 @@ var settingsNotIncluded = []string{
 	"Who has connected which Steam or Hytale account, and who is blocked from connecting them — they live in the plugin's store",
 	"Clips: published clips, drafts, upvotes, Best Clipper, who is blocked from clipping and which streams are switched off for clipping or for downloads — they live in the plugin's store and on the server's disk",
 	"Who chose which awards to show by their name",
+	"Who earned the achievements for Matty's official apps: each app proves itself again",
 	"Biggest fan and 24/7 channel hours: who watched whom — they live in the plugin's store",
 	"Soundboard sounds and who is blocked from the soundboard — they live in the plugin's store",
 	"Which phones get push notifications, and the push key — each phone registers again by itself",

@@ -448,13 +448,14 @@ export type FanView = {
     hours: number;
 };
 
-// An achievement family: its id ("streamed", "snooped", "podium", "thumbs", or
-// "ch-" and twelve hex for a 24/7 channel), its name as an admin wrote it for a
-// channel, what it counts, and the steps, lowest first.
+// An achievement family: its id ("streamed", "snooped", "podium", "thumbs",
+// "android" or "plasma" for Matty's official apps, or "ch-" and twelve hex for
+// a 24/7 channel), its name as an admin wrote it for a channel, what it counts
+// ("app" is an official app, opened or not), and the steps, lowest first.
 export type AchievementKind = {
     id: string;
     name: string;
-    unit: 'hours' | 'months' | 'thumbs';
+    unit: 'hours' | 'months' | 'thumbs' | 'app';
     tiers: number[];
 
     // What each step is called, lowest first, as the server words it:

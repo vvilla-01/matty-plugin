@@ -593,7 +593,8 @@ regardless.
 
 ## Achievements
 
-Coins for milestones, in five families. They are **worked out at every refresh** from what the plugin
+Coins for milestones, in five families, and from 4.14.0 one for each of [Matty's official
+apps](#mattys-official-apps). The milestones are **worked out at every refresh** from what the plugin
 already keeps, not stored, so the first refresh after 3.2.0 gave everybody every step their history
 reaches.
 
@@ -604,14 +605,17 @@ reaches.
 | Podium (PODIUM, a podium with a star) | "On the podium 3 months" | 1, 3, 6, 12 months | Months that have ended with you first, second or third | **Track streamed hours and award medals** |
 | Thumbs up (CLIPPER, a thumb) | "50 thumbs up" | 10, 50, 100, 250 | The thumbs up that count toward [Best Clipper](panel.md#best-clipper), those kept from clips that have gone included | **Let people clip streams** |
 | A 24/7 channel (its name, a moon) | "Lo-fi radio: 10 hours" | an admin's | Hours spent watching that channel in the panel | **Rank the Top Snoopers** and a line in **24/7 channel achievements** |
+| Matty for Android (its name, a phone) | "Official Matty for Android" | one | The [app check](security.md#the-app-check): the official build, opened once on a phone that passes | **Check the Matty app**, not off |
+| Matty Plasma (its name, a computer) | "Official Matty Plasma" | one | The [app check](security.md#matty-on-computers): a signed release, opened once | **Check the Matty app**, not off |
 
 - **The coin says the step**: bronze, silver and gold for the first three, then an ink coin with a rim
   in the theme's accent, then ink with a gold rim, and past five a gold stud on the rim for each step
-  more.
+  more. An official app has one step, in gold.
 - **They can go down** when the figure behind them does: Twitch hours taken away by a disconnect or by
   switching Twitch live off, a relink to a new stream key (whose hours stay with the old one, as on the
   boards), an airtime import or restore, a Best Clipper reset, or unlinking, which takes somebody off
-  every board. That is the price of keeping nothing derived from hours that can be deleted.
+  every board. That is the price of keeping nothing derived from hours that can be deleted. An official
+  app's stays once it is earned, and only shows while its person is on the boards.
 - **Only people the boards count now** have them, linked people and members while Let everybody in
   is on, as on every board. A family whose switch is off is gone while it is off, and back as it was
   when it is on; **Give achievements** switches them all.
@@ -626,13 +630,43 @@ reaches.
   leaves the server; the family's id is a hash that says nothing about it. If those hours ever cannot
   be read they start again from zero, as biggest fans' do.
 
+### Matty's official apps
+
+One achievement for **Matty for Android** and one for **Matty Plasma**, the Linux desktop app, for
+everybody who uses the build Matty itself signed. Nobody has to do anything but open the app: it proves
+itself to this server, and the coin is there within a minute. On a phone that has worked since the
+app check was new, so people who use the released app today have theirs soon after the upgrade. A Matty
+Plasma newer than 0.43.0 proves itself for it also where no computer passes the check; an older one
+only where **Matty on computers** lets computers pass.
+
+- **Only Matty's own signature counts.** A build signed with a certificate an admin lists under
+  **More signing certificates** passes the app check and earns nothing here, and neither does a copy
+  somebody built themselves.
+- **A phone has to pass the app check.** One with an unlocked bootloader cannot prove anything, so it
+  earns none, the official app or not. One on its owner's own system, whose boot key an admin added,
+  passes and so earns.
+- **A computer earns it whether or not it may pass**, also with **No computer passes the check**. It
+  is then told that this server accepts no computer, as before, and nothing about the computer is kept.
+  A computer refused before the upgrade earns when it next proves itself, 30 days later at most, or at
+  once with **Prove this computer again**.
+- **Matty Plasma's is hidden where nobody could earn it**: where the check refuses a Matty that fails
+  and no computer may pass.
+- **What each is worth** is what the app check is: a phone's is Android's own word, and a computer's
+  can be copied by somebody who sets out to. See [The app check](security.md#the-app-check).
+- **Kept once earned**: who, which app and when, and nothing of the phone or the computer. Updating,
+  signing out or moving to another app takes none away. Switching **Check the Matty app** or **Give
+  achievements** off hides them, and they are back when it is on.
+- **The boards name 500 people with an achievement at most.** On a server with more, people who hold
+  nothing but an app's take the places the others leave, so some of them have it in the **You** tab only.
+
 Where they show: in everybody's profile popover, as one row, **Achievements**, with each family's
 coin and its step ("Streamed 100 hours · Snooped 50 hours · Lo-fi radio: 10 hours"); on the Trophies
 card's **Achievements** tab, a family at a time, each with its steps and the people at each one,
-highest first, yours picked out ("Nobody has an achievement yet. The first comes at 10 hours
-streamed or watched." while that is so); in the **You** tab, **Your achievements**, each family with a
-thin bar to your next step ("62 of 100 hours", or "All done."); and beside your name only if you
-choose it.
+highest first, yours picked out ("Nobody has an achievement yet. The quickest is opening the official
+Matty app." while that is so, or "The first comes at 10 hours streamed or watched." with the app check
+off); in the **You** tab, **Your achievements**, each family with a thin bar to your next step ("62 of
+100 hours", "Open the official app on your phone to get it.", or "All done."); and beside your name
+only if you choose it.
 
 **When you reach a step**, your own unlocked panel says so, quietly, for six seconds over the bar at
 its bottom: **New achievement**, "Streamed 100 hours". Nobody else is told, nothing is posted, and nothing is

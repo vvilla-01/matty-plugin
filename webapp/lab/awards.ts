@@ -65,6 +65,9 @@ export function stepNameOf(kind: Omit<AchievementKind, 'names'>, tier: number): 
         return `On the podium ${counted(step, 'month', 'months')}`;
     case 'thumbs':
         return `${step} thumbs up`;
+    case 'android':
+    case 'plasma':
+        return `Official ${kind.name}`;
     default:
         return `${kind.name}: ${counted(step, 'hour', 'hours')}`;
     }

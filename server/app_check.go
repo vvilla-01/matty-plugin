@@ -119,8 +119,12 @@ type appWord struct {
 	Version string `json:"version,omitempty"`
 
 	// Desktop is which computers may pass, "approved" or "signed", while any
-	// may: a desktop app proves itself only when it is there.
+	// may: a desktop app proves itself for the check only when it is there.
 	Desktop string `json:"desktop,omitempty"`
+
+	// Earn is the achievement a computer's Matty sends a proof for alone,
+	// where no computer passes (appToEarn), or "".
+	Earn string `json:"earn,omitempty"`
 
 	// Minimum is the oldest Matty this server answers, while one is in
 	// force, whatever the check's setting (app_version.go).
@@ -152,6 +156,12 @@ func (p *Plugin) appWordFor(sessionID, userID, agent string, cfg *configuration)
 	}
 
 	result, stale, err := p.resultFor(sessionID, userID, cfg)
+
+	// A session that passed before there was an achievement for it, or
+	// before its person counted, or whose achievement could not be written.
+	p.earnAppAchievement(officialAppOf(result), userID, cfg)
+	word.Earn = p.appToEarn(userID, agent, cfg)
+
 	switch {
 	case err != nil:
 		word.Reason = "This server could not read its app check records just now."
@@ -466,7 +476,19 @@ func (p *Plugin) handleAppAttest(w http.ResponseWriter, r *http.Request, c *plug
 	result.Rules, _ = p.appCheckRules(cfg)
 	p.judge(result, request, proof, cfg, userID, now)
 
-	if err := p.keepResult(sessionID, result, now); err != nil {
+	// While no computer may pass, a computer's proof is for the achievement
+	// alone: nothing about it is kept, since it says nothing about the check.
+	forEarning := result.Desktop && cfg.desktopCheckMode() == desktopCheckOff
+	if !forEarning {
+		if err := p.keepResult(sessionID, result, now); err != nil {
+			writeError(w, http.StatusServiceUnavailable, appCheckStoreText)
+			return
+		}
+	}
+
+	// A kept verdict gives an achievement that could not be written now at a
+	// later reading of /access. A proof for that alone has to be sent again.
+	if settled := p.earnAppAchievement(officialAppOf(result), userID, cfg); !settled && forEarning {
 		writeError(w, http.StatusServiceUnavailable, appCheckStoreText)
 		return
 	}
@@ -721,7 +743,7 @@ func (p *Plugin) writeAppCheckAdmin(w http.ResponseWriter) {
 			}
 			if result != nil && result.User == person {
 				session := appCheckSessionView{Session: sessionID, appCheckResult: *result}
-				session.Rules, session.SaidKept = "", false
+				session.Rules, session.SaidKept, session.Signed = "", false, false
 				if !p.stillCounts(result, cfg) {
 					session.Stale = true
 					switch {

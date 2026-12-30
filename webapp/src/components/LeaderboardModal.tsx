@@ -872,7 +872,11 @@ export const LeaderboardModal: React.FC<Props> = ({snapshot, meUserId, onClose})
             return 'watchers';
         }
 
-        return clippersHave ? 'clippers' : 'streamers';
+        if (clippersHave) {
+            return 'clippers';
+        }
+
+        return (boards.achievements || []).length > 0 ? 'achievements' : 'streamers';
     });
 
     // Recomputed on every snapshot: a tab switched off while the card is open

@@ -15,6 +15,7 @@ time.
 | `stream_past_1..3` | Calendar with a star: the best place somebody took in a month that has ended (3.2.0) |
 | `fan_biggest` | Heart: Biggest fan of a streamer (3.2.0) |
 | `ach_<family>_1..6` | Coin: an achievement's step, for the families `streamed`, `snooped`, `podium`, `thumbs` and `channel` (the 24/7 channels' moon) (3.2.0) |
+| `ach_android_1`, `ach_plasma_1` | Coin: Matty's official apps, a phone and a computer with Matty's mark on the screen (4.14.0) |
 
 The achievement coins (3.2.0) carry their family as a glyph and their step as
 metal: bronze, silver and gold coins for steps 1 to 3; step 4 an ink coin with
@@ -24,6 +25,10 @@ past five, a gold stud on the rim for each step more (step 6 here has one, and
 the panel draws up to three). The past-month calendar is the month board's,
 with a star where the place digit was, so it is not mistaken for this month's.
 The heart, like the binoculars, has one holder per streamer, so one gold file.
+
+The two apps' coins (4.14.0) have one step each, so one file each, in gold like every award with
+nothing to tell it apart from. The mark cut out of the phone and out of the screen is Matty's own, the
+speech bubble with the round hole of the app's icon; Google's robot and KDE's gear are not used.
 
 These 3.2.0 files were rendered from the components in `badges.tsx` (the
 React elements to static SVG, then `rsvg-convert` as below), so for them the

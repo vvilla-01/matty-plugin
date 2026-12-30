@@ -380,7 +380,9 @@ What that produced, beyond the fixes themselves:
   audio is served with `nosniff`, a sandboxing `Content-Security-Policy` and `private, no-cache`. Who played which sound is told to nobody but the server log. Emoji pictures
   come from Mattermost's own origin.
 - **Choices, fans and achievements carry nothing private.** The choices beside names are award names
-  only; the biggest fans and achievements are figures already on the boards, or worked out from them.
+  only; the biggest fans and achievements are figures already on the boards, or worked out from them. The
+  achievements for Matty's official apps (4.14.0) say that somebody has used the app on a phone or on a
+  computer, and not which phone or computer, how often or when they last did.
   Every answer that is per reader is sent `no-store`, and what the panel was told in somebody's name
   (their choices, their progress, their soundboard, what their popover may take back, and the cards'
   votes) is forgotten when they sign out.
@@ -641,6 +643,9 @@ nothing on it is saved. For each session the server keeps whether it passed and 
 app's version code, the version the app said as it proved itself, the phone's security level and
 boot state, and what the app says of itself, labelled as its own word: nothing that tells one phone
 from another of the same model and system. The card shows the first five of those, not the rest.
+From 4.14.0 the server also keeps, while **Give achievements** is on, who has proved which of Matty's two
+official apps and when, for good: that is their [achievement](awards.md#mattys-official-apps), which
+everybody sees, and it is on no card here.
 A pass kept without the version the app said counts as needing a fresh check, which the card says,
 and the app proves itself again by itself. The two requests that prove it are held to 10 a minute
 each.
@@ -697,6 +702,12 @@ What it shows, and what it cannot:
   Fedora is not set up for.
 - Taking a fingerprint off the list, or choosing the default again, stops that computer's requests
   at once.
+
+From 4.14.0 a signed Matty Plasma also earns its person an
+[achievement](awards.md#mattys-official-apps), also on a computer that is not approved. While no
+computer passes and a Matty that fails is not refused, the app sends its proof once for that alone: the
+server checks it as above, answers that it accepts no computer, and keeps nothing of it but the
+achievement.
 
 A release of Matty Plasma is signed on the machine that holds Matty's keys, with
 [`build/sign-plasma.sh`](building.md#sign-a-release-of-matty-plasma).

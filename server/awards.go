@@ -99,7 +99,8 @@ type awardChoice struct {
 	Show   []string `json:"show"`
 }
 
-// awardDocs is this node's copy of award_prefs.
+// awardDocs is this node's copy of award_prefs, and of app_achievements
+// (app_achievements.go), which is read and written in step with it.
 type awardDocs struct {
 	lock sync.Mutex
 
@@ -116,6 +117,11 @@ type awardDocs struct {
 
 	choices       map[string][]string
 	prefsReadable bool
+
+	// Who has proved which of Matty's apps, by family, and when the next one
+	// may be written after a write that failed: app_achievements.go.
+	apps      map[string]map[string]int64
+	appsAfter time.Time
 
 	// The fingerprint of the bad bytes last copied aside, so the copy and
 	// its log line happen once per damage, not once a minute for as long as
@@ -186,7 +192,8 @@ func (a *awardDocs) due(now time.Time) bool {
 	return !a.loaded || now.Sub(a.readAt) >= awardDocsMaxAge || now.Before(a.readAt)
 }
 
-// readAwardDocsLocked reads the choices and installs them, with io held.
+// readAwardDocsLocked reads the choices and who earned the apps' achievements,
+// and installs them, with io held.
 func (p *Plugin) readAwardDocsLocked(now time.Time) {
 	a := p.awards()
 
@@ -196,7 +203,14 @@ func (p *Plugin) readAwardDocsLocked(now time.Time) {
 		return
 	}
 
+	appsRaw, appsErr := p.API.KVGet(kvAppAchievements)
+	if appsErr != nil {
+		p.API.LogWarn("Could not read who earned the achievements for Matty's apps", "error", appsErr.Error())
+		return
+	}
+
 	p.installAwardPrefs(prefsRaw)
+	p.installAppAchievements(appsRaw)
 
 	a.lock.Lock()
 	a.loaded = true

@@ -294,6 +294,26 @@ func TestRefreshesDuringAnOutageDoNotEmptyThePanelSooner(t *testing.T) {
 	require.False(t, hasCard(g.p.getSnapshot().Streams, dave), "emptied on the failed tick after the last one ridden out")
 }
 
+// Which of Matty's apps somebody uses is no word of Broadcast Box's, so an
+// achievement for one shows while that is out of reach, with Twitch off too.
+func TestAnAppAchievementShowsDuringAnOutage(t *testing.T) {
+	g := newGraceWorld(t)
+	cfg := g.p.getConfiguration().Clone()
+	cfg.EnableAchievements = true
+	g.p.setConfiguration(cfg)
+	g.tick(t)
+	require.Empty(t, g.p.getSnapshot().Achievements)
+
+	g.set(true, true)
+	g.kvSet(kvAppAchievements, []byte(`{"v":1,"families":{"android":{"uid-dave":1}}}`))
+	g.p.awards().readAt = time.Time{}
+	for range pollFailuresBeforeEmpty + 1 {
+		g.tick(t)
+		require.NotEmpty(t, g.p.getSnapshot().Error)
+		require.Equal(t, map[string]map[string]int{"uid-dave": {achAndroid: 1}}, tiersOf(g.p.getSnapshot()))
+	}
+}
+
 // A failed poll carries the airtime boards with how many people each one
 // has, so the boards read the same across a hiccup and boards.version does
 // not move for it.
