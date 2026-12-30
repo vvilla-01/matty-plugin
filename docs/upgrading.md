@@ -31,7 +31,8 @@ apps go on working, and any of the three can be updated first.
   and a restart of it, which ends running streams: `FRONTEND_ADMIN_TOKEN`, `STREAM_PROFILE_POLICY=RESERVED`, and a
   folder for its profiles that outlives a restart. Then enter **Broadcast Box admin token** under **Streams**,
   **Broadcast Box**, and press **Check it**. The steps are under
-  [Set up streaming](unlocking.md#set-up-streaming).
+  [Set up streaming](unlocking.md#set-up-streaming). Whoever an admin unlinked before this version can press the
+  button too, as only an unlink from now on keeps somebody from it: press **Unlink** for them once more to keep them out.
 
 **No contract change.** Everything is an addition to revision 4: `publishKey` in `GET /access` and `GET /me` with the
 `/me/publish-key` routes, `GET /admin/publish-keys` with its `allow`, a `test` for Broadcast Box's admin token in the
@@ -40,11 +41,11 @@ settings, and `not_yours` from `POST /me/link`.
 **Going back to 4.14.0:**
 
 - **Set up streaming**: empty **Broadcast Box admin token** and save first. 4.14.0 does not know that it is a secret,
-  and Mattermost then shows it to whoever may read its configuration. Everybody who set up streaming stays linked,
-  and their tokens go on working, but nobody can look at theirs any more, and 4.14.0 replaces none: not after a
-  new password, and not when you unlink somebody. Remove such a token on Broadcast Box. With the next upgrade, and
-  the admin token entered again, all of it is back, and the tokens of those whose password changed in between are
-  replaced then.
+  and Mattermost then shows it to whoever may read its configuration. If that was forgotten, give Broadcast Box
+  another one. Everybody who set up streaming stays linked, and their tokens go on working, but nobody can look at
+  theirs any more, and 4.14.0 replaces none: not after a new password, and not when you unlink somebody. Remove such
+  a token on Broadcast Box. With the next upgrade, and the admin token entered again, all of it is back, and the
+  tokens of those whose password changed in between are replaced then.
 
 ## Upgrading to 4.14.0
 
