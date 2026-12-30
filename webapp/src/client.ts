@@ -25,6 +25,7 @@ import type {
     ClipDraft,
     ClipErrorCode,
     ClipSource,
+    FreeTimes,
     LetInList,
     LevelPerson,
     LevelsAdmin,
@@ -42,6 +43,7 @@ import type {
     SoundBoard,
     SoundPlay,
     Takebacks,
+    WorkHours,
 } from './types';
 
 // Mattermost accepts either the X-Requested-With marker or an explicit CSRF
@@ -1066,6 +1068,25 @@ export const editPlan = (id: string, title: string, startsAt: number, category: 
 // whose own stream is linked — they are the ones who can stream in it.
 export const joinPlan = (id: string, join: boolean) =>
     post('/api/v1/schedule/join', {id, join});
+
+// ---- Work hours and free times (contract/README.md) ----
+
+// When everybody is free on each of the reader's next fourteen days, in zone;
+// with at, who isn't free at that time and a better one close by; with plan,
+// as if the plan being changed kept nobody from it. freeTimes.ts asks.
+export const fetchFreeTimes = (zone: string, at?: number, plan?: string): Promise<FreeTimes> =>
+    requestJSON<FreeTimes>(`/api/v1/free-times?zone=${encodeURIComponent(zone)}${
+        at === undefined ? '' : `&at=${at}`}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}`);
+
+// The reader's own work hours, which nobody else is ever answered. Saving
+// sends all of them, and the answer is what was kept.
+export const fetchMyHours = (): Promise<WorkHours> => requestJSON<WorkHours>('/api/v1/me/hours');
+
+export const saveMyHours = (hours: Pick<WorkHours, 'zone' | 'shifts' | 'off'>): Promise<WorkHours> =>
+    requestJSON<WorkHours>('/api/v1/me/hours', {method: 'PUT', body: JSON.stringify(hours)});
+
+export const removeMyHours = (): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/me/hours', {method: 'DELETE'});
 
 export type MediaSearch = {
     results: MediaResult[];

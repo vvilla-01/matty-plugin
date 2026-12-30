@@ -31,6 +31,8 @@ import type {Me, NowPlaying, Profile, ScheduleItem, Stream} from '../types';
 import {Player, WaitingTile} from './Player';
 import {TwitchPlayer} from './TwitchPlayer';
 import {LiveCard} from './LiveCard';
+import {FREE_TITLE} from './FreeTimes';
+import {freeNews, PLAN_TITLE, PlanSheet} from './PlanSheet';
 import {UpNext} from './UpNext';
 import {VoiceStrip} from './VoiceStrip';
 import {PlayingStrip} from './PlayingStrip';
@@ -39,7 +41,6 @@ import {HashtagSearchHost} from './HashtagSearch';
 import {CalendarPlusIcon, CheckIcon, EyeIcon, LinkIcon, ScissorsIcon} from './icons';
 import {Reveal} from './Reveal';
 import {ReturnStrip} from './ReturnStrip';
-import {ScheduleControls} from './ScheduleControls';
 import {StreamerClips} from './StreamerClips';
 import {WhatsOnChip, WhatsOnPicker} from './WhatsOn';
 import {AdminAlerts, consolePath} from './AdminAlerts';
@@ -77,7 +78,8 @@ const ON_NOW_RECHECK_MS = 60000;
 let nextFooterId = 0;
 
 // The footer is one bar, and everything it can open is a sheet that rises out
-// of it, one at a time: What's on?, planning a stream, clips of your stream,
+// of it, one at a time: What's on?, planning a stream (with when everybody is
+// free, which a member who may join plans has on its own), clips of your stream,
 // the bearer token bar — for somebody linked, their stream and their
 // connected accounts (Twitch, Steam and Hytale, design/3.4.0.md 5.2); for
 // somebody let in, linking — and the soundboard, for somebody linked while
@@ -206,7 +208,7 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     }, []);
 
     // Planning a stream: the form in its sheet, keyed per opening, so every
-    // opening is a fresh form.
+    // opening is a fresh form (PlanSheet.tsx).
     const planning = sheet === 'plan';
     const [planKey, setPlanKey] = React.useState(0);
 
@@ -367,6 +369,18 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     // system admin can cancel anybody's (Up next).
     const reader = me || known;
     const canPlan = linked;
+
+    // When everybody is free (contract/README.md, "Work hours and free
+    // times"): under the planning form, and on its own, behind the same
+    // calendar, for a member who may join plans. null where there is none of
+    // it: a server without it, or a reader who may only watch.
+    const freeTimesNews = mayJoinPlans(access, reader) ? freeNews(snapshot.freeTimes, snapshot.schedule) : null;
+    const freeAlone = !linked && freeTimesNews !== null;
+    React.useEffect(() => {
+        if (!linked && !freeAlone) {
+            closeSheet('plan');
+        }
+    }, [linked, freeAlone, closeSheet]);
 
     // The Up next row is there only while something is planned, for everybody
     // (Victor's request of 2026-10-05). An empty queue used to keep it on
@@ -1137,9 +1151,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     };
 
     // The calendar in the footer's bar: the one way in to planning a stream,
-    // there whether or not anything is planned, for somebody linked (nobody
-    // else has it). It opens the form in its sheet, and pressing it again
-    // closes it.
+    // there whether or not anything is planned, for somebody linked. It opens
+    // the form in its sheet, and pressing it again closes it. A member who
+    // may join plans has it too, and its sheet only says when everybody is
+    // free.
     const togglePlanning = (event: React.MouseEvent<HTMLButtonElement>) => {
         if (planning) {
             closeSheet('plan');
@@ -1989,10 +2004,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                     ref={planButtonRef}
                                     type='button'
                                     className='vntv-bar-tool'
-                                    aria-label='Plan a stream'
+                                    aria-label={PLAN_TITLE}
                                     aria-expanded={planning}
                                     aria-controls={planning ? footerIds.plan : undefined}
-                                    title='Plan a stream'
+                                    title={PLAN_TITLE}
                                     onClick={togglePlanning}
                                 ><CalendarPlusIcon size={17}/></button>
                             </span>
@@ -2085,27 +2100,19 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                         {canPlan ? (
                             <Reveal
                                 show={planning}
-                                label={editing ? 'Change a plan' : 'Plan a stream'}
+                                label={editing ? 'Change a plan' : PLAN_TITLE}
                             >
-                                <div
-                                    ref={planRef}
+                                <PlanSheet
+                                    key={planKey}
                                     id={footerIds.plan}
-                                    className='vntv-sheet vntv-sheet-plan'
-                                    role='group'
-                                    aria-label={editing ? `Change ${editing.title}` : 'Plan a stream'}
-                                >
-                                    <SheetHead
-                                        title={editing ? 'Change a plan' : 'Plan a stream'}
-                                        note={editing ? editing.title : 'It shows in Up next for everybody'}
-                                        onClose={closePlan}
-                                    />
-                                    <ScheduleControls
-                                        key={planKey}
-                                        plan={editing}
-                                        onChanged={refresh}
-                                        onDone={closePlan}
-                                    />
-                                </div>
+                                    sheetRef={planRef}
+                                    me={me.userId}
+                                    plans={true}
+                                    plan={editing}
+                                    news={freeTimesNews}
+                                    onChanged={refresh}
+                                    onClose={closePlan}
+                                />
                             </Reveal>
                         ) : null}
 
@@ -2302,6 +2309,24 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                 <EyeIcon size={12}/>
                                 <span className='vntv-watchonly-word'>{letInWord(me)}</span>
                             </span>
+
+                            {/* A member who may join plans: when everybody is
+                                free, and their own hours, behind the same
+                                calendar as a streamer's. */}
+                            {freeAlone ? (
+                                <span className='vntv-bar-tools'>
+                                    <button
+                                        ref={planButtonRef}
+                                        type='button'
+                                        className='vntv-bar-tool'
+                                        aria-label={FREE_TITLE}
+                                        aria-expanded={planning}
+                                        aria-controls={planning ? footerIds.plan : undefined}
+                                        title={FREE_TITLE}
+                                        onClick={togglePlanning}
+                                    ><CalendarPlusIcon size={17}/></button>
+                                </span>
+                            ) : null}
                             <button
                                 ref={letInKeyRef}
                                 type='button'
@@ -2352,6 +2377,25 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                 ) : null}
                             </div>
                         </Reveal>
+
+                        {freeAlone ? (
+                            <Reveal
+                                show={planning}
+                                label={FREE_TITLE}
+                            >
+                                <PlanSheet
+                                    key={planKey}
+                                    id={footerIds.plan}
+                                    sheetRef={planRef}
+                                    me={me.userId}
+                                    plans={false}
+                                    plan={null}
+                                    news={freeTimesNews}
+                                    onChanged={refresh}
+                                    onClose={closePlan}
+                                />
+                            </Reveal>
+                        ) : null}
                     </div>
                 ) : null}
 

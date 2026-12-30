@@ -74,7 +74,8 @@ sheet is open is tinted in the theme's accent:
   and accounts**, with **Connected accounts** under your stream (below). Under them, whatever the
   sheet's head reads, is your **Profile banner** (below). It is lit in the theme's
   error colour while the stream title cannot be set, because relinking is what fixes that.
-- **The calendar**, which opens **Plan a stream**; see [Up next](up-next.md#up-next).
+- **The calendar**, which opens **Plan a stream**, with when everyone's free under it; see
+  [Up next](up-next.md#up-next) and [When everyone's free](up-next.md#when-everyones-free).
 
 **Connected accounts**, in the link key's sheet, has a row for each of Twitch, Steam and Hytale that
 you can connect or have connected: the service's name, after its mark (for Twitch its own Glitch, the
@@ -128,7 +129,9 @@ shows the next.
 
 **For somebody let in to watch**, the bar is the same box: **Watch only** in its top row, in quieter
 words, and **Link your stream** at the right of its bottom row, where Save would be. A member let in
-by [Let everybody in](unlocking.md#let-everybody-in) reads **Member** there instead. It opens the
+by [Let everybody in](unlocking.md#let-everybody-in) reads **Member** there instead, and one who may
+join plans has **the calendar** at the left of that row, which opens
+[When everyone's free](up-next.md#when-everyones-free) on its own. **Link your stream** opens the
 bearer token bar in a sheet, with **Link** and **Cancel**; Escape closes it too. Nothing else in the
 footer prompts or explains, with one exception: somebody who connected a Twitch, Steam or Hytale
 account while they were linked has a small Disconnect line over it, the same as the lock screen's

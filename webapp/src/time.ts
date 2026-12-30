@@ -195,6 +195,34 @@ export function dayDate(at: number, zone: string | undefined): string {
     return parts(at, zone, {weekday: 'short', day: 'numeric', month: 'short'});
 }
 
+// The day of the week, short, or "Today" and "Tomorrow": the first word of a
+// time close by, where the date would only be more to read.
+export function weekdayWord(at: number, zone: string | undefined, now: number = Date.now()): string {
+    const days = dayNumber(at, zone) - dayNumber(now, zone);
+
+    return days === 0 || days === 1 ? dayWord(at, zone, now) : weekdayShort(at, zone);
+}
+
+export function weekdayShort(at: number, zone: string | undefined): string {
+    return parts(at, zone, {weekday: 'short'});
+}
+
+// The day in full, to be heard: "Friday 2 January".
+export function spokenDay(at: number, zone: string | undefined): string {
+    return parts(at, zone, {weekday: 'long', day: 'numeric', month: 'long'});
+}
+
+// A calendar day as the server writes one, "2026-10-05": the day an instant
+// is on in a zone, and noon of a day in UTC, which is on that same day there,
+// so that a day with no zone of its own is read with zone 'UTC'.
+export function dateOf(at: number, zone: string | undefined): string {
+    return new Date(dayNumber(at, zone) * 86400000).toISOString().slice(0, 10);
+}
+
+export function noonOf(date: string): number {
+    return Date.parse(`${date}T12:00:00Z`);
+}
+
 // How far off a plan is, for the line under a shared plan's title: "in 40
 // min", "in 3 hours", "tomorrow", "in 3 days" (design/3.2.0.md 6.7). Hours
 // while it is today or under four hours away, as leadWhen's cutoff; after

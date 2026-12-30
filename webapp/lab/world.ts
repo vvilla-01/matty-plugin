@@ -34,7 +34,8 @@ import type {AwardFacts} from './awards';
 
 import type {AdminPush, MediaCacheStatus} from '../src/client';
 import {detailsOf} from './media';
-import type {ReleaseAlert, ReleaseAnswer} from '../src/types';
+import {labCrew, labMyHours} from './freeTimes';
+import type {ReleaseAlert, ReleaseAnswer, WorkHours} from '../src/types';
 import {PLUGIN_ID} from './mocks/manifest';
 
 // The lab's voice server: Lounge (the root), Gaming under it with Duo, which
@@ -173,8 +174,20 @@ export type World = {
     letInReadOnly: boolean;
     letInAddError: string;
 
-    // Let everybody in, as the System Console page last saved it.
+    // Let everybody in, as the System Console page last saved it; and Victor
+    // as one of the members it lets in, who may join plans and not add any
+    // (the Access row's "member").
     letEverybodyIn: boolean;
+    member: boolean;
+
+    // ---- Work hours and free times ----
+    // Everybody's hours by user id, as their own panels saved them, and how
+    // often they have changed, which is the snapshot's version. "old" is a
+    // server from before them, whose snapshot says nothing of free times;
+    // "fails" one that answers no question about them just now.
+    hours: Record<string, WorkHours>;
+    hoursRev: number;
+    freeTimes: 'on' | 'old' | 'fails';
 
     // ---- Clips ----
     // The server's clips document as the lab keeps it: every published clip
@@ -941,6 +954,10 @@ function starting(): World {
         letInReadOnly: false,
         letInAddError: '',
         letEverybodyIn: false,
+        member: false,
+        hours: labCrew(Date.now()),
+        hoursRev: 1,
+        freeTimes: 'on',
         ...startingClips(),
         mediaCache: rememberedMediaCache(),
         mediaCacheForgetFails: false,
@@ -1054,7 +1071,7 @@ export function sampleSounds(): LabSound[] {
     }));
 }
 
-function nameOfUser(userId: string): string {
+export function nameOfUser(userId: string): string {
     const user = LAB_USERS.find((candidate) => candidate.id === userId);
 
     return user?.first_name || user?.nickname || user?.username || userId;
@@ -1829,6 +1846,38 @@ export function pastMonthsOnly(): void {
         if (current.monthMedals.length === 0) {
             current.monthMedals = fresh.monthMedals;
         }
+    });
+}
+
+// Whose hours the lab's server has (the Work hours row): everybody's but
+// Victor's, as the lab starts, or his as well; Erin's holiday spent away, or
+// off work and up for plans; one person's alone, which is nobody to find a
+// time with; and three who are never free at once.
+export type LabHoursScene = 'crew' | 'all' | 'offWork' | 'bob' | 'mine' | 'none' | 'never';
+
+export function setHoursScene(scene: LabHoursScene): void {
+    const now = Date.now();
+    const crew = labCrew(now, scene !== 'offWork');
+    const mine = {[ME_ID]: labMyHours(now)};
+    const busy: WorkHours = {
+        set: true,
+        zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        shifts: [{days: [0, 1, 2, 3, 4, 5, 6], from: '08:00', to: '00:00'}],
+        off: [],
+        savedAt: now,
+    };
+
+    change((current) => {
+        current.hours = {
+            crew,
+            all: {...crew, ...mine},
+            offWork: {...crew, ...mine},
+            bob: {'u-bob': crew['u-bob']},
+            mine,
+            none: {},
+            never: {'u-bob': busy, 'u-carol': busy, 'u-dave': busy},
+        }[scene];
+        current.hoursRev += 1;
     });
 }
 
@@ -2801,6 +2850,7 @@ export function snapshotOf(): Snapshot {
         boards: {version: boardsOf().version},
         levels: {version: LAB_LEVELS.version},
         schedule,
+        freeTimes: world.freeTimes === 'old' ? undefined : {version: String(world.hoursRev)},
         voice: {
             connected: world.voiceConnected,
             channels: world.voiceConnected && world.voiceChannels.length > 0 ? world.voiceChannels : undefined,
@@ -2848,6 +2898,7 @@ export function meOf(): Me {
         ...(linked && media ? {media} : {}),
         ...(linked && world.publicWatch ? {popOut: true} : {}),
         ...(linked ? {alsoLetIn: world.letIn} : {}),
+        ...(access === 'letIn' && world.member ? {everybody: true, can: ['vote', 'join', 'awards']} : {}),
 
         // Twitch: there while the switch is on, and while Victor has an
         // account connected or a takeover notice even when it is off.

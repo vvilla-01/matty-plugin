@@ -16,6 +16,7 @@ import type {
     ClipErrorCode,
     ClipSharedTo,
     ClipSource,
+    FreeTimes,
     LetInList,
     LevelPerson,
     LevelsAdmin,
@@ -31,6 +32,7 @@ import type {
     SoundBoard,
     SoundPlay,
     Takebacks,
+    WorkHours,
 } from '../../src/types';
 import {now as clockNow} from '../../src/clock';
 import {PLAN_POST_TYPE} from '../../src/planLogic';
@@ -89,6 +91,7 @@ import {
     labTailsOf,
     liveClipsOf,
     meOf,
+    nameOfUser,
     profileOf,
     shownVotes,
     boardsOf,
@@ -106,6 +109,7 @@ import type {LabClip, LabDraft, World} from '../world';
 import {BUILT_IN_BRAND, PLUGIN_BASE, PLUGIN_ID} from './manifest';
 import {heardWatching, labCounters} from './whep';
 import {artOf, detailsOf, searchCatalogue} from '../media';
+import {labFreeTimes, labHoursKept} from '../freeTimes';
 import type {MediaResult} from '../../src/types';
 
 // The plugin's HTTP client, answered from memory.
@@ -1188,7 +1192,7 @@ export const editPlan = (id: string, title: string, startsAt: number, category: 
 
 export const joinPlan = (id: string, join: boolean): Promise<{ok: boolean}> => write(() => {
     const world = getWorld();
-    if (!world.me.streamKey) {
+    if (!world.me.streamKey && !world.member) {
         throw new Error('Link your stream first — joining is for streamers.');
     }
 
@@ -1210,6 +1214,62 @@ export const joinPlan = (id: string, join: boolean): Promise<{ok: boolean}> => w
 
             return {...item, joined: join ? others.concat({userId: ME_ID, who: 'Victor'}) : others};
         });
+    });
+
+    return {ok: true};
+});
+
+// ---- Work hours and free times ----
+
+// For somebody linked, and for a member who may join plans (server/auth.go).
+function hoursGate(): void {
+    const world = getWorld();
+    accessGate(!(world.member && labAccessOf(world) === 'letIn'));
+}
+
+export const fetchFreeTimes = (zone: string, at?: number, plan?: string): Promise<FreeTimes> => answer(() => {
+    hoursGate();
+    const world = getWorld();
+    if (world.freeTimes === 'fails') {
+        throw refused(503, 'store', 'The free times could not be worked out just now. Try again in a moment.');
+    }
+
+    const crew = Object.entries(world.hours).map(([userId, hours]) => ({
+        userId,
+        who: nameOfUser(userId),
+        hours,
+    }));
+
+    return labFreeTimes(crew, world.schedule, ME_ID, zone, Date.now(), at, plan);
+});
+
+const NO_HOURS: WorkHours = {set: false, zone: '', shifts: [], off: []};
+
+// Reading and removing one's own is for anybody signed in.
+export const fetchMyHours = (): Promise<WorkHours> => answer(() => {
+    if (getWorld().freeTimes === 'fails') {
+        throw refused(503, 'store', 'Your work hours could not be read just now. Try again in a moment.');
+    }
+
+    return getWorld().hours[ME_ID] || NO_HOURS;
+});
+
+export const saveMyHours = (hours: Pick<WorkHours, 'zone' | 'shifts' | 'off'>): Promise<WorkHours> => write(() => {
+    hoursGate();
+    const kept = labHoursKept(hours, Date.now());
+    change((current) => {
+        current.hours = {...current.hours, [ME_ID]: kept};
+        current.hoursRev += 1;
+    });
+
+    return kept;
+});
+
+export const removeMyHours = (): Promise<{ok: boolean}> => write(() => {
+    change((current) => {
+        const {[ME_ID]: _mine, ...others} = current.hours;
+        current.hours = others;
+        current.hoursRev += 1;
     });
 
     return {ok: true};

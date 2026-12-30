@@ -368,6 +368,48 @@ export type MediaResult = {
     label?: string;
 };
 
+// ---- Work hours and free times (contract/README.md, from 4.14.0) ----
+
+// What a time means for everybody who entered their hours: who isn't free,
+// by user id; which of those are away on holiday; and whose clock reads
+// something else than the reader's then, in minutes ahead of UTC.
+export type FreeWho = {
+    out: string[];
+    holiday?: string[];
+    clocks?: Array<{userId: string; offset: number}>;
+};
+
+// A time to start at, and the stretch around it in which nobody else drops
+// out.
+export type FreeStart = FreeWho & {start: number; from: number; to: number};
+
+// One of the reader's days, YYYY-MM-DD. No best is no good time that day.
+export type FreeDay = {date: string; best?: FreeStart};
+
+// The time the reader asked about, and a better one close to it.
+export type FreeAsked = FreeWho & {start: number; better?: FreeStart};
+
+export type FreePerson = {userId: string; who: string};
+
+export type FreeTimes = {
+    people: FreePerson[];
+    days: FreeDay[];
+    pick?: string;
+    asked?: FreeAsked;
+};
+
+// The reader's own hours: days are 0 for Sunday to 6 for Saturday, times are
+// HH:MM, and a holiday's zone is there when it is not that of the hours.
+export type WorkShift = {days: number[]; from: string; to: string};
+export type DaysOff = {first: string; last: string; away: boolean; zone?: string};
+export type WorkHours = {
+    set: boolean;
+    zone?: string;
+    shifts: WorkShift[];
+    off: DaysOff[];
+    savedAt?: number;
+};
+
 export type Snapshot = {
     streams: Stream[];
 
@@ -392,6 +434,11 @@ export type Snapshot = {
     // people's name colours on its own cards and boards (looks.ts).
     // pictures is true while pictures behind names are on as well.
     looks?: {version: string; pictures?: boolean};
+
+    // When to read GET /api/v1/free-times again (contract/README.md, "Work
+    // hours and free times"), from 4.14.0: a word that moves when anybody's
+    // work hours do. A server without it has none of the feature.
+    freeTimes?: {version: string};
     schedule?: ScheduleItem[];
     voice?: Voice;
 
