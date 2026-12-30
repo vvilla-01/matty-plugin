@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -376,19 +377,28 @@ func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID s
 
 // inWords fills in the words for a test with cfg, while saved is in force.
 func (t *ntfyTested) inWords(saved, cfg *configuration) {
-	var taken, failed []string
+	var taken, reasons []string
+	// Two topics that failed for the same reason say it once.
+	refused := map[string][]string{}
 	for _, result := range t.Results {
-		switch {
-		case result.Error == "":
+		if result.Error == "" {
 			taken = append(taken, result.Topic)
-		case result.Topic == "":
-			failed = append(failed, result.Error)
-		default:
-			failed = append(failed, result.Topic+": "+result.Error)
+			continue
+		}
+		if !slices.Contains(reasons, result.Error) {
+			reasons = append(reasons, result.Error)
+		}
+		if result.Topic != "" {
+			refused[result.Error] = append(refused[result.Error], result.Topic)
+		}
+	}
+	for i, reason := range reasons {
+		if topics := refused[reason]; len(topics) > 0 {
+			reasons[i] = strings.Join(topics, " and ") + ": " + reason
 		}
 	}
 
-	t.Failed = strings.Join(failed, " ")
+	t.Failed = strings.Join(reasons, " ")
 	if len(taken) == 0 {
 		return
 	}
@@ -400,7 +410,7 @@ func (t *ntfyTested) inWords(saved, cfg *configuration) {
 	switch {
 	case !cfg.EnableNtfy && !saved.EnableNtfy:
 		t.Done += " Nothing else goes out until Send notices to ntfy is on and saved."
-	case cfg.EnableNtfy && !sameNtfyWay(saved, cfg):
+	case len(reasons) == 0 && cfg.EnableNtfy && !sameNtfyWay(saved, cfg):
 		t.Done += " Save to have notices go out this way."
 	}
 }

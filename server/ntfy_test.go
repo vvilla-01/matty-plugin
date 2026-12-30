@@ -1375,7 +1375,7 @@ func TestATestGoesToBothTopics(t *testing.T) {
 	s.token = ntfyRotatedToken
 	require.Equal(t, ntfyTested{
 		Results: []ntfySent{{Topic: "Server", Error: ntfyStranger}, {Topic: "Members", Error: ntfyStranger}},
-		Failed:  "Server: " + ntfyStranger + " Members: " + ntfyStranger,
+		Failed:  "Server and Members: " + ntfyStranger,
 	}, s.tested(nil))
 	require.Nil(t, s.box().Trouble, "nothing waits because of it")
 }
