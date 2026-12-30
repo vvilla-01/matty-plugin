@@ -252,13 +252,15 @@ type Client struct {
 // lead to GIPHY: a page of previews would otherwise begin with fifty handshakes.
 func New() *Client { return newClient(newTransport()) }
 
+var dialer = &net.Dialer{Timeout: 5 * time.Second}
+
 func newTransport() *http.Transport {
 	return &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 
 		// An attempt goes on when whoever wanted it has left, so it has an end
 		// of its own: behind a firewall that says nothing they would pile up.
-		DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext: dialer.DialContext,
 
 		// Everything to one of GIPHY's hosts goes through one connection. One
 		// that died without a word would take all there is to it, for minutes:

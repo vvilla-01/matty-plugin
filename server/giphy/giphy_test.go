@@ -425,6 +425,8 @@ func TestTheClientThatIsUsed(t *testing.T) {
 	transport, ok := New().http.Transport.(*http.Transport)
 	require.True(t, ok)
 	require.False(t, transport.TLSClientConfig.InsecureSkipVerify)
+	require.Equal(t, 5*time.Second, dialer.Timeout, "an attempt nobody waits for any more ends")
+	require.NotNil(t, transport.DialContext)
 	require.NotNil(t, transport.Proxy, "a server that reaches the internet through a proxy reaches GIPHY too")
 	require.Nil(t, New().http.Jar, "no cookies")
 }

@@ -26,6 +26,7 @@ type giphyForTest struct {
 	pictures []string
 	err      error
 	body     string
+	broken   bool // breaks off once it was asked for room
 	hold     chan struct{}
 	inside   int
 	most     int
@@ -65,7 +66,7 @@ func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address, room 
 	g.pictures = append(g.pictures, address.String())
 	g.inside++
 	g.most = max(g.most, g.inside)
-	hold, err, body := g.hold, g.err, g.body
+	hold, err, body, broken := g.hold, g.err, g.body, g.broken
 	g.lock.Unlock()
 	defer func() {
 		g.lock.Lock()
@@ -85,6 +86,9 @@ func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address, room 
 	}
 	if !room(len(body)) {
 		return nil, "", giphy.ErrNoRoom
+	}
+	if broken {
+		return nil, "", giphy.ErrUnavailable
 	}
 
 	return []byte(body), "image/webp", nil
@@ -528,7 +532,10 @@ func TestAPictureThatFailsIsNotHeld(t *testing.T) {
 	s := newGifScene(t)
 	s.giphy.err = errors.New("anything else")
 	require.Equal(t, http.StatusBadGateway, s.ask(pictureOf(gifOfTest)).Code)
+	s.giphy.err, s.giphy.broken = nil, true
+	require.Equal(t, http.StatusBadGateway, s.ask(pictureOf(gifOfTest)).Code)
 	require.Zero(t, s.p.gifs().held.all)
+	require.Empty(t, s.p.gifs().held.by)
 	require.Zero(t, s.p.gifs().gate.inside())
 }
 

@@ -206,8 +206,8 @@ export default class Plugin {
         // and again when it says they have changed (looks.ts).
         this.uninstallLooks = installLooks();
 
-        // Mattermost's GIF picker asks this server and not GIPHY, as soon as
-        // "me" says so (gifPicker.ts).
+        // Mattermost's GIF picker asks this server and not GIPHY, until "me"
+        // says that this is off (gifPicker.ts).
         this.uninstallGifPicker = installGifPicker();
 
         // Everybody's Steam status and Hytale names, read as soon as "me"
