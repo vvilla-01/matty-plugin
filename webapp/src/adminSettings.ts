@@ -14,6 +14,7 @@ import {AdminInactive} from './components/AdminInactive';
 import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
 import {AdminNtfy} from './components/AdminNtfy';
+import {AdminNtfyTest} from './components/AdminNtfyTest';
 import {AdminPictureFormats} from './components/AdminPictureFormats';
 import {AdminPurge} from './components/AdminPurge';
 import {AdminPush} from './components/AdminPush';
@@ -148,8 +149,11 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // Import. Admin routes only, and all of it whatever the switch says.
     {key: 'levelsadmin', component: AdminLevels},
 
-    // Notices to ntfy: whether they get through, a test, a notice of an
-    // admin's own, and the last ones with Take back. Admin routes only, all
-    // acting at once with the settings as saved.
+    // Notices to ntfy: a test with what is on the page, saved or not.
+    {key: 'ntfytest', component: AdminNtfyTest},
+
+    // Whether they get through, a notice of an admin's own, and the last ones
+    // with Take back. Admin routes only, all acting at once with the settings
+    // as saved.
     {key: 'ntfynotices', component: AdminNtfy},
 ];

@@ -24,6 +24,8 @@ import (
 // reach — and they go back down when the figure does, as the boards do, which
 // is also what keeps "Twitch hours are deletable" true. The fifth family is
 // the admin's: hours on a 24/7 channel (chanwatch.go), counted from 3.2.0 on.
+// The last two are not milestones: one for each of Matty's official apps, for
+// whoever has proved they use it (app_achievements.go).
 //
 // Only people linked now appear, as on every board. Nothing is posted or sent
 // to anybody: the earner's own panel says so with a quiet toast, and the rest
@@ -35,11 +37,18 @@ const (
 	achPodium   = "podium"
 	achThumbs   = "thumbs"
 
+	// Matty's own apps, proved by the app check: app_achievements.go.
+	achAndroid = "android"
+	achPlasma  = "plasma"
+
 	channelAchPrefix = "ch-"
 
 	unitHours  = "hours"
 	unitMonths = "months"
 	unitThumbs = "thumbs"
+
+	// An app somebody has used, or not: one step, held or not.
+	unitApp = "app"
 
 	// The 24/7 channel setting's bounds (§5.5).
 	maxChannelAchievementLines = 8
@@ -47,7 +56,8 @@ const (
 	maxChannelAchievementSteps = 8
 	maxChannelAchievementHours = 100000
 
-	// A bound on the snapshot, which every connection receives.
+	// A bound on the boards, which every client reads. People who hold nothing
+	// but an app's achievement take what the others leave (addAppHolders).
 	maxAchievementHolders = 500
 )
 
@@ -236,15 +246,19 @@ func (p *Plugin) achievementCatalogue(cfg *configuration) []achievementKind {
 		}
 	}
 
-	return kinds
+	return append(kinds, cfg.appFamilies()...)
 }
 
 // achievementFamilyIDs is every family an award choice may name: the four
-// built in, whatever their switches say, and every channel with a good line
-// now. A choice may be made ahead; one not held is skipped until it is.
+// built in and the apps', whatever their switches say, and every channel with
+// a good line now. A choice may be made ahead; one not held is skipped until
+// it is.
 func (p *Plugin) achievementFamilyIDs(cfg *configuration) map[string]bool {
 	ids := map[string]bool{}
 	for _, kind := range builtInAchievements {
+		ids[kind.ID] = true
+	}
+	for _, kind := range appAchievements {
 		ids[kind.ID] = true
 	}
 
@@ -270,14 +284,16 @@ func (p *Plugin) achievementsAlertFor(cfg *configuration) string {
 
 // achievementFigures is what achievements are worked out from, kept in memory
 // only and swapped whole at each refresh: seconds streamed and watched, months
-// on a podium and hours on each channel family, by user id; who of the people
-// holding a step is linked now; and their names.
+// on a podium and hours on each channel family, by user id; who has proved
+// which app, and when; who of the people holding a step is linked now; and
+// their names.
 type achievementFigures struct {
 	streamed map[string]int64
 	snooped  map[string]int64
 	podium   map[string]int64
 	channels map[string]map[string]int64
 	thumbs   map[string]int64
+	apps     map[string]map[string]int64
 	linked   map[string]bool
 	names    map[string]achievementName
 }
@@ -349,6 +365,12 @@ func (f *achievementFigures) valueOf(kind achievementKind, userID string) int64 
 		return f.podium[userID]
 	case achThumbs:
 		return f.thumbs[userID]
+	case achAndroid, achPlasma:
+		if _, proved := f.apps[kind.ID][userID]; proved {
+			return 1
+		}
+
+		return 0
 	default:
 		return f.channels[kind.ID][userID] / 3600
 	}
@@ -462,28 +484,37 @@ func (p *Plugin) refreshAchievementFigures(current *snapshot, cfg *configuration
 				break
 			}
 		}
-		if !holds || !people.linked(userID) {
-			continue
+		if holds {
+			facts.addPerson(userID, people)
 		}
-
-		user := people.resolve.person(userID)
-		if user == nil || user.DeleteAt != 0 {
-			continue
-		}
-
-		facts.linked[userID] = true
-		facts.names[userID] = achievementName{display: displayNameOf(user), username: user.Username}
 	}
+	p.addAppHolders(&facts, cfg, people)
 
 	p.achievementsLock.Lock()
 	p.achievementFacts = facts
 	p.achievementsLock.Unlock()
 }
 
+// addPerson puts somebody who holds a step on the figures, if they are linked
+// now and still have an account.
+func (f *achievementFigures) addPerson(userID string, people *pollPeople) {
+	if !people.linked(userID) {
+		return
+	}
+
+	user := people.resolve.person(userID)
+	if user == nil || user.DeleteAt != 0 {
+		return
+	}
+
+	f.linked[userID] = true
+	f.names[userID] = achievementName{display: displayNameOf(user), username: user.Username}
+}
+
 // addAchievements puts the catalogue and everybody's steps on a snapshot,
-// from the figures the last poll gathered and the thumbs as this node's clips
-// document has them now, so a vote shows without a poll. Every publish path
-// calls it, and it reads nothing from the store.
+// from the figures the last poll gathered, and the thumbs and the apps as this
+// node's documents have them now, so a vote shows without a poll. Every
+// publish path calls it, and it reads nothing from the store.
 func (p *Plugin) addAchievements(current *snapshot, cfg *configuration) {
 	current.AchievementKinds, current.Achievements = nil, nil
 
@@ -500,6 +531,7 @@ func (p *Plugin) addAchievements(current *snapshot, cfg *configuration) {
 	if cfg.EnableClips {
 		facts.thumbs = p.thumbsFigures()
 	}
+	facts.apps = p.provenApps()
 
 	holders := make([]achievementHolder, 0, len(facts.linked))
 	for userID := range facts.linked {
@@ -556,6 +588,7 @@ func (p *Plugin) handleAchievementsMine(w http.ResponseWriter, userID string) {
 	if cfg.EnableClips {
 		facts.thumbs = p.thumbsFigures()
 	}
+	facts.apps = p.provenApps()
 
 	progress := make([]achievementProgress, 0, len(kinds))
 	for _, kind := range kinds {

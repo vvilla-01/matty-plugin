@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,11 @@ func TestTheSettingsFormHasEverySettingAndNoSecret(t *testing.T) {
 	for _, section := range manifest.SettingsSchema.Sections {
 		for _, setting := range section.Settings {
 			item := formItem(form, setting.Key)
+			if route, test := settingsTests[setting.Key]; test {
+				require.Equal(t, &settingItem{Key: setting.Key, Name: setting.DisplayName, Type: settingTypeTest, Help: setting.HelpText, Route: route}, item)
+				require.Equal(t, "custom", setting.Type)
+				continue
+			}
 			if setting.Type == "custom" && setting.Key != "MinimumAppVersion" {
 				require.Nil(t, item, setting.Key)
 				continue
@@ -116,6 +122,9 @@ func TestTheSettingsFormHasEverySettingAndNoSecret(t *testing.T) {
 	}
 	for _, key := range settingsSecrets {
 		require.True(t, formItem(form, key).Secret, key)
+	}
+	for key := range settingsTests {
+		require.NotNil(t, formItem(form, key), key)
 	}
 
 	encoded, err := json.Marshal(form)
@@ -205,12 +214,13 @@ func TestASettingThatDoesNotFitIsRefusedByName(t *testing.T) {
 		"BannerColor":         strings.Repeat("a", maxSettingText+1),
 		"Birthdays":           "[]",
 		"NoSuchSetting":       true,
+		"NtfyTest":            "now",
 	} {
 		recorder := askSettingsForm(p, http.MethodPut, "uid-admin", patchBody(t, revision, true, map[string]any{key: value, "Name": "TV"}))
 		require.Equal(t, http.StatusBadRequest, recorder.Code, key)
 		refusal := settingsRefusalOf(t, recorder)
 		require.Equal(t, codeBadSetting, refusal.Code, key)
-		if key != "Birthdays" && key != "NoSuchSetting" {
+		if !slices.Contains([]string{"Birthdays", "NoSuchSetting", "NtfyTest"}, key) {
 			require.Equal(t, key, refusal.Setting)
 		}
 	}
@@ -305,13 +315,13 @@ func readSettingsFormOf(t *testing.T, a *desktopScene) settingsForm {
 	return form
 }
 
-// What a client reads, cut down to one setting of each type.
+// What a client reads, cut down to one setting of each type, and a test.
 func TestContractSettingsForm(t *testing.T) {
 	p, _ := settingsFormPlugin(t)
 	form := readSettingsForm(t, p)
 
 	wanted := map[string]bool{"BroadcastBoxURL": true, "BasicAuthPassword": true, "PollIntervalSeconds": true, "LetEverybodyIn": true,
-		"AppCheck": true, "AppCheckComputers": true, "MinimumAppVersion": true}
+		"AppCheck": true, "AppCheckComputers": true, "MinimumAppVersion": true, "NtfyServer": true, "NtfyTest": true}
 	sections := []settingsSection{}
 	for _, section := range form.Sections {
 		settings := []settingItem{}

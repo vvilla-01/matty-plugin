@@ -440,7 +440,10 @@ export const FanBadge: React.FC<{size?: number}> = ({size = DEFAULT_SIZE}) => (
 // It is a step of the plugin's own, not a metal, so it does not stay red by
 // name the way gold, silver and bronze stay what they are. The halo pass and the ink pass are the set's, so a
 // coin sits beside the crown at the same weight.
-export type AchievementGlyph = 'streamed' | 'snooped' | 'podium' | 'thumbs' | 'channel';
+//
+// Matty's official apps have one step each, so their coins are gold whatever
+// the step, as every award with one kind of holder is.
+export type AchievementGlyph = 'streamed' | 'snooped' | 'podium' | 'thumbs' | 'android' | 'plasma' | 'channel';
 
 type CoinTier = {body: string; ring: string; ringWidth: number; glyph: string};
 
@@ -465,6 +468,9 @@ function coinTier(tier: number): CoinTier {
         return {body: INK, ring: METAL[1], ringWidth: 6, glyph: METAL[1]};
     }
 }
+
+const PHONE_WITH_MARK = 'M52 30H76A8 8 0 0 1 84 38V90A8 8 0 0 1 76 98H52A8 8 0 0 1 44 90V38A8 8 0 0 1 52 30ZM48.4 77.3Q55.1 74.3 62.5 74.2A14.0 14.0 0 1 0 51.5 63.2Q51.4 70.6 48.4 77.3ZM57.2 60.5a8.0 8.0 0 1 0 16.1 0a8.0 8.0 0 1 0 -16.1 0ZM57 87.5a2.2 2.2 0 0 0 0 4.4H71a2.2 2.2 0 0 0 0 -4.4Z';
+const SCREEN_WITH_MARK = 'M38 36H90A6 6 0 0 1 96 42V76A6 6 0 0 1 90 82H38A6 6 0 0 1 32 76V42A6 6 0 0 1 38 36ZM47.2 76.0Q54.5 72.7 62.5 72.7A15.2 15.2 0 1 0 50.5 60.7Q50.5 68.7 47.2 76.0ZM56.7 57.8a8.7 8.7 0 1 0 17.5 0a8.7 8.7 0 1 0 -17.5 0Z';
 
 // The glyphs, on the coin's 128 grid, each inside a circle of about 32 round
 // the middle so they clear the ring. Strokes no thinner than 8: at 16px a unit
@@ -561,6 +567,27 @@ const Glyph: React.FC<{kind: AchievementGlyph; color: string; cut: string}> = ({
                 <path d='M8.6 21V10.5l2.8-6.3a1.9 1.9 0 0 1 3.5 1.2l-.6 4.1h5a2 2 0 0 1 2 2.4l-1.4 7a2.5 2.5 0 0 1-2.5 2.1z'/>
             </g>
         );
+    case 'android':
+        // MATTY FOR ANDROID: Matty's own mark, the speech bubble with the
+        // round hole, cut out of a phone.
+        return (
+            <path
+                d={PHONE_WITH_MARK}
+                fill={color}
+                fillRule='evenodd'
+            />
+        );
+    case 'plasma':
+        // MATTY PLASMA: the same mark, cut out of a computer's screen.
+        return (
+            <g fill={color}>
+                <path
+                    d={SCREEN_WITH_MARK}
+                    fillRule='evenodd'
+                />
+                <path d='M57 81H71L74 91H81V97H47V91H54Z'/>
+            </g>
+        );
     default:
         // A 24/7 channel: a crescent moon, for the hours left playing late,
         // and a small star in its bite.
@@ -581,6 +608,8 @@ export function glyphOf(kindId: string): AchievementGlyph {
     case 'snooped':
     case 'podium':
     case 'thumbs':
+    case 'android':
+    case 'plasma':
         return kindId;
     default:
         return 'channel';
@@ -588,7 +617,7 @@ export function glyphOf(kindId: string): AchievementGlyph {
 }
 
 export const AchievementBadge: React.FC<{kind: AchievementGlyph; tier: number; size?: number}> = ({kind, tier, size = DEFAULT_SIZE}) => {
-    const look = coinTier(tier);
+    const look = coinTier(kind === 'android' || kind === 'plasma' ? 3 : tier);
     const pips = Math.max(0, Math.min(3, tier - 5));
 
     return (

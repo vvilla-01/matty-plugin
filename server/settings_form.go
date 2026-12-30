@@ -30,7 +30,8 @@ import (
 //
 // A secret is write-only: whether one is saved is said, never what it is. A
 // setting whose card does something other than hold a value, and the birthday
-// list, stay in the System Console and are named as being there.
+// list, stay in the System Console and are named as being there. All but one
+// that only tries its section's settings out, which any client can offer.
 
 const (
 	maxSettingsFormBytes = 256 << 10
@@ -47,7 +48,16 @@ const (
 	// "latest" or a version. plugin.json has it as custom, for the System
 	// Console's own editor.
 	settingTypeMinimum = "minimum"
+
+	// settingTypeTest is no setting but a button that tries the ones beside it
+	// out: sent to its route, with the changes not saved yet.
+	settingTypeTest = "test"
 )
+
+// settingsTests are the cards in plugin.json that are such a button, and their
+// routes. A route takes {"changes"} and answers with done, what worked, and
+// failed, what did not, in words.
+var settingsTests = map[string]string{"NtfyTest": "/admin/ntfy/test"}
 
 type settingsForm struct {
 	// Revision names the values below. A save carries it back, and one made
@@ -78,6 +88,9 @@ type settingItem struct {
 	Value  any  `json:"value,omitempty"`
 	Secret bool `json:"secret,omitempty"`
 	Set    bool `json:"set,omitempty"`
+
+	// Route is where a settingTypeTest goes.
+	Route string `json:"route,omitempty"`
 }
 
 type settingOption struct {
@@ -144,6 +157,13 @@ func settingsFormOf(schema *model.PluginSettingsSchema, cfg *configuration) (set
 	for _, section := range schema.Sections {
 		shown := settingsSection{Key: section.Key, Title: section.Title, Subtitle: section.Subtitle, Settings: []settingItem{}}
 		for _, setting := range section.Settings {
+			if route, test := settingsTests[setting.Key]; test {
+				shown.Settings = append(shown.Settings, settingItem{
+					Key: setting.Key, Name: setting.DisplayName, Type: settingTypeTest, Help: setting.HelpText, Route: route,
+				})
+				continue
+			}
+
 			value, held := values[setting.Key]
 			kind := setting.Type
 			if setting.Key == "MinimumAppVersion" {
@@ -263,7 +283,9 @@ func (p *Plugin) patchSettings(w http.ResponseWriter, r *http.Request, c *plugin
 	items := map[string]settingItem{}
 	for _, section := range form.Sections {
 		for _, item := range section.Settings {
-			items[item.Key] = item
+			if item.Type != settingTypeTest {
+				items[item.Key] = item
+			}
 		}
 	}
 

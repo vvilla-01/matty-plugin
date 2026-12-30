@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -148,6 +151,15 @@ type ntfySent struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ntfyTested is what came of a test: by topic, and in words, what ntfy took
+// and what it did not. A client that draws the settings form shows the words
+// as they are.
+type ntfyTested struct {
+	Results []ntfySent `json:"results"`
+	Done    string     `json:"done,omitempty"`
+	Failed  string     `json:"failed,omitempty"`
+}
+
 // ntfyAdmin is whether the request may go on: from a system admin, by the
 // right method. It answers the ones that may not.
 func (p *Plugin) ntfyAdmin(w http.ResponseWriter, r *http.Request, userID, method string) bool {
@@ -167,16 +179,23 @@ func (p *Plugin) ntfyAdmin(w http.ResponseWriter, r *http.Request, userID, metho
 // ntfyMaySend is whether this admin may have something sent now: a way to
 // send it, with the token as it is now, and not too often.
 func (p *Plugin) ntfyMaySend(w http.ResponseWriter, userID string) (ntfyWay, bool) {
-	cfg, r := p.getConfiguration(), p.ntfys()
+	cfg := p.getConfiguration()
 	if !cfg.EnableNtfy {
 		writeError(w, http.StatusConflict, errNtfyOff.Error())
 		return ntfyWay{}, false
 	}
+
+	return p.ntfyMayTry(w, cfg, userID)
+}
+
+// ntfyMayTry is the same by the settings in cfg, whether ntfy is on or not.
+func (p *Plugin) ntfyMayTry(w http.ResponseWriter, cfg *configuration, userID string) (ntfyWay, bool) {
 	way, err := cfg.ntfyWayNow()
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return ntfyWay{}, false
 	}
+	r := p.ntfys()
 	if now := r.now(); !r.limiter.allowAt(userID, now) {
 		writeTooMany(w, ntfyTooMany, r.limiter, userID, now)
 		return ntfyWay{}, false
@@ -263,60 +282,200 @@ func (p *Plugin) ntfyStatusNow() (ntfyStatus, error) {
 	return status, nil
 }
 
+// ntfyWith is the settings with changes made to them that nobody has saved:
+// an object with settings by their key, as PUT /admin/settings/form takes
+// them, of which only where and how notices go counts.
+func (c *configuration) ntfyWith(changes json.RawMessage) (*configuration, error) {
+	next := *c
+	way := struct {
+		EnableNtfy        *bool
+		NtfyServer        *string
+		NtfyTopic         *string
+		NtfyAnnounceTopic *string
+		NtfyToken         *string
+		NtfyUsername      *string
+		NtfyTokenFile     *string
+	}{&next.EnableNtfy, &next.NtfyServer, &next.NtfyTopic, &next.NtfyAnnounceTopic, &next.NtfyToken, &next.NtfyUsername, &next.NtfyTokenFile}
+	if len(changes) > 0 {
+		if err := json.Unmarshal(changes, &way); err != nil {
+			return nil, err
+		}
+	}
+	if next.NtfyToken == redactedSetting {
+		// What a saved one looks like to a browser.
+		next.NtfyToken = c.NtfyToken
+	}
+	next.normalizeNtfy()
+
+	return &next, nil
+}
+
 // handleNtfyTest answers POST /api/v1/admin/ntfy/test: a notice to each topic,
-// so that the admin sees on their phone that they arrive.
+// so that the admin sees on their phone that they arrive. It goes the way the
+// settings say with the request's changes made to them, so that they can be
+// tried before they are saved, and before ntfy is switched on.
 func (p *Plugin) handleNtfyTest(w http.ResponseWriter, r *http.Request, userID string) {
 	if !p.ntfyAdmin(w, r, userID, http.MethodPost) {
 		return
 	}
-	way, ok := p.ntfyMaySend(w, userID)
+	var request struct {
+		Changes json.RawMessage `json:"changes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, ntfyMaxRequest)).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, ntfyBadRequest)
+		return
+	}
+	saved := p.getConfiguration()
+	cfg, err := saved.ntfyWith(request.Changes)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ntfyBadRequest)
+		return
+	}
+	way, ok := p.ntfyMayTry(w, cfg, userID)
 	if !ok {
 		return
 	}
 
-	cfg := p.getConfiguration()
-	results := []ntfySent{}
+	// Whose settings these were is in the log: a saved token may just have gone
+	// to an address that is in no settings.
+	asSaved := sameNtfyWay(saved, cfg)
+	p.API.LogInfo("A system admin sends a test to ntfy", "user_id", userID, "host", way.server.Host(), "as_saved", asSaved)
+	if host, plain := plainHTTPElsewhere(cfg.NtfyServer); plain && (!saved.EnableNtfy || saved.NtfyServer != cfg.NtfyServer) {
+		// Nothing has said so of this address yet.
+		p.API.LogWarn(ntfyPlainWarning, "host", host)
+	}
+
+	tests := []ntfyTest{}
 	for _, kind := range []string{ntfyKindTest, ntfyKindAnnouncement} {
 		if kind == ntfyKindAnnouncement && (cfg.ntfyFor(kind) == ntfyForAdmins || cfg.NtfyAnnounceTopic == cfg.NtfyTopic) {
 			break
 		}
 		topic, err := cfg.ntfyTopicOf(kind)
 		if err != nil {
-			results = append(results, ntfySent{Error: err.Error()})
+			tests = append(tests, ntfyTest{outcome: ntfy.Outcome{Result: ntfy.Never, Words: err.Error()}})
 			continue
 		}
 		item := p.ntfyItemOf(ntfyNotice{
 			Kind: ntfyKindTest, Title: "a test", Tags: []string{"wave"},
 			Message: "Notices from **" + p.brandName() + "** arrive in this topic.",
 		})
-		outcome := p.ntfyNow(r.Context(), way, ntfy.Message{
+		tests = append(tests, ntfyTest{message: ntfy.Message{
 			Topic: topic, Title: item.Title, Message: item.Message, Markdown: true, Tags: item.Tags, Click: item.Click, SequenceID: item.ID,
-		}, ntfyLine{Kind: ntfyKindTest, By: userID})
-		result := ntfySent{Topic: topic}
-		if outcome.Result != ntfy.Done {
-			result.Error = ntfyFailedWords(outcome)
-		}
-		results = append(results, result)
+		}})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+	// Both at once: a server that does not answer takes the client's whole time
+	// for each, and the admin's own client does not wait for two of them.
+	var sending sync.WaitGroup
+	for i := range tests {
+		if test := &tests[i]; test.message.Topic != "" {
+			sending.Go(func() { test.outcome = p.ntfys().client.Publish(r.Context(), way.server, way.auth, test.message) })
+		}
+	}
+	sending.Wait()
+
+	tested, account := ntfyTested{Results: []ntfySent{}}, false
+	for _, test := range tests {
+		result := ntfySent{Topic: test.message.Topic}
+		if test.outcome.Result == ntfy.Done {
+			p.ntfySentNow(way, test.message, ntfyLine{Kind: ntfyKindTest, By: userID}, test.outcome, asSaved && cfg.EnableNtfy)
+		} else {
+			result.Error = ntfyFailedWords(test.outcome)
+			account = account || test.outcome.Account
+		}
+		tested.Results = append(tested.Results, result)
+	}
+	tested.inWords(saved, cfg)
+	if entered := cfg.NtfyToken != ""; way.file != "" && (account || entered) {
+		// One that is entered beside the file was not tried, which matters as much
+		// when the test went well.
+		from := " The access token came from the file " + way.file
+		if entered {
+			from += ", and the one entered was not used"
+		}
+		if account {
+			tested.Failed += from + "."
+		} else if tested.Done != "" {
+			tested.Done += from + "."
+		}
+	}
+	if tested.Done != "" && cfg.EnableNtfy && asSaved {
+		p.ntfyTryNow(true)
+	}
+	writeJSON(w, http.StatusOK, tested)
+}
+
+// ntfyTest is a test to one topic, and what came of it. One without a topic
+// could not be sent.
+type ntfyTest struct {
+	message ntfy.Message
+	outcome ntfy.Outcome
+}
+
+// inWords fills in the words for a test with cfg, while saved is in force.
+func (t *ntfyTested) inWords(saved, cfg *configuration) {
+	var taken, reasons []string
+	// Two topics that failed for the same reason say it once.
+	refused := map[string][]string{}
+	for _, result := range t.Results {
+		if result.Error == "" {
+			taken = append(taken, result.Topic)
+			continue
+		}
+		if !slices.Contains(reasons, result.Error) {
+			reasons = append(reasons, result.Error)
+		}
+		if result.Topic != "" {
+			refused[result.Error] = append(refused[result.Error], result.Topic)
+		}
+	}
+	for i, reason := range reasons {
+		if topics := refused[reason]; len(topics) > 0 {
+			reasons[i] = strings.Join(topics, " and ") + ": " + reason
+		}
+		if !strings.HasSuffix(reason, ".") && !strings.HasSuffix(reason, "…") {
+			// ntfy's own words, and another sentence may follow.
+			reasons[i] += "."
+		}
+	}
+
+	t.Failed = strings.Join(reasons, " ")
+	if len(taken) == 0 {
+		return
+	}
+	those := "that topic"
+	if len(taken) > 1 {
+		those = "those topics"
+	}
+	t.Done = "ntfy has taken the test for " + strings.Join(taken, " and ") + ". It should be on your phone now, if the ntfy app there follows " + those + "."
+	switch {
+	case !cfg.EnableNtfy && !saved.EnableNtfy:
+		t.Done += " Nothing else goes out until Send notices to ntfy is on and saved."
+	case len(reasons) == 0 && cfg.EnableNtfy && !sameNtfyWay(saved, cfg):
+		t.Done += " Save to have notices go out this way."
+	}
+	if host, plain := plainHTTPElsewhere(cfg.NtfyServer); plain {
+		t.Done += " The address is http://, so the access token and the notices travel unencrypted to " + host + "."
+	}
 }
 
 // ntfyNow sends a notice there and then, for an admin who waits for the
-// answer. Once ntfy has taken it, whatever else waits is tried too.
+// answer.
 func (p *Plugin) ntfyNow(ctx context.Context, way ntfyWay, message ntfy.Message, line ntfyLine) ntfy.Outcome {
 	outcome := p.ntfys().client.Publish(ctx, way.server, way.auth, message)
-	if outcome.Result != ntfy.Done {
-		return outcome
+	if outcome.Result == ntfy.Done {
+		p.ntfySentNow(way, message, line, outcome, true)
 	}
 
+	return outcome
+}
+
+// ntfySentNow lists a notice that ntfy has just taken.
+func (p *Plugin) ntfySentNow(way ntfyWay, message ntfy.Message, line ntfyLine, outcome ntfy.Outcome, asSaved bool) {
 	line.ID, line.Server, line.Topic, line.Title, line.Priority = message.SequenceID, way.server.Host(), message.Topic, message.Title, message.Priority
 	if line.Title == "" {
 		line.Title = ntfy.PlainLine(message.Message)
 	}
-	p.ntfyNote(line, outcome)
-	p.ntfyTryNow(true)
-
-	return outcome
+	p.ntfyNote(line, outcome, asSaved)
 }
 
 // ntfyFailedWords is why something an admin asked for did not go through, and
@@ -357,6 +516,8 @@ func (p *Plugin) handleNtfySend(w http.ResponseWriter, r *http.Request, userID s
 		writeError(w, http.StatusConflict, ntfyFailedWords(outcome))
 		return
 	}
+	// ntfy takes notices, so whatever else waits is tried too.
+	p.ntfyTryNow(true)
 	// Without the topic: on some servers its name is all that keeps others out.
 	p.API.LogInfo("A system admin sent a notice to ntfy", "user_id", userID, "id", message.SequenceID)
 	writeJSON(w, http.StatusOK, map[string]any{"id": message.SequenceID})

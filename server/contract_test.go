@@ -169,6 +169,9 @@ func TestContractSnapshot(t *testing.T) {
 	// is on Automatic.
 	require.NoError(t, g.p.setAwardChoice("u-dave", []string{awardMonth, awardAllTime, awardAchPrefix + achStreamed}, nowMillis()))
 
+	// Both have proved their phone's Matty, and Dave a computer's.
+	g.store[kvAppAchievements] = []byte(`{"v":1,"families":{"android":{"u-bob":1790000000000,"u-dave":1790000000000},"plasma":{"u-dave":1790000000000}}}`)
+
 	// Three people with a banner, a PNG and a JPEG, each kept as an upload
 	// keeps it: small pictures kept for tests, so the versions are the same
 	// on every machine. Alice chose the part of hers that shows, the middle
@@ -423,6 +426,15 @@ func TestContractAccounts(t *testing.T) {
 	s.connectSteam(t, acBoss, bossSteamID)
 	s.putLinks(t, hytaleProvider, &accountLinks{Users: map[string]accountLink{acDave: {ID: daveHytaleUUID, Name: "Steve_Hytale", At: 1}}})
 
+	// From 4.14.0: who has connected Twitch, live there or not.
+	s.configure(func(cfg *configuration) {
+		cfg.EnableTwitchLive, cfg.TwitchClientID, cfg.TwitchClientSecret = true, testTwitchClientID, testTwitchClientSecret
+	})
+	s.p.twitchLive().noteLinks(&twitchLinks{V: twitchLinksVersion, Users: map[string]twitchLink{
+		acDave: {ID: "1001", Login: "dave_tv", Name: "Dave_TV", At: 1},
+		acBob:  {ID: "1002", Login: "bob_tv", Name: "Bob_TV", At: 1},
+	}})
+
 	store := s.p.accounts()
 	store.lock.Lock()
 	store.steam[daveSteamID] = steamStatusOf(steamPlayer{SteamID: daveSteamID, State: 1, Visibility: 3, GameName: "ELDEN RING", GameID: json.RawMessage(`"1245620"`)})
@@ -448,7 +460,7 @@ func TestContractAccounts(t *testing.T) {
 	require.Contains(t, string(body), "ELDEN RING")
 	require.Contains(t, string(body), `"activity":{"kind":"streaming","title":"ELDEN RING","source":"steam"}`)
 	require.Contains(t, string(body), `"activity":{"kind":"playing","title":"Factorio","source":"steam"}`)
-	require.Contains(t, string(body), `"`+acBob+`":{"activity":{"kind":"streaming","title":"Hades","source":"twitch"}}`)
+	require.Contains(t, string(body), `"`+acBob+`":{"twitch":{"login":"bob_tv","name":"Bob_TV"},"activity":{"kind":"streaming","title":"Hades","source":"twitch"}}`)
 	require.Contains(t, string(body), `"activity":{"kind":"streaming","title":"Quantum of Solace","source":"panel"}`)
 
 	contractFixture(t, "accounts.json", body)

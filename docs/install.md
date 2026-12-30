@@ -479,7 +479,7 @@ not mark `secret`.
 | **People › Airtime and awards** | | |
 | Track streamed hours and award medals | on | Streamed hours, the monthly and all-time boards, and the medals, by person. While **Show people live on Twitch** is on, time live on Twitch counts too, and a minute live on both counts once. See [Airtime and medals](awards.md#airtime-and-medals). |
 | Rank the Top Snoopers | on | Ranks people with a linked stream, and members while **Let everybody in** is on, by the hours they spend watching other people's streams, on the Trophies card's Snoopers tab. Watching a Twitch stream never counts. Off records nothing and hides the tab. See [Top Snoopers](awards.md#top-snoopers). |
-| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
+| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps, and one for each of Matty's official apps while **Check the Matty app** is not off. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
 | 24/7 channel achievements | *(blank)* | `key = name = hours, hours, …`, one per line, such as `radio = Lo-fi radio = 1, 10, 50, 100, 250`, up to 8 lines and 8 steps; the key must be one of the **24/7 stream keys**. Counted for the people Top Snoopers counts, watching in the panel, while **Rank the Top Snoopers** is on. The keys stay on the server. |
 | Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
 | Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
@@ -541,9 +541,10 @@ not mark `secret`.
 | Access token | *(blank)* | Of an ntfy account that may write to the topics. A secret. |
 | User name | *(blank)* | Only for signing in with a password, which then goes above. |
 | File with the access token | `/etc/ntfy/credentials.conf` | A file on the server the token is read from for every notice, for scripts that replace it. This one is used where it is there. Another one's own name, or its folder's, has to have `ntfy` in it. See [Replacing the access token from a script](ntfy.md#replacing-the-access-token-from-a-script). |
+| Test these settings | | **Send a test** tries what is entered above, saved or not. See [Sending a test](ntfy.md#sending-a-test). |
 | Tell of new versions, of trouble, of the nightly cleanups, of inactive accounts | on | A switch for each. See [What is told](ntfy.md#what-is-told). |
 | Tell of every start | off | Each time the plugin starts. |
-| Notices | | Whether notices get through, **Send a test**, **Write a notice**, and the last ones with **Take back**. |
+| Notices | | Whether notices get through, **Write a notice**, and the last ones with **Take back**. |
 | **Appearance › Name and artwork** | | |
 | Name | `Matty` | What people on this server see it called, up to 32 characters; blank is Matty. See [Name and artwork](#name-and-artwork). |
 | Emblem, icon and ghost | Matty's icon; no emblem, no ghost | Upload any of the three, or take it away again; applied at once. See [Name and artwork](#name-and-artwork). |
@@ -679,6 +680,8 @@ pressing **Save** on that stale form would put every one of them straight back.
   rebuilt by looking them up again.
 - **Who chose which awards to show by their name.** They are people's own choices, and an older file
   put back would undo a change of mind.
+- **Who earned the achievements for Matty's official apps.** Each app proves itself again, and its
+  person has theirs back.
 - **Biggest fan and 24/7 channel hours**: who watched whom. They live in the plugin's store.
 - **Soundboard sounds, and who is blocked from the soundboard.** They live in the plugin's store too.
 - **Who has connected which Twitch, Steam or Hytale account**, who is blocked from connecting them,

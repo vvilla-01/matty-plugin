@@ -1,6 +1,6 @@
 import React from 'react';
 
-import {familyCounts, familyHead, stepName, stepShort} from '../awardLogic';
+import {familyCounts, familyHead, nobodyYet, stepName, stepShort} from '../awardLogic';
 import {displayNameOf, profileOf} from '../mattermost';
 import type {AchievementHolder, AchievementKind, Boards} from '../types';
 
@@ -12,9 +12,7 @@ import {AchievementBadge, glyphOf} from './badges';
 // of steps, highest first, with the people standing on each. A step nobody
 // has reached yet stays, quieter, so the ladder says how far it goes. The
 // reader's own rows are lit, as on the boards; the 24/7 channels' families say
-// they count hours watching.
-
-const EMPTY = 'Nobody has an achievement yet. The first comes at 10 hours streamed or watched.';
+// they count hours watching, and the apps' that they were opened.
 
 // Somebody's name as the server named them with the boards (an approved
 // departure from 5.3: the holders carry their names), else from Mattermost's
@@ -41,7 +39,7 @@ export const AchievementsTab: React.FC<{boards: Boards; meUserId?: string}> = ({
     const holders = boards.achievements || [];
 
     if (kinds.length === 0 || holders.length === 0) {
-        return <p className='vntv-lb-empty'>{EMPTY}</p>;
+        return <p className='vntv-lb-empty'>{nobodyYet(kinds)}</p>;
     }
 
     return (

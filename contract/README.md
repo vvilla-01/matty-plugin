@@ -72,7 +72,10 @@ pictures behind names are on as well), `GET /looks`, the `/me/look` routes, `GET
 `POST /twitch/app-finish`, with which Matty connects Twitch in a sign-in window of its own, in
 [connecting Twitch](#connecting-twitch). From 4.12.0, copies of the pictures people post from other
 sites: `pictures` in `GET /access` and `GET /picture`, in
-[pictures from other sites](#pictures-from-other-sites).
+[pictures from other sites](#pictures-from-other-sites). From 4.14.0, `twitch` in `GET /accounts`:
+who has connected which Twitch channel, in [what somebody is doing](#what-somebody-is-doing). And a
+button in the settings that tries the ones beside it out: the `type` `test`, in
+[the settings page](#the-settings-page).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -143,7 +146,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /people/seen?id=` | anybody signed in who is not a guest, from 4.6.0 | `{id, seen}` (`fixtures/people-seen.json`): when the person with that Mattermost user id was last connected to Mattermost, from any app, in Unix milliseconds rounded down to the minute; `0` when they have not been seen since the setting, or **Deactivate inactive accounts**, was turned on, and always for a bot, a deactivated account or an id nobody has. Somebody connected now is seen now: a connection counts from when it is signed in, whether it signed in as it opened or just after, until it closes. It counts from when either was turned on, or the plugin started: somebody already connected then is noted at their next connection, post, or request to the plugin. It is the newer of what the answering node holds and what the store kept, which every node writes at most every five minutes a person, so another node's time may be up to five minutes behind. `Cache-Control: no-store`. `409 conflict` "Last seen is off on this server." while **Show when people were last on** is off (`/access` then has no `lastSeen`); `400 bad_request` for an `id` that is not a Mattermost user id; `403 forbidden` to a guest; `503 store` when Mattermost did not answer. Refused like any route by `app_outdated` and `app_unverified`. |
 | `GET /levels` | anybody signed in, from 4.8.0 | `{version, people}` (`fixtures/levels.json`): `people` is everybody with any XP whose account is not deactivated, by Mattermost user id, with their level, `0` included. Read when `snapshot.levels.version` is not the `version` of the copy in hand; `ETag` is the version, and `If-None-Match` with it answers `304` with no body. `Cache-Control: private, no-cache`. `409 off` "Levels are off on this server." while levels are off (`fixtures/refusal-levels-off.json`; the snapshot then has no `levels`); `503 store` when the levels could not be read. See [levels](#levels). |
 | `GET /levels/person?id=` | anybody signed in, from 4.8.0 | `{level, xp, levelXP, nextXP, rank, messages}` (`fixtures/levels-person.json`): what a rank card shows for the person with that Mattermost user id. `xp` is all their XP, `levelXP` the XP inside their level and `nextXP` what the whole level takes; `rank` is their place by XP among everybody `GET /levels` lists, from 1, and `0` for somebody it does not list; `messages` is how many of their messages earned. Somebody with no XP is `{0, 0, 0, 100, 0, 0}`, and so is somebody whose account is deactivated: their XP is kept, and their card comes back once the account is active again. `Cache-Control: no-store`. `409 off` while levels are off; `400 bad_request` for an `id` that is not a Mattermost user id; `503 store`. |
-| `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
+| `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, from 4.14.0 the Twitch channel each connected, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
 | `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
@@ -263,7 +266,8 @@ asked for it, which certificate signed that app, and whether the phone's bootloa
 system verified. The verdict is the session's: another session of the same person, or the same
 session after a new sign-in, proves itself again.
 
-`app` is `{check, state, reason?, development?, versionCode?}`:
+`app` is `{check, state, reason?, development?, versionCode?}`, and on a computer `desktop?`, `version?`
+and `earn?` ([below](#on-a-computer)):
 
 - `check` is the server's setting: `off` (nothing is checked, and the two routes answer `403`),
   `report` (the default: checked and shown) or `require` (a Matty that has not passed is refused).
@@ -290,6 +294,10 @@ session after a new sign-in, proves itself again.
 - `versionCode` is the app's version code as Android attested it. A verdict lasts 30 days or until
   the session ends, whichever is sooner; a client proves itself again when `state` is `none` and
   `check` is not `off`, and when its own version code is not `versionCode`.
+
+From 4.14.0 the proof of a build Matty itself signed also earns its person the achievement `android`
+(see [Awards and the boards](#awards-and-the-boards)). A phone does nothing for it: it proves itself as
+above, and a session that passed before the server had the achievement earns it when it next reads `app`.
 
 Proving itself (`fixtures/app-challenge.json`, `app-attest-verified.json`,
 `app-attest-unverified.json`, `access-app-verified.json`):
@@ -360,7 +368,7 @@ to vouch for it, so it proves less, by the same two routes and with the same ref
 
 `app.desktop` says which computers may pass, and is absent while none may, or `check` is `off`:
 `approved` (a signed release, on a computer an admin approved) or `signed` (any signed release). A
-desktop app proves itself only while it is there. On a verdict given to a computer, `app.version` is
+desktop app proves itself for the check only while it is there. On a verdict given to a computer, `app.version` is
 the version of the release it proved, in place of `versionCode`: the app proves itself again when
 `state` is `none`, and when its own version is not `version`.
 
@@ -394,6 +402,19 @@ signed this challenge; both signatures over the manifest verify against Matty's 
 list. The reason for one that is not on it names the fingerprint, for the person to give an admin. A
 pass stops counting, as `none`, once computers may no longer pass or its fingerprint is taken off the
 list.
+
+**For the achievement (4.14.0).** Any proof above also earns the achievement `plasma`
+([Awards and the boards](#awards-and-the-boards)) once the release and the key's signature hold, on a
+computer no admin has approved too. While `desktop` is absent no proof is sent for the check, so
+`app.earn` asks for one: it is `"plasma"` when a proof would earn the reader the achievement
+(`fixtures/access-app-earn.json`), and absent when they have it, when they are not one the boards count,
+when achievements are off, when `desktop` is there and when `check` is `require`. It is said to a client
+whose `User-Agent` begins `Matty/` and names Linux, in `/access` and `/me`, and to no other. A desktop app
+that has a signed release then sends its proof by the same steps. The answer is the one of a server that
+accepts no computer (`unverified`, with the reason), whatever the proof is worth, nothing of it is kept,
+and `app` says `none` as before. So the client shows nobody that answer, and does not try again in the
+same run once it has one: `earn` is gone from the next reading when it worked. A `503` is a server that
+could not keep the achievement: the proof is worth sending again, later.
 
 An app without a signed release has nothing to send, and does not ask for a challenge. The manifest and
 its signatures are in every copy of a release, so they do not show what is running: only the
@@ -670,6 +691,7 @@ everything they depend on is known (`server/people.go`), and that is the only de
   "<Mattermost user id>": {
     "steam":    { "name": "...", "url": "...", "state": "online", "inGame": true, "game": "ELDEN RING" },
     "hytale":   { "name": "..." },
+    "twitch":   { "login": "dave_tv", "name": "Dave_TV" },   // from 4.14.0
     "activity": { "kind": "playing" | "streaming", "title": "ELDEN RING", "source": "steam" | "panel" | "twitch" }
   }
 }
@@ -689,8 +711,12 @@ everything they depend on is known (`server/people.go`), and that is the only de
   the line to Steam, or to nothing.)
 - **A client prints it.** It does not put Steam's game and the stream's tag together itself, and it
   does not compare game names.
-- Somebody connected to neither service, on the air with a game, a movie or a show on their card, is
-  in `people` for `activity` alone.
+- **`twitch`, from 4.14.0, is the channel somebody connected**, whether or not they are live there: its
+  page is `https://www.twitch.tv/<login>`, and `name` is how Twitch writes it. `twitch: {"on": …}`
+  beside `steam` and `hytale` says whether Twitch is on at all; an older plugin sends neither. Who is
+  live there stays the snapshot's to say.
+- Somebody connected to no service, on the air with a game, a movie or a show on their card, is in
+  `people` for `activity` alone.
 - It is in `GET /accounts` because part of it is Steam's, and whatever is derived from Steam is for
   readers who may watch: it is never in the snapshot. When a stream changes it (somebody goes live, or
   picks, changes or takes down a game, a movie or a show), the `accounts` event says to read again, as when Steam does. That event is sent at
@@ -698,9 +724,9 @@ everything they depend on is known (`server/people.go`), and that is the only de
   to ten seconds.
 - Somebody whose Mattermost account is deactivated has no line, connected to a service or not, from
   the moment the server knows of it: at once when they are deactivated while the plugin runs, and
-  otherwise at the accounts loop's next look (a minute at most), which runs only while Steam or
-  Hytale is on. Let back in, they have it again from the next look: the accounts loop's, or, with
-  both services off, the moment their stream next starts.
+  otherwise at the accounts loop's next look (a minute at most), which runs only while Steam, Hytale
+  or Twitch is on. Let back in, they have it again from the next look: the accounts loop's, or, with
+  all of them off, the moment their stream next starts.
 
 Two more things the snapshot says so that no client works them out:
 
@@ -794,6 +820,9 @@ nothing about who holds what.
 - `kind` picks the artwork: `alltime` (a crown) and `month` (a calendar) with `rank` 1 to 3;
   `snooper`; `clipper`; `past` (a past month's medal, `rank` its best place); `fan`; `ach` (an
   achievement's coin, by `family` and `tier`). `label` is what it says to a screen reader.
+- The families are `streamed`, `snooped`, `podium`, `thumbs`, one `ch-` and twelve hex for each 24/7
+  channel with a line, and from 4.14.0 `android` and `plasma`, Matty's official apps. A client that has no
+  coin for a family draws one it has.
 - The clapperboard beside "Clipped by" is drawn for whoever has a `clipper` award in
   `people[id].awards`: beside the name is beside the name.
 
@@ -824,8 +853,15 @@ nothing about who holds what.
 
 - Everything above `people` is as the snapshot carried it until 3.6.0, under the same names. Each is
   left out while its feature is off, as before.
+- `achievementKinds` is the ladder of each family that is on: `{id, name, unit, tiers, names}`, `tiers`
+  lowest first in `unit`, and `names` what each step is called. `unit` is `hours`, `months`, `thumbs` or,
+  from 4.14.0, `app`: an official app, which somebody has opened or not. It has one step, `1`, and no
+  figure worth writing: a client says "Official" for the step, and to a reader without it what to do
+  ("Open the official app on your phone to get it."). `GET /achievements/mine` gives such a family as
+  `value` 0 and `next` 1, or 1 and 0.
 - `people[id].rows` is the whole record whatever the person shows beside their name, for everybody
-  who holds anything; `people` is `{}`, never absent, when nobody does. A row carries the facts of
+  who holds anything (at most 500 people hold achievements here: past that, some who hold only an official
+  app's are left out, though `GET /achievements/mine` tells them they have it); `people` is `{}`, never absent, when nobody does. A row carries the facts of
   its own `kind` and nothing formatted. `rank` is the place that tints the row (0 for the
   achievements, which have none). Months are newest first.
 - **When to read it.** When a board or a profile is opened, with the tag of the copy in hand; again
@@ -1416,6 +1452,7 @@ placeholder, options, value}`, where `type` says what `value` is:
 | `bool` | `true` or `false`. |
 | `dropdown` | One of `options`, each `{name, value}`. A value that is none of them was never chosen. |
 | `minimum` | `""` for none, `latest`, or a version such as `0.1.32`. |
+| `test` | None: it is a button. From 4.14.0, see below. |
 
 A client leaves out a setting whose `type` it does not know. `help` is the System Console's Markdown.
 A `secret` setting never carries its value: `set` says whether one is saved. `console` names what a
@@ -1433,6 +1470,14 @@ limit for one, and `form` is the settings as they are now, to go on from.
   shut out, the Matty that asks or everybody in a browser. Show them, and send the same change with
   `confirm: true` once the admin agrees. The System Console opens after either.
 - **`400 bad_setting`**: `setting` is the key of the one that cannot hold what was sent.
+
+**A `test`** tries the settings of its section out as they are on the client's page, saved or not. It is named
+for what pressing it does. Its `route`, such as `/admin/ntfy/test`, goes after `/plugins/ceo.villa.matty/api/v1`
+like every other here, and always begins with `/admin/`: do not send to any other. Send a `POST` there with
+`{changes}`, the section's settings not saved yet, as the `PUT` takes them; nothing is saved. The answer
+(`fixtures/admin-ntfy-test.json`) has `done`, what worked, `failed`, what did not, or both, each to show as it
+is. A refusal says in `error` why nothing could be tried. It is no setting: a `PUT` with its key is a
+`bad_setting`. There is one, for [ntfy](#notices-to-ntfy).
 
 ## For system admins
 
@@ -1642,7 +1687,7 @@ what is kept. The settings decide where to; these routes show how it stands and 
 | `host?`, `plain?` | The ntfy server's host and port, and that the token travels to it unencrypted. |
 | `signIn` | `file`, `token`, `password` or `none`: what the plugin signs in to ntfy with. Never the secret itself. |
 | `topic`, `announceTopic` | Where the admins' notices go, and where announcements do. |
-| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
+| `sentAt?`, `trouble?`, `adminsTrouble?`, `announceTrouble?` | When ntfy last took one that went the way the saved settings say: a test of others, or while ntfy is off, is only in `log`. `{since, at, words, told}` while none that waits gets through, or none for the one topic: since when, the last try, why, and whether the bot has told the system admins. |
 | `waiting` | `{id, kind, title, at}` of each that is still to go out. |
 | `log` | The last 30 that are done with, newest first: `{id, kind, server?, topic?, title, priority?, at, due?, error?, by?, byName?, back?}`. `server` is the ntfy server that took it, as `host` has it, and only that one can take it back; `due` is when ntfy sends it, for one with a time; `error` why it was given up; `by` and `byName` who wrote it; `back` when it was taken back. |
 
@@ -1651,11 +1696,11 @@ you do not know as it is.
 
 | Read | Does |
 | --- | --- |
-| `POST /admin/ntfy/test` | Sends a test to each topic now. `{results: [{topic?, error?}]}`, without `topic` for one that is not set up. |
+| `POST /admin/ntfy/test` `{"changes"?}` | Sends a test to each topic now, whether ntfy is on or not. `{results: [{topic?, error?}], done?, failed?}`, without `topic` for one that is not set up; `done` and `failed` are the same in words. `changes`, `done` and `failed` are from 4.14.0: settings of the ntfy section that are not saved yet, by `key`, which the test uses in place of the saved ones. Before that it was `409` while ntfy is off. |
 | `POST /admin/ntfy/send` `{"id"?, "title"?, "message"?, "topic"?, "priority"?, "tags"?, "click"?, "icon"?, "attach"?, "filename"?, "actions"?, "at"?, "email"?, "call"?, "notKept"?, "noFirebase"?}` | Sends a notice now. `{id}`. It needs a title or a message, in Markdown; `topic` is the admins' own when left out; `at` is a time from 10 seconds to 3 days ahead, not together with `email`, `call` or `notKept`; `id` is 26 letters and digits of your own making, the same when you send the same notice again; `actions` are up to three of ntfy's own `view`, `http` and `copy`. |
 | `POST /admin/ntfy/retract` `{"id","topic"?}` | Takes one in `log` back. `topic` says which, where one ID went to two topics. `{ok: true}`. |
 
-`400` says what about the notice cannot be sent, `404` is one that is not in the list any more, `409` that
+`400` says what about the notice or the changes cannot be sent, `404` is one that is not in the list any more, `409` that
 ntfy is off, not set up or did not take it, with ntfy's reason, or that another ntfy server took the notice, and
 `429` too many in a minute.
 
@@ -2105,8 +2150,9 @@ channel may still say deafened, and a later one follows once the voice server ta
 3. **Ask after a refusal.** An answer coded `locked` or `watch_only` from any route means what the
    client holds about the reader is behind: ask `GET /access` (not more than once in two seconds).
    And show the refusal's own sentence: see "A refusal".
-4. **Show a locked reader nothing about anybody's Steam or Hytale**, whatever was fetched before
-   the lock: drop it when access goes.
+4. **Show a locked reader nothing about anybody's Steam or Hytale, or which Twitch channel they
+   connected**, whatever was fetched before the lock: drop it when access goes. Who is live on Twitch
+   is in the snapshot, which everybody gets.
 5. **Never put a token in a query string.**
 6. **Read conditionally.** Send the tag of the copy in hand with every re-read of `/streams`,
    `/accounts`, `/boards` and `/banners`. After the client's own write, the change arrives as a push or an

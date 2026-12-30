@@ -404,6 +404,9 @@ keeps Twitch's own words and its warning about your Twitch hours.
 
 This is the privacy notice Twitch asks for.
 
+Everyone who can open the panel sees which Twitch channel is yours for as long as it is connected,
+live or not: Matty for Android and Matty Plasma show a Twitch icon on your profile that opens it.
+
 While you are live on Twitch, **everyone on this server** sees your Twitch title, category, viewer
 count and preview picture in Live now, your live badge, and your Twitch login (in the Watch on Twitch
 link). Your Twitch hours count on the airtime boards and medals beside your Broadcast Box hours.

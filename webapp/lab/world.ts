@@ -951,15 +951,18 @@ function starting(): World {
     };
 }
 
-// The catalogue as the server sends it: the four built-in families and the
+// The catalogue as the server sends it: the four built-in families, the
 // Lo-fi radio channel (a ChannelAchievements line, "radio = Lo-fi radio = 1,
-// 10, 50, 100, 250"), whose id is a hash of its key.
+// 10, 50, 100, 250"), whose id is a hash of its key, and Matty's two official
+// apps, which are held or not.
 export const LAB_ACHIEVEMENT_KINDS: AchievementKind[] = ([
     {id: 'streamed', name: 'Streamed', unit: 'hours', tiers: [10, 50, 100, 250, 500, 1000]},
     {id: 'snooped', name: 'Snooped', unit: 'hours', tiers: [10, 50, 100, 250, 500]},
     {id: 'podium', name: 'Podium', unit: 'months', tiers: [1, 3, 6, 12]},
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
+    {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
+    {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ] as Array<Omit<AchievementKind, 'names'>>).map(namedKind);
 
 // How many steps of a family a figure reaches.
@@ -985,11 +988,12 @@ export function startingFanHours(): World['fanHours'] {
 // Snoopers' all-time board, podium months with the past podiums, thumbs with
 // the clips' upvotes. Victor: Streamed 250 and Podium 6 months; Dave: Snooped
 // 50 and Lo-fi radio 10 (design/3.2.0.md 5.8). The Lo-fi radio hours started
-// at zero on the day 3.2.0 went in.
+// at zero on the day 3.2.0 went in. Victor and Dave have opened the Android
+// app, and Dave the one for his computer as well.
 export function startingAchievementValues(): World['achievementValues'] {
     return {
-        [ME_ID]: {streamed: 262, snooped: 55, podium: 7, 'ch-1a2b3c4d5e6f': 1},
-        'u-dave': {streamed: 131, snooped: 52, podium: 3, thumbs: 23, 'ch-1a2b3c4d5e6f': 12},
+        [ME_ID]: {streamed: 262, snooped: 55, podium: 7, 'ch-1a2b3c4d5e6f': 1, android: 1},
+        'u-dave': {streamed: 131, snooped: 52, podium: 3, thumbs: 23, 'ch-1a2b3c4d5e6f': 12, android: 1, plasma: 1},
         'u-bob': {streamed: 58, snooped: 72, podium: 6, thumbs: 112},
         'u-erin': {streamed: 12, snooped: 114, podium: 4, 'ch-1a2b3c4d5e6f': 131},
     };
@@ -3300,6 +3304,11 @@ export function accountsViewOf(current: World): AccountsView {
             people[userId] = {...people[userId], hytale: {name: link.name}};
         });
     }
+    if (labTwitchOn(current)) {
+        Object.entries(current.twitchLinks).filter(([userId]) => shown(userId, current.twitchBlocked)).forEach(([userId, link]) => {
+            people[userId] = {...people[userId], twitch: {login: link.login, name: link.name}};
+        });
+    }
 
     const sorted = Object.fromEntries(Object.keys(people).sort().map((userId) => [userId, people[userId]]));
     const text = JSON.stringify(sorted);
@@ -3312,6 +3321,7 @@ export function accountsViewOf(current: World): AccountsView {
         v: hash.toString(16).padStart(12, '0').slice(0, 12),
         steam: steamOn ? {on: true, fresh} : {on: false, fresh: false},
         hytale: {on: hytaleOn},
+        twitch: {on: labTwitchOn(current)},
         people: sorted,
     };
 }

@@ -268,12 +268,13 @@ func TestFamiliesFollowTheirSwitches(t *testing.T) {
 	}
 
 	watts := p.channelAchievementID("videokey-watts")
-	require.Equal(t, []string{achStreamed, achSnooped, achPodium, achThumbs, watts}, ids(), "the catalogue, in its order")
+	require.Equal(t, []string{achStreamed, achSnooped, achPodium, achThumbs, watts, achAndroid, achPlasma}, ids(), "the catalogue, in its order")
 
 	for change, without := range map[string][]string{
-		"leaderboard": {achSnooped, achThumbs, watts},
-		"snoopers":    {achStreamed, achPodium, achThumbs},
-		"clips":       {achStreamed, achSnooped, achPodium, watts},
+		"leaderboard": {achSnooped, achThumbs, watts, achAndroid, achPlasma},
+		"snoopers":    {achStreamed, achPodium, achThumbs, achAndroid, achPlasma},
+		"clips":       {achStreamed, achSnooped, achPodium, watts, achAndroid, achPlasma},
+		"app check":   {achStreamed, achSnooped, achPodium, achThumbs, watts},
 	} {
 		next := cfg.Clone()
 		switch change {
@@ -283,6 +284,8 @@ func TestFamiliesFollowTheirSwitches(t *testing.T) {
 			next.TopWatchers = false
 		case "clips":
 			next.EnableClips = false
+		case "app check":
+			next.AppCheck = appCheckOff
 		}
 		p.setConfiguration(next)
 		require.Equal(t, without, ids(), change)

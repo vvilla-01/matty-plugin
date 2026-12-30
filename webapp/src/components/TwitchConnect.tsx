@@ -55,7 +55,7 @@ const DISCONNECTED_MS = 6000;
 
 export const CONSENT_HEAD = 'Connect your Twitch account?';
 // With the server's name for the plugin (name.ts).
-export const consentNote = (name: string): string => `While you are live on Twitch, everyone here sees your Twitch title, category, viewers and picture, and your time live on Twitch counts on the airtime boards. ${name} keeps your Twitch name and those hours, never a password or token. Disconnect removes them. Continuing opens Twitch, where you sign in and approve.`;
+export const consentNote = (name: string): string => `Everyone who can open ${name} here sees which Twitch channel is yours. While you are live on Twitch, everyone here sees your Twitch title, category, viewers and picture, and your time live on Twitch counts on the airtime boards. ${name} keeps your Twitch name and those hours, never a password or token. Disconnect removes them. Continuing opens Twitch, where you sign in and approve.`;
 
 // Twitch's Settings > Connections lists this server's own Twitch application,
 // under whatever name the admin gave it at Twitch, so the words name no name.
