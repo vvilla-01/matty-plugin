@@ -960,6 +960,41 @@ func TestANewPasswordWhileBroadcastBoxIsDown(t *testing.T) {
 	require.Equal(t, profile.token(), s.p.getLinkedToken(sceneLocked))
 }
 
+// Somebody asks for a new token, Broadcast Box makes it, and its answer is
+// lost. The old one is refused by then, so they get another one, and are told.
+func TestANewTokenWhoseAnswerIsLost(t *testing.T) {
+	s := newKeyScene(t, false)
+	key := s.setUp(t, sceneLocked)
+	old := s.token(t, sceneLocked, "/show")
+
+	reset := false
+	s.box.refuseWith(func(r *http.Request) int {
+		if strings.HasSuffix(r.URL.Path, "/reset-token") {
+			reset = true
+		} else if reset {
+			return http.StatusInternalServerError
+		}
+
+		return 0
+	})
+	require.Equal(t, http.StatusBadGateway, s.press(sceneLocked, "/new").Code)
+	lost, _ := s.box.profile(key)
+	require.NotEqual(t, old, lost.token())
+
+	s.box.refuseWith(nil)
+	s.looks(t)
+	profile, _ := s.box.profile(key)
+	require.NotEqual(t, old, profile.token())
+	require.Equal(t, profile.token(), s.p.getLinkedToken(sceneLocked))
+	require.Equal(t, &publishKeyWord{Made: true, Replaced: true}, s.word(t, sceneLocked))
+	require.Equal(t, profile.token(), s.token(t, sceneLocked, "/show"))
+	require.Equal(t, &publishKeyWord{Made: true}, s.word(t, sceneLocked))
+
+	s.box.askedFor()
+	s.looks(t)
+	require.Empty(t, s.box.askedFor(), "it is owed no longer")
+}
+
 // Broadcast Box doesn't have somebody's profile for a while: its folder is not
 // there, or the file can't be read. What is due is done once it has, since the
 // old token is back with it.

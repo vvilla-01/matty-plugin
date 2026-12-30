@@ -612,7 +612,11 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 	case profile == nil:
 		profile, err = p.profileFor(ctx, cfg, record.Key, listed)
 	case renew || due:
-		profile, err = p.renewToken(ctx, cfg, profile)
+		// Written down first: if Broadcast Box replaces the token and its answer
+		// is lost, the look makes another one, and the panel tells them.
+		if err = p.owePublishKey(userID); err == nil {
+			profile, err = p.renewToken(ctx, cfg, profile)
+		}
 	}
 	if err != nil {
 		return "", false, err
