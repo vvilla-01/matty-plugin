@@ -8,7 +8,7 @@ import {askOwn, ownGeneration} from '../ownAnswers';
 import {canHearSounds, canMakeSounds, playStored} from '../soundEncode';
 import type {Playing} from '../soundEncode';
 import {getStale, getWaits, onSounds, serverTime, toldBoard, toldPress, toldRefusal} from '../soundboard';
-import {boardPhase, canAddWhile, emptyBoard, fullWords, nextIndex, noteOf, phaseKey, refusalLine, tileTitle, whyLine} from '../soundLogic';
+import {boardPhase, canAddWhile, emptyBoard, fullWords, nextIndex, noteOf, phaseKey, refusalLine, ringFill, tileTitle, whyLine} from '../soundLogic';
 import type {BoardPhase} from '../soundLogic';
 import {useTwoClicks} from '../twoClicks';
 import type {Sound, SoundBoard} from '../types';
@@ -29,9 +29,9 @@ import {SheetHead} from './SheetHead';
 // row in the voice roster changes (muted, unmuted, gone); from the answer to a
 // press; and from the sound event, which says until when somebody's sound
 // plays. Who may play when is soundboard.ts's to know, from all three. The tiles' state at any moment is soundLogic.ts's
-// boardPhase. While something counts down, the ring, the sweep and the bar are
-// moved on every frame, by themselves; React draws the sheet again only when a
-// word or a tile's state changes. The server holds every rule; the grey tiles
+// boardPhase. While something counts down, the ring and the bar are moved on
+// every frame, by themselves; React draws the sheet again only when a word or
+// a tile's state changes. The server holds every rule; the grey tiles
 // are a courtesy (7.15).
 
 // The first time ever in a browser, the button carries the small red dot
@@ -111,21 +111,19 @@ function refusalWords(reason: unknown, channel?: string): string {
 }
 
 // The parts that move while something counts down: the ring round your own
-// sound, the sweep over it through your wait, and the bar under the head. At
-// most one of each is on screen.
+// sound, through your wait too, and the bar under the head for somebody
+// else's. At most one of them is on screen.
 type Moving = {
     ring: React.RefObject<SVGRectElement | null>;
-    sweep: React.RefObject<HTMLSpanElement | null>;
     bar: React.RefObject<HTMLSpanElement | null>;
 };
 
-const ringOf = (phase: BoardPhase): string => `${phase.kind === 'playing' ? phase.done * 100 : 0} 100`;
-const leftOf = (phase: BoardPhase): number => (phase.kind === 'cooldown' || phase.kind === 'busy' ? phase.left : 0);
+const ringOf = (phase: BoardPhase): string => `${ringFill(phase) * 100} 100`;
+const barOf = (phase: BoardPhase): string => `scaleX(${phase.kind === 'busy' ? phase.left : 0})`;
 
 function move(parts: Moving, phase: BoardPhase): void {
     parts.ring.current?.style.setProperty('stroke-dasharray', ringOf(phase));
-    parts.sweep.current?.style.setProperty('--vntv-snd-left', String(leftOf(phase)));
-    parts.bar.current?.style.setProperty('transform', `scaleX(${leftOf(phase)})`);
+    parts.bar.current?.style.setProperty('transform', barOf(phase));
 }
 
 type TileProps = {
@@ -142,9 +140,9 @@ type TileProps = {
 };
 
 // One sound: the tile, the emoji in its upper part and the name under it, on
-// one line or two. While your own sound plays a red ring runs once round the
-// tile's edge; through your wait the tile you pressed is swept and counts its
-// seconds down in its corner while the others dim.
+// one line or two. While your own sound plays a ring in the accent fills once
+// round the tile's edge; through your wait the same ring empties in grey, and
+// the tile counts its seconds down in its corner while the others dim.
 //
 // Your own sounds' ⋯ is for pointing; from the keyboard the same choices are
 // a focused tile's context menu (Shift+F10, or the menu key), and a right
@@ -184,7 +182,7 @@ const SoundTile: React.FC<TileProps> = ({sound, phase, moving, tabbable, fresh, 
                 <span className='vntv-snd-face'>
                     <SoundEmojiImage emoji={sound.emoji}/>
                     <span className='vntv-snd-name'>{sound.name}</span>
-                    {playing ? (
+                    {playing || pressed ? (
                         <svg
                             className='vntv-snd-ring'
                             viewBox='0 0 100 100'
@@ -201,14 +199,6 @@ const SoundTile: React.FC<TileProps> = ({sound, phase, moving, tabbable, fresh, 
                                 style={{strokeDasharray: ringOf(phase)}}
                             />
                         </svg>
-                    ) : null}
-                    {pressed ? (
-                        <span
-                            ref={moving.sweep}
-                            className='vntv-snd-sweep'
-                            style={{'--vntv-snd-left': leftOf(phase)} as React.CSSProperties}
-                            aria-hidden={true}
-                        />
                     ) : null}
                     {pressed && phase.kind === 'cooldown' ? (
                         <span
@@ -438,9 +428,8 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     const drawn = phaseKey(phase);
     const counting = phase.kind === 'playing' || phase.kind === 'cooldown' || phase.kind === 'busy';
     const ring = React.useRef<SVGRectElement | null>(null);
-    const sweep = React.useRef<HTMLSpanElement | null>(null);
     const bar = React.useRef<HTMLSpanElement | null>(null);
-    const moving = React.useMemo<Moving>(() => ({ring, sweep, bar}), []);
+    const moving = React.useMemo<Moving>(() => ({ring, bar}), []);
     React.useEffect(() => onClockAdvance(redraw), []);
     React.useEffect(() => {
         if (!counting) {
@@ -802,7 +791,6 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
     // else's sound (noteOf); the reasons the tiles are off go in their own
     // box under it.
     const note = phase.kind === 'off' ? '' : noteOf(phase, channel);
-    const barKind = phase.kind === 'busy' || phase.kind === 'cooldown' ? phase.kind : 'none';
 
     return (
         <div
@@ -816,19 +804,19 @@ export const SoundboardSheet: React.FC<SheetProps> = ({id, version, rosterKey, o
                 onClose={onClose}
             />
 
-            {/* Somebody else's sound: a thin red bar emptying over what is
-                left of it, and every tile dimmed and inert until it ends.
-                Your own wait: the same bar in grey. Always in the sheet,
-                hidden while nothing counts down, so that a press, or a sound
-                of somebody else's, never moves the sheet's top edge. */}
+            {/* Somebody else's sound: a thin bar in the accent emptying over
+                what is left of it, and every tile dimmed and inert until it
+                ends. Your own sound and wait are on its tile, not here.
+                Always in the sheet, hidden while there is none, so that a
+                sound of somebody else's never moves the sheet's top edge. */}
             <div
                 className='vntv-snd-busy'
-                data-kind={barKind}
+                data-on={phase.kind === 'busy' ? 'true' : undefined}
                 aria-hidden={true}
             >
                 <span
                     ref={bar}
-                    style={{transform: `scaleX(${leftOf(phase)})`}}
+                    style={{transform: barOf(phase)}}
                 />
             </div>
 

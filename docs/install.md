@@ -151,8 +151,8 @@ use the default; on a server with a name of its own, that name stands where they
   looks on GitHub for a newer Matty Plugin and tells the system admins, who install it from the
   System Console or from Matty. Off by default. See [Plugin updates](updates.md).
 - **Announcements.** If an admin switches them on, the bot posts a message with a card under it,
-  in the channels a system admin chooses, once or on a schedule in a time zone of its own. Off by
-  default; see [Announcements](announcements.md).
+  in the channels a system admin chooses, once or on a schedule in a time zone of its own. The list
+  starts with one for the Matty apps. Off by default; see [Announcements](announcements.md).
 - **History cleanup.** If an admin switches it on, and then counts and confirms, messages older than
   a number of days (30 by default) are deleted every night, pinned messages kept. Off by default;
   see [History cleanup](history.md).

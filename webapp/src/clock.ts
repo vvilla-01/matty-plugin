@@ -5,7 +5,7 @@
 // stream lapsing, a revealed token hiding itself and the while-playing re-read
 // can be looked at without waiting. Everything that reads it is told when it
 // moves, and looks again. The lab can also hold it still, so a soundboard
-// tile's ring or a cooldown's sweep is caught at the same place every time.
+// tile's ring, playing or waiting, is caught at the same place every time.
 
 type Listener = () => void;
 

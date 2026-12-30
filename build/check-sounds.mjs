@@ -1,6 +1,6 @@
 // The soundboard's rules (design/3.2.0.md 7, and 7.17's webapp checks),
 // checked without a browser: what the tiles are doing at any moment, how far
-// a ring or a wait has run, the roving tab stop, the trim's bounds, the bytes
+// a ring or the bar has run, the roving tab stop, the trim's bounds, the bytes
 // an upload carries, which browsers may make a sound at all, and the loudness
 // measure against answers known in advance.
 //
@@ -84,8 +84,22 @@ check('after your sound, the wait: the tile pressed counts whole seconds down, t
 check('a wait the server knows of from before the sheet opened is drawn over the cooldown the server says', () => {
     const phase = sound.boardPhase(board(), sound.toldWait(sound.NO_WAITS, 6000, 1000), 1000);
     assert.equal(phase.kind, 'cooldown');
-    assert.equal(phase.id, '', 'no tile of yours to sweep');
+    assert.equal(phase.id, '', 'no tile of yours to have the ring');
     assert.equal(phase.left, 0.5, 'five of the ten seconds the board says waits are');
+});
+
+check('one ring for both: it fills as your sound plays, is full as it ends, and empties through the wait', () => {
+    const waits = mine({id: 's1', startedAt: 1000, endsAt: 3000, cooldownUntil: 13000});
+    const at = (now) => sound.ringFill(sound.boardPhase(board(), waits, now));
+    assert.deepEqual([1000, 2000, 3000, 8000, 13000].map(at), [0, 0.5, 1, 0.5, 0]);
+    let before = 0;
+    for (let now = 1000; now <= 13000; now += 16) {
+        const step = at(now) - before;
+        assert.ok(now <= 3000 ? step >= 0 : step <= 0, `${now}: only up while it plays, only down after`);
+        assert.ok(Math.abs(step) <= 0.009, `${now}: and never in a jump`);
+        before += step;
+    }
+    assert.equal(sound.ringFill({kind: 'busy', left: 0.7}), 0, 'somebody else’s sound is on no tile');
 });
 
 check('somebody else’s sound: busy, the bar emptying from when it was heard', () => {

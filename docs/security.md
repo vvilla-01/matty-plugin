@@ -290,13 +290,14 @@ What that produced, beyond the fixes themselves:
   folder's, is read on the server only, and what is wrong with it is said without a word of what is in it. The
   token in `/etc/ntfy/credentials.conf` is used where that file is there and the setting was left as it is. See
   [Notices to ntfy](ntfy.md#what-is-sent-where).
-- **The bot posts only where an admin says.** With announcements on (off by default), the plugin's
-  bot posts the ones system admins make in the channels they pick. Their uploaded pictures are served
-  at `/static/announce/<id>` with no session, to anybody who has the address, so that every
-  Mattermost app can draw them, and cached for a year. See [Announcements](announcements.md). With
-  levels on (off by default), the bot says when somebody reaches a level, as an admin chooses: in a
-  message only that person sees (the default), posted in the channel and thread where they wrote, or
-  posted in one channel the admin names. See [Levels](awards.md#levels).
+- **The bot posts only where an admin says.** With announcements on (off by default), the plugin's bot posts
+  the ones system admins make in the channels they pick, and the one the list starts with, an advertisement
+  for the Matty apps in the oldest team's Town Square, until an admin changes, pauses or deletes it. Its
+  pictures come with the plugin. The uploaded pictures are served at `/static/announce/<id>` with no session,
+  to anybody who has the address, so that every Mattermost app can draw them, and cached for a year. See
+  [Announcements](announcements.md). With levels on (off by default), the bot says when somebody reaches a
+  level, as an admin chooses: in a message only that person sees (the default), posted in the channel and
+  thread where they wrote, or posted in one channel the admin names. See [Levels](awards.md#levels).
 - **Drafts are their owner's alone**, their video included; anybody else asking for one is told it
   does not exist. Clip files are served only through the plugin's own routes, after that check, as
   `video/mp4` with `nosniff`, a sandboxing `Content-Security-Policy` and `private, no-cache`, with

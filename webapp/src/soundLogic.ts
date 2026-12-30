@@ -190,9 +190,23 @@ export function boardPhase(board: SoundBoard | null, waits: Waits, now: number):
     return {kind: 'ready'};
 }
 
+// How full your own sound's ring is. The one ring says both how far the sound
+// is and how long you wait after it: it fills while the sound plays, is full
+// as it ends, and empties the way it came until you may play again.
+export const ringFill = (phase: BoardPhase): number => {
+    switch (phase.kind) {
+    case 'playing':
+        return phase.done;
+    case 'cooldown':
+        return phase.left;
+    default:
+        return 0;
+    }
+};
+
 // What of a phase is drawn as words, tiles and colours, and so by React: all
-// but how far a ring, a sweep or the bar has run, which the sheet moves by
-// itself on every frame.
+// but how far the ring or the bar has run, which the sheet moves by itself on
+// every frame.
 export const phaseKey = (phase: BoardPhase): string => {
     switch (phase.kind) {
     case 'playing':

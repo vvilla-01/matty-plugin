@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -172,14 +171,11 @@ func (p *Plugin) mainChatAmong(userID, named string, teams []*model.Team) (*mode
 		return nil, nil
 	}
 
-	if len(teams) == 0 {
+	oldest := oldestTeam(teams)
+	if oldest == nil {
 		p.API.LogInfo("A new clip was not shared, as its clipper is in no team", "user_id", userID)
 		return nil, nil
 	}
-
-	oldest := slices.MinFunc(teams, func(a, b *model.Team) int {
-		return cmp.Or(cmp.Compare(a.CreateAt, b.CreateAt), cmp.Compare(a.Id, b.Id))
-	})
 
 	channel, appErr := p.API.GetChannelByName(oldest.Id, model.DefaultChannelName, false)
 	if appErr != nil || channel == nil {
@@ -188,4 +184,20 @@ func (p *Plugin) mainChatAmong(userID, named string, teams []*model.Team) (*mode
 	}
 
 	return channel, oldest
+}
+
+// oldestTeam is the team of them that was made first and is not archived, or
+// nil.
+func oldestTeam(teams []*model.Team) *model.Team {
+	var oldest *model.Team
+	for _, team := range teams {
+		if team == nil || team.DeleteAt != 0 {
+			continue
+		}
+		if oldest == nil || cmp.Or(cmp.Compare(team.CreateAt, oldest.CreateAt), cmp.Compare(team.Id, oldest.Id)) < 0 {
+			oldest = team
+		}
+	}
+
+	return oldest
 }

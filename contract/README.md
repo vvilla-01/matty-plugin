@@ -1614,7 +1614,7 @@ the admin's own time zone, to begin a new one with. An announcement is
             "text"?, "fields"?: [ { "title", "value", "short"? } ], "image"?, "thumb"?, "footer"?,
             "footerIcon"? },
   "notify": "",                                        // "", "here" or "channel"
-  "schedule": { "kind": "weekly",                      // once, days or weekly
+  "schedule": { "kind": "weekly",                      // once, days, weekly or monthly
                 "zone": "Europe/Rome", "date": "2026-12-01", "time": "20:00",
                 "every"?: 2,                           // days: how many days apart, 1 to 365
                 "weekdays"?: [2, 4],                   // weekly: 0 is Sunday
@@ -1623,9 +1623,13 @@ the admin's own time zone, to begin a new one with. An announcement is
   "ntfy"?: true,                                       // it also goes to ntfy
   // the server's own: what a client sends in these is not used, nor what it sends in "paused"
   "dueFrom": 1790942400000, "madeBy"?, "madeAt"?, "changedBy"?, "changedAt"?,
+  "readyMade"?: true,                                  // came with the plugin, and nobody has changed it yet
   "next"?, "finished"?, "last"?, "channelNames": { "<channel id>": "Team / Channel" }
 }
 ```
+
+A `monthly` one posts on the weekday of the month that `date` is: the first Saturday of every month for
+2027-02-06. For a fifth one, such as Friday 2027-01-29, that is the last of the month.
 
 `next` is when it posts next, `finished` that it never will again, and `last` its newest copy. A `PUT`
 without `ntfy` leaves that as it is, and with `false` takes it away; the list says `"ntfy": true` beside `on`
