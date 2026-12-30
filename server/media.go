@@ -1746,6 +1746,20 @@ func (c *memoryCache[V]) forget(key string) {
 	}
 }
 
+// sweep lets go of what has expired, for a cache whose contents are not to be
+// there any longer than that.
+func (c *memoryCache[V]) sweep() {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	now := time.Now()
+	for key, entry := range c.entries {
+		if now.After(entry.expires) {
+			c.drop(key, entry)
+		}
+	}
+}
+
 // clear forgets everything at once, for a cache whose contents are no longer
 // wanted at all rather than merely old.
 func (c *memoryCache[V]) clear() {

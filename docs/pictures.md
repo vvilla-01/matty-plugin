@@ -96,9 +96,9 @@ server ask in their place. **It is on unless you switch it off**, and there is n
 - **The reverse proxy needs no change**, whether or not you have the lines of step 3 in it. They are for the
   pictures in messages, and these requests don't pass through them.
 
-GIPHY then sees this server's address, the picker's key and what is searched for, and nothing that tells one
+GIPHY then sees this server's address, a key and what is searched for, and nothing that tells one
 person from another. The GIF that somebody posts is still GIPHY's own address, and
-loads as [any picture from another site](#what-it-is) does. Whether there is a picker at all, and its key, stay
+loads as [any picture from another site](#what-it-is) does. Whether there is a picker at all stays
 Mattermost's: **System Console > Integrations > GIF**.
 
 - **It is against GIPHY's rules** ([Prohibited Integration Practices](https://developers.giphy.com/docs/)): they
@@ -108,11 +108,9 @@ Mattermost's: **System Console > Integrations > GIF**.
 - **This server has to reach `api.giphy.com` and the hosts `media.giphy.com`, `media0.giphy.com` to
   `media4.giphy.com` and `i.giphy.com`**, over https. If it can't, nobody finds a GIF, and the server log says why.
   No app asks GIPHY itself in place of it, which would show GIPHY what this hides.
-- **The key's limit is the same.** A beta key has 100 searches an hour for everybody together, with this or
-  without it.
 - **It costs traffic.** A page of previews is one to six megabytes, which your server now loads and sends. On
   average, one person can have at most 1 GB an hour of them, 900 a minute, and 120 searches a minute.
-- **Nothing is kept or written down**, neither a search nor a preview. But what somebody searches for is part of
+- **Nobody's searches are written down.** But what somebody searches for is part of
   the address their app asks for, so **your reverse proxy's access log has it**, with their address. If you keep
   such a log and don't want that in it, put this beside the other lines, with Mattermost's address in place of
   `192.168.1.10:8065`:
@@ -128,6 +126,48 @@ Mattermost's: **System Console > Integrations > GIF**.
       proxy_set_header X-Forwarded-Proto $scheme;
   }
   ```
+
+### Your own key, and the rating
+
+Mattermost's picker comes with a key of Mattermost's own and asks for nothing but what GIPHY rates **G**,
+whichever key it has: the rating is part of each search, not of the key. While the picker goes through this
+server, two settings beside the switch decide both, for browsers, Matty and Matty Plasma alike:
+
+- **GIPHY API key**: yours, for everybody. Make one at
+  [developers.giphy.com](https://developers.giphy.com/dashboard/): an app of the kind API. It counts from the
+  moment you save it. Only this server has it: people's devices go on sending Mattermost's, and this server asks with
+  yours. Empty is Mattermost's.
+- **Rating**: the most a GIF may be rated that people find: G as before, PG, PG-13, R, or everything, also what
+  GIPHY hasn't rated.
+
+Somebody who entered a key of their own in Matty for Android goes on searching with that one, up to your rating.
+With the switch off, neither setting does anything: people's devices then ask GIPHY themselves, with Mattermost's
+key and for G.
+
+**A new key has 100 searches an hour**, for the whole server; GIPHY raises that for apps it has looked at. When
+they are used up, the picker says so, and finds only what is kept. If GIPHY doesn't take the key at all, nobody
+finds a GIF, and the server log says so.
+
+Mattermost has a key of its own in its configuration (`ServiceSettings.GiphySdkKey`), without a field for it in
+the System Console of 12.2. This plugin doesn't touch it.
+
+### Keeping results and previews
+
+**Keep results and previews for a while** is on unless you switch it off. The next person who looks for the same
+sees it at once, and the key's limit lasts longer: it counts searches, not previews.
+
+- **Results** are kept in this server's memory, with what was searched for and never by whom. This server asks
+  GIPHY for 50 GIFs at a time and hands them out ten by ten to a browser, which would otherwise be a search for
+  each ten that somebody scrolls. What is trending is asked for again after an hour, a search after six. Where
+  GIPHY's limit was reached, or GIPHY can't be reached, what is kept stands in for up to a day.
+- **Previews** are kept on its disk, in `ceo.villa.matty/gif-previews` in the file storage directory, so for them
+  Mattermost's **File Storage System** has to be **Local file system**. **Space for previews** is 100 MB, which is
+  400 to 1,000 of them, and can be 10 to 5,000. When it is full, the ones that nobody has looked at for longest
+  are deleted, and any that nobody has looked at for a week. They have nothing to do with the copies of the
+  pictures in messages, and no change to nginx.
+
+Switched off, all of it is deleted, and nothing is kept. GIPHY's rules forbid keeping it, as they forbid passing it
+through a server.
 
 ## What is kept, and for how long
 

@@ -93,7 +93,7 @@ const (
 // secret, the password to the admin's Hytale application. Hytale's Client ID
 // is not a secret. The ntfy access token, or password, lets whoever has it
 // write to the admins' phones.
-var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret", "NtfyToken"}
+var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret", "NtfyToken", "GiphyAPIKey"}
 
 // settingsNotIncluded is written into the file itself. An admin reading a
 // backup six months from now should not have to guess at its edges. Clips are

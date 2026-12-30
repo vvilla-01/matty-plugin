@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,35 +31,69 @@ type giphyForTest struct {
 	hold     chan struct{}
 	inside   int
 	most     int
+
+	// stock is how many GIFs each search has, numbered, where it isn't the one.
+	stock int
+
+	// holdPages holds every page until it is closed, and gone is how the
+	// addresses begin at which there is no picture.
+	holdPages chan struct{}
+	gone      string
 }
 
-func (g *giphyForTest) Page(_ context.Context, q giphy.Query, picture func(giphy.Address) string) (giphy.Page, error) {
+func (g *giphyForTest) Page(ctx context.Context, q giphy.Query) (giphy.Page, error) {
+	g.lock.Lock()
+	g.asked = append(g.asked, q.Direct())
+	hold := g.holdPages
+	g.lock.Unlock()
+	if hold != nil {
+		<-hold
+	}
+
 	g.lock.Lock()
 	defer g.lock.Unlock()
-	g.asked = append(g.asked, q.Direct())
 	if g.err != nil {
 		return giphy.Page{}, g.err
 	}
-
-	images := map[string]giphy.Image{}
-	for size, file := range map[string]string{"original": "giphy", "fixed_height": "200", "fixed_width": "200w", "fixed_height_small": "100", "fixed_width_small": "100w"} {
-		address := func(kind string) giphy.Address {
-			at, _ := giphy.ParsePicture("https://media2.giphy.com/media/v1.Y2lkPTc5/JIX9t2j0ZTN9S/" + file + kind + "?rid=" + file + kind)
-			return at
-		}
-		image := giphy.Image{Width: "360", Height: "200", URL: picture(address(".gif")), WebP: picture(address(".webp"))}
-		if size == giphy.Posted {
-			image.URL = address(".gif").String()
-		}
-		images[size] = image
+	if ctx.Err() != nil {
+		return giphy.Page{}, giphy.ErrUnavailable
+	}
+	if g.stock > 0 {
+		return g.numbered(q), nil
 	}
 	total := 500
 
 	return giphy.Page{
-		Data:       []giphy.GIF{{Type: "gif", ID: "JIX9t2j0ZTN9S", URL: "https://giphy.com/gifs/cat-JIX9t2j0ZTN9S", Title: "Cat Working GIF", AltText: "A cat at a keyboard", Images: images}},
+		Data:       []giphy.GIF{catForTest("JIX9t2j0ZTN9S")},
 		Pagination: giphy.Pagination{Total: &total, Count: 1},
 		Meta:       giphy.Meta{Status: 200, Message: "OK", Response: "b1x2"},
 	}, nil
+}
+
+// numbered is what q asks for of the stock.
+func (g *giphyForTest) numbered(q giphy.Query) giphy.Page {
+	asked, _ := url.Parse(q.Direct())
+	from, _ := strconv.Atoi(asked.Query().Get("offset"))
+	limit, _ := strconv.Atoi(asked.Query().Get("limit"))
+	page := giphy.Page{Data: []giphy.GIF{}, Pagination: giphy.Pagination{Total: &g.stock, Offset: from}}
+	for i := from; i < min(from+limit, g.stock); i++ {
+		page.Data = append(page.Data, catForTest(fmt.Sprint("gif", i)))
+	}
+	page.Pagination.Count = len(page.Data)
+
+	return page
+}
+
+func catForTest(id string) giphy.GIF {
+	images := map[string]giphy.Image{}
+	for size, file := range map[string]string{"original": "giphy", "fixed_height": "200", "fixed_width": "200w", "fixed_height_small": "100", "fixed_width_small": "100w"} {
+		address := func(kind string) string {
+			return "https://media2.giphy.com/media/v1.Y2lkPTc5/" + id + "/" + file + kind + "?rid=" + file + kind
+		}
+		images[size] = giphy.Image{Width: "360", Height: "200", URL: address(".gif"), WebP: address(".webp")}
+	}
+
+	return giphy.GIF{Type: "gif", ID: id, URL: "https://giphy.com/gifs/cat-" + id, Title: "Cat Working GIF", AltText: "A cat at a keyboard", Images: images}
 }
 
 func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address, room func(size int) bool) ([]byte, string, error) {
@@ -67,6 +102,9 @@ func (g *giphyForTest) Picture(ctx context.Context, address giphy.Address, room 
 	g.inside++
 	g.most = max(g.most, g.inside)
 	hold, err, body, broken := g.hold, g.err, g.body, g.broken
+	if g.gone != "" && strings.HasPrefix(address.String(), g.gone) {
+		err = giphy.ErrGone
+	}
 	g.lock.Unlock()
 	defer func() {
 		g.lock.Lock()
@@ -123,7 +161,7 @@ func newGifScene(t *testing.T) *gifScene {
 	s := &gifScene{accessScene: newAccessScene(t), t: t, giphy: &giphyForTest{body: "RIFF WEBP"}, clock: &fakeClock{at: time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)}}
 	configuredAs(s.accessScene, &model.Config{ServiceSettings: model.ServiceSettings{SiteURL: model.NewPointer("https://chat.example.com/mm/")}})
 	s.p.gifs().source, s.p.gifs().now = s.giphy, s.clock.now
-	s.change(func(cfg *configuration) { cfg.ProxyGifPicker = true })
+	s.change(func(cfg *configuration) { cfg.ProxyGifPicker, cfg.GifRating = true, "g" })
 
 	return s
 }

@@ -59,6 +59,7 @@ export const MASTERS: Record<string, string> = {
     bridge: 'EnableChatBridge',
     clips: 'EnableClips',
     formats: 'TryAVIF',
+    gifpicker: 'ProxyGifPicker',
     history: 'EnableHistoryCleanup',
     hytale: 'EnableHytale',
     inactive: 'EnableInactiveAccounts',
@@ -146,6 +147,7 @@ export const CONDITIONS: Record<string, Condition> = {
     InactiveWarnDays: {setting: 'InactiveWarn'},
     HistoryChannels: {setting: 'HistoryScope', values: ['listed', 'except']},
     PreviewPictures: {setting: 'LivePreviews'},
+    KeepGifsMB: {setting: 'KeepGifs'},
     LevelAnnounceChannel: {setting: 'LevelAnnounce', values: ['named']},
     ThemeApply: {setting: 'EnableTheme'},
 };

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 
 	"github.com/vvilla-01/matty-plugin/server/appcheck"
+	"github.com/vvilla-01/matty-plugin/server/giphy"
 	"github.com/vvilla-01/matty-plugin/server/picfetch"
 )
 
@@ -272,8 +274,15 @@ type configuration struct {
 	KeepPicturesExcept string
 
 	// 4.14.0: the GIF picker's searches and previews go through this server
-	// (gif_picker.go). On unless an admin switches it off.
+	// (gif_picker.go), with a key of the admin's where there is one, and up to
+	// which rating; and whether what GIPHY answers is kept for a while, with
+	// how much room for the previews (gif_kept.go). Through this server and
+	// kept, unless an admin switches it off.
 	ProxyGifPicker bool
+	GiphyAPIKey    string
+	GifRating      string
+	KeepGifs       bool
+	KeepGifsMB     int
 
 	// Notices to ntfy (ntfy.go), off unless an admin switches it on: the
 	// server; the topic for the admins' notices and the one for
@@ -1001,6 +1010,17 @@ func (c *configuration) normalize() {
 	if c.ClipStorageLimitGB > clipStorageMaxGB {
 		c.ClipStorageLimitGB = clipStorageMaxGB
 	}
+
+	// GIPHY's key is pasted from its page. One that can't be a key is left as it
+	// is: GIPHY isn't asked with it (giphy.Client.Page), and the log says so.
+	c.GiphyAPIKey = strings.TrimSpace(c.GiphyAPIKey)
+	if c.GiphyAPIKey == redactedSetting {
+		c.GiphyAPIKey = ""
+	}
+	if c.GifRating != giphy.AnyRating && !slices.Contains(giphy.Ratings, c.GifRating) {
+		c.GifRating = giphy.Ratings[0]
+	}
+	c.KeepGifsMB = keptGifsMB(c.KeepGifsMB)
 
 	c.KeepPicturesGB = keptPicturesGB(c.KeepPicturesGB)
 	leftAlone, _ := picfetch.ParseExcept(c.KeepPicturesExcept)
