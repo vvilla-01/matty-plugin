@@ -371,24 +371,25 @@ export const setUpStreaming = (): Promise<LinkAnswer> => write(() => {
     return {streamKey: linkVictor(true, freshToken())};
 });
 
-function ownToken(token: () => string): Promise<OwnTokenAnswer> {
+function ownToken(token: () => string, asked: boolean): Promise<OwnTokenAnswer> {
     return write(() => {
         makingRefused();
         if (labAccessOf(getWorld()) !== 'linked' || getWorld().madeToken === '') {
             throw refused(409, 'not_made', 'Your bearer token was not made here, so it can’t be shown.');
         }
         const next = token();
+        const replaced = getWorld().tokenReplaced && !asked;
         change((current) => {
             current.madeToken = next;
             current.tokenReplaced = false;
         });
 
-        return {token: next, whip: LAB_WHIP};
+        return {token: next, whip: LAB_WHIP, ...(replaced ? {replaced: true} : {})};
     });
 }
 
-export const showOwnToken = (): Promise<OwnTokenAnswer> => ownToken(() => getWorld().madeToken);
-export const newOwnToken = (): Promise<OwnTokenAnswer> => ownToken(freshToken);
+export const showOwnToken = (): Promise<OwnTokenAnswer> => ownToken(() => getWorld().madeToken, false);
+export const newOwnToken = (): Promise<OwnTokenAnswer> => ownToken(freshToken, true);
 
 // Unlinking: the same change to the lab's world as linking nothing.
 export const unlinkStream = (): Promise<{streamKey: string}> => linkStream('');

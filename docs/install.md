@@ -234,7 +234,8 @@ picture and sound themselves then come to each viewer's browser over UDP, straig
 Box's media port, so Broadcast Box sees viewers' addresses; see `LOCKDOWN.md`.
 
 Over plain `http://`, people's stream keys travel unencrypted between the two servers (on linking,
-on opening the panel and on saving a title), so keep that path on a network you trust, or give
+on opening the panel and on saving a title). With the **Broadcast Box admin token** entered, that token and
+everybody's bearer tokens cross it too. So keep that path on a network you trust, or give
 Broadcast Box an `https://` address. The plugin says so in the server log when the URL is
 `http://` to another machine.
 
@@ -574,8 +575,8 @@ not mark `secret`.
 | **Server › Troubleshooting** | | |
 | Log WHEP negotiation | off | Logs each playback negotiation to the server log. SDP holds session ICE credentials, so it is off unless somebody is looking into a problem. |
 
-**The eight secrets** — Broadcast Box's admin token, the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
-Web API key, Hytale's Client Secret, the Mumble server password and the ntfy access token — are kept as plain text in
+**The nine secrets** — Broadcast Box's admin token, the Basic Auth password, the TMDB token, the Twitch Client Secret, the Steam
+Web API key, Hytale's Client Secret, the Mumble server password, the ntfy access token and the GIPHY API key — are kept as plain text in
 Mattermost's configuration, like every plugin
 setting, so protect configuration backups accordingly. Mattermost masks them on this page. The
 plugin never sends them to a browser, and a [settings backup](#backing-the-settings-up) leaves them out
@@ -644,9 +645,9 @@ Mattermost API will reassign to a plugin. It has no effect on anything the plugi
 
 **Backup** saves every setting on the page as one JSON file, and puts them back.
 
-**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the eight secrets above: Broadcast
-Box's admin token, Basic Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble
-and ntfy) are left out unless you tick **Include the passwords and keys**, which names the file
+**Back up** downloads it, as `matty-settings.json`. Passwords and keys (the nine secrets above: Broadcast
+Box's admin token, Basic Auth, the TMDB token, the Twitch Client Secret, the Steam Web API key, Hytale's Client Secret, Mumble,
+ntfy and GIPHY) are left out unless you tick **Include the passwords and keys**, which names the file
 `matty-settings-with-passwords.json`, and a file without them
 says so in its own `omitted` list — which is not the same as a file that carries an empty password.
 **Anything a backup does not mention is left exactly as it is on import**, so restoring a

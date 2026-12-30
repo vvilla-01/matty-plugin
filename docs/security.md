@@ -414,7 +414,8 @@ What that produced, beyond the fixes themselves:
   whole server 8 sounds a minute, or, from 4.13.0, as many as one person could play with the wait an admin has set, when that is more: 60 at a second), sound uploads 20 an hour, renaming and deleting sounds 30 a minute, and a sound's
   audio 60 a minute. From 4.1.0: push registrations 6 per 10 minutes (one the server already holds,
   or one it was sent less than 10 seconds before, costs nothing, and taking one back is never
-  metered) and test pushes 3 a minute. None of these is
+  metered) and test pushes 3 a minute. From 4.15.0: setting up streaming and having a bearer token shown or
+  replaced, 10 per 10 minutes together. None of these is
   spent by a request the
   lock refuses: the gate comes before every meter, so somebody refused never uses up what they would
   need once unlocked. On top of those, attempts at a share, a draft or a publish, refused or not,
@@ -1209,13 +1210,17 @@ What remains:
 - **Bearer tokens the plugin makes** exist only once an admin has entered Broadcast Box's admin token; until
   then the plugin calls nothing under its `/api/admin`. That token can read every bearer token on Broadcast Box
   and delete every stream, so it is a secret setting: never in a log, a browser or a settings backup without
-  passwords, sent to the **Broadcast Box URL** alone, and never along a redirect. The plugin lists, makes, replaces and hides
-  profiles with it, only ever ones it made itself, and removes none. Somebody's own token goes to that person
+  passwords, sent to the **Broadcast Box URL** alone, and never along a redirect. With it the plugin
+  reads the list of all profiles, everybody's bearer token included, and keeps none but those of the streams it
+  made. It makes and replaces only its own, hides those with their own token, and removes none. Somebody's own token goes to that person
   alone, in answer to a `POST` from a session of their own, never to an integration or a personal access token,
   and never in `/me`. It is worth as much as a password for their stream. So it is replaced within a minute of
   their Mattermost password being reset or changed, however that was done, and when their account is deactivated,
   made a guest or unlinked by an admin: somebody who got into an account can't go on streaming as its owner. A
-  stream that is running already goes on until it stops; Broadcast Box has no way to end it. A token made for
+  password that is kept elsewhere (LDAP, SAML, GitLab or the like) is not seen to change. Where Mattermost does not
+  end sessions with a new password (`TerminateSessionsOnPasswordChange`), one from before it is not shown the
+  token. A stream that is running already goes on until it stops, and until then the new token can't start one:
+  Broadcast Box has no way to end it but a restart, which ends every stream. A token made for
   one person can't be linked by another. See [Set up streaming](unlocking.md#set-up-streaming).
 - **A reserved profile's publish credential is the token, not the key.** Broadcast Box stores a
   profile as a file named `<streamKey>_<token>`, and `getProfileFileNameByBearerToken` matches only

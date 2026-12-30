@@ -75,8 +75,14 @@ func (p *Plugin) askAdmin(ctx context.Context, cfg *configuration, method, path 
 	}
 	defer resp.Body.Close()
 
-	read, err := io.ReadAll(io.LimitReader(resp.Body, maxAdminProfilesBytes+1))
-	if err != nil {
+	// Anybody with a bearer token can save a title of any length straight on
+	// Broadcast Box. A long one is left out as it goes by, or one person's could
+	// keep everybody's tokens from being replaced.
+	read, err := readStatus(resp.Body, maxAdminProfilesBytes, maxStatusRead)
+	switch {
+	case errors.Is(err, errStatusTooLong):
+		return nil, errProfilesUnread
+	case err != nil:
 		return nil, fmt.Errorf("could not read Broadcast Box's answer: %w", err)
 	}
 
@@ -93,9 +99,6 @@ func (p *Plugin) askAdmin(ctx context.Context, cfg *configuration, method, path 
 		return nil, fmt.Errorf("%w (HTTP %d)", errAdminClosed, resp.StatusCode)
 	default:
 		return nil, fmt.Errorf("Broadcast Box answered with HTTP %d", resp.StatusCode)
-	}
-	if len(read) > maxAdminProfilesBytes {
-		return nil, errProfilesUnread
 	}
 
 	return read, nil
@@ -196,4 +199,14 @@ func profileNamed(listed []bbAdminProfile, name string) (*bbAdminProfile, error)
 	}
 
 	return found, nil
+}
+
+// profileThere is profileNamed for a profile that has to be there.
+func profileThere(listed []bbAdminProfile, name string) (*bbAdminProfile, error) {
+	profile, err := profileNamed(listed, name)
+	if err == nil && profile == nil {
+		err = errPublishKeyGone
+	}
+
+	return profile, err
 }

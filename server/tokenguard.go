@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -51,9 +50,6 @@ func bearerTokenPostRefused(name string) string {
 // their own token in it.
 const ownBearerTokenPostRefused = "That message has your bearer token in it. Whoever has it can stream as you, so it was not posted. It belongs in your streaming software only."
 
-// maxTokensLookedAt is how many UUIDs of one message are compared.
-const maxTokensLookedAt = 50
-
 // isUUID is whether text, 36 bytes of it, is a UUID as Broadcast Box writes
 // its tokens, in either case.
 func isUUID(text string) bool {
@@ -77,28 +73,20 @@ func isUUID(text string) bool {
 	return true
 }
 
-// uuidsIn is every UUID in a message, wherever it stands, up to
-// maxTokensLookedAt of them.
-func uuidsIn(message string) []string {
-	var found []string
-
+// hasUUID is whether there is a UUID anywhere in a message.
+func hasUUID(message string) bool {
 	// A UUID's first dash is its ninth byte, and dashes are few: this runs for
 	// every post on the server.
-	for from := 0; len(found) < maxTokensLookedAt; {
+	for from := 0; ; {
 		dash := strings.IndexByte(message[from:], '-')
 		if dash < 0 {
-			break
+			return false
 		}
-		at := from + dash - 8
-		if at >= 0 && at+36 <= len(message) && isUUID(message[at:at+36]) {
-			found = append(found, message[at:at+36])
-			from = at + 36
-			continue
+		if at := from + dash - 8; at >= 0 && at+36 <= len(message) && isUUID(message[at:at+36]) {
+			return true
 		}
 		from += dash + 1
 	}
-
-	return found
 }
 
 // looksLikeBearerToken is the message as a token, trimmed and with one leading
@@ -126,8 +114,7 @@ func (p *Plugin) tokenPostRefusal(post *model.Post) string {
 	// Alone in the message, or in it somewhere: only the first is refused to
 	// somebody whose token it isn't known to be.
 	_, alone := looksLikeBearerToken(post.Message)
-	candidates := uuidsIn(post.Message)
-	if len(candidates) == 0 {
+	if !hasUUID(post.Message) {
 		return ""
 	}
 
@@ -146,7 +133,7 @@ func (p *Plugin) tokenPostRefusal(post *model.Post) string {
 
 	// Their own token, wherever it is in the message.
 	if stored := cleanStreamKey(p.getLinkedToken(post.UserId)); stored != "" &&
-		slices.ContainsFunc(candidates, func(candidate string) bool { return strings.EqualFold(stored, candidate) }) {
+		strings.Contains(strings.ToLower(post.Message), strings.ToLower(stored)) {
 		return ownBearerTokenPostRefused
 	}
 

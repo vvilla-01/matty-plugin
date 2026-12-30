@@ -646,10 +646,12 @@ export const LockScreen: React.FC<LockProps> = ({me, face, unlocking, onUnlocked
     const line = lineAsOpened.current;
 
     // So is Set up streaming: pressed, it is not offered any more, and it would
-    // go from under the keyboard while the lock opens.
+    // go from under the keyboard while the lock opens. "me" says linked a render
+    // before the lock is told to open.
     const setUpAsOpened = React.useRef(false);
-    if (!opening) {
-        setUpAsOpened.current = maySetUp(me, accessOfMe(me, me?.userId || ''));
+    const accessNow = accessOfMe(me, me?.userId || '');
+    if (!opening && accessNow !== 'linked') {
+        setUpAsOpened.current = maySetUp(me, accessNow);
     }
 
     // Nothing on the screen says LOCKED in words, the padlock does; a screen

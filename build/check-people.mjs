@@ -372,11 +372,11 @@ check('the token is asked for on a press and kept in its own component alone, wh
 
 check('Set up streaming is on the lock and in the let-in footer’s sheet, by maySetUp, and the sheet that shows the token opens after it', () => {
     const lock = sourceOf('src/components/LockScreen.tsx');
-    assert.match(lock, /setUpAsOpened\.current = maySetUp\(me, accessOfMe\(me, me\?\.userId \|\| ''\)\);/);
+    assert.match(lock, /if \(!opening && accessNow !== 'linked'\) \{\n\s+setUpAsOpened\.current = maySetUp\(me, accessNow\);/);
     assert.match(lock, /if \(saved\?\.streamKey\) \{\n\s+requestOwnToken\(\);/);
     const sidebar = sourceOf('src/components/Sidebar.tsx');
     assert.match(sidebar, /setUp=\{maySetUp\(me, access\)\}/);
-    assert.match(sidebar, /if \(ownTokenAsked && ownTokenThere && takeOwnTokenRequest\(\)\) \{\n\s+openLink\(linkKeyRef\.current\);/);
+    assert.match(sidebar, /if \(ownTokenAsked && ownTokenThere && takeOwnTokenRequest\(\)\) \{\n[^}]*linkFocusElsewhere\.current = [^}]*openLink\(linkKeyRef\.current\);/);
     assert.match(sidebar, /tokenWasReplaced\(me, access\) && !editingLink \? \(/, 'a replaced one is said over the bar');
 });
 

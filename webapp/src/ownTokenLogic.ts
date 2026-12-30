@@ -32,7 +32,13 @@ export const COPY_TOKEN = 'Copy your bearer token';
 export const TOKEN_COPIED = 'Copied';
 export const NEW_TOKEN = 'Make a new one';
 export const NEW_TOKEN_QUESTION = 'Make a new token? The old one stops working, so put the new one into OBS before you stream again.';
-export const TOKEN_REPLACED = 'You have a new bearer token, because your password changed or your account was switched off for a while. The old one no longer works, so put the new one into OBS.';
+
+// Why it was, the server doesn't say: a new password, an account that was
+// switched off for a while, or an admin's Unlink.
+export const TOKEN_REPLACED = 'You have a new bearer token. The old one no longer works, so put the new one into OBS. This happens when your password or your account changes.';
+
+// The clipboard was refused, so it is shown and selected instead.
+export const TOKEN_PICKED = 'Your browser did not allow copying it. It is selected here, for you to copy.';
 
 // Whether to offer Set up streaming: never to somebody linked, whatever an odd
 // answer says.

@@ -650,11 +650,13 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 	p.afterUnlink(user.Id)
 
 	// The token of a stream made here is replaced as well, so that it can't be
-	// streamed to any more. One made by hand is still revoked in Broadcast Box.
+	// streamed to any more. One made by hand is still revoked in Broadcast Box,
+	// by somebody who had one made here before too, and so is every one while no
+	// admin token is entered: made says that this one is seen to here.
 	made, replaced := false, false
 	if record, err := p.publishKeyOf(user.Id); err == nil && record.Key != "" {
-		made = true
-		replaced = p.closeBlockedKey(r.Context(), user.Id)
+		made = p.getConfiguration().makesPublishKeys() && (key == "" || record.names(key))
+		replaced = p.closeBlockedKey(r.Context(), user.Id) && made
 	}
 
 	if key != "" {
@@ -668,8 +670,8 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 
 	answer := map[string]bool{"ok": true, "wasLinked": key != "", "letIn": (letInErr == nil && letIn) || member, "member": member}
 	if blocked {
-		// Kept from setting up streaming; whether they had a stream made here,
-		// and whether its token is worth nothing any more.
+		// Kept from setting up streaming; whether the token of their stream is
+		// one made here, and whether it is worth nothing any more.
 		answer["blocked"], answer["made"], answer["replaced"] = true, made, replaced
 	}
 	writeJSON(w, http.StatusOK, answer)

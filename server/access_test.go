@@ -1859,6 +1859,7 @@ func TestABearerTokenIsNotPosted(t *testing.T) {
 		"`" + davesToken + "`",
 		"x-" + davesToken + "-y",
 		dansToken + " " + davesToken,
+		strings.Repeat("0b5f1a52-7a30-4c1e-9d53-2f6f0a4f8c11\n", 60) + davesToken,
 	} {
 		require.Equal(t, ownBearerTokenPostRefused, post(sceneLinked, message, nil), message)
 		require.Empty(t, post(sceneLinkedAdmin, message, nil), message)

@@ -82,6 +82,7 @@ button in the settings that tries the ones beside it out: the `type` `test`, in
 From 4.15.0, bearer tokens this server makes: `publishKey` in `GET /access` and `GET /me`, the
 `/me/publish-key` routes, `not_yours` from `POST /me/link`, more in the answer of
 `POST /admin/unlink`, and `/admin/publish-keys`, in [setting up streaming](#setting-up-streaming).
+And `POST /whep` refuses an offer with a data channel in it.
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -118,8 +119,8 @@ number for order: an app meeting an older contract asks nothing of that plugin a
 version of the plugin it needs; an app meeting a newer one shows what it can read and says the app is the older
 of the two. So raising the number puts every installed app out of step until it is updated.
 
-No fixture holds a secret (no bearer token, no provider key, and a stream key only in the caller's
-own `/me`), and no snapshot or event fixture holds anything of Steam or Hytale: the test that
+No fixture holds a secret (no bearer token but the made-up one in `fixtures/publish-key-shown.json`, no
+provider key, and a stream key only in the caller's own `/me`), and no snapshot or event fixture holds anything of Steam or Hytale: the test that
 writes them checks.
 
 ## What a client reads
@@ -177,7 +178,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /me/hours`, `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | `{set, zone?, shifts, off, savedAt?}` (`fixtures/hours.json`, `fixtures/hours-none.json`): the reader's own work hours, and nobody else's. The `DELETE` removes them, and answers `{ok: true}`, also when there were none. See [work hours and free times](#work-hours-and-free-times). |
 | `PUT /me/hours` `{zone, shifts, off}` | linked, or a member let in by Let everybody in; 30 in 10 minutes; from 4.14.0 | The reader's work hours, all of them, in place of what there was. Answers as the `GET`. |
 | `GET /free-times?zone=&at=&plan=` | the same, 60 a minute, from 4.14.0 | `{people, days, pick?, asked?}` (`fixtures/free-times.json`): the best time to start on each of the next fourteen days, and what `at` means for everybody. `Cache-Control: no-store`. |
-| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). A data channel beside them is fine. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
+| `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). Nothing else may be in the offer: from 4.15.0 one with a data channel, or any other section, is refused, as Broadcast Box can't answer it. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
 Events (names after `custom_ceo.villa.matty_`):
@@ -621,7 +622,7 @@ nothing, and always on a server that makes no tokens:
 | --- | --- |
 | `canMake: true` | The reader is not linked and may set up streaming here: offer it beside the place for a token, on the lock screen too. Never for guests, bots and somebody an admin has blocked. |
 | `made: true` | The stream the reader has linked was made here: offer to show its token, to copy it, and to replace it. |
-| `replaced: true` | Beside `made`: the token is not the one the reader was last shown, so what they stream with has the old one, which no longer works. Say so, where they will see it, until they have looked at the new one. |
+| `replaced: true` | Beside `made`: the token is not the one the reader was last shown, so what they stream with has the old one, which can't stream as them any more. Say so, where they will see it, until they have looked at the new one, and give no reason: it is not said here. |
 
 `publishKey` changes with the reader's access and comes again after the `me` event. A client offers
 by these fields alone, and works nothing out from `whip` or `streamKey`.
@@ -629,8 +630,8 @@ by these fields alone, and works nothing out from `whip` or `streamKey`.
 | Route | Answers |
 | --- | --- |
 | `POST /me/publish-key` | Makes the reader's stream and links it: `{streamKey, access, configured}`, as `POST /me/link` does. Pressed again, it changes nothing and answers the same. |
-| `POST /me/publish-key/show` | `{token, whip?}`: the bearer token of the reader's stream, and the address to publish to when an admin has set one. |
-| `POST /me/publish-key/new` | The same with a new token. The old one can't start a stream from then on; a stream that is running goes on. |
+| `POST /me/publish-key/show` | `{token, whip?, replaced?}` (`fixtures/publish-key-shown.json`): the bearer token of the reader's stream, and the address to publish to when an admin has set one. `replaced: true` when it is another one than the reader was last shown, as `publishKey` said or as it was replaced by this very request, after a new password: a client goes on saying so while the token's place is open, since `publishKey` says it no more. |
+| `POST /me/publish-key/new` | The same with a new token. The old one can't stream as them from then on; a stream that is running goes on, and until it stops the new token can't start one. |
 
 None takes a body. All are `Cache-Control: no-store`, can take some seconds, and are finished even when
 the client has gone. They answer a session somebody signed in with, never a personal access token
@@ -641,8 +642,9 @@ the reader presses something that says so, shows it only then, and hides it agai
 never stores it, logs it or puts it into a message, a notification or an address. Copied, it is
 marked as sensitive where the system has such a mark. It is in no other answer, `GET /me` included.
 
-**It is replaced without being asked** when the reader's password changes, whoever changed it and
-however, within a minute; and when their account is deactivated, becomes a guest's or is unlinked by
+**It is replaced without being asked** when the reader's Mattermost password changes, whoever changed it
+and however, within a minute (a password kept elsewhere, with LDAP, SAML or GitLab, is not seen to
+change); and when their account is deactivated, becomes a guest's or is unlinked by
 an admin. Each time the old one stops working, and `replaced` says so to a reader who is still
 linked, or is again.
 
@@ -654,7 +656,7 @@ linked, or is again.
 | `409 not_made` | `show` and `new`: the token of the reader's stream was not made here. |
 | `409 gone` | `show`: Broadcast Box no longer has the stream. `new` makes it again. |
 | `503 off` | This server makes no tokens, or not any more. Read `GET /access` again. |
-| `403 session` | Asked with a personal access token. |
+| `403 session` | Asked with a personal access token. Or `show` and `new`, on a server that does not end sessions with a new password: the reader signed in here before theirs last changed, and has to sign in again. The sentence says which. |
 | `503 busy`, `503 store`, `502 unreachable`, `429 rate_limited` | Worth trying again later. |
 
 What admins have is in [who may watch](#who-may-watch).
@@ -1750,7 +1752,7 @@ Mattermost user id.
 | `GET /admin/let-in` | `{people, count, max, problem, readOnly}`. Each of `people` is `{userId, username, name, at, byUsername, state}`: `name` is `""` when it would only repeat the username, `at` when they were let in, `byUsername` by whom, and `state` `active`, `deactivated` or `gone`. `max` is 500. `problem` is `""` or what is wrong with the list, and with `readOnly` it cannot be changed from here. |
 | `POST /admin/let-in` `{"username"}` | Lets somebody in to watch; an `@` in front is fine. `{ok, added, linked}`: `added` is `false` when they were on the list already, and `linked` says that they have linked a stream and need no letting in. `400` `bad_request`, `bot` or `deactivated`, `404 no_user`, `409 list_full`, `503` `newer`, `busy` or `store`. |
 | `DELETE /admin/let-in?userId=` | Takes somebody off the list. `{ok, removed}`. |
-| `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. From 4.15.0, on a server that [makes bearer tokens](#setting-up-streaming), also `blocked: true`: they can't set up streaming again until an admin allows it; `made`, whether the token of their stream was made here; and `replaced`, whether that token is worth nothing already. With `made` and not `replaced`, Broadcast Box did not answer, and it is tried again every minute. A token given by hand still works on Broadcast Box, so it has to be removed there. `400 bad_request`, `404 no_user`, `503 store`. |
+| `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. From 4.15.0, on a server that [makes bearer tokens](#setting-up-streaming), also `blocked: true`: they can't set up streaming again until an admin allows it; `made`, whether the token of their stream was made here, and the admin token is still entered; and `replaced`, whether that token is worth nothing already. With `made` and not `replaced`, Broadcast Box did not answer, and it is tried again every minute. Without `made`, a token they had linked still works on Broadcast Box, so it has to be removed there. `400 bad_request`, `404 no_user`, `503 store`. |
 | `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked}`: whether this server makes bearer tokens, for how many people it has, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. |
 | `DELETE /admin/publish-keys?userId=` | Allows somebody to set up streaming again. `{ok, allowed}`. |
 

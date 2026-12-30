@@ -70,7 +70,7 @@ bearer tokens, **Set up streaming** stands beside Unlock, or in a row of its own
 panel, for whoever may have one. A server's banner, when
 it has one, stays, at the top, and also at the bottom with **Top and bottom**.
 
-That is all, and it is the same for everybody. The lock does not say that anybody can be let in
+That is all, and but for **Set up streaming** it is the same for everybody. The lock does not say that anybody can be let in
 without a token, or whom to ask. A system admin's lock is the same as anybody else's: no way to let
 themselves in, no admin alerts, no set-up words. Admins find all of that in the System Console, which
 works without a token, and see the full alerts in the panel once they unlock.
@@ -186,38 +186,55 @@ as for anybody. The same button and the same three are in Matty for Android and 
 Somebody who streams with a token they were given by hand keeps it, and nothing changes for them. To have
 one made here instead, they unlink and press Set up streaming; it is then a new stream, with airtime of its own.
 
-**When a token is replaced by itself.** Its owner sees "You have a new bearer token, because your password
-changed or your account was switched off for a while.", over the bar until they have looked at the new one, and
-puts that into OBS. It happens:
+**When a token is replaced by itself.** Its owner sees "You have a new bearer token. The old one no longer
+works, so put the new one into OBS.", over the bar until they have looked at the new one. It happens:
 
 - **within a minute of their password being reset or changed**, by a link in an email, by an admin, by
   themselves, or by the plugin's own [Inactive accounts](inactive.md). Mattermost does not tell a plugin
-  which of these it was, so each counts;
+  which of these it was, so each counts. It counts two more: when somebody's way of signing in is switched,
+  and, once after some updates of Mattermost, when it stores an old password in a newer form as they sign in;
 - when their account is **deactivated** or made a guest. The stream also goes from the panel, and somebody made
   a guest is unlinked;
 - when an admin **unlinks** them; see [Unlinking somebody](#unlinking-somebody).
 
-While Broadcast Box does not answer, it is tried again every minute. The old token cannot start a stream any
-more. One that is running already goes on until it stops, because Broadcast Box has no way to end one from
-outside, and the new token starts one only after that. Tokens that were given out by hand are never touched, by a password or by anything else here.
+While Broadcast Box does not answer, or does not have the stream's profile for a moment, it is tried again every
+minute. The old token can't stream as them any more. With `STREAM_PROFILE_POLICY=RESERVED` it can't stream at
+all; under the default policy it still starts a stream, with the token itself as its name. A stream that is
+running already goes on until it stops, because Broadcast Box has no way to end one from outside, and the new
+token starts one only after that. Restarting Broadcast Box ends it, with every other running stream.
+
+Three things it does not do:
+
+- Tokens that were given out by hand are never touched, by a password or by anything else here.
+- Somebody who signs in through LDAP, SAML, GitLab or the like has no password in Mattermost, which hears nothing
+  when it is reset there. They press **Make a new one**, or an admin [unlinks](#unlinking-somebody) them and
+  allows it again.
+- It signs nobody out. Mattermost does, with `TerminateSessionsOnPasswordChange` under `ServiceSettings` in its
+  configuration, which is off on a server that is older than that setting. While it is off, a device that signed
+  in before the password changed is not shown the token: "Your password changed after you signed in here. Sign
+  out and in again to see your bearer token."
 
 **To switch it on**, on Broadcast Box first:
 
 1. Set `FRONTEND_ADMIN_TOKEN` to a long, random text of letters and digits, such as `openssl rand -hex 32`
    prints. Broadcast Box reads it as it starts, and a restart ends every running stream.
-2. Keep `/api/admin` closed on its public address, as
+2. Keep `/api/admin` and `/api/whip/profile` closed on its public address, as
    [`examples/npm-tv-publish-only.conf`](../examples/npm-tv-publish-only.conf) does. Whoever has the admin token
    can read every bearer token on Broadcast Box and delete every stream.
-3. See that the folder it keeps its stream profiles in (`STREAM_PROFILE_PATH`) outlives a restart and an update,
-   as a volume does with Docker, and is backed up. Lose it and nobody can stream until they press **Make a new
-   one**.
-4. Set `STREAM_PROFILE_POLICY=RESERVED`, unless anybody at all may stream there; see
-   [Locking publishing down](#locking-publishing-down).
+3. See that the folder it keeps its stream profiles in outlives a restart and an update, as a volume does with
+   Docker, and is backed up. It is what `STREAM_PROFILE_PATH` says; unset, `profiles` in the folder it runs in,
+   which in its Docker image is `/broadcast-box/profiles`. Its own `docker-compose.yaml` keeps that in no volume.
+   Lose it and nobody can stream until they press **Make a new one**, and whoever has a token you gave out by
+   hand needs another one from you.
+4. Set `STREAM_PROFILE_POLICY=RESERVED`, unless anybody at all may stream there. Without it a token that was
+   replaced can still stream, only not as its owner; see [Locking publishing down](#locking-publishing-down).
 
 Then, in **System Console > Plugins > Matty > Streams**, under **Broadcast Box**: the **Broadcast Box URL** has to
 be its address on your own network, since the public one keeps `/api/admin` closed. Enter the same text as
 **Broadcast Box admin token**, press **Check it**, which says whether Broadcast Box takes it, and save. Enter the
-**WHIP address for streaming software** too, or people have a token and no address to go with it.
+**WHIP address for streaming software** too, or people have a token and no address to go with it. Over plain
+`http://`, the admin token and everybody's bearer tokens cross that network unencrypted; see
+[Broadcast Box URL](install.md#broadcast-box-url).
 
 A few limits:
 
@@ -226,7 +243,8 @@ A few limits:
   token.
 - A stream's name stays as it was made when somebody's username changes, and no name is ever used again.
 - Emptying **Broadcast Box admin token** takes the button away. Everybody stays linked and their tokens go on
-  working, but none is replaced any more.
+  working, but nobody can look at theirs any more, and none is replaced: not after a new password, and not by
+  **Unlink** either. Remove it on Broadcast Box then.
 
 ### A token pasted in the wrong place
 
@@ -405,7 +423,8 @@ somebody who came to connect Steam is not dropped into the box for their bearer 
   playing. Every stream stops in the locked case. The lock then says "You unlinked your stream."
 - **Somebody else can take your link.** If another account links the same token, the stream becomes
   theirs, and the lock comes back for you with "Your stream was unlinked here, by an admin or because
-  another account linked it."
+  another account linked it." Not with a token that was [made here](#set-up-streaming): only the person it was
+  made for can link it.
 
 ### When the panel opens by itself
 
@@ -491,7 +510,8 @@ is read:
   - profile looks: all of them, a look's picture, and setting, cropping and removing your own;
   - levels: the list, and one person's;
   - who you are, and whether you may still watch;
-  - the link route itself;
+  - the link route itself, and [setting up streaming](#set-up-streaming), with having your own bearer token shown
+    or replaced: each refuses guests, bots and whoever an admin has unlinked by itself;
   - the signed release's manifest and signatures (see [Signed releases](security.md#signed-releases));
   - the app check's two requests (see [The app check](security.md#the-app-check));
   - the art for what is on, which the popover shows;

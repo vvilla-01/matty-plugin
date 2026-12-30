@@ -221,12 +221,21 @@ func (b *adminBox) serve(w http.ResponseWriter, r *http.Request) {
 type keyScene struct {
 	*accessScene
 	box *adminBox
+
+	// When every session began, and whether Mattermost ends those from before a
+	// new password.
+	signedIn     int64
+	endsSessions bool
 }
 
 func newKeyScene(t *testing.T, old bool) *keyScene {
 	t.Helper()
 
-	s := &keyScene{accessScene: newAccessScene(t), box: newAdminBox(t, old)}
+	s := &keyScene{accessScene: newAccessScene(t), box: newAdminBox(t, old), signedIn: nowMillis()}
+	s.api.ExpectedCalls = slices.DeleteFunc(s.api.ExpectedCalls, func(call *mock.Call) bool { return call.Method == "GetConfig" })
+	s.api.On("GetConfig").Return(func() *model.Config {
+		return &model.Config{ServiceSettings: model.ServiceSettings{TerminateSessionsOnPasswordChange: &s.endsSessions}}
+	}).Maybe()
 	s.p.httpClient = s.box.server.Client()
 	s.set(func(cfg *configuration) {
 		cfg.BroadcastBoxURL = s.box.server.URL
@@ -239,7 +248,7 @@ func newKeyScene(t *testing.T, old bool) *keyScene {
 		if !pat {
 			owner = strings.TrimPrefix(id, "session-")
 		}
-		session := &model.Session{Id: id, UserId: owner, Props: model.StringMap{}}
+		session := &model.Session{Id: id, UserId: owner, CreateAt: s.signedIn, Props: model.StringMap{}}
 		if pat {
 			session.Props[model.SessionPropType] = model.SessionTypeUserAccessToken
 		}
@@ -297,6 +306,12 @@ func (s *keyScene) setUp(t *testing.T, userID string) string {
 func (s *keyScene) token(t *testing.T, userID, which string) string {
 	t.Helper()
 
+	return s.answer(t, userID, which).Token
+}
+
+func (s *keyScene) answer(t *testing.T, userID, which string) publishKeyAnswer {
+	t.Helper()
+
 	response := s.press(userID, which)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
@@ -304,7 +319,31 @@ func (s *keyScene) token(t *testing.T, userID, which string) string {
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &answer))
 	require.Equal(t, "https://tv.example.com/api/whip", answer.Whip)
 
-	return answer.Token
+	return answer
+}
+
+// unlinkAsAdmin is a press of Unlink on the Access card.
+func (s *keyScene) unlinkAsAdmin(username string) string {
+	return s.serve(http.MethodPost, "/api/v1/admin/unlink", sceneLockedAdmin, `{"username":"`+username+`"}`, nil).Body.String()
+}
+
+func (s *keyScene) allowAgain(t *testing.T, userID string) {
+	t.Helper()
+
+	require.Equal(t, http.StatusOK, s.serve(http.MethodDelete, "/api/v1/admin/publish-keys?userId="+userID, sceneLockedAdmin, "", nil).Code)
+}
+
+// looks is what a few minutes of the look come to.
+func (s *keyScene) looks(t *testing.T) {
+	t.Helper()
+
+	for range 3 {
+		s.p.checkPublishKeys(t.Context())
+	}
+}
+
+func (s *keyScene) newPassword(userID string) {
+	s.account(userID, func(user *model.User) { user.LastPasswordUpdate++ })
 }
 
 func (s *keyScene) record(t *testing.T, userID string) publishKeyRecord {
@@ -714,6 +753,24 @@ func TestAnAdminsUnlinkOfAnybodyElse(t *testing.T) {
 	s.box.add("videokey-dave", davesToken)
 	require.Equal(t, http.StatusOK, s.link(sceneLinked, davesToken).Code)
 
+	// Also by somebody who had one made here before, and it is still good: the
+	// admin is not told that it is worth nothing. The other one is.
+	s.box.add("videokey-dan", dansToken)
+	s.allowAgain(t, sceneLocked)
+	made := s.setUp(t, sceneLocked)
+	before, _ := s.box.profile(made)
+	require.Equal(t, http.StatusOK, s.link(sceneLocked, dansToken).Code)
+	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":false,"member":false,"blocked":true,"made":false,"replaced":false}`, unlink("dan"))
+	after, _ := s.box.profile(made)
+	require.NotEqual(t, before.token(), after.token())
+
+	// Nor while no admin token is entered: none is replaced then.
+	s.allowAgain(t, sceneLocked)
+	s.setUp(t, sceneLocked)
+	s.set(func(cfg *configuration) { cfg.BroadcastBoxAdminToken = "" })
+	require.JSONEq(t, `{"ok":true,"wasLinked":true,"letIn":false,"member":false,"blocked":true,"made":false,"replaced":false}`, unlink("dan"))
+	s.set(func(cfg *configuration) { cfg.BroadcastBoxAdminToken = boxAdminToken })
+
 	// The block comes first: where it can't be kept, nothing is unlinked.
 	key := s.setUp(t, sceneLockedAdmin)
 	s.faults.failRead(kvPublishKeyUser + sceneLockedAdmin)
@@ -728,7 +785,7 @@ func TestAnAdminsUnlinkOfAnybodyElse(t *testing.T) {
 
 // Broadcast Box didn't answer as somebody was unlinked: the next look
 // replaces the token.
-func TestTheHourlyLookFinishesAnUnlink(t *testing.T) {
+func TestTheLookFinishesAnUnlink(t *testing.T) {
 	s := newKeyScene(t, false)
 	key := s.setUp(t, sceneLocked)
 	old := s.token(t, sceneLocked, "/show")
@@ -837,7 +894,11 @@ func TestANewPasswordReplacesTheToken(t *testing.T) {
 		s.box.refuseWith(func(*http.Request) int { return http.StatusInternalServerError })
 		requireRefused(t, s.press(sceneLocked, "/show"), http.StatusBadGateway, codeUnreachable, "down")
 		s.box.refuseWith(nil)
-		require.NotEqual(t, third, s.token(t, sceneLocked, "/show"))
+		answer := s.answer(t, sceneLocked, "/show")
+		require.NotEqual(t, third, answer.Token)
+		require.True(t, answer.Replaced, "nothing else says that the old one is worth nothing")
+		require.False(t, s.answer(t, sceneLocked, "/show").Replaced)
+		require.False(t, s.answer(t, sceneLocked, "/new").Replaced, "as they asked for it")
 		require.Equal(t, changed, s.record(t, sceneLocked).Password)
 
 		// Somebody who unlinked it: it goes all the same, by the look, or as they
@@ -897,6 +958,218 @@ func TestANewPasswordWhileBroadcastBoxIsDown(t *testing.T) {
 	profile, _ := s.box.profile(key)
 	require.NotEqual(t, old, profile.token())
 	require.Equal(t, profile.token(), s.p.getLinkedToken(sceneLocked))
+}
+
+// Broadcast Box doesn't have somebody's profile for a while: its folder is not
+// there, or the file can't be read. What is due is done once it has, since the
+// old token is back with it.
+func TestAProfileThatIsAwayForAWhile(t *testing.T) {
+	for _, unread := range []bool{true, false} {
+		s := newKeyScene(t, false)
+		key := s.setUp(t, sceneLocked)
+		var folder []boxProfile
+		away := func() {
+			s.box.lock.Lock()
+			defer s.box.lock.Unlock()
+			if unread {
+				s.box.files[0].broken = true
+				return
+			}
+			folder, s.box.files = s.box.files, nil
+		}
+		back := func() {
+			s.box.lock.Lock()
+			defer s.box.lock.Unlock()
+			if unread {
+				s.box.files[0].broken = false
+				return
+			}
+			s.box.files = folder
+		}
+		s.looks(t)
+
+		first := s.token(t, sceneLocked, "/show")
+		away()
+		s.newPassword(sceneLocked)
+		s.looks(t)
+		require.Equal(t, &publishKeyWord{Made: true}, s.word(t, sceneLocked), "nothing was replaced")
+		require.Empty(t, logged(s.api, "LogWarn", "Could not bring every bearer token made here up to date; it is tried again every minute"), "an admin may have removed it")
+		back()
+		s.looks(t)
+		profile, _ := s.box.profile(key)
+		second := profile.token()
+		require.NotEqual(t, first, second)
+		require.Equal(t, &publishKeyWord{Made: true, Replaced: true}, s.word(t, sceneLocked))
+
+		away()
+		require.Contains(t, s.unlinkAsAdmin("dan"), `"replaced":false`)
+		s.looks(t)
+		require.False(t, s.record(t, sceneLocked).Closed)
+		back()
+		s.looks(t)
+		profile, _ = s.box.profile(key)
+		require.NotEqual(t, second, profile.token())
+		require.False(t, profile.public)
+
+		away()
+		s.allowAgain(t, sceneLocked)
+		s.looks(t)
+		back()
+		s.looks(t)
+		opened, _ := s.box.profile(key)
+		require.True(t, opened.public)
+		require.Equal(t, profile.token(), opened.token())
+		s.nothingLogged(t)
+	}
+}
+
+// Whose token was to be replaced and who may have one again before Broadcast
+// Box answered still gets another one.
+func TestAReplacementIsOwedUntilItIsDone(t *testing.T) {
+	for name, change := range map[string]struct{ off, on func(s *keyScene) }{
+		"an admin's Unlink": {
+			func(s *keyScene) {
+				require.Contains(t, s.unlinkAsAdmin("dan"), `"made":true,"member":false,"ok":true,"replaced":false`)
+			},
+			func(s *keyScene) { s.allowAgain(t, sceneLocked) },
+		},
+		"a deactivation": {
+			func(s *keyScene) {
+				s.account(sceneLocked, func(user *model.User) { user.DeleteAt = 1 })
+				s.looks(t)
+			},
+			func(s *keyScene) { s.account(sceneLocked, func(user *model.User) { user.DeleteAt = 0 }) },
+		},
+	} {
+		s := newKeyScene(t, false)
+		key := s.setUp(t, sceneLocked)
+		old := s.token(t, sceneLocked, "/show")
+		s.box.refuseWith(func(*http.Request) int { return http.StatusBadGateway })
+		change.off(s)
+		change.on(s)
+		s.looks(t)
+		s.box.refuseWith(nil)
+		s.looks(t)
+		profile, _ := s.box.profile(key)
+		require.NotEqual(t, old, profile.token(), name)
+		require.True(t, profile.public, name)
+		require.True(t, s.record(t, sceneLocked).Unseen, name)
+
+		s.box.askedFor()
+		s.looks(t)
+		require.Empty(t, s.box.askedFor(), name)
+	}
+
+	// Or as they set up streaming again, before a look.
+	s := newKeyScene(t, false)
+	s.setUp(t, sceneLocked)
+	old := s.token(t, sceneLocked, "/show")
+	s.box.refuseWith(func(*http.Request) int { return http.StatusBadGateway })
+	s.unlinkAsAdmin("dan")
+	s.allowAgain(t, sceneLocked)
+	s.box.refuseWith(nil)
+	s.setUp(t, sceneLocked)
+	require.Equal(t, &publishKeyWord{Made: true, Replaced: true}, s.word(t, sceneLocked))
+	require.NotEqual(t, old, s.token(t, sceneLocked, "/show"))
+}
+
+// Somebody set up streaming through another server of the cluster, or was
+// missing from a list that broke off: the next look has them.
+func TestEveryLookListsWhoHasAStream(t *testing.T) {
+	s := newKeyScene(t, false)
+	s.looks(t)
+	other := &keyScene{accessScene: newAccessSceneOn(t, s.store, s.faults), box: s.box}
+	other.p.setConfiguration(s.p.getConfiguration())
+	other.p.httpClient = s.box.server.Client()
+	key, err := other.p.makePublishKey(t.Context(), s.p.getConfiguration(), s.users[sceneLocked])
+	require.NoError(t, err)
+	before, _ := s.box.profile(key)
+	s.newPassword(sceneLocked)
+	s.p.checkPublishKeys(t.Context())
+	after, _ := s.box.profile(key)
+	require.NotEqual(t, before.token(), after.token())
+}
+
+// What Broadcast Box can't do for three people is no reason to leave out the
+// others.
+func TestOnePersonsFaultStopsNobodyElse(t *testing.T) {
+	s := newKeyScene(t, false)
+	var wanted string
+	for i, userID := range []string{"uid-a", "uid-b", "uid-c", "uid-d"} {
+		s.users[userID] = &model.User{Id: userID, Username: "somebody" + string(rune('a'+i)), Roles: model.SystemUserRoleId}
+		wanted = s.setUp(t, userID)
+	}
+	before, _ := s.box.profile(wanted)
+	for _, userID := range []string{"uid-a", "uid-b", "uid-c"} {
+		s.account(userID, func(user *model.User) { user.DeleteAt = 1 })
+	}
+	s.newPassword("uid-d")
+	s.box.refuseWith(func(r *http.Request) int {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/whip/profile" {
+			return http.StatusInternalServerError
+		}
+
+		return 0
+	})
+	s.p.checkPublishKeys(t.Context())
+	after, _ := s.box.profile(wanted)
+	require.NotEqual(t, before.token(), after.token())
+}
+
+// However an admin's Unlink and a link crossed, nobody stays linked who is
+// blocked.
+func TestABlockedPersonIsUnlinkedByTheLook(t *testing.T) {
+	s := newKeyScene(t, false)
+	key := s.setUp(t, sceneLocked)
+	s.unlinkAsAdmin("dan")
+	profile, _ := s.box.profile(key)
+	require.NoError(t, s.p.setLink(sceneLocked, key, profile.token()))
+	s.p.checkPublishKeys(t.Context())
+	level, _, err := s.p.accessOf(sceneLocked)
+	require.NoError(t, err)
+	require.Equal(t, accessLocked, level)
+}
+
+// Anybody with a token can save a title of any length straight on Broadcast
+// Box, which must keep nobody's from being replaced. Replacing theirs empties it.
+func TestAHugeTitleStopsNothing(t *testing.T) {
+	s := newKeyScene(t, false)
+	theirs, key := s.setUp(t, sceneLetIn), s.setUp(t, sceneLocked)
+	old := s.token(t, sceneLocked, "/show")
+	s.box.lock.Lock()
+	s.box.files[0].motd = strings.Repeat("<", 1_500_000)
+	s.box.lock.Unlock()
+	s.newPassword(sceneLocked)
+	s.p.checkPublishKeys(t.Context())
+	profile, _ := s.box.profile(key)
+	require.NotEqual(t, old, profile.token())
+
+	s.unlinkAsAdmin(s.users[sceneLetIn].Username)
+	profile, _ = s.box.profile(theirs)
+	require.False(t, profile.public)
+	require.Empty(t, profile.motd)
+}
+
+// Where Mattermost doesn't end sessions with a new password, one from before it
+// may be whoever it was changed against, and is not handed the new token.
+func TestASessionFromBeforeTheNewPassword(t *testing.T) {
+	s := newKeyScene(t, false)
+	s.setUp(t, sceneLocked)
+	s.token(t, sceneLocked, "/show")
+	s.account(sceneLocked, func(user *model.User) { user.LastPasswordUpdate = s.signedIn + 1 })
+	s.p.checkPublishKeys(t.Context())
+	for _, which := range []string{"/show", "/new"} {
+		response := s.press(sceneLocked, which)
+		requireRefused(t, response, http.StatusForbidden, "session", which)
+		require.Contains(t, response.Body.String(), publishKeySignInText)
+	}
+	require.Equal(t, &publishKeyWord{Made: true, Replaced: true}, s.word(t, sceneLocked), "so that its owner is still told")
+
+	// Where it does, the one session left is the one it was changed in.
+	s.endsSessions = true
+	s.token(t, sceneLocked, "/show")
+	s.endsSessions, s.signedIn = false, s.signedIn+2
+	s.token(t, sceneLocked, "/new")
 }
 
 // An admin unlinks somebody while Broadcast Box is making their token.

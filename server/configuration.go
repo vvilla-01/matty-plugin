@@ -1093,11 +1093,12 @@ func (c *configuration) validate() error {
 }
 
 // plainBroadcastBoxWarning is logged when Broadcast Box is reached over plain
-// http on another machine. Every linked person's stream key goes to Broadcast
+// http on another machine. Every linked person's bearer token goes to Broadcast
 // Box in a header, on linking, on opening the panel and on saving a title, and
-// so does the Basic Auth password on every poll. Only the host is logged
-// beside it.
-const plainBroadcastBoxWarning = "The Broadcast Box URL is plain http:// to another machine, so people's stream keys travel unencrypted to that host. Use https:// for it, or keep the path between the two servers on a network you trust."
+// so does the Basic Auth password on every poll. With the admin token entered,
+// that goes there too, and everybody's bearer tokens come back. Only the host
+// is logged beside it.
+const plainBroadcastBoxWarning = "The Broadcast Box URL is plain http:// to another machine, so people's bearer tokens, and the admin token if one is entered, travel unencrypted to that host. Use https:// for it, or keep the path between the two servers on a network you trust."
 
 // plainHTTPElsewhere is the host of an http:// address that is not this
 // machine's, and whether it is one. Loopback is left alone: what never leaves

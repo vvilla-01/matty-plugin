@@ -4,7 +4,7 @@ import {newOwnToken, RequestError, showOwnToken} from '../client';
 import type {OwnTokenAnswer} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {refreshIdentity} from '../identity';
-import {COPY_TOKEN, HIDDEN_TOKEN, NEW_TOKEN, NEW_TOKEN_QUESTION, OWN_TOKEN, TOKEN_COPIED, TOKEN_REPLACED, whereItGoes} from '../ownTokenLogic';
+import {COPY_TOKEN, HIDDEN_TOKEN, NEW_TOKEN, NEW_TOKEN_QUESTION, OWN_TOKEN, TOKEN_COPIED, TOKEN_PICKED, TOKEN_REPLACED, whereItGoes} from '../ownTokenLogic';
 
 // The linked reader's own bearer token, for one the server made
 // (server/publishkeys.go), in the relink key's sheet: hidden, with Show, Copy
@@ -29,6 +29,11 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
     const [busy, setBusy] = React.useState<'' | 'show' | 'copy' | 'new'>('');
     const [asking, setAsking] = React.useState(false);
     const [copied, setCopied] = React.useState(false);
+    const [picked, setPicked] = React.useState(false);
+
+    // Another token than they last saw came with an answer. "me" says so only
+    // until then, or not at all, so it stays said while this is open.
+    const [news, setNews] = React.useState(false);
     const [error, setError] = React.useState('');
     const tokenRef = React.useRef<HTMLSpanElement | null>(null);
     const newRef = React.useRef<HTMLButtonElement | null>(null);
@@ -45,10 +50,19 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
         };
     }, []);
 
+    // One on show as it is replaced is the old one.
+    React.useEffect(() => {
+        if (replaced) {
+            setToken('');
+        }
+    }, [replaced]);
+
     // Shown, it hides itself after a while, by the lab's clock too, and at once
     // when its window is out of sight.
     React.useEffect(() => {
         if (token === '') {
+            setPicked(false);
+
             return undefined;
         }
 
@@ -105,10 +119,15 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
     const fetchIt = (what: 'show' | 'copy' | 'new', ask: () => Promise<OwnTokenAnswer>): Promise<string> => {
         setBusy(what);
         setError('');
+        setPicked(false);
 
         return ask().then((answer) => {
             if (!answer || typeof answer.token !== 'string' || answer.token === '') {
                 throw new Error('No bearer token came back. Try again in a moment.');
+            }
+
+            if (alive.current) {
+                setNews((said) => answer.replaced === true || (said && what !== 'new'));
             }
 
             // Seen, or about to be: "me" no longer says that it was replaced.
@@ -146,6 +165,9 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
             return;
         }
 
+        // The old one is about to be worth nothing, and gone from the page the
+        // new one is heard as it comes.
+        setToken('');
         fetchIt('new', newOwnToken).then((answer) => {
             if (alive.current) {
                 setAsking(false);
@@ -166,6 +188,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
             return;
         }
         setToken(value);
+        setPicked(true);
         window.requestAnimationFrame(() => {
             const selection = window.getSelection();
             if (tokenRef.current && selection) {
@@ -212,7 +235,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
 
     return (
         <div className='vntv-owntoken'>
-            {replaced ? <p className='vntv-owntoken-news'>{TOKEN_REPLACED}</p> : null}
+            {replaced || news ? <p className='vntv-owntoken-news'>{TOKEN_REPLACED}</p> : null}
 
             <div className='vntv-owntoken-line'>
                 <span className='vntv-owntoken-label'>{OWN_TOKEN}</span>
@@ -302,7 +325,7 @@ export const OwnToken: React.FC<Props> = ({address, replaced}) => {
                 className='vntv-lock-status'
                 role='status'
                 data-tone={error === '' ? undefined : 'error'}
-            >{error}</p>
+            >{error || (picked && TOKEN_PICKED) || ''}</p>
             <span
                 className='vntv-sr-only'
                 role='status'

@@ -935,8 +935,8 @@ type Plugin struct {
 	ntfyOnce         sync.Once
 	ntfyRuntimeState *ntfyRuntime
 
-	// Bearer tokens made here: one change at a time and the hourly look, made
-	// on first use. See publishkeys.go.
+	// Bearer tokens made here: one change at a time and the look every minute,
+	// made on first use. See publishkeys.go.
 	publishKeyOnce  sync.Once
 	publishKeyState *publishKeyRuntime
 }
@@ -1171,9 +1171,9 @@ func (p *Plugin) usualStarters() []starter {
 		// until a day after an admin has switched it on.
 		{"inactive accounts", p.startInactive},
 
-		// The hourly look after the bearer tokens made here (publishkeys.go),
-		// which does nothing until an admin has entered Broadcast Box's admin
-		// token.
+		// The look every minute after the bearer tokens made here
+		// (publishkeys.go), which does nothing until an admin has entered
+		// Broadcast Box's admin token.
 		{"bearer tokens", p.startPublishKeys},
 
 		// Notices to ntfy (ntfy.go), which asks nothing of any server until

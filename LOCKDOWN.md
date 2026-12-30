@@ -143,8 +143,8 @@ and, while Clips is on, WebRTC media from Broadcast Box to the Mattermost server
 | --- | --- |
 | `GET /api/status` | polling who is live; unauthenticated and read-only on the LAN |
 | `POST /api/whep` | relaying playback negotiation for viewers' browsers; and, while Clips is on (the default), the Mattermost server's own recorder: one receive-only session per recorded stream, opened by the server itself, with the stream key as its bearer token and no Basic Auth |
-| `GET /api/admin/profiles`, and `POST /api/admin/add-profile`, `reset-token` | only with **Broadcast Box admin token** set, which is blank by default: having people's streams and bearer tokens made and replaced, with that token as the bearer; see [Set up streaming](docs/unlocking.md#set-up-streaming) |
-| `GET`/`POST /api/whip/profile` | reading and writing a streamer's own note, authenticated with their token; and `GET`, to check a bearer token when somebody unlocks the panel or links their stream (Broadcast Box names the stream it belongs to) |
+| `GET /api/admin/profiles`, `POST /api/admin/profiles/add-profile` and `POST /api/admin/profiles/reset-token` | only with **Broadcast Box admin token** set, which is blank by default: having people's streams and bearer tokens made and replaced, with that token as the bearer; see [Set up streaming](docs/unlocking.md#set-up-streaming) |
+| `GET`/`POST /api/whip/profile` | reading and writing a streamer's own note, and hiding a stream the plugin made or listing it again, authenticated with their token; and `GET`, to check a bearer token when somebody unlocks the panel or links their stream (Broadcast Box names the stream it belongs to) |
 | WebRTC media, IPv4 UDP | the recorder's picture and sound, from Broadcast Box's ICE address (its UDP mux port, 3478 above) to an ephemeral port on the Mattermost server |
 
 It calls nothing else on Broadcast Box: not `/api/layer` (no simulcast layer is ever chosen) and
@@ -677,7 +677,7 @@ What the lock does **not** cover:
   indefinitely. It cannot start another one.
 - **Revoking a token in Broadcast Box does not unlink anybody here.** A stored link is never checked
   again, so use System Console > Plugins > Matty > **Access** > **Unlink** as well. For a token the plugin
-  made, that Unlink is enough by itself: the token is replaced too.
+  made, that Unlink is enough by itself while **Broadcast Box admin token** is entered: the token is replaced too.
 - **A Twitch connection is no way in.** Connecting Twitch is for people who are already linked, and
   having it connected unlocks nothing. Disconnecting it, and putting away its notice, are open to
   everybody, the locked included, because Twitch's agreement says a person's data goes when they

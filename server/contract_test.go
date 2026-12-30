@@ -47,8 +47,12 @@ func contractFixture(t *testing.T, name string, raw []byte) {
 	raw = bytes.ReplaceAll(raw, []byte(`"version":"`+manifestVersion+`"`), []byte(`"version":"VERSION"`))
 
 	// These files are copied into another repository, so they hold nobody's
-	// secrets: no bearer token, no provider key, and a stream key only where
-	// it is the caller's own answer (their /me).
+	// secrets: no bearer token but one the tests' Broadcast Box made up, where
+	// that is the answer, no provider key, and a stream key only where it is the
+	// caller's own answer (their /me).
+	if name != "publish-key-shown.json" {
+		require.NotContains(t, string(raw), "aaaaaaaa-0000-4000-8000-", name)
+	}
 	for _, secret := range []string{dansToken, davesToken, testSteamKey, testTwitchClientSecret} {
 		require.NotContains(t, string(raw), secret, name)
 	}

@@ -660,8 +660,9 @@ export const unlinkStream = (): Promise<LinkAnswer> =>
 
 // A bearer token the server makes (server/publishkeys.go): a stream of the
 // reader's own, made and linked in one press; its token, to show; and a new one
-// in its place. A token is in these two answers and nowhere else.
-export type OwnTokenAnswer = {token: string; whip?: string};
+// in its place. A token is in these two answers and nowhere else. replaced says
+// that it is another one than they were last shown, without their having asked.
+export type OwnTokenAnswer = {token: string; whip?: string; replaced?: boolean};
 
 export const setUpStreaming = (): Promise<LinkAnswer> =>
     requestJSON<LinkAnswer>('/api/v1/me/publish-key', {method: 'POST'});

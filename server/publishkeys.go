@@ -64,8 +64,7 @@ const (
 
 	publishKeyJob      = "publish_keys"
 	publishKeyEvery    = time.Minute
-	publishKeyList     = 10 * time.Minute // how old the list of who has one may be
-	publishKeyWarn     = time.Hour        // how often a look that fails says so
+	publishKeyWarn     = time.Hour // how often a look that fails says so
 	publishKeyStopWait = 5 * time.Second
 
 	// How long one press may take altogether, whoever has gone meanwhile, and
@@ -80,6 +79,10 @@ const (
 	publishKeyBase    = 40 // runes of the username at the most
 
 	publishKeyTries = 20
+
+	// publishKeyOwed, as the time a token's password had last changed, is of no
+	// password: the token is to be replaced whatever Mattermost says.
+	publishKeyOwed = -1
 )
 
 // What is said when somebody can't have a token made or shown.
@@ -93,6 +96,7 @@ const (
 	publishKeyUnreachableText = "Broadcast Box is not answering as it should. Try again later, or ask an admin to look at it."
 	publishKeyStoreText       = "That could not be saved. Try again in a moment."
 	publishKeySessionText     = "Only you can do this, from Matty itself."
+	publishKeySignInText      = "Your password changed after you signed in here. Sign out and in again to see your bearer token."
 	publishKeyBusyText        = "Too many people are setting up streaming at once. Try again in a moment."
 	publishKeyNotYoursText    = "That token was made for somebody else, so it can’t be linked to your account."
 )
@@ -119,7 +123,7 @@ type publishKeyRecord struct {
 	Unseen bool `json:"unseen,omitempty"`
 
 	// Password is when the password had last changed, as Mattermost says it, by
-	// the time this token was made.
+	// the time this token was made, or publishKeyOwed.
 	Password int64 `json:"password,omitempty"`
 
 	BlockedAt int64  `json:"blockedAt,omitempty"`
@@ -127,6 +131,14 @@ type publishKeyRecord struct {
 }
 
 func (r publishKeyRecord) blocked() bool { return r.BlockedAt != 0 }
+
+// owe is that the token must be replaced, unless it was as the stream was
+// closed.
+func (r *publishKeyRecord) owe() {
+	if r.Key != "" && !r.Closed {
+		r.Password = publishKeyOwed
+	}
+}
 
 // names is whether the record's stream is this one.
 func (r publishKeyRecord) names(streamKey string) bool {
@@ -144,10 +156,12 @@ type publishKeyWord struct {
 	Replaced bool `json:"replaced,omitempty"`
 }
 
-// publishKeyAnswer is a token, for its owner.
+// publishKeyAnswer is a token, for its owner. Replaced says that it is another
+// one than they were last shown, without their having asked for a new one.
 type publishKeyAnswer struct {
-	Token string `json:"token"`
-	Whip  string `json:"whip,omitempty"`
+	Token    string `json:"token"`
+	Whip     string `json:"whip,omitempty"`
+	Replaced bool   `json:"replaced,omitempty"`
 }
 
 // makesPublishKeys is whether people can have a bearer token made here.
@@ -212,13 +226,6 @@ func (p *Plugin) changePublishKey(userID string, change func(*publishKeyRecord) 
 	if err != nil {
 		return publishKeyRecord{}, err
 	}
-
-	r := p.publishKeys()
-	r.mu.Lock()
-	if r.people != nil {
-		r.people[userID] = true
-	}
-	r.mu.Unlock()
 
 	return kept, nil
 }
@@ -286,10 +293,9 @@ type publishKeyRuntime struct {
 	job    clipsJob
 	cancel context.CancelFunc
 
-	// The look's own: who has a stream made here, as last listed and as made
-	// here since, and when it last said that it could not do its part.
+	// The look's own: who has a stream made here, as every look so far has
+	// listed them, and when it last said that it could not do its part.
 	people   map[string]bool
-	listedAt time.Time
 	warnedAt time.Time
 
 	// What tests replace.
@@ -465,7 +471,8 @@ func (p *Plugin) makePublishKey(ctx context.Context, cfg *configuration, user *m
 		}
 	}
 	profile, err := p.profileFor(ctx, cfg, record.Key, listed)
-	if err == nil && record.Password != user.LastPasswordUpdate {
+	due := !record.Closed && record.Password != user.LastPasswordUpdate
+	if err == nil && due {
 		profile, err = p.renewToken(ctx, cfg, profile)
 	}
 	if err != nil {
@@ -500,6 +507,7 @@ func (p *Plugin) makePublishKey(ctx context.Context, cfg *configuration, user *m
 				return errPublishKeyBlocked
 			}
 			record.Closed, record.Password = false, user.LastPasswordUpdate
+			record.Unseen = record.Unseen || due
 
 			return nil
 		})
@@ -567,32 +575,34 @@ func (p *Plugin) renewToken(ctx context.Context, cfg *configuration, profile *bb
 // showPublishKey is somebody's token as Broadcast Box has it now, or with renew
 // a new one, after which the old one is refused. It is a new one also when
 // their password changed since the token was made, and nothing replaced it yet.
-func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *model.User, renew bool) (string, error) {
+// The second answer is whether it is another one than they were last shown,
+// though they did not ask for a new one.
+func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *model.User, renew bool) (string, bool, error) {
 	userID := user.Id
 	record, err := p.publishKeyOf(userID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	due := !record.Closed && record.Password != user.LastPasswordUpdate
 	if record.blocked() {
-		return "", errPublishKeyBlocked
+		return "", false, errPublishKeyBlocked
 	}
 	linked, err := p.linkOf(userID)
 	if err != nil {
-		return "", errStore
+		return "", false, errStore
 	}
 	if !record.names(linked) {
-		return "", errPublishKeyNone
+		return "", false, errPublishKeyNone
 	}
 
 	listed, err := p.listProfiles(ctx, cfg)
 	if err != nil {
 		// Broadcast Box is down, say: the one kept with the link is as good.
 		if stored := p.getLinkedToken(userID); !renew && !due && !record.Closed && stored != "" {
-			return stored, nil
+			return stored, false, nil
 		}
 
-		return "", err
+		return "", false, err
 	}
 	profile, err := profileNamed(listed, record.Key)
 	switch {
@@ -605,16 +615,16 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 		profile, err = p.renewToken(ctx, cfg, profile)
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	if record.Closed && !profile.IsPublic {
 		if err := p.saveProfile(ctx, cfg, profile.Token, profile.MOTD, true); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	if err := p.keepPublishToken(userID, record.Key, profile.Token); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if _, err := p.changePublishKey(userID, func(record *publishKeyRecord) error {
 		if record.blocked() {
@@ -624,7 +634,7 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 
 		return nil
 	}); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if renew || due {
 		p.API.LogInfo("Somebody had their bearer token replaced", "user_id", userID)
@@ -633,7 +643,7 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 		p.tellMe(userID)
 	}
 
-	return profile.Token, nil
+	return profile.Token, !renew && (due || record.Unseen), nil
 }
 
 // ---- Closing and opening ---------------------------------------------------
@@ -641,6 +651,10 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 // closePublishKey makes somebody's token worth nothing and takes their stream
 // off Broadcast Box's list, which ends its card and its badge. A stream that is
 // running goes on, unseen, until it stops: Broadcast Box can't end one here.
+//
+// While Broadcast Box doesn't have the profile it is errPublishKeyGone, here
+// and below, and nothing is written down: its folder may not be there for a
+// while, or the file not be readable, and then the old token is back with it.
 func (p *Plugin) closePublishKey(ctx context.Context, cfg *configuration, userID string) error {
 	record, err := p.publishKeyOf(userID)
 	if err != nil || record.Key == "" || record.Closed {
@@ -650,20 +664,18 @@ func (p *Plugin) closePublishKey(ctx context.Context, cfg *configuration, userID
 	if err != nil {
 		return err
 	}
-	profile, err := profileNamed(listed, record.Key)
+	profile, err := profileThere(listed, record.Key)
 	if err != nil {
 		return err
 	}
-	if profile != nil {
-		if profile, err = p.renewToken(ctx, cfg, profile); err != nil {
-			return err
-		}
-		if err := p.saveProfile(ctx, cfg, profile.Token, profile.MOTD, false); err != nil {
-			return err
-		}
-		if err := p.keepPublishToken(userID, record.Key, profile.Token); err != nil {
-			return err
-		}
+	if profile, err = p.renewToken(ctx, cfg, profile); err != nil {
+		return err
+	}
+	if err := p.saveProfile(ctx, cfg, profile.Token, profile.MOTD, false); err != nil {
+		return err
+	}
+	if err := p.keepPublishToken(userID, record.Key, profile.Token); err != nil {
+		return err
 	}
 	if _, err := p.changePublishKey(userID, func(record *publishKeyRecord) error {
 		record.Closed, record.Unseen = true, true
@@ -685,11 +697,11 @@ func (p *Plugin) openPublishKey(ctx context.Context, cfg *configuration, record 
 	if err != nil {
 		return err
 	}
-	profile, err := profileNamed(listed, record.Key)
+	profile, err := profileThere(listed, record.Key)
 	if err != nil {
 		return err
 	}
-	if profile != nil && !profile.IsPublic {
+	if !profile.IsPublic {
 		if err := p.saveProfile(ctx, cfg, profile.Token, profile.MOTD, true); err != nil {
 			return err
 		}
@@ -704,25 +716,24 @@ func (p *Plugin) openPublishKey(ctx context.Context, cfg *configuration, record 
 }
 
 // replaceAfterPassword gives somebody another token, as their password changed
-// since theirs was made. Whoever knew the old one can't start a stream any
-// more. One that is running goes on until it stops, since that may well be
-// them: Broadcast Box can't end one here. The panel tells them.
+// since theirs was made, or as it is still owed (publishKeyOwed). Whoever knew
+// the old one can't start a stream any more. One that is running goes on until
+// it stops, since that may well be them: Broadcast Box can't end one here. The
+// panel tells them.
 func (p *Plugin) replaceAfterPassword(ctx context.Context, cfg *configuration, record publishKeyRecord, user *model.User) error {
 	listed, err := p.listProfiles(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	profile, err := profileNamed(listed, record.Key)
+	profile, err := profileThere(listed, record.Key)
 	if err != nil {
 		return err
 	}
-	if profile != nil {
-		if profile, err = p.renewToken(ctx, cfg, profile); err != nil {
-			return err
-		}
-		if err := p.keepPublishToken(user.Id, record.Key, profile.Token); err != nil {
-			return err
-		}
+	if profile, err = p.renewToken(ctx, cfg, profile); err != nil {
+		return err
+	}
+	if err := p.keepPublishToken(user.Id, record.Key, profile.Token); err != nil {
+		return err
 	}
 	if _, err := p.changePublishKey(user.Id, func(record *publishKeyRecord) error {
 		record.Unseen, record.Password = true, user.LastPasswordUpdate
@@ -731,7 +742,7 @@ func (p *Plugin) replaceAfterPassword(ctx context.Context, cfg *configuration, r
 	}); err != nil {
 		return err
 	}
-	p.API.LogInfo("Replaced somebody's bearer token, as their password changed", "user_id", user.Id)
+	p.API.LogInfo("Replaced somebody's bearer token, as their password or their account changed", "user_id", user.Id)
 	p.tellMe(user.Id)
 
 	return nil
@@ -740,8 +751,9 @@ func (p *Plugin) replaceAfterPassword(ctx context.Context, cfg *configuration, r
 // settlePublishKey closes or opens somebody's stream if what stands is not what
 // should: closed for whoever is blocked or may not have one, open for everybody
 // else, with another token if their password changed. A guest is unlinked as
-// well, as the link was given to somebody who was not one. It is an error when
-// Broadcast Box or the store did not answer.
+// well, as the link was given to somebody who was not one, and so is whoever
+// was blocked while a link was being made. It is an error when Broadcast Box or
+// the store did not answer.
 func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userID string) error {
 	record, err := p.publishKeyOf(userID)
 	if err != nil || record.Key == "" {
@@ -763,7 +775,7 @@ func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userI
 		return nil
 	}
 
-	if user != nil && user.DeleteAt == 0 && !may {
+	if record.blocked() || user != nil && user.DeleteAt == 0 {
 		if linked, err := p.linkOf(userID); err != nil {
 			return errStore
 		} else if record.names(linked) {
@@ -773,6 +785,11 @@ func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userI
 			p.afterUnlink(userID)
 		}
 	}
+	// Written down first, or somebody allowed one again before Broadcast Box
+	// answers would keep the old token.
+	if err := p.owePublishKey(userID); err != nil {
+		return err
+	}
 	if err := p.closePublishKey(ctx, cfg, userID); err != nil {
 		return err
 	}
@@ -781,6 +798,18 @@ func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userI
 	}
 
 	return nil
+}
+
+// owePublishKey writes down that somebody's token is to be replaced, if it was
+// not yet.
+func (p *Plugin) owePublishKey(userID string) error {
+	_, err := p.changePublishKey(userID, func(record *publishKeyRecord) error {
+		record.owe()
+
+		return nil
+	})
+
+	return err
 }
 
 // publishKeyChanged is told that something may have changed about somebody's
@@ -795,7 +824,7 @@ func (p *Plugin) publishKeyChanged(userID string) {
 		if record, err := p.publishKeyOf(userID); err != nil || record.Key == "" {
 			return
 		}
-		if err := p.settleInTurn(context.Background(), cfg, userID); err != nil {
+		if err := p.settleInTurn(context.Background(), cfg, userID); err != nil && !errors.Is(err, errPublishKeyGone) {
 			p.API.LogWarn("Could not bring a bearer token made here up to date; it is tried again within a minute", "user_id", userID, "error", err.Error())
 		}
 	})
@@ -814,24 +843,22 @@ func (p *Plugin) settleInTurn(ctx context.Context, cfg *configuration, userID st
 	return p.settlePublishKey(ctx, cfg, userID)
 }
 
-// publishKeyPeople is who has a stream made here, or had. Listing them reads
-// the names of everything the plugin has stored, so that is not done at every
-// look; who was added on this node meanwhile is in it (changePublishKey). A
+// publishKeyPeople is who has a stream made here, or had: listed at every look,
+// since somebody may have set one up through another server of the cluster. A
 // list can miss somebody (kvKeysWithPrefix), so nobody is taken out again: a
 // record is never deleted.
 func (p *Plugin) publishKeyPeople() []string {
+	listed := p.kvKeysWithPrefix(kvPublishKeyUser)
+
 	r := p.publishKeys()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.people == nil || time.Since(r.listedAt) >= publishKeyList {
-		if r.people == nil {
-			r.people = map[string]bool{}
-		}
-		r.listedAt = time.Now()
-		for _, entry := range p.kvKeysWithPrefix(kvPublishKeyUser) {
-			r.people[strings.TrimPrefix(entry, kvPublishKeyUser)] = true
-		}
+	if r.people == nil {
+		r.people = map[string]bool{}
+	}
+	for _, entry := range listed {
+		r.people[strings.TrimPrefix(entry, kvPublishKeyUser)] = true
 	}
 
 	return slices.Sorted(maps.Keys(r.people))
@@ -845,22 +872,24 @@ func (p *Plugin) checkPublishKeys(ctx context.Context) {
 		return
 	}
 
-	unanswered := 0
 	var last error
 	for _, userID := range p.publishKeyPeople() {
 		if ctx.Err() != nil {
 			return
 		}
 		err := p.settleInTurn(ctx, cfg, userID)
-		if err == nil {
+		// A profile that is not there is no fault, as an admin may have removed
+		// it. It is asked for again at the next look.
+		if err == nil || errors.Is(err, errPublishKeyGone) {
 			continue
 		}
 		last = err
-		// Broadcast Box is not answering: the rest would only wait for it too.
-		if !errors.Is(err, errProfileTwice) && !errors.Is(err, errStore) {
-			unanswered++
+		if errors.Is(err, errProfileTwice) || errors.Is(err, errStore) {
+			continue
 		}
-		if unanswered >= 3 {
+		// About this one person, or is Broadcast Box not answering? The rest
+		// would only wait for it too.
+		if errors.Is(err, errPublishKeyBusy) || !p.boxAnswers(ctx, cfg) {
 			break
 		}
 	}
@@ -877,6 +906,15 @@ func (p *Plugin) checkPublishKeys(ctx context.Context) {
 	if warn {
 		p.API.LogWarn("Could not bring every bearer token made here up to date; it is tried again every minute", "error", last.Error())
 	}
+}
+
+// boxAnswers is whether Broadcast Box gives its list of profiles.
+func (p *Plugin) boxAnswers(ctx context.Context, cfg *configuration) bool {
+	ctx, cancel := context.WithTimeout(ctx, publishKeyTime)
+	defer cancel()
+	_, err := p.listProfiles(ctx, cfg)
+
+	return err == nil
 }
 
 func (p *Plugin) startPublishKeys() {
@@ -964,6 +1002,10 @@ func (p *Plugin) handlePublishKey(w http.ResponseWriter, r *http.Request, c *plu
 		p.publishKeyRefuse(w, userID, err)
 		return
 	}
+	if r.URL.Path != publishKeysPath && p.signedInBeforePassword(c.SessionId, user) {
+		writeCodedError(w, http.StatusForbidden, publishKeySignInText, "session")
+		return
+	}
 	if limiter := p.limiters().publishKey; !limiter.allow(userID) {
 		writeTooMany(w, linkTooMany, limiter, userID, time.Now())
 		return
@@ -991,12 +1033,28 @@ func (p *Plugin) handlePublishKey(w http.ResponseWriter, r *http.Request, c *plu
 		return
 	}
 
-	token, err := p.showPublishKey(ctx, cfg, user, r.URL.Path == publishKeysPath+"/new")
+	token, replaced, err := p.showPublishKey(ctx, cfg, user, r.URL.Path == publishKeysPath+"/new")
 	if err != nil {
 		p.publishKeyRefuse(w, userID, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, publishKeyAnswer{Token: token, Whip: cfg.WhipURL})
+	writeJSON(w, http.StatusOK, publishKeyAnswer{Token: token, Whip: cfg.WhipURL, Replaced: replaced})
+}
+
+// signedInBeforePassword is whether a session is from before its owner's
+// password last changed, on a server that doesn't end such sessions
+// (TerminateSessionsOnPasswordChange, which is off where Mattermost was updated
+// from a version without it). Whoever the password was changed against may be
+// the one signed in, and would only be handed the new token. Where Mattermost
+// does end them, the one that is left is the one the password was changed in.
+func (p *Plugin) signedInBeforePassword(sessionID string, user *model.User) bool {
+	if cfg := p.API.GetConfig(); cfg != nil && cfg.ServiceSettings.TerminateSessionsOnPasswordChange != nil &&
+		*cfg.ServiceSettings.TerminateSessionsOnPasswordChange {
+		return false
+	}
+	session, appErr := p.API.GetSession(sessionID)
+
+	return appErr != nil || session == nil || session.CreateAt < user.LastPasswordUpdate
 }
 
 // publishKeyLinkRefusal answers a link by a pasted token whose stream was made
@@ -1051,6 +1109,7 @@ func (p *Plugin) blockPublishKey(userID, adminID string) (bool, error) {
 		if !record.blocked() {
 			record.BlockedAt, record.BlockedBy = nowMillis(), adminID
 		}
+		record.owe()
 
 		return nil
 	})

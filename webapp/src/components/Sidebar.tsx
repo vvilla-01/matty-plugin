@@ -833,11 +833,16 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
 
     // Their token was made here a moment ago, by Set up streaming on the lock or
     // in the let-in footer: the sheet that shows it opens by itself, once "me"
-    // says that it is there.
+    // says that it is there. That may take a moment, so focus goes to it only
+    // from nowhere or from the panel, never from somebody who has gone on to
+    // Mattermost's message box: the rest of what they type would go into it.
+    const linkFocusElsewhere = React.useRef(false);
     const ownTokenAsked = useOwnTokenRequest();
     const ownTokenThere = hasOwnToken(me, access);
     React.useEffect(() => {
         if (ownTokenAsked && ownTokenThere && takeOwnTokenRequest()) {
+            const active = document.activeElement;
+            linkFocusElsewhere.current = Boolean(active && active !== document.body && !panelRef.current?.contains(active));
             openLink(linkKeyRef.current);
         }
     }, [ownTokenAsked, ownTokenThere, openLink]);
@@ -1332,7 +1337,9 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
     }
     const linkHeadingRef = React.useRef<HTMLSpanElement | null>(null);
     React.useEffect(() => {
-        if (editingLink && relinkOpenedWithRows.current) {
+        const elsewhere = linkFocusElsewhere.current;
+        linkFocusElsewhere.current = false;
+        if (editingLink && relinkOpenedWithRows.current && !elsewhere) {
             linkHeadingRef.current?.focus({preventScroll: true});
         }
     }, [editingLink]);
@@ -1815,7 +1822,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                     have seen the new one, which the link key's sheet shows
                     (OwnToken.tsx says it there too). */}
                 {tokenWasReplaced(me, access) && !editingLink ? (
-                    <div className='vntv-bar-alert'>
+                    <div
+                        className='vntv-bar-alert'
+                        role='status'
+                    >
                         <span className='vntv-bar-alert-text'>{TOKEN_REPLACED}</span>
                         <button
                             type='button'
