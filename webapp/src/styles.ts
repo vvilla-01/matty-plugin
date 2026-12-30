@@ -15232,9 +15232,10 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     stroke-width: 3;
     stroke-linecap: round;
     rx: 6px;
-    transition: stroke 200ms ease;
 }
 
+/* Grey at once: a sound stopped early leaves its ring where it was, and the
+   wait starts full, which would look like the sound playing out. */
 .vntv-snd-tile[data-pressed="true"] .vntv-snd-ring rect {
     stroke: rgba(var(--vntv-fg-rgb), 0.48);
 }
@@ -16306,7 +16307,7 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     /* The soundboard: tiles change at once and a new one does not pulse.
        The ring round a tile stays, through the wait too: it says how long,
        and it moves with the sound, not for show. */
-    .vntv-snd-face, .vntv-snd-more, .vntv-snd-source, .vntv-snd-ring rect { transition: none; }
+    .vntv-snd-face, .vntv-snd-more, .vntv-snd-source { transition: none; }
     .vntv-snd-tile[data-fresh="true"] .vntv-snd-face { animation: none; }
     .vntv-snd-tile:active:not([aria-disabled="true"]) .vntv-snd-face { transform: none; }
 
