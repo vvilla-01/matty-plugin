@@ -6759,6 +6759,7 @@ button.vntv-pill.vntv-pill-on {
 }
 
 .vntv-hours-remove-all[data-armed="true"] {
+    margin-right: 0;
     background: var(--vntv-danger-fill);
     color: var(--vntv-on-danger);
 }
@@ -13989,12 +13990,17 @@ textarea.vntv-announce-input {
 .vntv-sheet-back[data-armed="true"] {
     width: auto;
     margin: -6px 0 0;
-    padding: 0 12px;
+    padding: 0 8px;
     background: var(--vntv-danger-fill);
     color: var(--vntv-on-danger);
     font: inherit;
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
+}
+
+/* On its one line beside that, in the narrowest panel too. */
+.vntv-sheet-back[data-armed="true"] + .vntv-sheet-heading > .vntv-sheet-title {
     white-space: nowrap;
 }
 
