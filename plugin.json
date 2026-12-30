@@ -1,7 +1,7 @@
 {
     "id": "ceo.villa.matty",
     "name": "Matty",
-    "description": "The companion to Matty, the Android app for Mattermost: your own Broadcast Box's live streams in a panel, with clips, plans, awards, voice and more. Unlocked with your own bearer token.",
+    "description": "The companion of Matty for Android and Matty Plasma: your own Broadcast Box's live streams in a panel beside chat, with clips, plans, voice channels, awards and push notifications. Unlocked with your own bearer token.",
     "homepage_url": "https://github.com/vvilla-01/matty-plugin",
     "support_url": "https://github.com/vvilla-01/matty-plugin/issues",
     "icon_path": "assets/icon.svg",

@@ -4,7 +4,7 @@
 
 <h1 align="center">Matty Plugin</h1>
 
-<p align="center">The companion plugin of Matty, the Android app for Mattermost.<br>Your own Broadcast Box's live streams, in a panel beside chat.</p>
+<p align="center">The companion of <a href="https://github.com/vvilla-01/matty">Matty for Android</a> and <a href="https://github.com/vvilla-01/matty-plasma">Matty Plasma</a>, for Mattermost.<br>Your own Broadcast Box's live streams beside chat, with clips, plans, voice channels, awards and push notifications.</p>
 
 <p align="center">
   <a href="https://github.com/vvilla-01/matty-plugin/releases">Download</a> · <a href="docs/install.md">Installing</a> · <a href="docs/upgrading.md">Upgrading</a> · <a href="docs/README.md">Manual</a>
