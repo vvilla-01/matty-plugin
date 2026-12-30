@@ -469,6 +469,8 @@ not mark `secret`.
 | Keep copies of pictures from other sites | off | This server fetches a picture from another site the first time somebody looks at it, GIFs and link previews included, and gives everybody after that the copy. Kept on its own disk, so File Storage must be Local file system, without the hidden data in the file and under a name that says nothing. Browsers need two things more. See [Pictures from other sites](pictures.md). |
 | Space for copies (GB) | 2 | 1 to 500. The copies nobody has looked at for longest make room. |
 | Sites to leave alone | *(blank)* | One a line, each with everything under it, or an IP address or network. Never fetched or kept here. GIPHY's rules are a reason to list it: see [GIPHY](pictures.md#giphy). |
+| **Chat › GIF picker** | | |
+| Load the GIF picker through this server | **on** | People's GIF searches and the previews go through this server, so GIPHY sees its address and not theirs, in browsers, Matty from 0.1.46 and Matty Plasma from 0.44.0. Nothing is kept. GIPHY's rules forbid it. Off: every device asks GIPHY itself. See [The GIF picker](pictures.md#the-gif-picker). |
 | **Chat › Picture format** | | |
 | Try AVIF for pictures (test) | **off** | For finding out whether AVIF is worth moving to. While it is on, this server makes an AVIF copy of each live still and clip picture, in memory only, and sends it to whatever can show one; everybody else gets the picture as before. Matty also shows a switch, off at first, for sending photos in chat as AVIF, which Mattermost itself shows as files to download. Off drops every copy. See [Trying AVIF](panel.md#trying-avif). |
 | How the AVIF test goes | — | How many copies this server made, how much smaller they are and how long they took. |

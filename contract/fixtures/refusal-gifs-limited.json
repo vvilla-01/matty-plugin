@@ -1,0 +1,4 @@
+{
+  "error": "GIPHY's limit for this server's key was reached. Try again in a few minutes.",
+  "code": "rate_limited"
+}

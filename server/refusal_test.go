@@ -299,6 +299,10 @@ func TestEveryMetersRefusalIsWrittenWithItsWait(t *testing.T) {
 		// which voiceRefusal.write writes as retryAfterMs.
 		regexp.MustCompile(`&voiceRefusal\{Status: http\.StatusTooManyRequests, Code: codeRateLimited, .*RetryAfter: wait\}`),
 
+		// GIPHY's own limit, handed on by the GIF picker: no meter of this
+		// server refused, and GIPHY doesn't say how long it lasts.
+		regexp.MustCompile(`writeError\(w, http\.StatusTooManyRequests, gifLimitedText\)`),
+
 		// A status looked at, mapped or handed on, never written here.
 		regexp.MustCompile(`case http\.StatusTooManyRequests:`),
 		regexp.MustCompile(`== http\.StatusTooManyRequests`),

@@ -75,9 +75,10 @@ sites: `pictures` in `GET /access` and `GET /picture`, in
 [pictures from other sites](#pictures-from-other-sites). From 4.14.0, `twitch` in `GET /accounts`:
 who has connected which Twitch channel, in [what somebody is doing](#what-somebody-is-doing). A
 button in the settings that tries the ones beside it out: the `type` `test`, in
-[the settings page](#the-settings-page). And when people work and when everybody is free:
+[the settings page](#the-settings-page). When people work and when everybody is free:
 `snapshot.freeTimes`, `GET`, `PUT` and `DELETE /me/hours` and `GET /free-times`, in
-[work hours and free times](#work-hours-and-free-times).
+[work hours and free times](#work-hours-and-free-times). And the GIF picker through this server:
+`gifSearch` in `GET /access` and `GET /me`, and the `/gifs/` routes, in [the GIF picker](#the-gif-picker).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -125,7 +126,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 
 | Read | For | Notes |
 | --- | --- | --- |
-| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
+| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"); and from 4.14.0, `gifSearch: true` while the GIF picker asks this server (`fixtures/access-gif-search.json`, see "The GIF picker"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
 | `GET /release` | anybody signed in | `{state, version, reason?, manifest?, rsa?, mldsa87?}`: whether this plugin is a signed release, and the release's manifest and both signatures for a client to verify for itself. See "A signed release". |
 | `POST /app/challenge` | anybody signed in, 10 a minute | `{challenge, expires}`: a challenge for this session's app check, good for five minutes and for one answer. See "The app check". |
 | `POST /app/attest` `{challenge, origin, chain, claims}` | anybody signed in, 10 a minute | `{state, reason?, development?, versionCode?, expires}`: the verdict for this session. See "The app check". |
@@ -151,7 +152,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, from 4.14.0 the Twitch channel each connected, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). See [the reader's own document](#the-readers-own-document) for every field. |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch` as on `/access`. See [the reader's own document](#the-readers-own-document) for every field. |
 | `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
 | `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
 | `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
@@ -180,7 +181,7 @@ Events (names after `custom_ceo.villa.matty_`):
 | Event | To | Carries | Do |
 | --- | --- | --- | --- |
 | `streams` | everybody | `payload`: the snapshot as a JSON string; `tag`: its tag, bare (the `ETag` of `GET /streams` is the same tag in quotes) | Show it. Keep the tag for the next conditional read. |
-| `me` | one person, or everybody | `name` and `artwork`, as `GET /access` gives them; nothing about anybody | What the server holds about the reader may have changed: their access (a link, an unlink, a let-in), or one of their own connections (Twitch, Steam, Hytale); or, sent to everybody, the server's name for the plugin or its artwork, or the app check's setting or what it accepts (the certificates, the boot keys, the Site URL; a Matty then proves itself again if its verdict no longer counts), or, from 4.4.0, the oldest Matty this server answers. Ask again: `GET /access`, and for a client that shows connections, `GET /me`. It never says what changed, so it can never be what unlocks anybody. |
+| `me` | one person, or everybody | `name` and `artwork`, as `GET /access` gives them; nothing about anybody | What the server holds about the reader may have changed: their access (a link, an unlink, a let-in), or one of their own connections (Twitch, Steam, Hytale); or, sent to everybody, the server's name for the plugin or its artwork, or the app check's setting or what it accepts (the certificates, the boot keys, the Site URL; a Matty then proves itself again if its verdict no longer counts), or, from 4.4.0, the oldest Matty this server answers, or, from 4.12.0, whether there are copies of pictures and for which sites, or, from 4.14.0, whether the GIF picker asks this server. Ask again: `GET /access`, and for a client that shows connections, `GET /me`. It never says what changed, so it can never be what unlocks anybody. |
 | `accounts` | everybody | nothing | If the reader may watch, `GET /accounts` again. Sent at once for the first change of a quiet ten seconds, and at most once in any ten. |
 | `sound` | each person in voice | `busyUntil`: when the next sound may start (Unix ms) | A soundboard greys its tiles until then. It names no sound and no person; a client with no soundboard ignores it. See [the soundboard](#the-soundboard). |
 
@@ -201,6 +202,7 @@ clip (its picture's) or from `GET /banners`, there only to tell a cached copy fr
 | `GET /banner?user=&v=` | anybody signed in | Somebody's profile banner, `v` from `GET /banners`. Kept for a year: another picture is another `v`. |
 | `GET /look/picture?user=&v=` | anybody signed in, from 4.8.0 | The picture behind somebody's name, `v` from `GET /looks`, as `GET /banner` is. `409 conflict` while pictures behind names are off. |
 | `GET /picture?url=` | anybody signed in, from 4.12.0 | The server's copy of a picture from another site, fetched now if there is none yet: see [pictures from other sites](#pictures-from-other-sites). |
+| `GET /gifs/trending`, `GET /gifs/search?q=`, `GET /gifs/picture?url=` | anybody signed in, from 4.14.0 | GIPHY's API and its previews through this server: see [the GIF picker](#the-gif-picker). |
 | `<plugin>/static/brand/icon`, `<plugin>/static/brand/logo`, `<plugin>/static/brand/ghost` | anybody, no session needed | The icon (always there: Matty's own unless an admin uploaded another), and the emblem and the No Signal ghost, which exist only when `artwork.emblem` and `artwork.ghost` say so and answer `404` otherwise. |
 
 ## A signed release
@@ -526,7 +528,7 @@ The codes a client of the routes above meets:
 | `app_unverified` | every route but `GET /access`, `/me`, `/release`, the two app check routes, `DELETE /me/push` and `POST /voice/leave`, to a request saying it is Matty, while the app check is `require` | This session's Matty has not passed the app check: not checked yet, or checked and failed (the sentence says which); or, from 4.5.0, it passed with a version older than the minimum in force, or with none kept ("… has to be checked again: this server needs Matty 0.1.33 or newer, and this phone last proved Matty 0.1.32."). Prove it (see "The app check") and ask again; a Matty that failed for what it is (another certificate, an unlocked phone) fails again. |
 | `locked`, `watch_only` | any route that is not open | The reader may not do this: not let in at all, or let in to watch where a link is needed. Ask `GET /access` again (duty 3). |
 | `store` | any | The server could not read or save just now (its app check records among them, while the app check is `require`), or, from `PUT /me/push`, its confirm and its test, push is switched on but the server's push key is not ready yet. Worth trying again: a client keeps what it still has to send. |
-| `rate_limited` | any metered route | Too often. `retryAfterMs` says when. Never from `DELETE /me/link`, `DELETE /me/banner`, the Twitch, Steam and Hytale disconnects (`DELETE /twitch/link`, `/steam/link`, `/hytale/link`) or dismissing their notices, which no meter stands in front of. Leaving or cancelling a plan, clearing What's on?, going back to Automatic and removing your own sounds share their route's meter (the schedule's, What's on?'s, the award picker's, the soundboard's edits), whose wait is seconds and is given in `retryAfterMs`. |
+| `rate_limited` | any metered route | Too often. `retryAfterMs` says when. Not with the GIF picker's, which is GIPHY's own limit. Never from `DELETE /me/link`, `DELETE /me/banner`, the Twitch, Steam and Hytale disconnects (`DELETE /twitch/link`, `/steam/link`, `/hytale/link`) or dismissing their notices, which no meter stands in front of. Leaving or cancelling a plan, clearing What's on?, going back to Automatic and removing your own sounds share their route's meter (the schedule's, What's on?'s, the award picker's, the soundboard's edits), whose wait is seconds and is given in `retryAfterMs`. |
 | `bad_request`, `too_long`, `not_accepted`, `bad_name`, `unreachable`, `not_configured` | `POST /me/link` | The token was unreadable, too long, not Broadcast Box's, for a stream name that cannot be used, could not be checked, or the plugin is not set up. |
 | `not_live` | `POST /whep` | No such stream on the air now. A player may ask again in a moment. |
 | `bad_offer` | `POST /whep` | The offer is not one Broadcast Box can serve (the `POST /whep` row says exactly what is refused), or is over 64 KiB. Asking again with the same offer never works. |
@@ -565,8 +567,8 @@ the key asks this way and never holds it. Only `key=no` does this. Any other val
 else in the query, is ignored. 4.10.0 and older ignore the query and send the key, so a client that
 wants no key asks only a server whose `version` is 4.11.0 or later.
 
-`contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can` and
-`whip` are as on `GET /access`. The rest:
+`contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can`, `whip`
+and `gifSearch` are as on `GET /access`. The rest:
 
 | Field | There | What it is |
 | --- | --- | --- |
@@ -1328,6 +1330,51 @@ its site over https either way.
   (`Sec-Fetch-Site`) is a `404`.
 - Like any picture on this server, it is asked for with the session alone (see
   [what a client must do](#what-a-client-must-do)), and only from the signed-in server.
+
+## The GIF picker
+
+An addition to revision 4, from 4.14.0, while **Load the GIF picker through this server**
+(`ProxyGifPicker`) is on, as it is by default, and neither `giphy.com` nor anything under it is among the
+sites left alone: a client's GIF picker asks this server, and GIPHY does not see who searches.
+
+**In `GET /access`** (`fixtures/access-gif-search.json`) and `GET /me`: `gifSearch: true`, absent while it is
+off. A change is told with a `me` event. While it is there, a client sends GIPHY no search and loads no preview
+from it, also not when this server refuses: the picker then says what is wrong. While it is absent, a client asks
+GIPHY itself, as before 4.14.0.
+
+**`GET /gifs/trending`** and **`GET /gifs/search`** take what GIPHY's own `/v1/gifs/trending` and
+`/v1/gifs/search` take: `api_key` (the client's, which it has from Mattermost), `q` (up to 200 characters),
+`limit` (1 to 50), `offset`, `rating` and `lang`. Anything else is left out. The answer
+(`fixtures/gifs-search.json`) has the shape of GIPHY's with less in it: `data` with each GIF's `id`, `title`,
+`alt_text`, `url` and `images`, then `pagination` and `meta`. In `images` are `original`, `fixed_height`,
+`fixed_width`, `fixed_height_small` and `fixed_width_small`, each with `width`, `height`, `url` and `webp`.
+
+- **`images.fixed_height.url` is GIPHY's own address, and what a client posts.** It loads nothing from it in
+  the picker. `images.fixed_height.webp` is always there.
+- **Every other address is a preview to load from here**: a path that starts with `/`, at the server's own
+  origin, asked for with the session like any picture on this server. One can be `""` or absent, where GIPHY had
+  none: such a size is left out, and not the whole page.
+- `429 rate_limited` (`fixtures/refusal-gifs-limited.json`) is always GIPHY's limit for the key, so a client
+  waits a while before it asks again; there is no `retryAfterMs`. `503 unavailable` is that this server is busy or
+  this person has asked for too much at once: again in a moment. `502 unreachable`
+  (`fixtures/refusal-gifs-unreachable.json`) is that this server does not reach GIPHY, or GIPHY refuses it or the
+  key. The sentence says which.
+
+**`GET /gifs/picture?url=<GIPHY's address>`** is one of those previews: a GIF or a WebP of up to 6 MB, by its
+bytes and `Content-Type`, with `Cache-Control: private, max-age=3600`. A client asks for no picture that was not
+in an answer. `404 not_found` is that GIPHY no longer has it.
+
+**Asked while it is off**, all three answer `307` to GIPHY's own address, with the same question: for a page
+whose picker was loaded while it was on. An app goes by `gifSearch`, and does not follow this with its session.
+
+**What an app takes as an absent `gifSearch`**, when a search it had already sent is answered so: `307`, switched
+off just now; `404`, a plugin that is gone or an older one; `501`, a server with all its plugins off; and `403` with
+`locked` or `watch_only`, which an older plugin says of any route it does not know to somebody who has not linked
+a stream, and this one never says here. It then asks GIPHY itself, until `gifSearch` is there again: so it reads
+`/access` again on Mattermost's `plugin_enabled` event for this plugin, which comes after every restart. An app that
+has not had an answer from `/access` yet can send its search here all the same, since the answer tells it.
+
+A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`.
 
 ## Clips
 

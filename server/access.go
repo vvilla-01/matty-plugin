@@ -526,6 +526,12 @@ var routeClasses = map[string]map[string]routeClass{
 	// this stands in for, answers anybody signed in too.
 	"/api/v1/picture": {http.MethodGet: routeOpen},
 
+	// The GIF picker (gif_picker.go), which Mattermost has for anybody signed
+	// in and which has nothing to do with streams.
+	"/api/v1/gifs/trending": {http.MethodGet: routeOpen},
+	"/api/v1/gifs/search":   {http.MethodGet: routeOpen},
+	"/api/v1/gifs/picture":  {http.MethodGet: routeOpen},
+
 	// The lock screen's own two requests, and the one question a player asks
 	// while it plays: may I still watch.
 	"/api/v1/me":      {http.MethodGet: routeOpen},

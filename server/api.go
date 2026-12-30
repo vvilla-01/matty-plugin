@@ -251,6 +251,10 @@ type meResponse struct {
 	Everybody bool     `json:"everybody,omitempty"`
 	Can       []string `json:"can,omitempty"`
 	Whip      string   `json:"whip,omitempty"`
+
+	// From 4.14.0, as on /access: Mattermost's GIF picker in this browser is to
+	// ask this server (gif_picker.go).
+	GifSearch bool `json:"gifSearch,omitempty"`
 }
 
 type profileResponse struct {
@@ -518,6 +522,14 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		p.handleKeptPicture(w, r, userID)
+
+	// The GIF picker's searches and previews: see gif_picker.go.
+	case "/api/v1/gifs/trending", "/api/v1/gifs/search", "/api/v1/gifs/picture":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.serveGifs(w, r, userID)
 
 	case "/api/v1/me":
 		if r.Method != http.MethodGet {
@@ -1266,6 +1278,10 @@ type accessResponse struct {
 	// pictures from other sites, but for the sites it lists. Absent while
 	// there are none to be had. From memory: no store read.
 	Pictures *picturesWord `json:"pictures,omitempty"`
+
+	// From 4.14.0 (gif_picker.go): a GIF picker asks this server, at
+	// GET /api/v1/gifs/, and GIPHY itself only while this is absent.
+	GifSearch bool `json:"gifSearch,omitempty"`
 }
 
 // handleAccess answers GET /api/v1/access: the caller's access, and which
@@ -1294,6 +1310,7 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 		Voice:      p.voiceWordNow(cfg),
 		LastSeen:   cfg.LastSeen && p.seenAnswers(userID),
 		Pictures:   p.picturesWordNow(),
+		GifSearch:  p.gifSearchOn(cfg),
 	}
 
 	// Who is a system admin is asked only while the setting is on and a
@@ -1350,6 +1367,7 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		BannerColor: cfg.BannerColor,
 		BannerPlace: cfg.bannerPlacement(),
 		Configured:  cfg.validate() == nil,
+		GifSearch:   p.gifSearchOn(cfg),
 	}
 
 	if user, err := p.API.GetUser(userID); err == nil && user != nil {

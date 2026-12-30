@@ -688,6 +688,10 @@ export type Me = {
     // server older than the setting, which means both.
     bannerPlacement?: 'top' | 'both';
     configured: boolean;
+
+    // Mattermost's GIF picker in this page is to ask this server, and not
+    // GIPHY (gifPicker.ts).
+    gifSearch?: boolean;
     isAdmin: boolean;
     airtimeAlert?: AirtimeAlert;
     voiceAlert?: string;
