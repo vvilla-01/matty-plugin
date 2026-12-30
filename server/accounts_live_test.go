@@ -393,7 +393,7 @@ func TestNothingIsAskedWhileOff(t *testing.T) {
 	// Off twice, nobody, on the raw JSON.
 	code, body := s.accountsAnswer(t, acErin)
 	require.Equal(t, http.StatusOK, code)
-	require.JSONEq(t, `{"v":"`+accountsPeopleV(map[string]accountsViewPerson{})+`","steam":{"on":false,"fresh":false},"hytale":{"on":false},"people":{}}`, string(body))
+	require.JSONEq(t, `{"v":"`+accountsPeopleV(map[string]accountsViewPerson{})+`","steam":{"on":false,"fresh":false},"hytale":{"on":false},"twitch":{"on":false},"people":{}}`, string(body))
 
 	// /me reads each document once, and nothing else of them.
 	s.me(t, acDave)
@@ -608,8 +608,17 @@ func TestTheAccountsLoopRunsOnlyWhileASwitchIsOn(t *testing.T) {
 	require.Empty(t, s.statusesHeld())
 	asked := len(s.steamQueries())
 
-	// Both off: the loop stops, and nothing is left running.
-	restart(func(cfg *configuration) { cfg.EnableHytale = false })
+	// Twitch alone: it runs on, for who is deactivated, asking Steam nothing.
+	restart(func(cfg *configuration) {
+		cfg.EnableHytale = false
+		cfg.EnableTwitchLive, cfg.TwitchClientID, cfg.TwitchClientSecret = true, testTwitchClientID, testTwitchClientSecret
+	})
+	stepped()
+	require.True(t, running())
+	require.True(t, s.steamView(t, acErin).Twitch.On)
+
+	// All off: the loop stops, and nothing is left running.
+	restart(func(cfg *configuration) { cfg.EnableTwitchLive = false })
 	require.False(t, running())
 	require.Len(t, s.steamQueries(), asked)
 

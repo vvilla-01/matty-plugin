@@ -1234,6 +1234,7 @@ func TestAccountsViewShape(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &raw))
 	require.JSONEq(t, `{"on":false,"fresh":false}`, string(raw["steam"]))
 	require.JSONEq(t, `{"on":false}`, string(raw["hytale"]))
+	require.JSONEq(t, `{"on":false}`, string(raw["twitch"]))
 	require.Equal(t, "{}", string(raw["people"]))
 
 	// On, nobody connected: still an object.
@@ -1277,6 +1278,7 @@ func TestAccountsViewShape(t *testing.T) {
 		"v": `+jsonString(t, raw, body)+`,
 		"steam": {"on": true, "fresh": true},
 		"hytale": {"on": true},
+		"twitch": {"on": false},
 		"people": {
 			"`+acDave+`": {
 				"steam": {"name": "Dave", "url": "https://steamcommunity.com/profiles/`+daveSteamID+`", "state": "online", "inGame": true, "game": "ELDEN RING"},

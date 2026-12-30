@@ -25,6 +25,10 @@ const (
 	desktopCheckApproved = "approved"
 	desktopCheckSigned   = "signed"
 
+	// desktopUserAgent is in every request of Matty Plasma's: "Matty/0.44.0
+	// (Linux; KDE Plasma)".
+	desktopUserAgent = " (Linux;"
+
 	// The most a base64 field of a desktop proof may carry: an ML-DSA-87
 	// signature is the longest, at 4627 bytes.
 	maxDesktopField = 8 << 10
@@ -79,12 +83,12 @@ func decodeDesktop(request *desktopRequest) (*appcheck.DesktopProof, string) {
 }
 
 // judgeDesktop fills in a computer's verdict, once the origin is held to
-// site.
+// site. While no computer passes, the verdict is that, whatever the proof is
+// worth, and Signed alone says whether it showed a release of Matty's.
 func (p *Plugin) judgeDesktop(result *appCheckResult, proof *appcheck.DesktopProof, challenge, site, userID string, cfg *configuration) {
 	mode := cfg.desktopCheckMode()
 	if mode == desktopCheckOff {
-		result.Reason = desktopCheckOffText
-		return
+		defer func() { result.Reason = desktopCheckOffText }()
 	}
 
 	pins, err := p.releasePinsNow()
@@ -107,6 +111,11 @@ func (p *Plugin) judgeDesktop(result *appCheckResult, proof *appcheck.DesktopPro
 		return
 	default:
 		result.Reason = "This Matty says it is " + result.Said + ", but the release it shows is " + facts.Version + "."
+		return
+	}
+
+	result.Signed = true
+	if mode == desktopCheckOff {
 		return
 	}
 	if mode == desktopCheckApproved && !cfg.computerApproved(facts.Computer) {

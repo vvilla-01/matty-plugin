@@ -19,7 +19,8 @@ import (
 )
 
 // Notices to ntfy (docs/ntfy.md), the setting EnableNtfy: off by default, and
-// then nothing is asked of any ntfy server and nothing is kept.
+// then nothing is asked of any ntfy server and nothing is kept, except for a
+// test that an admin sends.
 //
 // What the plugin has to say to the admins goes to a topic of the ntfy server
 // they entered: ntfySend, with a switch for each kind of notice. ntfy_watch.go
@@ -167,10 +168,12 @@ var ntfyKinds = map[string]struct {
 
 // ---------------------------------------------------------------- the settings
 
-// ntfyWay is where notices go and as whom.
+// ntfyWay is where notices go and as whom. file is the token file, where the
+// token came from one.
 type ntfyWay struct {
 	server ntfy.Server
 	auth   ntfy.Auth
+	file   string
 }
 
 // ntfyWayNow reads the settings and the token file.
@@ -179,12 +182,16 @@ func (c *configuration) ntfyWayNow() (ntfyWay, error) {
 	if err != nil {
 		return ntfyWay{}, err
 	}
-	auth, _, err := c.ntfySignIn(ntfy.StandardTokenFile)
+	auth, how, err := c.ntfySignIn(ntfy.StandardTokenFile)
 	if err != nil {
 		return ntfyWay{}, err
 	}
+	way := ntfyWay{server: server, auth: auth}
+	if how == "file" {
+		way.file = c.NtfyTokenFile
+	}
 
-	return ntfyWay{server: server, auth: auth}, nil
+	return way, nil
 }
 
 // ntfySignIn is who notices go out as, and how, in the words of ntfyStatus.
@@ -942,7 +949,7 @@ func (p *Plugin) ntfySettle(item ntfyItem, tried ntfyTried) {
 
 	switch {
 	case over:
-		p.ntfyNote(ntfyLine{ID: item.ID, Kind: item.Kind, Server: tried.server, Topic: tried.topic, Title: item.Title, Priority: item.Priority}, outcome)
+		p.ntfyNote(ntfyLine{ID: item.ID, Kind: item.Kind, Server: tried.server, Topic: tried.topic, Title: item.Title, Priority: item.Priority}, outcome, true)
 		if back {
 			p.API.LogInfo("ntfy takes notices again")
 		}
@@ -963,15 +970,16 @@ func ntfyMayBlame(outcome ntfy.Outcome) bool {
 	return !account
 }
 
-// ntfyNote lists a notice that is done with.
-func (p *Plugin) ntfyNote(line ntfyLine, outcome ntfy.Outcome) {
+// ntfyNote lists a notice that is done with. asSaved is whether it went the way
+// the saved settings say: only then does it show that notices go out.
+func (p *Plugin) ntfyNote(line ntfyLine, outcome ntfy.Outcome, asSaved bool) {
 	line.At = p.ntfys().now().UnixMilli()
 	if outcome.Result != ntfy.Done {
 		line.Error = outcome.Words
 		p.API.LogWarn("ntfy will not take a notice", "kind", line.Kind, "status", outcome.Status, "reason", outcome.Words)
 	}
 	p.changeNtfyState(func(state *ntfyState) bool {
-		if outcome.Result == ntfy.Done {
+		if outcome.Result == ntfy.Done && asSaved {
 			state.SentAt = line.At
 		}
 		state.note(line)

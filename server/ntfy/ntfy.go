@@ -249,6 +249,10 @@ type Outcome struct {
 	// Perhaps is, without an answer, that the whole request had been sent: ntfy
 	// may have taken the notice all the same.
 	Perhaps bool
+
+	// Account is that ntfy itself turned the account away, or found that it may
+	// not publish to the topic: another token or right would help.
+	Account bool
 }
 
 const (
@@ -510,11 +514,11 @@ func answered(response *http.Response, answer []byte, auth Auth) Outcome {
 	case (status == http.StatusUnauthorized || status == http.StatusForbidden) && !fromNtfy:
 		outcome.Result, outcome.Words = Refused, wordsInFront
 	case status == http.StatusUnauthorized:
-		outcome.Result, outcome.Words = Refused, wordsUnknown
+		outcome.Result, outcome.Words, outcome.Account = Refused, wordsUnknown, true
 	case status == http.StatusForbidden && auth == (Auth{}):
-		outcome.Result, outcome.Words = Refused, wordsNobody
+		outcome.Result, outcome.Words, outcome.Account = Refused, wordsNobody, true
 	case status == http.StatusForbidden:
-		outcome.Result, outcome.Words = Refused, wordsNotAllowed
+		outcome.Result, outcome.Words, outcome.Account = Refused, wordsNotAllowed, true
 	case status == http.StatusTooManyRequests:
 		outcome.Result, outcome.Words = Later, wordsBusy
 		outcome.RetryAfter = retryAfter(response.Header.Get("Retry-After"))

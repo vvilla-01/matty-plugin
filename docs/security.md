@@ -96,7 +96,8 @@ What that produced, beyond the fixes themselves:
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on:
   the Mumble server, TMDB, the Steam store and IGDB, Twitch, Steam, Hytale, the UnifiedPush push
-  servers people's phones name, the ntfy server an admin enters, and GitHub. That is the Mumble server for voice, talking from Matty
+  servers people's phones name, the ntfy server an admin enters (also for a test they send before
+  switching it on), and GitHub. That is the Mumble server for voice, talking from Matty
   and the chat bridge; TMDB, the Steam store and IGDB for title lookups; Twitch (`id.twitch.tv`,
   `api.twitch.tv` and `static-cdn.jtvnw.net`) for Twitch live; Steam (`steamcommunity.com` and
   `api.steampowered.com`) for Steam status; Hytale (`connect.accounts.hytale.com`) for Hytale names;
@@ -139,9 +140,10 @@ What that produced, beyond the fixes themselves:
   in headers, never in an address, and are never logged or sent to a browser or an app. Nor is a
   Steam or Hytale sign-in, a code, a token, a ticket or state, or anybody's Steam ID, Hytale profile
   id or username logged.
-- **Steam status and Hytale names reach only people who can open the panel**: they are served by
-  their own route behind the access gate, never in the stream list, which every signed-in browser
-  receives. Nobody's Steam status is shown in the System Console, which works for a locked admin.
+- **Steam status, Hytale names and the Twitch channels people connected reach only people who can
+  open the panel**: they are served by their own route behind the access gate, never in the stream
+  list, which every signed-in browser receives. That list names somebody's Twitch channel only while
+  they are live there. Nobody's Steam status is shown in the System Console, which works for a locked admin.
 - **Twitch's player, when an admin allows it, runs in a frame with Twitch's own permissions:** it can
   play sound, autoplay, go fullscreen, show browser dialogs, and open windows that are not sandboxed
   (in the desktop app, including the app's built-in window for plugin pages, which carries the
@@ -278,8 +280,8 @@ What that produced, beyond the fixes themselves:
   chat or, once the password has been reset, choosing a new one with "Forgot your password?" on the sign-in
   page. System admins' own accounts are left alone, and they are told what was done to whom. See
   [Inactive accounts](inactive.md).
-- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on. It is
-  off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
+- **Notices go only to the ntfy server an admin enters**, and only while they have that switched on, apart from
+  a test they send with what is on the settings page. It is off by default. The plugin's own hold no person's name and nothing anybody wrote; announcements marked for
   it, and what an admin writes there, go as they are, and whoever runs the ntfy server or may read the topic
   can read them. The access token goes to that server alone, with no redirect followed, and is never logged
   or shown, also when an answer repeats it. A file it is read from has to have `ntfy` in its own name or its
@@ -379,7 +381,9 @@ What that produced, beyond the fixes themselves:
   audio is served with `nosniff`, a sandboxing `Content-Security-Policy` and `private, no-cache`. Who played which sound is told to nobody but the server log. Emoji pictures
   come from Mattermost's own origin.
 - **Choices, fans and achievements carry nothing private.** The choices beside names are award names
-  only; the biggest fans and achievements are figures already on the boards, or worked out from them.
+  only; the biggest fans and achievements are figures already on the boards, or worked out from them. The
+  achievements for Matty's official apps (4.14.0) say that somebody has used the app on a phone or on a
+  computer, and not which phone or computer, how often or when they last did.
   Every answer that is per reader is sent `no-store`, and what the panel was told in somebody's name
   (their choices, their progress, their soundboard, what their popover may take back, and the cards'
   votes) is forgotten when they sign out.
@@ -640,6 +644,9 @@ nothing on it is saved. For each session the server keeps whether it passed and 
 app's version code, the version the app said as it proved itself, the phone's security level and
 boot state, and what the app says of itself, labelled as its own word: nothing that tells one phone
 from another of the same model and system. The card shows the first five of those, not the rest.
+From 4.14.0 the server also keeps, while **Give achievements** is on, who has proved which of Matty's two
+official apps and when, for good: that is their [achievement](awards.md#mattys-official-apps), which
+everybody sees, and it is on no card here.
 A pass kept without the version the app said counts as needing a fresh check, which the card says,
 and the app proves itself again by itself. The two requests that prove it are held to 10 a minute
 each.
@@ -696,6 +703,12 @@ What it shows, and what it cannot:
   Fedora is not set up for.
 - Taking a fingerprint off the list, or choosing the default again, stops that computer's requests
   at once.
+
+From 4.14.0 a signed Matty Plasma also earns its person an
+[achievement](awards.md#mattys-official-apps), also on a computer that is not approved. While no
+computer passes and a Matty that fails is not refused, the app sends its proof once for that alone: the
+server checks it as above, answers that it accepts no computer, and keeps nothing of it but the
+achievement.
 
 A release of Matty Plasma is signed on the machine that holds Matty's keys, with
 [`build/sign-plasma.sh`](building.md#sign-a-release-of-matty-plasma).
