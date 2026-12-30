@@ -264,7 +264,7 @@ function filledBoard(total: number, mine: number): World['sounds'] {
     });
 }
 
-// Each state with the sheet open on it. The rings and sweeps are timed by the
+// Each state with the sheet open on it. The ring and the bar are timed by the
 // lab's clock, held still once the state is reached, so a picture catches
 // them where they were put: the airhorn 40% played, seven seconds of the wait
 // to go, somebody else's sound 60% through.
