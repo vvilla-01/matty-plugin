@@ -29,16 +29,15 @@ function namesOf(ids: string[], {people, me}: Crew): string[] {
     return ids.includes(me) ? others.concat('you') : others;
 }
 
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
-
-// "Bob is", "You are", "Bob and you are": who, with the verb that goes with
-// them, joined to it for "you're" and "isn't".
+// "bob is", "You are", "bob and you are": who, with the verb that goes with
+// them, joined to it for "you're" and "isn't". A name keeps the letters it is
+// written with; only "you" begins a sentence with a capital.
 function whoIs(names: string[], one: string, more: string, you: string): string {
     if (names.length > 1) {
         return `${listed(names)}${more}`;
     }
 
-    return names[0] === 'you' ? `You${you}` : `${capital(names[0])}${one}`;
+    return names[0] === 'you' ? `You${you}` : `${names[0]}${one}`;
 }
 
 // What a day's best start says of everybody.
@@ -63,11 +62,22 @@ export function askedWords(who: FreeWho, crew: Crew): string {
     if (out >= crew.people.length) {
         return 'Nobody’s free then';
     }
+    if (onlyAway(who, crew)) {
+        return `${whoIs(namesOf(who.out, crew), ' is', ' are', '’re')} on holiday then`;
+    }
     if (out <= 2) {
         return `${whoIs(namesOf(who.out, crew), ' isn’t', ' aren’t', ' aren’t')} free then`;
     }
 
     return `${out} of ${crew.people.length} aren’t free then`;
+}
+
+// Whether the one or two who aren't free are on holiday, all of them: then
+// that is what is said of them, and once.
+function onlyAway(who: FreeWho, crew: Crew): boolean {
+    const out = who.out.length;
+
+    return out > 0 && out <= 2 && out < crew.people.length && (who.holiday || []).length === out;
 }
 
 // Who is away on holiday then; '' when nobody is.
@@ -106,9 +116,14 @@ export function clocksWords(who: FreeWho, start: number, crew: Crew, zone: strin
     return said.join(' · ');
 }
 
-// The quiet words after the others: the holidays and the clocks.
+// The quiet words after a best's: the holidays and the clocks.
 export function quietWords(who: FreeWho, start: number, crew: Crew, zone: string | undefined): string {
     return [holidayWords(who, crew), clocksWords(who, start, crew, zone)].filter(Boolean).join(' · ');
+}
+
+// The quiet words after askedWords.
+export function askedQuiet(asked: FreeAsked, crew: Crew, zone: string | undefined): string {
+    return onlyAway(asked, crew) ? clocksWords(asked, asked.start, crew, zone) : quietWords(asked, asked.start, crew, zone);
 }
 
 // The sentence in place of the calendar, while there is nothing to put in

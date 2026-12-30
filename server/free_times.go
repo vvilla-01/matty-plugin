@@ -86,7 +86,9 @@ type freeWho struct {
 	Holiday []string `json:"holiday,omitempty"`
 
 	// Clocks is everybody else whose clock does not read what the reader's
-	// does then, free or not. Absent when there is nobody like that.
+	// does then, free or not, but for those away on holiday: nobody waits for
+	// them, and where they are is theirs. Absent when there is nobody like
+	// that.
 	Clocks []freeClock `json:"clocks,omitempty"`
 }
 
@@ -359,6 +361,8 @@ func (c *freeCount) who(start time.Time, out outSet) freeWho {
 			who.Out = append(who.Out, person.UserID)
 			if person.hours.away(from, to) {
 				who.Holiday = append(who.Holiday, person.UserID)
+
+				continue
 			}
 		}
 		if _, theirs := start.In(person.hours.clock(start)).Zone(); theirs != here && person.UserID != c.reader {

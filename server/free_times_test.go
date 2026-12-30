@@ -224,7 +224,7 @@ func TestFreeTimesOnHoliday(t *testing.T) {
 	require.Empty(t, view.Days[2].Best.Clocks)
 
 	// In London for three days, where it is six hours later: eight in the
-	// evening here is the middle of her night.
+	// evening here is the middle of the night there.
 	require.Equal(t, "Mon 12 18:00 (17:00 to 20:30)", said(view.Days[7].Best, chicago))
 	require.Equal(t, []freeClock{{UserID: "carol", Offset: 60}}, view.Days[7].Best.Clocks)
 	require.Equal(t, "Thu 15 20:00 (17:00 to 00:00) without carol", said(view.Days[10].Best, chicago), "gone again: the sixteenth has begun in Tokyo")
@@ -234,8 +234,8 @@ func TestFreeTimesOnHoliday(t *testing.T) {
 	asked := func(day, hour int) freeWho {
 		return freeTimes(crew, nil, "", chicago, freeNow, time.Date(2026, 10, day, hour, 0, 0, 0, chicago)).Asked.freeWho
 	}
-	require.Equal(t, freeWho{Out: []string{"alice", "bob", "carol"}, Holiday: []string{"carol"}, Clocks: []freeClock{{UserID: "carol", Offset: 540}}}, asked(16, 10))
-	require.Equal(t, freeWho{Out: []string{"carol"}, Holiday: []string{"carol"}, Clocks: []freeClock{{UserID: "carol", Offset: 540}}}, asked(17, 9))
+	require.Equal(t, freeWho{Out: []string{"alice", "bob", "carol"}, Holiday: []string{"carol"}}, asked(16, 10), "where somebody is away to is not told")
+	require.Equal(t, freeWho{Out: []string{"carol"}, Holiday: []string{"carol"}}, asked(17, 9))
 	require.Equal(t, freeWho{Out: []string{}}, asked(17, 10))
 }
 

@@ -4,7 +4,7 @@ import {editPlan, planStream} from '../client';
 import {enoughPeople} from '../freeTimesLogic';
 import {useIdentity} from '../identity';
 import {composing} from '../keys';
-import {dateOf, formatWhen, viewerZone} from '../time';
+import {formatWhen, viewerZone} from '../time';
 import type {FreeTimes, MediaResult, ScheduleItem} from '../types';
 import {useFreeTimes} from '../useFreeTimes';
 
@@ -56,12 +56,11 @@ type Props = {
 
     // When everybody is free, for a reader who is shown it (PlanSheet.tsx):
     // when to ask again, who is reading, and the calendar that goes under the
-    // form. It is given the day of the time chosen here, '' until somebody
-    // has chosen one, and what puts another in.
+    // form. It is given the time in the form, and what puts another in.
     free?: {
         news: string;
         me: string;
-        calendar: (view: FreeTimes | null, day: string, onTake: (date: string, start: number) => void) => React.ReactNode;
+        calendar: (view: FreeTimes | null, at: number, onTake: (start: number) => void) => React.ReactNode;
     } | null;
 };
 
@@ -176,14 +175,6 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone, free
     const [title, setTitle] = React.useState(() => plan?.title || '');
     const [category, setCategory] = React.useState(() => plan?.category || '');
     const [startsAt, setStartsAt] = React.useState(() => plan?.startsAt || defaultStart());
-
-    // Whether the time is one somebody chose here, rather than the one the
-    // form opened with: only then does the calendar under it go by its day.
-    const [chosen, setChosen] = React.useState(false);
-    const choose = React.useCallback((start: number) => {
-        setStartsAt(start);
-        setChosen(true);
-    }, []);
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState('');
 
@@ -437,7 +428,7 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone, free
                             at={startsAt}
                             now={now}
                             onTake={(start) => {
-                                choose(start);
+                                setStartsAt(start);
                                 whenRef.current?.focus();
                             }}
                         />
@@ -450,7 +441,7 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone, free
                     value={startsAt}
                     earliest={earliest}
                     latest={latest}
-                    onChange={choose}
+                    onChange={setStartsAt}
                     onClose={closePicker}
                 />
             )}
@@ -461,7 +452,7 @@ export const ScheduleControls: React.FC<Props> = ({plan, onChanged, onDone, free
                 calendar at a time. */}
             {free ? (
                 <div hidden={picking}>
-                    {free.calendar(freeTimes, chosen ? dateOf(startsAt, zone) : '', (_, start) => choose(start))}
+                    {free.calendar(freeTimes, startsAt, setStartsAt)}
                 </div>
             ) : null}
         </div>

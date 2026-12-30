@@ -207,7 +207,7 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                             free={news === null ? null : {
                                 news,
                                 me,
-                                calendar: (view, day, onTake) => (
+                                calendar: (view, at, onTake) => (
                                     <Reveal
                                         show={view !== null}
                                         label={FREE_TITLE}
@@ -222,7 +222,7 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                                                 <FreeCalendar
                                                     view={view}
                                                     me={me}
-                                                    day={day}
+                                                    at={at}
                                                     onTake={onTake}
                                                 />
                                                 {problem}
@@ -248,7 +248,8 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
 };
 
 // The calendar with no form over it, for somebody who may join plans and not
-// make them: the sheet's own head is the calendar's.
+// make them: the sheet's own head is the calendar's, and the day pressed is
+// said under it, there being no time in a form to say it under.
 const FreeAlone: React.FC<{
     news: string | null;
     me: string;
@@ -258,7 +259,6 @@ const FreeAlone: React.FC<{
     children: React.ReactNode;
 }> = ({news, me, title, onClose, hoursKey, children}) => {
     const view = useFreeTimes(news);
-    const [day, setDay] = React.useState('');
 
     // Nothing in it to type in, so it opens onto its words.
     const heading = React.useRef<HTMLSpanElement | null>(null);
@@ -281,8 +281,6 @@ const FreeAlone: React.FC<{
                         <FreeCalendar
                             view={view}
                             me={me}
-                            day={day}
-                            onTake={setDay}
                         />
                     </div>
                 ) : null}

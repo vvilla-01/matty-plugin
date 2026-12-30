@@ -870,8 +870,9 @@ counted.
   written to the log or to the settings backup.
 - **What others see**: linked people, and members while Let everybody in is on, see whether somebody is free at a
   time, whether they are away on holiday then, and what their clock reads, which Mattermost shows on
-  a profile as well. Why somebody isn't free is not said: work, another plan and the night look the
-  same. Asking about one time after another does add up to a picture of when somebody is free, as
+  a profile as well. For a holiday entered as **Free** in another time zone it is the clock there. For one
+  entered as **Away** no clock is given, so nobody is told where they are. Why somebody isn't free is
+  not said: work, another plan and the night look the same. Asking about one time after another does add up to a picture of when somebody is free, as
   asking them would; that is what the feature is for, and sixty questions a minute is the most.
 - **In the snapshot**, which everybody signed in is sent, there is one random word that changes when anybody's
   hours do. It is not made from the hours, so it says nothing about them, or about whose they were.

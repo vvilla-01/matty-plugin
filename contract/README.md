@@ -822,7 +822,8 @@ the plan it would move, which then keeps nobody from it.
         "to": 1791435600000,                     //   midnight at the latest
         "out": ["…"],                            // who isn't free, [] when everybody is
         "holiday": ["…"],                        // those of them who are away on holiday; absent when none is
-        "clocks": [{ "userId": "…", "offset": 60 }]  // whose clock differs from the reader's, in minutes ahead of UTC
+        "clocks": [{ "userId": "…", "offset": 60 }]  // whose clock differs from the reader's, in minutes ahead of UTC;
+                                                 //   nobody who is in holiday
       } }
   ],
   "pick": "2026-10-05",                          // the best of the days; absent when none has a best
@@ -839,31 +840,43 @@ the plan it would move, which then keeps nobody from it.
   out, nearest to eight in the evening for the people who are free. `better` is the time fewest are out
   within three days of `at`, nearest to it.
 - **What others learn of somebody** is this answer and no more: whether they are free, whether they are
-  away on holiday, and what their clock reads. Never that they work then, and never their hours or the
-  dates of their holidays. A client says so where the hours are entered.
+  away on holiday, and what their clock reads, but not where they are away to. Never that they work
+  then, and never their hours or the dates of their holidays. A client says so where the hours are
+  entered.
 - **When to read it**: when Plans opens, when `snapshot.freeTimes.version` or `snapshot.schedule` moves
   while it is open, and as a time is chosen, once the choice has rested for a third of a second. A
   read that fails leaves what is there.
 - **Who sees it**: a reader who is linked, or a member whose `can` holds `join`. Somebody let in only to watch, and
   somebody locked, is shown none of it.
 
-**The words**, the same in every client. Names are `who`, and the reader is "you", last.
+**The words**, the same in every client. Names are `who`, as they are, also at the start of a sentence; the
+reader is "you", last, and "You" at the start.
 
 | When | Say |
 | --- | --- |
-| nobody is out | Everyone’s free |
-| one or two are out | All but Bob · All but Bob and Erin · All but Bob and you |
-| more are out | 5 of 8 free |
-| of `asked`, nobody is out | Everyone’s free then |
-| of `asked`, one or two are out | Bob isn’t free then · You aren’t free then · Bob and you aren’t free then |
-| of `asked`, more are out | 3 of 8 aren’t free then |
-| of `asked`, all are out | Nobody’s free then |
-| somebody is in `holiday` | Bob is on holiday · You’re on holiday · Bob and Erin are on holiday · 3 people are on holiday |
-| `clocks`, by what they read, the earliest first, three at most and then “and 2 more” | 02:00 for Erin · 11:00 for Bob and Carol, with the weekday after the time when it is another day there |
+| a best, nobody is out | Everyone’s free |
+| a best, one or two are out | All but bob · All but bob and erin · All but bob and you |
+| a best, more are out | 5 of 8 free |
+| `asked`, nobody is out | Everyone’s free then |
+| `asked`, all are out | Nobody’s free then |
+| `asked`, one or two are out, all of them in `holiday` | bob is on holiday then · You’re on holiday then · bob and you are on holiday then |
+| `asked`, one or two are out | bob isn’t free then · You aren’t free then · bob and you aren’t free then |
+| `asked`, more are out | 3 of 8 aren’t free then |
+| after any of them but “on holiday then”, when somebody is in `holiday` | bob is on holiday · You’re on holiday · bob and erin are on holiday · 3 people are on holiday |
+| after that, `clocks` | 02:00 for erin · 11:00 for bob and carol · 13:00 for 3 people |
 | `people` is empty | Add your work hours to see when everyone’s free. |
 | only the reader is in `people` | Only you have added your hours so far. |
-| only one other is | Only Bob has added their hours so far. |
+| only one other is | Only bob has added their hours so far. |
 | two or more are, and no day has a best | No time in the next two weeks suits enough people. |
+| a day without a best, to a screen reader or where a remote passes over it | No good time |
+
+- The first row that fits is the one to say. The pieces are joined by “ · ”: “bob isn’t free then · 13:30 for
+  carol”.
+- `clocks` are said by what they read: one for each reading, the earliest of them first, by day and then by
+  time, with the weekday after the time where it is another day there (“05:30 Sat for bob”). One or two people
+  are named, more are counted. Three readings at most, and then how many readings are left: “and 2 more”.
+- A client that puts the time of a chosen day straight into a form says it once, under the time in the form,
+  and not under the days as well.
 
 ## Awards and the boards
 

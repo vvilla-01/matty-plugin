@@ -99,6 +99,26 @@ await check('the time in the form: nobody out, one, two, more, and all of them',
     assert.equal(say('Bob', 'Carol', 'Erin'), '3 of 4 aren’t free then');
     assert.equal(say('Bob', 'Carol', 'Dave', 'Erin'), 'Nobody’s free then');
     assert.equal(words.askedWords({out: ids('Bob', 'Carol')}, crewOf(['Bob', 'Carol'])), 'Nobody’s free then', 'two of two is nobody');
+    assert.equal(words.askedWords({out: ids('bob')}, crewOf(['bob', 'Carol'])), 'bob isn’t free then', 'a name keeps the letters it is written with');
+});
+
+await check('the time in the form while the ones who are out are on holiday: said once', () => {
+    const crew = crewOf(['Bob', 'Carol', 'Dave', 'Erin'], 'u-dave');
+    const say = (out, holiday) => {
+        const asked = {start: at('2026-01-02T20:00:00Z'), out: ids(...out), holiday: ids(...holiday), clocks: [{userId: 'u-erin', offset: 60}]};
+
+        return [words.askedWords(asked, crew), words.askedQuiet(asked, crew, 'UTC')];
+    };
+    assert.deepEqual(say(['Bob'], ['Bob']), ['Bob is on holiday then', '21:00 for Erin']);
+    assert.deepEqual(say(['Dave'], ['Dave']), ['You’re on holiday then', '21:00 for Erin']);
+    assert.deepEqual(say(['Bob', 'Dave'], ['Bob', 'Dave']), ['Bob and you are on holiday then', '21:00 for Erin']);
+    assert.deepEqual(say(['Bob', 'Carol'], ['Bob']), ['Bob and Carol aren’t free then', 'Bob is on holiday · 21:00 for Erin']);
+    assert.deepEqual(say(['Bob', 'Carol', 'Dave'], ['Bob', 'Carol', 'Dave']), ['3 of 4 aren’t free then', '3 people are on holiday · 21:00 for Erin']);
+    assert.deepEqual(say(['Bob', 'Carol', 'Dave', 'Erin'], ['Bob']), ['Nobody’s free then', 'Bob is on holiday · 21:00 for Erin']);
+
+    const pair = {start: 0, out: ids('Bob', 'Dave'), holiday: ids('Bob', 'Dave')};
+    const two = crewOf(['Bob', 'Dave'], 'u-dave');
+    assert.deepEqual([words.askedWords(pair, two), words.askedQuiet(pair, two, 'UTC')], ['Nobody’s free then', 'Bob and you are on holiday'], 'all of them out is nobody free, first');
 });
 
 await check('holidays: one, the reader, two, more, and nobody', () => {
@@ -138,7 +158,7 @@ await check('the fixture, as its reader reads it', () => {
 
     assert.deepEqual(say('2026-10-05'), ['Mon 5 Oct, 17:30', 'Everyone’s free', '17:00 to 20:30', '18:30 for Carol · 23:30 for Bob']);
     assert.deepEqual(say('2026-10-07'), ['Wed 7 Oct, 22:00', 'All but Bob', '22:00 to 00:00', '23:00 for Carol · 04:00 Thu for Bob']);
-    assert.deepEqual(say('2026-10-17'), ['Sat 17 Oct, 17:00', 'All but Carol', '08:00 to 20:30', 'Carol is on holiday · 18:00 for Carol · 23:00 for Bob']);
+    assert.deepEqual(say('2026-10-17'), ['Sat 17 Oct, 17:00', 'All but Carol', '08:00 to 20:30', 'Carol is on holiday · 23:00 for Bob']);
 
     const asked = words.askedOf(view, view.asked.start);
     assert.equal(words.askedWords(asked, DAVE), 'Bob and Carol aren’t free then');

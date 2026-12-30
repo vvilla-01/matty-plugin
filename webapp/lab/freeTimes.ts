@@ -95,7 +95,7 @@ export function labFreeTimes(crew: LabHours[], plans: ScheduleItem[], me: string
     const whoAt = (start: number, out: string[]): FreeWho => {
         const holiday = people.filter(({userId, hours}) => out.includes(userId) && awayAt(hours, start)).map(({userId}) => userId);
         const here = offsetOf(start, zone);
-        const others = people.filter(({userId}) => userId !== me).
+        const others = people.filter(({userId}) => userId !== me && !holiday.includes(userId)).
             map(({userId, hours}) => ({userId, offset: offsetOf(start, zoneAt(hours, start))})).
             filter(({offset}) => offset !== here);
 

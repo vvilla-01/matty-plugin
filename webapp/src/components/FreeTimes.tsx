@@ -1,13 +1,17 @@
 import React from 'react';
 
-import {askedOf, askedWords, betterWords, cellName, cellState, chosenDay, enoughPeople, freeWords, insteadWords, quietWords, startWords, stepCell, stretchWords} from '../freeTimesLogic';
+import {askedOf, askedQuiet, askedWords, betterWords, cellName, cellState, chosenDay, enoughPeople, freeWords, insteadWords, quietWords, startWords, stepCell, stretchWords} from '../freeTimesLogic';
 import {clockTime, noonOf, viewerZone} from '../time';
 import type {FreeTimes} from '../types';
 
 // When everyone's free, in the sheet behind the calendar in the bar
 // (contract/README.md, "Work hours and free times"): two weeks with the best
-// time to start on each day, and a line about the day chosen. The server
-// works all of it out; the words are freeTimesLogic.ts's.
+// time to start on each day. The server works all of it out; the words are
+// freeTimesLogic.ts's.
+//
+// Under a form, a day pressed puts its time in, and the line under the time
+// there says what there is to say (FreeAskedLine). With no form, the line is
+// under the days.
 //
 // The arrow keys move through the days, as in any calendar, and Tab leaves
 // it: one tab stop, on the day chosen until the arrows have moved.
@@ -51,26 +55,28 @@ type CardProps = {
     view: FreeTimes;
     me: string;
 
-    // The day of the time in the form, once somebody has chosen one there;
-    // '' until then.
-    day: string;
-
-    // A day pressed: its date, and the time to start.
-    onTake: (date: string, start: number) => void;
+    // The time in the form, and what puts a day's own there. Neither where
+    // there is no form.
+    at?: number;
+    onTake?: (start: number) => void;
 };
 
-export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
+export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
     const zone = viewerZone();
     const crew = {people: view.people, me};
-    const chosen = chosenDay(view, day);
-    const best = chosen?.best;
+
+    // The day pressed: the one whose time is in the form, or, with no form,
+    // the one pressed last, the server's pick until then.
+    const [day, setDay] = React.useState('');
+    const suggested = chosenDay(view, day);
+    const chosen = onTake ? view.days.find((item) => item.best && item.best.start === at) : suggested;
 
     // Which cell the Tab key stops at: where the arrows are, or the one
     // chosen.
-    const [at, setAt] = React.useState(-1);
+    const [focused, setFocused] = React.useState(-1);
     const grid = React.useRef<HTMLDivElement | null>(null);
-    const chosenIndex = Math.max(0, view.days.findIndex((item) => item === chosen));
-    const stop = at >= 0 && at < view.days.length ? at : chosenIndex;
+    const chosenIndex = Math.max(0, view.days.findIndex((item) => item === (chosen || suggested)));
+    const stop = focused >= 0 && focused < view.days.length ? focused : chosenIndex;
 
     const letters = React.useMemo(() => {
         const format = new Intl.DateTimeFormat(undefined, {weekday: 'narrow', timeZone: 'UTC'});
@@ -79,11 +85,12 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
     }, [view.days]);
 
     const instead = insteadWords(view, me);
-    if (instead !== '' || !best) {
+    if (instead !== '') {
         return <p className='vntv-free-instead'>{instead}</p>;
     }
 
-    const quiet = quietWords(best, best.start, crew, zone);
+    const said = onTake ? undefined : chosen?.best;
+    const quiet = said ? quietWords(said, said.start, crew, zone) : '';
     const move = (event: React.KeyboardEvent) => {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
             return;
@@ -92,7 +99,7 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
         event.preventDefault();
         event.stopPropagation();
         const next = stepCell(stop, event.key, view.days.length);
-        setAt(next);
+        setFocused(next);
         grid.current?.querySelectorAll<HTMLElement>('.vntv-free-day')[next]?.focus();
     };
 
@@ -106,7 +113,7 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
                 onKeyDown={move}
                 onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                        setAt(-1);
+                        setFocused(-1);
                     }
                 }}
             >
@@ -146,7 +153,7 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
                                         tabIndex={from + offset === stop ? 0 : -1}
                                         onClick={() => {
                                             if (start !== undefined) {
-                                                onTake(item.date, start);
+                                                (onTake || (() => setDay(item.date)))(start);
                                             }
                                         }}
                                     >
@@ -159,14 +166,19 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, day, onTake}) => {
                     </div>
                 ))}
             </div>
-            <div className='vntv-free-said'>
-                <p className='vntv-free-line'>
-                    <b>{startWords(best, zone)}</b>
-                    <span>{freeWords(best, crew)}</span>
-                    <span className='vntv-free-stretch'>{stretchWords(best, zone)}</span>
-                </p>
-                {quiet === '' ? null : <p className='vntv-free-quiet'><Quiet words={quiet}/></p>}
-            </div>
+            {said ? (
+                <div
+                    className='vntv-free-said'
+                    role='status'
+                >
+                    <p className='vntv-free-line'>
+                        <b>{startWords(said, zone)}</b>
+                        <span>{freeWords(said, crew)}</span>
+                        <span className='vntv-free-stretch'>{stretchWords(said, zone)}</span>
+                    </p>
+                    {quiet === '' ? null : <p className='vntv-free-quiet'><Quiet words={quiet}/></p>}
+                </div>
+            ) : null}
         </>
     );
 };
@@ -193,7 +205,7 @@ export const FreeAskedLine: React.FC<{
     const zone = viewerZone();
     const crew = {people: view.people, me};
     const asked = askedOf(view, at);
-    const quiet = asked ? quietWords(asked, asked.start, crew, zone) : '';
+    const quiet = asked ? askedQuiet(asked, crew, zone) : '';
     const better = asked?.better;
 
     return (

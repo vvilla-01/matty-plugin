@@ -242,11 +242,11 @@ From 4.14.0. Everybody who can plan or join can say when they work and when they
 plugin then says when everybody is free. It is in the sheet behind the calendar in the bar, under
 the form: two weeks from today, with the best time to start on each day. A day everybody is free on is
 filled in, a day most are is only outlined, and a day that suits too few has no time. Pressing a day
-puts its time in the form. The line under the calendar says who isn't free, who is on holiday, and
-what the time is for somebody whose clock says something else.
+puts its time in the form.
 
-Whatever time is chosen in the form, the line under it says who isn't free then. When a time close by
-suits more people, it is one press away. None of this keeps anybody from saving a plan.
+Whatever time is in the form, the line under it says who isn't free then, who is on holiday, and what
+the time is for somebody whose clock says something else. When a time close by suits more people, it is
+one press away. None of this keeps anybody from saving a plan.
 
 **Your hours** opens the editor. Hours are a time of day on days of the week, as many rows as it takes: a
 night shift may end the next morning, and no rows at all means no fixed hours. They are on the clock of
@@ -256,8 +256,9 @@ and up for plans, or **Away**, which is not free at all. A holiday spent in anot
 days and nights are then that place's.
 
 **What others see of it** is whether somebody is free at a time, whether they are away on holiday, and what
-their clock reads (which Mattermost shows on their profile too). Nobody but the person sees the hours
-or the dates, and not a system admin either; see [Security](security.md#work-hours).
+their clock reads (which Mattermost shows on their profile too), but not where they are away to. Nobody
+but the person sees the hours or the dates, and not a system admin either; see
+[Security](security.md#work-hours).
 
 **How a time is chosen.** A stream is taken to last two hours. Somebody isn't free while they work, while they are
 away, for three hours from the start of another plan they are in on, and between one and eight in the
