@@ -542,6 +542,9 @@ func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, user *model.User) {
 	// (levels.go).
 	p.forgetLevels(user.Id)
 
+	// A bearer token made for them here is replaced (publishkeys.go).
+	p.publishKeyChanged(user.Id)
+
 	s := p.accounts()
 
 	s.lock.Lock()

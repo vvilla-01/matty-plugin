@@ -29,7 +29,12 @@ type configuration struct {
 	// (brandName).
 	Name string
 
-	BroadcastBoxURL     string
+	BroadcastBoxURL string
+
+	// 4.15.0: Broadcast Box's admin token. While it is entered, people can have
+	// a bearer token made for them (publishkeys.go).
+	BroadcastBoxAdminToken string
+
 	BasicAuthUsername   string
 	BasicAuthPassword   string
 	PollIntervalSeconds int
@@ -883,11 +888,21 @@ func (c *configuration) Clone() *configuration {
 	return &clone
 }
 
+// normalizeBroadcastBox tidies the address of Broadcast Box and its admin token,
+// for what is saved and for what is being tried out.
+func (c *configuration) normalizeBroadcastBox() {
+	c.BroadcastBoxURL = strings.TrimRight(strings.TrimSpace(c.BroadcastBoxURL), "/")
+	c.BroadcastBoxAdminToken = strings.TrimSpace(c.BroadcastBoxAdminToken)
+	if c.BroadcastBoxAdminToken == redactedSetting {
+		c.BroadcastBoxAdminToken = ""
+	}
+}
+
 // normalize applies defaults and trims operator typos (trailing slashes, colons
 // around the emoji name) so the rest of the plugin can trust these values.
 func (c *configuration) normalize() {
 	c.Name = cleanName(c.Name)
-	c.BroadcastBoxURL = strings.TrimRight(strings.TrimSpace(c.BroadcastBoxURL), "/")
+	c.normalizeBroadcastBox()
 	c.BasicAuthUsername = strings.TrimSpace(c.BasicAuthUsername)
 
 	c.LiveEmoji = strings.Trim(strings.TrimSpace(c.LiveEmoji), ":")

@@ -300,7 +300,7 @@ export const ConsolePage: React.FC = () => {
             {isSet(values(START)) ? null : (
                 <section className='vntv-console-section vntv-console-start'>
                     <h3 className='vntv-console-heading'>{'Start here'}</h3>
-                    <p className='vntv-console-sub'>{'Tell Matty where Broadcast Box is, and save. Then open Matty from the App Bar. Everybody, you included, unlocks it with the bearer token their streaming software publishes with, unless you let them in without one under Access.'}</p>
+                    <p className='vntv-console-sub'>{'Tell Matty where Broadcast Box is, and save. Then open Matty from the App Bar. Everybody, you included, unlocks it with the bearer token their streaming software publishes with. With Broadcast Box’s admin token entered too, Matty makes people theirs. Under Access you can let people in without one.'}</p>
                     <button
                         type='button'
                         className='vntv-pill'

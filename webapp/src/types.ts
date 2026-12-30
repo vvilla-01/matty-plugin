@@ -1,3 +1,5 @@
+import type {PublishKeyWord} from './ownTokenLogic';
+
 export type Stream = {
     // The real stream key never reaches the browser; this opaque handle
     // identifies a stream and the plugin maps it back server-side.
@@ -773,6 +775,10 @@ export type Me = {
     everybody?: boolean;
     can?: string[];
     whip?: string;
+
+    // From 4.15.0 (server/publishkeys.go): that the reader may have a bearer
+    // token made here, or that theirs was. ownTokenLogic.ts reads it.
+    publishKey?: PublishKeyWord;
 };
 
 // The two services connected the 3.4.0 way, through one core on the server
@@ -1328,6 +1334,15 @@ export type LetInList = {
 
     // Saved by a newer version of the plugin: shown, and not to be changed here.
     readOnly: boolean;
+};
+
+// Whom an admin unlinked and has not allowed to set up streaming again, newest
+// first, as GET /api/v1/admin/publish-keys sends it; at is when. on is whether
+// the server makes bearer tokens, and made for how many people it has.
+export type PublishKeysList = {
+    on: boolean;
+    made: number;
+    blocked: LetInPerson[];
 };
 
 // ---- Mattermost's own shapes ----

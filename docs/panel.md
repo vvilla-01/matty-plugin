@@ -69,7 +69,9 @@ sheet is open is tinted in the theme's accent:
   accent while clips of it are allowed and you are off the air, and grey when you have switched them
   off. They open **Clips of your stream**; see [For streamers](#for-streamers).
 - **The link key**, always there, whatever else is switched on. It opens **Relink your stream**, with
-  Unlink; see [Relinking, and unlinking yourself](unlocking.md#relinking-and-unlinking-yourself). While an admin
+  Unlink; see [Relinking, and unlinking yourself](unlocking.md#relinking-and-unlinking-yourself). For somebody whose
+  bearer token was [made here](unlocking.md#set-up-streaming) it is **Your stream**, with that token to show, copy
+  or replace. While an admin
   has Twitch, Steam or Hytale switched on, or you have one connected, the same sheet is **Your stream
   and accounts**, with **Connected accounts** under your stream (below). Under them, whatever the
   sheet's head reads, is your **Profile banner** (below). It is lit in the theme's
@@ -134,7 +136,8 @@ words, and **Link your stream** at the right of its bottom row, where Save would
 by [Let everybody in](unlocking.md#let-everybody-in) reads **Member** there instead, and one who may
 join plans has **the calendar** at the left of that row, which opens
 [When everyone's free](up-next.md#when-everyones-free) on its own. **Link your stream** opens the
-bearer token bar in a sheet, with **Link** and **Cancel**; Escape closes it too. Nothing else in the
+bearer token bar in a sheet, with **Link** and **Cancel**, and **Set up streaming** under it where the server
+[makes bearer tokens](unlocking.md#set-up-streaming); Escape closes it too. Nothing else in the
 footer prompts or explains, with one exception: somebody who connected a Twitch, Steam or Hytale
 account while they were linked has a small Disconnect line over it, the same as the lock screen's
 (**Disconnect Twitch** for Twitch alone), because a person can always take that back.
@@ -174,7 +177,8 @@ While an admin has set **WHIP address for streaming software**, the link key's s
 line under its heading, **Stream to** and the address, with a small copy button ("Copy the WHIP
 address"; a screen reader hears "Copied"). The sheet that **Link your stream** opens for somebody let in
 has the same line above the bearer token bar. It is the address to paste into OBS as the **Server**
-under **Settings**, **Stream**, **Service** WHIP. The lock screen never shows it.
+under **Settings**, **Stream**, **Service** WHIP. The lock screen never shows it: somebody who presses
+[Set up streaming](unlocking.md#set-up-streaming) there sees it right after, in the sheet that opens.
 
 ## Live now
 

@@ -539,6 +539,7 @@ func (p *Plugin) takeInactive(store inactiveStore, row inactiveRow, deactivate b
 			p.API.LogWarn("Mattermost erased the password of an inactive account and failed after it", "user_id", row.ID, "error", appErr.Error())
 		}
 		erased = true
+		p.publishKeyChanged(row.ID) // their bearer token goes with it
 	}
 	if !deactivate {
 		return erased, ""

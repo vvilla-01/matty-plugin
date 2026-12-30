@@ -4,15 +4,18 @@ import {noteTokenBarOpen, useLockCause} from '../access';
 import {getAway} from '../away';
 import {bannerOf} from '../banner';
 import {now as clockNow, onClockAdvance} from '../clock';
-import {linkStream, RequestError} from '../client';
+import {linkStream, RequestError, setUpStreaming} from '../client';
+import type {LinkAnswer} from '../client';
 import {fromAnythingButText, startFocusGuard} from '../focusGuard';
 import {keepTokenKeys} from '../focusTrap';
 import {composing} from '../keys';
-import {TOKEN_NOT_ACCEPTED, TOKEN_START, cleanToken, fresh, isEmptyToken, lockLine, lockNotSetUp, lockStatus, tokenEditable, tokenReducer, tokenStatus} from '../lockLogic';
+import {TOKEN_NOT_ACCEPTED, TOKEN_START, accessOfMe, cleanToken, fresh, isEmptyToken, lockLine, lockNotSetUp, lockStatus, tokenEditable, tokenReducer, tokenStatus} from '../lockLogic';
 import type {TokenPhase} from '../lockLogic';
 import {usePending} from '../lockPending';
 import {OPENED_BY_HAND_MS, PENDING_MS} from '../motion';
 import {useArtwork, useName} from '../name';
+import {requestOwnToken} from '../ownToken';
+import {OTHER_TOKEN, OWN_TOKEN, SET_UP, maySetUp, setUpHint} from '../ownTokenLogic';
 import {fitPopoutWindow} from '../popout';
 import type {Me} from '../types';
 import {onOpenedByHand, takeOpenedByHand} from '../watching';
@@ -121,6 +124,15 @@ type TokenBarProps = {
     // The server accepted the token: the stream key it is linked to now.
     onLinked: (streamKey: string) => void;
 
+    // Offer Set up streaming beside it, for a reader who may have the server
+    // make them a token (ownTokenLogic.ts maySetUp). It is answered as a token
+    // is, and the sheet that shows the token opens after it.
+    setUp?: boolean;
+
+    // relink: their own token was made here and has a place of its own over
+    // this bar (OwnToken.tsx), so this one is for another.
+    other?: boolean;
+
     // Cancel, and Escape once there is no error to clear: closes the sheet
     // the bar is in. The lock has none.
     onCancel?: () => void;
@@ -157,7 +169,7 @@ type TokenBarProps = {
 // hint under it in the two sheets. The token lives in this component's state
 // and nowhere else — never in a module, in storage, in the identity or the
 // console — and goes as soon as it has been accepted, and when the bar goes.
-export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, onEscape, describedBy, barRef, focusOnMount, onPhase, opening, children}) => {
+export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, onEscape, setUp, other, describedBy, barRef, focusOnMount, onPhase, opening, children}) => {
     const [state, dispatch] = React.useReducer(tokenReducer, TOKEN_START);
     const name = useName();
     const stateRef = React.useRef(state);
@@ -253,14 +265,18 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
 
         // Never "": that unlinks. The empty check above was made on what is
         // sent, with one leading "Bearer " taken off as the server would.
-        linkStream(cleanToken(current.token)).then((saved) => {
+        send(linkStream(cleanToken(current.token)), () => setRefocus((count) => count + 1));
+    };
+
+    const send = (request: Promise<LinkAnswer>, refusedNow: () => void) => {
+        request.then((saved) => {
             if (!alive.current) {
                 return;
             }
             setRevealed(false);
             if (!saved || typeof saved.streamKey !== 'string' || saved.streamKey === '') {
                 dispatch({type: 'refused', code: 'not_accepted', text: TOKEN_NOT_ACCEPTED});
-                setRefocus((count) => count + 1);
+                refusedNow();
 
                 return;
             }
@@ -275,13 +291,35 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
             const {code, text} = refusalOf(reason);
             setRevealed(false);
             dispatch({type: 'refused', code, text});
-            setRefocus((count) => count + 1);
+            refusedNow();
         });
+    };
+
+    // Set up streaming: the server makes them a stream and links it. Focus
+    // stays on the button when that is refused, as nothing in the bar is wrong.
+    const make = () => {
+        const current = stateRef.current;
+        if (opening || tokenReducer(current, {type: 'make'}) === current) {
+            return;
+        }
+
+        dispatch({type: 'make'});
+        send(setUpStreaming().then((saved) => {
+            // Whether or not this bar is still here: the lock may have opened
+            // already, on the event that came before this answer.
+            if (saved?.streamKey) {
+                requestOwnToken();
+            }
+
+            return saved;
+        }), () => undefined);
     };
 
     const editable = tokenEditable(state) && !opening;
     const checking = state.phase === 'checking';
+    const making = state.making === true;
     const error = state.phase === 'refused' || state.phase === 'empty';
+    const wrong = error && !making;
     const docked = variant === 'unlock';
     const status = docked ? lockStatus(state, name) : tokenStatus(state, name, variant === 'relink');
     const masked = !revealed;
@@ -304,7 +342,7 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
             placeholder={docked ? 'Bearer token to unlock' : 'Paste it here'}
             value={state.token}
             readOnly={!editable}
-            aria-invalid={error ? true : undefined}
+            aria-invalid={wrong ? true : undefined}
             aria-describedby={[describedBy, docked ? '' : ids.hint, ids.status].filter(Boolean).join(' ')}
             onChange={(event) => dispatch({type: 'type', value: event.target.value})}
             onKeyDown={(event) => {
@@ -342,17 +380,26 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
         >{status.text}</p>
     );
 
+    const setUpButton = (className: string) => (setUp ? (
+        <button
+            type='button'
+            className={className}
+            aria-disabled={editable ? undefined : true}
+            onClick={make}
+        >{checking && making ? 'Setting up…' : SET_UP}</button>
+    ) : null);
+
     if (docked) {
         // The lock opening: its own Unlock accepted, or an admin letting the
         // person in while they looked at it.
         const done = state.phase === 'unlocking' || Boolean(opening);
-        let unlockWords = checking ? 'Checking…' : 'Unlock';
+        let unlockWords = checking && !making ? 'Checking…' : 'Unlock';
         if (done) {
             unlockWords = 'Unlocked';
         }
 
         // Red once there is something to send, and while it is sent.
-        const ready = checking || done || !isEmptyToken(state.token);
+        const ready = (checking && !making) || done || !isEmptyToken(state.token);
         const showWords = revealed ? 'Hide token' : 'Show token';
 
         return (
@@ -368,7 +415,7 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
 
                 <div
                     className='vntv-lock-bar'
-                    data-error={error ? 'true' : undefined}
+                    data-error={wrong ? 'true' : undefined}
                 >
                     {/* The padlock is the bar's label: pressed, it puts the
                         bar in focus, and it holds the words a screen reader
@@ -394,6 +441,11 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
                         title={showWords}
                         onClick={() => setRevealed((shown) => !shown)}
                     >{revealed ? <EyeOffIcon size={18}/> : <EyeIcon size={18}/>}</button>
+
+                    {/* For whoever has no token: the server makes them one. In
+                        the bar's row, or in a row of its own where the panel
+                        is too narrow for both. */}
+                    {setUpButton('vntv-lock-setup')}
 
                     {/* Kept while the lock opens, named Unlocked and pressing
                         nothing, rather than taken away: taken away, it took
@@ -432,10 +484,10 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
             <label
                 htmlFor={ids.input}
                 className='vntv-lock-label'
-            >{'Bearer token'}</label>
+            >{other ? OTHER_TOKEN : OWN_TOKEN}</label>
             <div
                 className='vntv-lock-bar'
-                data-error={error ? 'true' : undefined}
+                data-error={wrong ? 'true' : undefined}
             >
                 {field}
 
@@ -463,7 +515,7 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
                             submit();
                         }
                     }}
-                >{checking ? 'Checking…' : sendWords}</button>
+                >{checking && !making ? 'Checking…' : sendWords}</button>
                 {onCancel ? (
                     <button
                         type='button'
@@ -475,6 +527,13 @@ export const TokenBar: React.FC<TokenBarProps> = ({variant, onLinked, onCancel, 
             </div>
 
             {statusLine}
+
+            {setUp ? (
+                <div className='vntv-setup'>
+                    <p className='vntv-lock-hint'>{setUpHint(name)}</p>
+                    {setUpButton('vntv-sheet-action')}
+                </div>
+            ) : null}
         </div>
     );
 };
@@ -586,6 +645,13 @@ export const LockScreen: React.FC<LockProps> = ({me, face, unlocking, onUnlocked
     }
     const line = lineAsOpened.current;
 
+    // So is Set up streaming: pressed, it is not offered any more, and it would
+    // go from under the keyboard while the lock opens.
+    const setUpAsOpened = React.useRef(false);
+    if (!opening) {
+        setUpAsOpened.current = maySetUp(me, accessOfMe(me, me?.userId || ''));
+    }
+
     // Nothing on the screen says LOCKED in words, the padlock does; a screen
     // reader lands on a heading saying what the panel is.
     let heading = `${name} is locked`;
@@ -690,6 +756,7 @@ export const LockScreen: React.FC<LockProps> = ({me, face, unlocking, onUnlocked
                         describedBy={line !== '' ? ids.line : undefined}
                         onPhase={setPhase}
                         opening={unlocking}
+                        setUp={setUpAsOpened.current}
                         onLinked={onUnlocked}
                     >
                         {/* Somebody locked who has a Twitch, Steam or

@@ -1849,7 +1849,21 @@ func TestABearerTokenIsNotPosted(t *testing.T) {
 
 	// Linked: only their own token, since the server cannot see a bar open.
 	require.Empty(t, post(sceneLinked, dansToken, nil))
-	require.Equal(t, bearerTokenPostRefused(productName), post(sceneLinked, " "+strings.ToUpper(davesToken), nil))
+	require.Equal(t, ownBearerTokenPostRefused, post(sceneLinked, " "+strings.ToUpper(davesToken), nil))
+
+	// Theirs is refused anywhere in a message, and nothing else is: they may
+	// have copied it from the panel with something around it.
+	for _, message := range []string{
+		"what is wrong with " + davesToken + "?",
+		"https://tv.example.com/api/whip\n" + strings.ToUpper(davesToken),
+		"`" + davesToken + "`",
+		"x-" + davesToken + "-y",
+		dansToken + " " + davesToken,
+	} {
+		require.Equal(t, ownBearerTokenPostRefused, post(sceneLinked, message, nil), message)
+		require.Empty(t, post(sceneLinkedAdmin, message, nil), message)
+		require.Empty(t, post(sceneLocked, message, nil), message)
+	}
 
 	// Bots, webhooks and system messages hold no token.
 	require.Empty(t, post(sceneLocked, dansToken, model.StringInterface{model.PostPropsFromBot: "true"}))

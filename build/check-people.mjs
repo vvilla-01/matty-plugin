@@ -3,10 +3,11 @@
 // let-in footer's word, Join on plans for a member whose "me" says they may,
 // and the one quiet "Stream to" line, only for a reader who may open the
 // panel and never on the lock screen; that the server's own answer for a
-// member reads as one by the rules the let-in sheet goes by; and the admin
-// card's line after Unlink somebody.
+// member reads as one by the rules the let-in sheet goes by; the admin
+// card's line after Unlink somebody; and Set up streaming, with the bearer
+// token it makes, by the server's own answers.
 //
-// webapp/src/memberLogic.ts imports nothing, so it is transpiled with the
+// webapp/src/memberLogic.ts and ownTokenLogic.ts import nothing, so they are transpiled with the
 // project's own TypeScript, imported from a data URL and run here, as
 // check-twitch.mjs does with twitchLogic.ts; planLogic.ts is handed time.ts
 // in place of './time', as check-awards.mjs does. Run from the project root
@@ -40,6 +41,7 @@ async function loadWith(file, standIns = {}) {
 
 const members = await loadWith('memberLogic.ts');
 const locks = await loadWith('lockLogic.ts');
+const tokens = await loadWith('ownTokenLogic.ts');
 const plans = await loadWith('planLogic.ts', {'./time': transpile('time.ts')});
 
 let checks = 0;
@@ -150,6 +152,17 @@ check('unlinkConfirmWords: a member stays a member, the let-in list watches only
         'Unlink? Matty locks for you until you enter your bearer token again.');
     assert.equal(members.unlinkConfirmWords(null, 'Matty'),
         'Unlink? Matty locks for you until you enter your bearer token again.');
+
+    // One made here comes back with one press.
+    const publishKey = {made: true};
+    assert.equal(members.unlinkConfirmWords({publishKey, alsoLetIn: true, alsoMember: true}, 'Matty'),
+        'Unlink? You stay a member: you can still watch, upvote clips and join plans.');
+    assert.equal(members.unlinkConfirmWords({publishKey, alsoLetIn: true}, 'Matty'),
+        'Unlink? You will be able to watch only, until you set up streaming again or enter a bearer token.');
+    assert.equal(members.unlinkConfirmWords({publishKey}, 'Matty'),
+        'Unlink? Matty locks for you until you set up streaming again or enter a bearer token.');
+    assert.equal(members.unlinkConfirmWords({publishKey: {canMake: true}}, 'Matty'),
+        'Unlink? Matty locks for you until you enter your bearer token again.');
 });
 
 check('accessAfterUnlink: a member stays let in as a member, so the streams play on; the lock only for nobody let in', () => {
@@ -162,7 +175,7 @@ check('accessAfterUnlink: a member stays let in as a member, so the streams play
 check('the panel words Unlink and follows it by memberLogic, and "me" carries alsoMember', () => {
     const sidebar = sourceOf('src/components/Sidebar.tsx');
     assert.match(sidebar, /return unlinkConfirmWords\(me, name\);/);
-    assert.match(sidebar, /setIdentity\(\{\.\.\.base, streamKey: '', \.\.\.accessAfterUnlink\(base\), clipsStreamer: undefined\}\);/);
+    assert.match(sidebar, /setIdentity\(\{\.\.\.base, streamKey: '', \.\.\.accessAfterUnlink\(base\), clipsStreamer: undefined, publishKey: undefined\}\);/);
     assert.doesNotMatch(sidebar, /alsoLetIn/, 'no unlink rule of its own');
     assert.match(sourceOf('src/types.ts'), /alsoLetIn\?: boolean;\n\s+alsoMember\?: boolean;/);
 });
@@ -179,10 +192,22 @@ check('adminUnlinkNote: the admin card says a member is still a member, offers R
     assert.deepEqual(members.adminUnlinkNote({wasLinked: false, letIn: true, member: true}, 'alice', 'Matty'),
         {text: '@alice had no linked stream.'});
 
+    // On a server that makes bearer tokens, what became of theirs.
+    const said = (answer) => members.adminUnlinkNote({member: false, letIn: false, blocked: true, ...answer}, 'alice', 'Matty').text;
+    assert.equal(said({wasLinked: true, made: true, replaced: true}),
+        'Unlinked. Matty is locked for @alice. Their bearer token no longer works, and they can’t set up streaming again until you allow it.');
+    assert.equal(said({wasLinked: true, made: true, replaced: false}),
+        'Unlinked. Matty is locked for @alice. Their bearer token stops working once Broadcast Box answers, and they can’t set up streaming again until you allow it.');
+    assert.equal(said({wasLinked: true, made: false, replaced: false}),
+        'Unlinked. Matty is locked for @alice. They can’t set up streaming until you allow it. Their own bearer token still works on Broadcast Box, so remove it there.');
+    assert.equal(said({wasLinked: false, made: false, replaced: false}),
+        '@alice had no linked stream. They can’t set up streaming until you allow it.');
+    assert.deepEqual(members.adminUnlinkNote({wasLinked: true, letIn: true, member: false, blocked: true, made: true, replaced: true}, 'alice', 'Matty').stillLetIn, 'alice');
+
     const card = sourceOf('src/components/AdminAccess.tsx');
     assert.match(card, /const said = adminUnlinkNote\(answer, username, PRODUCT_NAME\);\n\s+setNote\(said\.text, said\.stillLetIn\);/);
     assert.doesNotMatch(card, /answer\.letIn/, 'no unlink sentence of its own');
-    assert.match(sourceOf('src/client.ts'), /adminUnlink = \(username: string\): Promise<\{ok: boolean; wasLinked: boolean; letIn: boolean; member\?: boolean\}>/);
+    assert.match(sourceOf('src/client.ts'), /adminUnlink = \(username: string\): Promise<\{ok: boolean\} & AdminUnlinkAnswer>/);
 });
 
 check('letInWords: a member let in by Let everybody in hears the member words, somebody let in by name the watch-only words', () => {
@@ -286,6 +311,87 @@ check('the server’s own answer for a member (contract/fixtures/access-everybod
     const sidebar = sourceOf('src/components/Sidebar.tsx');
     assert.match(sidebar, /\{isMember\(me\) && mayHaveBanner\(profileOf\(me\.userId\)\) \? \(/, 'the let-in sheet’s banner and colours go by isMember');
     assert.doesNotMatch(sidebar, /\.everybody\b/, 'the sheet reads everybody only through memberLogic');
+});
+
+// ---- Bearer tokens the server makes (server/publishkeys.go) ----
+
+const answerOf = (name) => JSON.parse(readFileSync(new URL(`../contract/fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+check('the server’s own answers: Set up streaming for one who may have a token made, the token for one who has one, and never both', () => {
+    const may = answerOf('access-can-set-up');
+    assert.equal(tokens.maySetUp(may, may.access), true);
+    assert.equal(tokens.hasOwnToken(may, may.access), false);
+
+    const has = answerOf('access-set-up');
+    assert.equal(tokens.maySetUp(has, has.access), false);
+    assert.equal(tokens.hasOwnToken(has, has.access), true);
+    assert.equal(tokens.tokenWasReplaced(has, has.access), false);
+
+    const replaced = answerOf('access-token-replaced');
+    assert.equal(tokens.hasOwnToken(replaced, replaced.access), true);
+    assert.equal(tokens.tokenWasReplaced(replaced, replaced.access), true);
+});
+
+check('nothing of it for a server that makes none, an unread “me”, or an odd answer', () => {
+    for (const me of [null, undefined, {}, {publishKey: undefined}, {publishKey: {}}, {publishKey: {canMake: 'yes', made: 1, replaced: 1}}]) {
+        for (const access of ['linked', 'letIn', 'locked', 'unknown']) {
+            assert.equal(tokens.maySetUp(me, access), false);
+            assert.equal(tokens.hasOwnToken(me, access), false);
+            assert.equal(tokens.tokenWasReplaced(me, access), false);
+        }
+    }
+    assert.equal(tokens.maySetUp({publishKey: {canMake: true}}, 'linked'), false, 'never to somebody linked');
+    assert.equal(tokens.hasOwnToken({publishKey: {made: true}}, 'letIn'), false, 'never to somebody not linked');
+    assert.equal(tokens.tokenWasReplaced({publishKey: {replaced: true}}, 'linked'), false, 'only one made here');
+});
+
+check('its words: the button, the token by OBS’s name for it, and where it goes', () => {
+    assert.equal(tokens.SET_UP, 'Set up streaming');
+    assert.equal(tokens.OWN_TOKEN, 'Bearer token');
+    assert.equal(tokens.OTHER_TOKEN, 'Another bearer token');
+    assert.equal(tokens.OWN_TOKEN_HEAD, 'Your stream');
+    assert.equal(tokens.setUpHint('Movie Night Club'), 'No bearer token yet? Movie Night Club can make one for you, for OBS or anything else that streams with WHIP.');
+    assert.equal(tokens.whereItGoes('https://tv.example.com/api/whip'), 'In OBS, under Settings → Stream: choose WHIP, then enter the address and this token.');
+    assert.equal(tokens.whereItGoes(''), 'In OBS, under Settings → Stream: choose WHIP, then enter this token.');
+});
+
+check('the token is asked for on a press and kept in its own component alone, which only the link key’s sheet draws', () => {
+    const components = new URL('../webapp/src/components/', import.meta.url);
+    const using = (text) => readdirSync(components).filter((file) => /\.tsx$/.test(file) && readFileSync(new URL(file, components), 'utf8').includes(text));
+    assert.deepEqual(using('<OwnToken\n'), ['Sidebar.tsx']);
+    assert.deepEqual(using('showOwnToken'), ['OwnToken.tsx']);
+    assert.deepEqual(using('newOwnToken'), ['OwnToken.tsx']);
+
+    const own = sourceOf('src/components/OwnToken.tsx');
+    assert.doesNotMatch(own, /useEffect\(\(\) => \{[^}]*(show|new)OwnToken/, 'never by itself');
+    assert.doesNotMatch(own, /localStorage|sessionStorage|console\./);
+    assert.match(own, /window\.setTimeout\(hide, SHOWN_MS\)/, 'hidden again after a while');
+    assert.match(own, /document\.visibilityState === 'hidden'\) \{\n\s+hide\(\);/, 'and out of sight');
+    assert.doesNotMatch(sourceOf('src/ownToken.ts'), /token\s*[:=]\s*string/, 'what opens the sheet holds no token');
+});
+
+check('Set up streaming is on the lock and in the let-in footer’s sheet, by maySetUp, and the sheet that shows the token opens after it', () => {
+    const lock = sourceOf('src/components/LockScreen.tsx');
+    assert.match(lock, /setUpAsOpened\.current = maySetUp\(me, accessOfMe\(me, me\?\.userId \|\| ''\)\);/);
+    assert.match(lock, /if \(saved\?\.streamKey\) \{\n\s+requestOwnToken\(\);/);
+    const sidebar = sourceOf('src/components/Sidebar.tsx');
+    assert.match(sidebar, /setUp=\{maySetUp\(me, access\)\}/);
+    assert.match(sidebar, /if \(ownTokenAsked && ownTokenThere && takeOwnTokenRequest\(\)\) \{\n\s+openLink\(linkKeyRef\.current\);/);
+    assert.match(sidebar, /tokenWasReplaced\(me, access\) && !editingLink \? \(/, 'a replaced one is said over the bar');
+});
+
+check('a press of Set up streaming is with the server as a token is, and its refusal is not the bar’s', () => {
+    const typed = locks.tokenReducer(locks.TOKEN_START, {type: 'type', value: 'half a tok'});
+    const making = locks.tokenReducer(typed, {type: 'make'});
+    assert.deepEqual(making, {phase: 'checking', token: 'half a tok', code: '', text: '', making: true}, 'what was typed stays');
+    assert.equal(locks.tokenStatus(making, 'Matty').text, locks.TOKEN_MAKING);
+    assert.equal(locks.tokenReducer(making, {type: 'make'}), making, 'once');
+    assert.equal(locks.tokenReducer(making, {type: 'submit'}), making);
+    const refused = locks.tokenReducer(making, {type: 'refused', code: 'guest', text: 'Guests can’t set up streaming here.'});
+    assert.equal(refused.making, true);
+    assert.deepEqual(locks.tokenStatus(refused, 'Matty'), {text: 'Guests can’t set up streaming here.', error: true});
+    assert.equal(locks.tokenReducer(refused, {type: 'submit'}).making, undefined, 'the bar’s own turn');
+    assert.equal(locks.tokenReducer(refused, {type: 'escape'}).making, undefined);
 });
 
 console.log(`check-people: ${checks} checks passed`);

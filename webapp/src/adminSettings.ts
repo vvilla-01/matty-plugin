@@ -15,6 +15,7 @@ import {AdminMediaCache} from './components/AdminMediaCache';
 import {AdminMinimum} from './components/AdminMinimum';
 import {AdminNtfy} from './components/AdminNtfy';
 import {AdminNtfyTest} from './components/AdminNtfyTest';
+import {AdminPublishKeysTest} from './components/AdminPublishKeysTest';
 import {AdminPictureFormats} from './components/AdminPictureFormats';
 import {AdminPurge} from './components/AdminPurge';
 import {AdminPush} from './components/AdminPush';
@@ -148,6 +149,10 @@ export const ADMIN_SETTINGS: AdminSetting[] = [
     // setting or resetting somebody's XP or everybody's, and Export and
     // Import. Admin routes only, and all of it whatever the switch says.
     {key: 'levelsadmin', component: AdminLevels},
+
+    // Bearer tokens made here: whether Broadcast Box takes the admin token on
+    // the page, saved or not.
+    {key: 'broadcastboxadmintest', component: AdminPublishKeysTest},
 
     // Notices to ntfy: a test with what is on the page, saved or not.
     {key: 'ntfytest', component: AdminNtfyTest},

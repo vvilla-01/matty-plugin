@@ -86,7 +86,7 @@ func TestTheSettingsFormHasEverySettingAndNoSecret(t *testing.T) {
 	p, _ := settingsFormPlugin(t)
 
 	recorder := askSettingsForm(p, http.MethodGet, "uid-admin", "")
-	for _, secret := range []string{"the-basic-auth-password", "the-mumble-password", "the-tmdb-token", "the-twitch-client-secret", "the-steam-web-api-key", "the-hytale-client-secret"} {
+	for _, secret := range []string{"the-basic-auth-password", "the-broadcast-box-admin-token", "the-mumble-password", "the-tmdb-token", "the-twitch-client-secret", "the-steam-web-api-key", "the-hytale-client-secret"} {
 		require.NotContains(t, recorder.Body.String(), secret)
 	}
 

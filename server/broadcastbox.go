@@ -311,7 +311,10 @@ func (p *Plugin) exchangeWHEP(ctx context.Context, cfg *configuration, streamKey
 		return "", "", err
 	}
 	req.Header.Set("Content-Type", "application/sdp")
-	req.Header.Set("Authorization", "Bearer "+streamKey)
+	// In base64, like every bearer (publishToken). A key sent as it is was
+	// refused when it had a dot in it, and one that reads as base64, such as
+	// "adam", was taken for another stream: connected, and never a picture.
+	req.Header.Set("Authorization", "Bearer "+publishToken(streamKey))
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {

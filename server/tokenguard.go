@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -23,10 +24,13 @@ import (
 //     instead, is what keeps a token out of the box.
 //   - It knows a token only by its shape: Broadcast Box's are UUIDs, so a
 //     message that is nothing but a UUID, with or without one "Bearer " in
-//     front, is what it looks for. A UUID inside a sentence is not refused.
+//     front, is what it looks for in anybody's. A linked person's own token
+//     is refused anywhere in a message as well, since a token made here is
+//     shown to be copied (publishkeys.go), and may be pasted with an address
+//     or a question around it.
 //   - The server cannot see whether a token bar is open. So a linked person's
-//     UUID-shaped message is refused only when it is the token they linked
-//     with; anybody not linked has every UUID-shaped message refused, while
+//     message is refused only when the token they linked with is in it;
+//     anybody not linked has every message that is only a UUID refused, while
 //     the plugin is set up.
 //   - Bots, webhooks and Mattermost's own system messages are left alone:
 //     none of them holds a bearer token, and refusing an integration's post
@@ -43,6 +47,60 @@ func bearerTokenPostRefused(name string) string {
 	return "That looks like your bearer token. Paste it into the bar in the " + name + " panel instead."
 }
 
+// ownBearerTokenPostRefused is what somebody linked is told whose message has
+// their own token in it.
+const ownBearerTokenPostRefused = "That message has your bearer token in it. Whoever has it can stream as you, so it was not posted. It belongs in your streaming software only."
+
+// maxTokensLookedAt is how many UUIDs of one message are compared.
+const maxTokensLookedAt = 50
+
+// isUUID is whether text, 36 bytes of it, is a UUID as Broadcast Box writes
+// its tokens, in either case.
+func isUUID(text string) bool {
+	if len(text) != 36 {
+		return false
+	}
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// uuidsIn is every UUID in a message, wherever it stands, up to
+// maxTokensLookedAt of them.
+func uuidsIn(message string) []string {
+	var found []string
+
+	// A UUID's first dash is its ninth byte, and dashes are few: this runs for
+	// every post on the server.
+	for from := 0; len(found) < maxTokensLookedAt; {
+		dash := strings.IndexByte(message[from:], '-')
+		if dash < 0 {
+			break
+		}
+		at := from + dash - 8
+		if at >= 0 && at+36 <= len(message) && isUUID(message[at:at+36]) {
+			found = append(found, message[at:at+36])
+			from = at + 36
+			continue
+		}
+		from += dash + 1
+	}
+
+	return found
+}
+
 // looksLikeBearerToken is the message as a token, trimmed and with one leading
 // "Bearer " taken off as handleLink does, when that is all it is: a UUID.
 func looksLikeBearerToken(message string) (string, bool) {
@@ -54,25 +112,8 @@ func looksLikeBearerToken(message string) (string, bool) {
 	}
 
 	candidate := cleanStreamKey(trimmed)
-	if len(candidate) != 36 {
-		return "", false
-	}
 
-	for i := 0; i < len(candidate); i++ {
-		c := candidate[i]
-		switch i {
-		case 8, 13, 18, 23:
-			if c != '-' {
-				return "", false
-			}
-		default:
-			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-				return "", false
-			}
-		}
-	}
-
-	return candidate, true
+	return candidate, isUUID(candidate)
 }
 
 // tokenPostRefusal is why a post or an edit must not go out, or "". Nothing
@@ -82,8 +123,11 @@ func (p *Plugin) tokenPostRefusal(post *model.Post) string {
 		return ""
 	}
 
-	candidate, shaped := looksLikeBearerToken(post.Message)
-	if !shaped {
+	// Alone in the message, or in it somewhere: only the first is refused to
+	// somebody whose token it isn't known to be.
+	_, alone := looksLikeBearerToken(post.Message)
+	candidates := uuidsIn(post.Message)
+	if len(candidates) == 0 {
 		return ""
 	}
 
@@ -100,17 +144,21 @@ func (p *Plugin) tokenPostRefusal(post *model.Post) string {
 		return ""
 	}
 
-	level, _, err := p.accessOf(post.UserId)
-	switch {
-	case err != nil:
-		// Something shaped like a credential, from somebody whose access
-		// cannot be read just now: kept back rather than posted on a guess.
-		return bearerTokenPostRefused(p.brandName())
-	case level != accessLinked:
-		return bearerTokenPostRefused(p.brandName())
+	// Their own token, wherever it is in the message.
+	if stored := cleanStreamKey(p.getLinkedToken(post.UserId)); stored != "" &&
+		slices.ContainsFunc(candidates, func(candidate string) bool { return strings.EqualFold(stored, candidate) }) {
+		return ownBearerTokenPostRefused
 	}
 
-	if stored := cleanStreamKey(p.getLinkedToken(post.UserId)); stored != "" && strings.EqualFold(stored, candidate) {
+	// Some other id in a sentence is nobody's business.
+	if !alone {
+		return ""
+	}
+
+	// Something shaped like a credential and nothing else, from somebody not
+	// linked, or whose access can't be read just now: kept back rather than
+	// posted on a guess.
+	if level, _, err := p.accessOf(post.UserId); err != nil || level != accessLinked {
 		return bearerTokenPostRefused(p.brandName())
 	}
 

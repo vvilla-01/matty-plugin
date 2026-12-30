@@ -79,6 +79,9 @@ button in the settings that tries the ones beside it out: the `type` `test`, in
 `snapshot.freeTimes`, `GET`, `PUT` and `DELETE /me/hours` and `GET /free-times`, in
 [work hours and free times](#work-hours-and-free-times). And the GIF picker through this server:
 `gifSearch` in `GET /access` and `GET /me`, and the `/gifs/` routes, in [the GIF picker](#the-gif-picker).
+From 4.15.0, bearer tokens this server makes: `publishKey` in `GET /access` and `GET /me`, the
+`/me/publish-key` routes, `not_yours` from `POST /me/link`, more in the answer of
+`POST /admin/unlink`, and `/admin/publish-keys`, in [setting up streaming](#setting-up-streaming).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -126,7 +129,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 
 | Read | For | Notes |
 | --- | --- | --- |
-| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"); and from 4.14.0, `gifSearch: true` while the GIF picker asks this server (`fixtures/access-gif-search.json`, see "The GIF picker"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
+| `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"); and from 4.14.0, `gifSearch: true` while the GIF picker asks this server (`fixtures/access-gif-search.json`, see "The GIF picker"); and from 4.15.0, `publishKey` for a reader who may have this server make them a bearer token, or whose token it made (`fixtures/access-can-set-up.json`, `fixtures/access-set-up.json`, `fixtures/access-token-replaced.json`, see "Setting up streaming"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
 | `GET /release` | anybody signed in | `{state, version, reason?, manifest?, rsa?, mldsa87?}`: whether this plugin is a signed release, and the release's manifest and both signatures for a client to verify for itself. See "A signed release". |
 | `POST /app/challenge` | anybody signed in, 10 a minute | `{challenge, expires}`: a challenge for this session's app check, good for five minutes and for one answer. See "The app check". |
 | `POST /app/attest` `{challenge, origin, chain, claims}` | anybody signed in, 10 a minute | `{state, reason?, development?, versionCode?, expires}`: the verdict for this session. See "The app check". |
@@ -152,7 +155,8 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `GET /accounts` | linked or let in | Everybody's Steam status and Hytale names, from 4.14.0 the Twitch channel each connected, and what each person is doing (below). `ETag` and `304` as above. Nothing in it moves by itself. |
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch` as on `/access`. See [the reader's own document](#the-readers-own-document) for every field. |
+| `POST /me/publish-key`, `/me/publish-key/show` and `/me/publish-key/new` | anybody signed in but guests and bots, with an interactive session; 10 in 10 minutes together; from 4.15.0 | A stream of the reader's own, made and linked in one press (`fixtures/publish-key-set-up.json`, as a link answers), its bearer token, and a new token in its place (both `fixtures/publish-key-shown.json`). See [setting up streaming](#setting-up-streaming). |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch`, and from 4.15.0, `publishKey`, as on `/access`. See [the reader's own document](#the-readers-own-document) for every field. |
 | `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
 | `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
 | `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
@@ -531,6 +535,8 @@ The codes a client of the routes above meets:
 | `store` | any | The server could not read or save just now (its app check records among them, while the app check is `require`), or, from `PUT /me/push`, its confirm and its test, push is switched on but the server's push key is not ready yet. Worth trying again: a client keeps what it still has to send. |
 | `rate_limited` | any metered route | Too often. `retryAfterMs` says when. Not with the GIF picker's, which is GIPHY's own limit. Never from `DELETE /me/link`, `DELETE /me/banner`, the Twitch, Steam and Hytale disconnects (`DELETE /twitch/link`, `/steam/link`, `/hytale/link`) or dismissing their notices, which no meter stands in front of. Leaving or cancelling a plan, clearing What's on?, going back to Automatic and removing your own sounds share their route's meter (the schedule's, What's on?'s, the award picker's, the soundboard's edits), whose wait is seconds and is given in `retryAfterMs`. |
 | `bad_request`, `too_long`, `not_accepted`, `bad_name`, `unreachable`, `not_configured` | `POST /me/link` | The token was unreadable, too long, not Broadcast Box's, for a stream name that cannot be used, could not be checked, or the plugin is not set up. |
+| `not_yours` | `POST /me/link`, from 4.15.0 | The token was made here for somebody else, whose stream it stays. |
+| `blocked`, `guest`, `linked`, `not_made`, `gone`, `off`, `session`, `busy`, `unreachable`, `store`, `rate_limited` | the `/me/publish-key` routes, from 4.15.0; `blocked` and `guest` from `POST /me/link` too, for a token made here | See [setting up streaming](#setting-up-streaming). |
 | `not_live` | `POST /whep` | No such stream on the air now. A player may ask again in a moment. |
 | `bad_offer` | `POST /whep` | The offer is not one Broadcast Box can serve (the `POST /whep` row says exactly what is refused), or is over 64 KiB. Asking again with the same offer never works. |
 | `unreachable`, `not_configured` | `POST /whep` | Broadcast Box did not answer, or the plugin is not set up. |
@@ -568,8 +574,8 @@ the key asks this way and never holds it. Only `key=no` does this. Any other val
 else in the query, is ignored. 4.10.0 and older ignore the query and send the key, so a client that
 wants no key asks only a server whose `version` is 4.11.0 or later.
 
-`contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can`, `whip`
-and `gifSearch` are as on `GET /access`. The rest:
+`contract`, `version`, `name`, `artwork`, `release`, `app`, `configured`, `everybody`, `can`, `whip`,
+`gifSearch` and `publishKey` are as on `GET /access`. The rest:
 
 | Field | There | What it is |
 | --- | --- | --- |
@@ -600,6 +606,58 @@ client shows a sentence as it is sent.
 | `ledgerAlert` | `{fansResetAt?, channelsResetAt?}`: when the hours behind the biggest fans, or behind the 24/7 channels, could not be read and began again, in ms. |
 | `releaseAlert` | `{state, problem?, file?, unlisted?, unlistedFiles?}`: the plugin's files are not as signed, or its folder holds other files nobody signed. See [a signed release](#a-signed-release). |
 | `updateAlert` | `{version, url}`: a newer release is out. See [plugin updates](#plugin-updates). |
+
+## Setting up streaming
+
+From 4.15.0. While an admin has entered Broadcast Box's admin token, the plugin makes people's
+bearer tokens itself: one press gives somebody a stream of their own on Broadcast Box and links it
+to their account. It is a link like any other, so it makes them `linked` and opens the whole panel.
+A token somebody was given by hand is linked with `POST /me/link` as ever.
+
+`publishKey` on `GET /access` and `GET /me` says what there is to offer. It is absent when there is
+nothing, and always on a server that makes no tokens:
+
+| Field | Then |
+| --- | --- |
+| `canMake: true` | The reader is not linked and may set up streaming here: offer it beside the place for a token, on the lock screen too. Never for guests, bots and somebody an admin has blocked. |
+| `made: true` | The stream the reader has linked was made here: offer to show its token, to copy it, and to replace it. |
+| `replaced: true` | Beside `made`: the token is not the one the reader was last shown, so what they stream with has the old one, which no longer works. Say so, where they will see it, until they have looked at the new one. |
+
+`publishKey` changes with the reader's access and comes again after the `me` event. A client offers
+by these fields alone, and works nothing out from `whip` or `streamKey`.
+
+| Route | Answers |
+| --- | --- |
+| `POST /me/publish-key` | Makes the reader's stream and links it: `{streamKey, access, configured}`, as `POST /me/link` does. Pressed again, it changes nothing and answers the same. |
+| `POST /me/publish-key/show` | `{token, whip?}`: the bearer token of the reader's stream, and the address to publish to when an admin has set one. |
+| `POST /me/publish-key/new` | The same with a new token. The old one can't start a stream from then on; a stream that is running goes on. |
+
+None takes a body. All are `Cache-Control: no-store`, can take some seconds, and are finished even when
+the client has gone. They answer a session somebody signed in with, never a personal access token
+or an integration.
+
+**The token is a password.** Whoever has it streams as that person. A client asks for it only when
+the reader presses something that says so, shows it only then, and hides it again after a while; it
+never stores it, logs it or puts it into a message, a notification or an address. Copied, it is
+marked as sensitive where the system has such a mark. It is in no other answer, `GET /me` included.
+
+**It is replaced without being asked** when the reader's password changes, whoever changed it and
+however, within a minute; and when their account is deactivated, becomes a guest's or is unlinked by
+an admin. Each time the old one stops working, and `replaced` says so to a reader who is still
+linked, or is again.
+
+| Refusal | Means |
+| --- | --- |
+| `403 blocked` | An admin unlinked the reader, and has not allowed them to set up streaming again. |
+| `403 guest` | A guest or a bot (`fixtures/refusal-publish-key-guest.json`). |
+| `409 linked` | The reader has linked another stream, and has to unlink it first. |
+| `409 not_made` | `show` and `new`: the token of the reader's stream was not made here. |
+| `409 gone` | `show`: Broadcast Box no longer has the stream. `new` makes it again. |
+| `503 off` | This server makes no tokens, or not any more. Read `GET /access` again. |
+| `403 session` | Asked with a personal access token. |
+| `503 busy`, `503 store`, `502 unreachable`, `429 rate_limited` | Worth trying again later. |
+
+What admins have is in [who may watch](#who-may-watch).
 
 ## Connecting Twitch
 
@@ -1661,7 +1719,8 @@ like every other here, and always begins with `/admin/`: do not send to any othe
 `{changes}`, the section's settings not saved yet, as the `PUT` takes them; nothing is saved. The answer
 (`fixtures/admin-ntfy-test.json`) has `done`, what worked, `failed`, what did not, or both, each to show as it
 is. A refusal says in `error` why nothing could be tried. It is no setting: a `PUT` with its key is a
-`bad_setting`. There is one, for [ntfy](#notices-to-ntfy).
+`bad_setting`. There is one for [ntfy](#notices-to-ntfy), and from 4.15.0 one for Broadcast Box's admin
+token, `/admin/publish-keys/test`.
 
 ## For system admins
 
@@ -1691,7 +1750,9 @@ Mattermost user id.
 | `GET /admin/let-in` | `{people, count, max, problem, readOnly}`. Each of `people` is `{userId, username, name, at, byUsername, state}`: `name` is `""` when it would only repeat the username, `at` when they were let in, `byUsername` by whom, and `state` `active`, `deactivated` or `gone`. `max` is 500. `problem` is `""` or what is wrong with the list, and with `readOnly` it cannot be changed from here. |
 | `POST /admin/let-in` `{"username"}` | Lets somebody in to watch; an `@` in front is fine. `{ok, added, linked}`: `added` is `false` when they were on the list already, and `linked` says that they have linked a stream and need no letting in. `400` `bad_request`, `bot` or `deactivated`, `404 no_user`, `409 list_full`, `503` `newer`, `busy` or `store`. |
 | `DELETE /admin/let-in?userId=` | Takes somebody off the list. `{ok, removed}`. |
-| `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. `400 bad_request`, `404 no_user`, `503 store`. |
+| `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. From 4.15.0, on a server that [makes bearer tokens](#setting-up-streaming), also `blocked: true`: they can't set up streaming again until an admin allows it; `made`, whether the token of their stream was made here; and `replaced`, whether that token is worth nothing already. With `made` and not `replaced`, Broadcast Box did not answer, and it is tried again every minute. A token given by hand still works on Broadcast Box, so it has to be removed there. `400 bad_request`, `404 no_user`, `503 store`. |
+| `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked}`: whether this server makes bearer tokens, for how many people it has, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. |
+| `DELETE /admin/publish-keys?userId=` | Allows somebody to set up streaming again. `{ok, allowed}`. |
 
 ### Chat levels
 

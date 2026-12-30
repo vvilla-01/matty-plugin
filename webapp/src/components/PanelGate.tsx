@@ -179,7 +179,7 @@ export const PanelGate: React.FC = () => {
         ownUnlock.current = true;
         const base = getIdentity();
         if (base) {
-            setIdentity({...base, streamKey, access: 'linked', clipsStreamer: undefined});
+            setIdentity({...base, streamKey, access: 'linked', clipsStreamer: undefined, publishKey: undefined});
             void refreshIdentity();
 
             return;

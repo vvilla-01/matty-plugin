@@ -170,6 +170,9 @@ func (p *Plugin) UserHasBeenCreated(_ *plugin.Context, user *model.User) {
 func (p *Plugin) UserHasLoggedIn(_ *plugin.Context, user *model.User) {
 	if user != nil && !user.IsBot {
 		p.noteSeen(user.Id)
+
+		// Maybe with a password they just reset (publishkeys.go).
+		p.publishKeyChanged(user.Id)
 	}
 
 	p.themeOnEvent(user, true)

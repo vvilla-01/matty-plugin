@@ -28,6 +28,7 @@ import type {
     NowPlaying,
     PostSearchPage,
     Profile,
+    PublishKeysList,
     Snapshot,
     SoundBoard,
     SoundPlay,
@@ -47,10 +48,11 @@ import type {HistoryStatus} from '../../src/historyAdmin';
 import type {InactiveStatus} from '../../src/inactiveAdmin';
 import type {PurgeStatus} from '../../src/purgeAdmin';
 import type {NtfyEntry, NtfyStatus, NtfyTested} from '../../src/ntfyAdmin';
-import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, MediaCacheStatus, NewSound, NowPlayingAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
+import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, LinkAnswer, MediaCacheStatus, NewSound, NowPlayingAnswer, OwnTokenAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
 import type {LookEntry, LookList} from '../../src/lookLogic';
+import type {AdminUnlinkAnswer} from '../../src/memberLogic';
 import {findHashtags} from '../../src/linkify';
 import {PRODUCT_NAME} from '../../src/name';
 import {
@@ -65,6 +67,7 @@ import {
     LAB_POSTS,
     LAB_STEAM_FRIENDS,
     LAB_USERS,
+    LAB_WHIP,
     ME_ID,
     RADIO_HANDLE,
     change,
@@ -305,18 +308,87 @@ export const linkStream = (token: string): Promise<{streamKey: string}> => write
     // by hand once a token is proven, and matched to nobody once unlinked
     // (his username is not his stream key) — so a link made from the footer
     // shows the linked, live footer in the lab too.
-    const key = token === '' ? '' : 'live-victor';
-    const source = key === '' ? 'none' : 'manual';
+    return {streamKey: linkVictor(token !== '', '')};
+});
+
+function linkVictor(linked: boolean, madeToken: string): string {
+    const key = linked ? 'live-victor' : '';
+    const source = linked ? 'manual' : 'none';
     change((current) => {
         current.me = {...current.me, streamKey: key};
         current.victorSource = source;
         current.streams = current.streams.map((item) => (
-            item.userId === ME_ID ? {...item, linkSource: source === 'none' ? undefined : source} : item
+            item.userId === ME_ID ? {...item, linkSource: linked ? 'manual' : undefined} : item
         ));
+        current.madeToken = madeToken;
+        current.tokenReplaced = false;
     });
 
-    return {streamKey: key};
+    return key;
+}
+
+// ---- Bearer tokens the server makes (server/publishkeys.go) ----
+// Refusals with its codes and words. What Unlock gets next (the lock screen's
+// row) goes for Set up streaming too, where the server has that refusal for it.
+const MAKE_REFUSALS: Record<string, [number, string]> = {
+    rate_limited: LINK_REFUSALS.rate_limited,
+    unreachable: [502, 'Broadcast Box is not answering as it should. Try again later, or ask an admin to look at it.'],
+    store: [503, 'That could not be saved. Try again in a moment.'],
+};
+
+let labTokenCount = 0;
+
+// Shaped as Broadcast Box's are, and worth nothing anywhere.
+function freshToken(): string {
+    labTokenCount++;
+
+    return `1abc0000-0000-4000-8000-${String(labTokenCount).padStart(12, '0')}`;
+}
+
+function makingRefused(): void {
+    const mode = getWorld().linkAnswer;
+    if (mode === 'no_answer') {
+        throw new RequestError('Request failed (404)', 404);
+    }
+    if (mode in MAKE_REFUSALS) {
+        const [status, text] = MAKE_REFUSALS[mode];
+        throw refused(status, mode, text);
+    }
+    if (!getWorld().makesTokens) {
+        throw refused(503, 'off', 'This server doesn’t make bearer tokens. Ask an admin for yours.');
+    }
+}
+
+export const setUpStreaming = (): Promise<LinkAnswer> => write(() => {
+    makingRefused();
+    if (getWorld().tokensBlocked.some((person) => person.userId === ME_ID)) {
+        throw refused(403, 'blocked', 'An admin has switched this off for you. Ask them to allow it again.');
+    }
+    if (labAccessOf(getWorld()) === 'linked') {
+        throw refused(409, 'linked', 'You have linked a stream already. Unlink it first, then set up streaming.');
+    }
+
+    return {streamKey: linkVictor(true, freshToken())};
 });
+
+function ownToken(token: () => string): Promise<OwnTokenAnswer> {
+    return write(() => {
+        makingRefused();
+        if (labAccessOf(getWorld()) !== 'linked' || getWorld().madeToken === '') {
+            throw refused(409, 'not_made', 'Your bearer token was not made here, so it can’t be shown.');
+        }
+        const next = token();
+        change((current) => {
+            current.madeToken = next;
+            current.tokenReplaced = false;
+        });
+
+        return {token: next, whip: LAB_WHIP};
+    });
+}
+
+export const showOwnToken = (): Promise<OwnTokenAnswer> => ownToken(() => getWorld().madeToken);
+export const newOwnToken = (): Promise<OwnTokenAnswer> => ownToken(freshToken);
 
 // Unlinking: the same change to the lab's world as linking nothing.
 export const unlinkStream = (): Promise<{streamKey: string}> => linkStream('');
@@ -842,7 +914,7 @@ export const letOut = (userId: string): Promise<{ok: boolean; removed: boolean}>
     return {ok: true, removed};
 });
 
-export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: boolean; letIn: boolean; member?: boolean}> => write(() => {
+export const adminUnlink = (username: string): Promise<{ok: boolean} & AdminUnlinkAnswer> => write(() => {
     adminOnly();
     const world = getWorld();
     const name = username.trim().replace(/^@/, '').toLowerCase();
@@ -856,17 +928,59 @@ export const adminUnlink = (username: string): Promise<{ok: boolean; wasLinked: 
     // list or the setting lets them in.
     const onList = world.letInPeople.some((person) => person.userId === user.id);
     const member = world.letEverybodyIn && !world.inactive[user.id] && !user.is_bot && !(user.roles || '').split(' ').includes('system_guest');
+    const made = user.id === ME_ID ? world.madeToken !== '' : user.id === 'u-dave';
+    const token = world.makesTokens ? {blocked: true, made, replaced: made} : {};
+    if (world.makesTokens) {
+        change((current) => {
+            current.tokensBlocked = current.tokensBlocked.filter((person) => person.userId !== user.id).concat({
+                userId: user.id,
+                username: name,
+                name: letInNameOf(user),
+                at: Date.now(),
+                byUsername: 'victor',
+                state: LAB_DEACTIVATED.has(user.id) ? 'deactivated' : 'active',
+            });
+        });
+    }
     if (user.id === ME_ID) {
         const wasLinked = world.me.streamKey !== '';
         change((current) => {
             current.me = {...current.me, streamKey: ''};
+            current.madeToken = '';
         });
 
-        return {ok: true, wasLinked, letIn: onList || member, member};
+        return {ok: true, wasLinked, letIn: onList || member, member, ...token};
     }
 
     // Caro never linked; everybody else in the lab has.
-    return {ok: true, wasLinked: user.id !== 'u-carol', letIn: onList || member, member};
+    return {ok: true, wasLinked: user.id !== 'u-carol', letIn: onList || member, member, ...token};
+});
+
+export const fetchPublishKeys = (): Promise<PublishKeysList> => answer(() => {
+    adminOnly();
+    const world = getWorld();
+
+    return {on: world.makesTokens, made: world.madeToken === '' ? 1 : 2, blocked: world.tokensBlocked.map((person) => ({...person}))};
+});
+
+export const allowPublishKey = (userId: string): Promise<{ok: boolean; allowed: boolean}> => write(() => {
+    adminOnly();
+    const allowed = getWorld().tokensBlocked.some((person) => person.userId === userId);
+    change((current) => {
+        current.tokensBlocked = current.tokensBlocked.filter((person) => person.userId !== userId);
+    });
+
+    return {ok: true, allowed};
+});
+
+// An admin token with "wrong" in it is not Broadcast Box's.
+export const testPublishKeys = (changes: Record<string, unknown>): Promise<NtfyTested> => answer(() => {
+    adminOnly();
+    if (String(changes.BroadcastBoxAdminToken).includes('wrong')) {
+        return {failed: 'Broadcast Box did not take the admin token. It is the value of FRONTEND_ADMIN_TOKEN there, and Broadcast Box reads it only as it starts.'};
+    }
+
+    return {done: 'Broadcast Box took the admin token. It has 4 reserved streams now.'};
 });
 
 // Pop out: the lab has no public watch page, so the link goes nowhere real.
@@ -891,6 +1005,7 @@ export type SettingsImportResult = {
 // and nothing else.
 export const fetchSecretsSaved = async (): Promise<Record<string, boolean>> => ({
     basicauthpassword: true,
+    broadcastboxadmintoken: false,
     mumblepassword: false,
     tmdbtoken: false,
     twitchclientsecret: false,

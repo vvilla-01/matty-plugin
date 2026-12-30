@@ -585,7 +585,8 @@ func (p *Plugin) dropLetIn(w http.ResponseWriter, r *http.Request, adminID strin
 // system admin unlinks somebody's stream, as they could themselves. Revoking a
 // token in Broadcast Box unlinks nobody here, because a stored link is never
 // checked again, so without this nobody linked could ever be locked out.
-// They can link again with their bearer token; the card says so.
+// They can link again with a bearer token made by hand; the card says so. One
+// made here they can't, and can't have made again until an admin allows it.
 func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, adminID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -629,6 +630,16 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 		return
 	}
 
+	// First, or they could set up streaming again with one press
+	// (publishkeys.go).
+	blocked, err := p.blockPublishKey(user.Id, adminID)
+	if err != nil {
+		p.API.LogWarn("Could not keep somebody from setting up streaming again", "error", err.Error())
+		writeCodedError(w, http.StatusServiceUnavailable, unlinkUnsaved, accessCodeStore)
+
+		return
+	}
+
 	// The unlink path of handleLink, for them.
 	if err := p.clearLink(user.Id); err != nil {
 		p.API.LogWarn("Could not unlink a stream", "error", err.Error())
@@ -636,13 +647,15 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 
 		return
 	}
-	if err := p.clearNowPlaying(user.Id); err != nil {
-		p.API.LogWarn("Could not take down what is on after an unlink", "user_id", user.Id, "error", err.Error())
+	p.afterUnlink(user.Id)
+
+	// The token of a stream made here is replaced as well, so that it can't be
+	// streamed to any more. One made by hand is still revoked in Broadcast Box.
+	made, replaced := false, false
+	if record, err := p.publishKeyOf(user.Id); err == nil && record.Key != "" {
+		made = true
+		replaced = p.closeBlockedKey(r.Context(), user.Id)
 	}
-	p.refreshSoon()
-	p.clipsLinkChanged(user.Id)
-	p.accessChanged(user.Id)
-	p.hoursAfterUnlink(user.Id)
 
 	if key != "" {
 		p.API.LogInfo("A system admin unlinked somebody's stream", "user_id", adminID, "unlinked_user_id", user.Id)
@@ -653,5 +666,11 @@ func (p *Plugin) handleAdminUnlink(w http.ResponseWriter, r *http.Request, admin
 	letIn, letInErr := p.letInHas(user.Id)
 	member := p.memberNow(user.Id)
 
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "wasLinked": key != "", "letIn": (letInErr == nil && letIn) || member, "member": member})
+	answer := map[string]bool{"ok": true, "wasLinked": key != "", "letIn": (letInErr == nil && letIn) || member, "member": member}
+	if blocked {
+		// Kept from setting up streaming; whether they had a stream made here,
+		// and whether its token is worth nothing any more.
+		answer["blocked"], answer["made"], answer["replaced"] = true, made, replaced
+	}
+	writeJSON(w, http.StatusOK, answer)
 }

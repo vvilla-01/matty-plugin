@@ -138,11 +138,17 @@ export type TokenState = {
     // this build has none for.
     code: string;
     text: string;
+
+    // Set while it is not the token that is with the server but a press of Set
+    // up streaming (ownTokenLogic.ts), and while that one's refusal shows:
+    // nothing is wrong with what the bar holds. Absent otherwise.
+    making?: true;
 };
 
 export type TokenAction =
     | {type: 'type'; value: string}
     | {type: 'submit'}
+    | {type: 'make'}
     | {type: 'refused'; code: string; text?: string}
     | {type: 'accepted'}
     | {type: 'escape'}
@@ -166,10 +172,12 @@ export function tokenReducer(state: TokenState, action: TokenAction): TokenState
             return state;
         }
         if (isEmptyToken(state.token)) {
-            return {...state, phase: 'empty', code: '', text: ''};
+            return {phase: 'empty', token: state.token, code: '', text: ''};
         }
 
-        return {...state, phase: 'checking', code: '', text: ''};
+        return {phase: 'checking', token: state.token, code: '', text: ''};
+    case 'make':
+        return busy ? state : {phase: 'checking', token: state.token, code: '', text: '', making: true};
     case 'refused':
         return {...state, phase: 'refused', code: action.code, text: action.text || ''};
     case 'accepted':
@@ -179,7 +187,7 @@ export function tokenReducer(state: TokenState, action: TokenAction): TokenState
         // press to dismiss an autofill list, and a pasted token should not
         // vanish with it.
         if (state.phase === 'refused' || state.phase === 'empty') {
-            return {...state, phase: 'idle', code: '', text: ''};
+            return {phase: 'idle', token: state.token, code: '', text: ''};
         }
 
         return state;
@@ -231,6 +239,7 @@ export function lockCopy(code: string, serverText: string, name: string): string
 export const TOKEN_EMPTY = 'Paste your bearer token first.';
 export const RELINK_EMPTY = 'Paste a bearer token to relink.';
 export const TOKEN_CHECKING = 'Checking your token…';
+export const TOKEN_MAKING = 'Setting up streaming…';
 export const UNLOCKED_WORDS = 'Unlocked.';
 export const LET_IN_WORDS = 'An admin let you in to watch.';
 export const LET_IN_MEMBER_WORDS = 'An admin let you in as a member.';
@@ -268,7 +277,7 @@ export function tokenStatus(state: TokenState, name: string, relink = false): {t
     case 'empty':
         return {text: relink ? RELINK_EMPTY : TOKEN_EMPTY, error: true};
     case 'checking':
-        return {text: TOKEN_CHECKING, error: false};
+        return {text: state.making ? TOKEN_MAKING : TOKEN_CHECKING, error: false};
     case 'refused':
         return {text: lockCopy(state.code, state.text, name), error: true};
     default:

@@ -22,7 +22,9 @@ second step comes 30 days after the first.
 1. **Its password is reset**: the old one is erased. Nobody can sign in to an account without a password,
    so an old password that leaked is of no use, also after the account is activated again. Mattermost lets
    no plugin *set* a password, so the plugin cannot give the account a random one. An erased password does
-   the same job as a random one that nobody knows. Every device is signed out.
+   the same job as a random one that nobody knows. Every device is signed out. A bearer token
+   [made here](unlocking.md#set-up-streaming) for the account is replaced as well, so the old one can't start a
+   stream any more; its owner sees the new one once they are back.
 2. **It is deactivated**, as in **System Console > Users**.
 
 Its messages, its channels and what the plugin keeps of it stay. The warning before each step is all its

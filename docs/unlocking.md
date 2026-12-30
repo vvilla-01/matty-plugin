@@ -9,6 +9,9 @@ The panel is locked for everybody, system admins included, until they unlock it 
 Broadcast Box matches the token to its stream, which is how the plugin knows the stream is theirs. So
 unlocking *is* linking your stream, and there is nothing else to set up.
 
+Whoever has no token gets one from an admin, or, on a server where an admin has switched that on, makes one
+with a press of **Set up streaming**; see [Set up streaming](#set-up-streaming).
+
 The panel's sentences are quoted in this chapter as they read on a server that keeps the default
 name, Matty ("Matty is locked."). A server that has given the plugin a name of its own (see
 [Name and artwork](install.md#name-and-artwork)) reads that name in their place.
@@ -52,8 +55,8 @@ next. Being matched to a stream only by username (*Match stream keys to username
 
 The lock **takes the panel's place**, rather than covering it, so nothing of the panel runs behind it.
 There is no polling of the stream list from it, and no tiles, pictures or clips. It asks the plugin
-who you are when it opens, and makes one more request when you press Unlock. It does not widen the
-side panel.
+who you are when it opens, and makes one more request when you press Unlock or **Set up streaming**. It does
+not widen the side panel.
 
 It is the panel itself, locked, with as little on it as will do. In the middle is a padlock in a ring of
 the theme's accent. On a server that has uploaded an emblem (see
@@ -62,7 +65,9 @@ behind glass, with the padlock on it. At the foot, where the unlocked panel's ow
 for the token, the same shape and size as Mattermost's message box beside it: the box ("Bearer token
 to unlock") on top, and under it a padlock, an eye that shows the token, and **Unlock**, quiet until
 there is something in the box. One line over the bar says how it is going, and nothing at all until
-there is something to say; its room is kept, so nothing moves when it speaks. A server's banner, when
+there is something to say; its room is kept, so nothing moves when it speaks. Where the server makes
+bearer tokens, **Set up streaming** stands beside Unlock, or in a row of its own over it in a very narrow
+panel, for whoever may have one. A server's banner, when
 it has one, stays, at the top, and also at the bottom with **Top and bottom**.
 
 That is all, and it is the same for everybody. The lock does not say that anybody can be let in
@@ -108,6 +113,7 @@ What the status line over the bar says:
 | --- | --- |
 | Unlock with nothing in the bar (nothing is sent) | Paste your bearer token first. OBS calls it Bearer Token, under Settings → Stream. |
 | While it is checked | Checking your token… |
+| After Set up streaming, while the token is made | Setting up streaming… |
 | Broadcast Box does not know the token | That token was not accepted. Check it and try again. OBS calls it Bearer Token, under Settings → Stream. |
 | Longer than 256 characters (nothing is asked of Broadcast Box) | That is too long to be a bearer token. OBS calls it Bearer Token, under Settings → Stream. |
 | Too many tries: five, then one more every three minutes, per person | Too many tries. Wait a few minutes, then try again. |
@@ -144,17 +150,82 @@ It is the token your streaming software publishes to Broadcast Box with. In OBS 
 **Settings → Stream**, with the service set to WHIP, in the field called **Bearer Token**. Copy it from
 there. A leading "Bearer " pasted with it is fine, because the plugin takes it off.
 
-Broadcast Box hands one out when an admin reserves a stream for somebody. It is a long random code,
-and only its owner has it. The stream's name, which anybody can read off the panel, is not the token.
+Broadcast Box hands one out when an admin reserves a stream for somebody there, and this plugin has it make
+one when somebody presses [Set up streaming](#set-up-streaming). It is a long random code, and only its
+owner has it. The stream's name, which anybody can read off the panel, is not the token.
 See [How a person gets a red dot](#how-a-person-gets-a-red-dot) for why.
 
 The plugin sends the token once to Broadcast Box, which says whose stream it is, and keeps it on the
-server, in the plugin's store, because the stream title is written to Broadcast Box with it. It is
-never sent back to a browser, written to a log, put in an address, or kept in the browser. The bar
+server, in the plugin's store, because the stream title is written to Broadcast Box with it. A token you
+pasted is never sent back to a browser; one the plugin had made for you is, to you alone, when you press
+**Show** or **Copy**. Neither is written to a log, put in an address, or kept in the browser. The bar
 masks it, and **Show** (on the lock, the eye, **Show token**) reveals it for 15 seconds. Where the browser can mask an
 ordinary text box, the
 bar is one rather than a password field. That way the browser's password manager neither offers your
 Mattermost password there, nor offers to save the token as one.
+
+### Set up streaming
+
+With Broadcast Box's admin token in **System Console > Plugins > Matty > Streams**, under **Broadcast Box**,
+the plugin gives people their stream and their bearer token itself. It is off until an admin enters that token.
+
+**For somebody with no stream**, there is a **Set up streaming** button on the lock, and in the sheet that
+**Link your stream** opens for somebody let in. One press makes a stream of their own on Broadcast Box, named
+after their username with a few random letters and digits behind it, such as `alice-x7k2m`, and links it. That
+is a link like any other, so the panel unlocks, whole. The sheet of the [link key](panel.md#the-footer-bar)
+then opens by itself, with what OBS needs:
+
+- **Stream to**, the address, where an admin has set [one](panel.md#where-to-stream-to);
+- **Bearer token**, hidden until **Show**, which hides it again after 15 seconds; **Copy**; and
+  **Make a new one**, which asks first, because the old one stops working.
+
+The sheet is there whenever they want it, as **Your stream**. Pasting another token under it, or Unlink, works
+as for anybody. The same button and the same three are in Matty for Android and in Matty Plasma.
+
+**Who may**: everybody who is not a guest or a bot. A guest streams with a token an admin gives them.
+Somebody who streams with a token they were given by hand keeps it, and nothing changes for them. To have
+one made here instead, they unlink and press Set up streaming; it is then a new stream, with airtime of its own.
+
+**When a token is replaced by itself.** Its owner sees "You have a new bearer token, because your password
+changed or your account was switched off for a while.", over the bar until they have looked at the new one, and
+puts that into OBS. It happens:
+
+- **within a minute of their password being reset or changed**, by a link in an email, by an admin, by
+  themselves, or by the plugin's own [Inactive accounts](inactive.md). Mattermost does not tell a plugin
+  which of these it was, so each counts;
+- when their account is **deactivated** or made a guest. The stream also goes from the panel;
+- when an admin **unlinks** them; see [Unlinking somebody](#unlinking-somebody).
+
+While Broadcast Box does not answer, it is tried again every minute. The old token cannot start a stream any
+more; one that is running already goes on until it stops, because Broadcast Box has no way to end one from
+outside. Tokens that were given out by hand are never touched, by a password or by anything else here.
+
+**To switch it on**, on Broadcast Box first:
+
+1. Set `FRONTEND_ADMIN_TOKEN` to a long, random text of letters and digits, such as `openssl rand -hex 32`
+   prints. Broadcast Box reads it as it starts, and a restart ends every running stream.
+2. Keep `/api/admin` closed on its public address, as
+   [`examples/npm-tv-publish-only.conf`](../examples/npm-tv-publish-only.conf) does. Whoever has the admin token
+   can read every bearer token on Broadcast Box and delete every stream.
+3. See that the folder it keeps its stream profiles in (`STREAM_PROFILE_PATH`) outlives a restart and an update,
+   as a volume does with Docker, and is backed up. Lose it and nobody can stream until they press **Make a new
+   one**.
+4. Set `STREAM_PROFILE_POLICY=RESERVED`, unless anybody at all may stream there; see
+   [Locking publishing down](#locking-publishing-down).
+
+Then, in **System Console > Plugins > Matty > Streams**, under **Broadcast Box**: the **Broadcast Box URL** has to
+be its address on your own network, since the public one keeps `/api/admin` closed. Enter the same text as
+**Broadcast Box admin token**, press **Check it**, which says whether Broadcast Box takes it, and save. Enter the
+**WHIP address for streaming software** too, or people have a token and no address to go with it.
+
+A few limits:
+
+- A key unlocks the whole panel, so with this on everybody but guests and bots can unlock everything: clips,
+  plans, the soundboard and connected accounts. Leave it off where the panel should stay with those you gave a
+  token.
+- A stream's name stays as it was made when somebody's username changes, and no name is ever used again.
+- Emptying **Broadcast Box admin token** takes the button away. Everybody stays linked and their tokens go on
+  working, but none is replaced any more.
 
 ### A token pasted in the wrong place
 
@@ -167,15 +238,17 @@ panel instead.". It is checked in two places:
 - **In the browser**, while the page is not linked or any bearer token bar is open.
 - **On the server**, for posts and for edits that change the words, from every app. For somebody not
   linked, every such message is refused while the plugin is set up. For somebody linked, only the
-  token they linked with is. Bots, webhooks and Mattermost's own messages are left alone.
-  Mattermost's answer is "Post rejected by plugin." followed by those words.
+  token they linked with is, but **anywhere in a message**: "That message has your bearer token in it. Whoever
+  has it can stream as you, so it was not posted. It belongs in your streaming software only." Bots, webhooks
+  and Mattermost's own messages are left alone. Mattermost's answer is "Post rejected by plugin." followed by
+  those words.
 
 Its limits:
 
 - It is a belt, not the defence. The key rule above is what keeps a token out of the message box.
 - With synced drafts on, which is Mattermost's default, text in the message box is saved on the server
   as a draft before Enter is pressed, and no plugin sees a draft.
-- A UUID inside a sentence is not refused.
+- A UUID inside a sentence is refused only when it is the writer's own token.
 - A thread whose root is nothing but a UUID, posted by somebody not linked, cannot be moved.
 
 ### Let in to watch
@@ -272,7 +345,10 @@ press **Unlink**. As everywhere on the page, the pill turns red as **Unlink?**, 
 says "Click again to unlink @alice.", and the second press does it.
 Under the heading it always says "Their stream stops counting as theirs at once. They can link it again
 with their bearer token unless you also revoke it in Broadcast Box, which by itself does not unlink
-anybody here."
+anybody here." Where the plugin [makes bearer tokens](#set-up-streaming), it says instead "Their stream stops
+counting as theirs at once, and a bearer token made for them here stops working. They can’t set up streaming
+again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it
+there."
 
 It does exactly what the person's own Unlink would do:
 
@@ -291,6 +367,13 @@ the server):
   the list too.
 - "@alice had no linked stream."
 
+**Where the plugin makes bearer tokens**, it also keeps them from setting up streaming again, linked or not,
+and has the token it made for them replaced, so that it is worth nothing. The card says what became of it, as in
+"Unlinked. Matty is locked for @alice. Their bearer token no longer works, and they can’t set up streaming again
+until you allow it." They are then under **Can’t set up streaming**, with who unlinked them and when, and
+**Allow again** lets them press the button again. Their old stream then comes back, with its airtime and a new
+token. Your own Unlink of your own stream keeps you from nothing.
+
 Each let-in, removal and unlink that changes something is written to the server log, with the user
 ids of the admin and the person and nothing else.
 
@@ -298,7 +381,9 @@ ids of the admin and the person and nothing else.
 
 A linked person's bar always has a small **link key** among its tools, whose tooltip says which
 stream they are linked as. It opens **Relink your stream** in a sheet: the same token bar, with
-**Save**, and an **Unlink** pill. See [The footer bar](panel.md#the-footer-bar).
+**Save**, and an **Unlink** pill. See [The footer bar](panel.md#the-footer-bar). For somebody whose token was
+[made here](#set-up-streaming) it is **Your stream**, with that token first and the bar for **Another bearer
+token** under it.
 
 While an admin has Twitch, Steam or Hytale switched on, or you have one of them connected, the same
 sheet is **Your stream and accounts**: the bar, Save and Unlink first, then **Connected accounts**.
@@ -312,7 +397,8 @@ somebody who came to connect Steam is not dropped into the box for their bearer 
   until you enter your bearer token again.". For somebody also let in, it reads "Unlink? You will be
   able to watch only, until you enter your bearer token again." While Let everybody in is on, for
   somebody who would be a member, it reads "Unlink? You stay a member: you can still watch, upvote
-  clips and join plans."
+  clips and join plans." For somebody whose token was made here, "until you enter your bearer token again" reads
+  "until you set up streaming again or enter a bearer token": that gives them the same stream back.
 - **Unlinking locks the panel at once**, or leaves it open for somebody who is still let in: watch
   only from the let-in list, or as a member while Let everybody in is on, with their streams still
   playing. Every stream stops in the locked case. The lock then says "You unlinked your stream."
@@ -488,7 +574,8 @@ token half**. Stream keys are public — they are printed in `/api/status` — s
 cannot claim somebody else's stream.
 
 The token is stored server-side in the plugin's KV store, because profile edits authenticate
-with it. It is never sent to the browser. The stream key, being public, is shown plainly.
+with it. One a person pasted is never sent to a browser; one [made here](#set-up-streaming) is shown to that
+person alone, when they ask. The stream key, being public, is shown plainly.
 
 **Linked means both halves agree.** A link is two entries in the plugin's store: the person's stream
 key, and the key's owner. Somebody counts as linked only while each names the other, and a stream is
@@ -532,7 +619,9 @@ Broadcast Box tells apart are never taken for one here.
 Set `STREAM_PROFILE_POLICY=RESERVED` to guarantee nobody can publish under a name they do not
 hold the token for. Rotate a token without changing the display name via the admin
 `ResetProfileToken` endpoint — the stream key, and therefore everything the plugin shows, stays
-the same.
+the same. For a token that was [made here](#set-up-streaming), its owner's **Make a new one** does just that, and
+the new one is linked at once; one you rotate on Broadcast Box yourself is picked up when its owner next presses
+**Show** or **Copy**.
 
 ## Stream notes
 

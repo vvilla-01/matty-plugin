@@ -70,11 +70,13 @@ export function whipShown(me: MemberMe, access: string): string {
 }
 
 // What of "me" the Unlink confirmation reads: a linked reader's alsoLetIn
-// (they would still be let in after unlinking) and alsoMember (as a member,
-// while Let everybody in is on).
+// (they would still be let in after unlinking), alsoMember (as a member,
+// while Let everybody in is on), and whether their token was made here, so that
+// one press gets it back (ownTokenLogic.ts).
 export type UnlinkMe = {
     alsoLetIn?: boolean;
     alsoMember?: boolean;
+    publishKey?: {made?: boolean};
 } | null | undefined;
 
 // The Unlink confirmation, on the first press: a member stays a member, a
@@ -83,11 +85,14 @@ export function unlinkConfirmWords(me: UnlinkMe, name: string): string {
     if (me && me.alsoMember === true) {
         return 'Unlink? You stay a member: you can still watch, upvote clips and join plans.';
     }
+    const until = me && me.publishKey?.made === true ?
+        'until you set up streaming again or enter a bearer token' :
+        'until you enter your bearer token again';
     if (me && me.alsoLetIn === true) {
-        return 'Unlink? You will be able to watch only, until you enter your bearer token again.';
+        return `Unlink? You will be able to watch only, ${until}.`;
     }
 
-    return `Unlink? ${name} locks for you until you enter your bearer token again.`;
+    return `Unlink? ${name} locks for you ${until}.`;
 }
 
 // What the reader is right after unlinking, until the server's next answer:
@@ -103,26 +108,48 @@ export function accessAfterUnlink(me: UnlinkMe): {access: 'letIn' | 'locked'; ev
 
 // The server's answer to an admin's Unlink somebody: member is true while
 // they are still a member under Let everybody in, and letIn while they can
-// still watch at all.
+// still watch at all. On a server that makes bearer tokens, blocked says that
+// they can't set up streaming again until an admin allows it, made that their
+// token was made here, and replaced that it is worth nothing already.
 export type AdminUnlinkAnswer = {
     wasLinked: boolean;
     letIn: boolean;
     member?: boolean;
+    blocked?: boolean;
+    made?: boolean;
+    replaced?: boolean;
 };
+
+// What is said after the rest of an unlink's line about their bearer token.
+function unlinkedTokenNote(answer: AdminUnlinkAnswer): string {
+    if (answer.blocked !== true) {
+        return '';
+    }
+    if (answer.made === true) {
+        return answer.replaced === true ?
+            ' Their bearer token no longer works, and they can’t set up streaming again until you allow it.' :
+            ' Their bearer token stops working once Broadcast Box answers, and they can’t set up streaming again until you allow it.';
+    }
+
+    return answer.wasLinked ?
+        ' They can’t set up streaming until you allow it. Their own bearer token still works on Broadcast Box, so remove it there.' :
+        ' They can’t set up streaming until you allow it.';
+}
 
 // The admin card's line after Unlink somebody: a member stays a member,
 // somebody on the let-in list may still watch (and stillLetIn puts the
 // Remove pill under the line), and anybody else is locked.
 export function adminUnlinkNote(answer: AdminUnlinkAnswer, username: string, product: string): {text: string; stillLetIn?: string} {
+    const token = unlinkedTokenNote(answer);
     if (!answer.wasLinked) {
-        return {text: `@${username} had no linked stream.`};
+        return {text: `@${username} had no linked stream.${token}`};
     }
     if (answer.member === true) {
-        return {text: `Unlinked. @${username} is still a member.`};
+        return {text: `Unlinked. @${username} is still a member.${token}`};
     }
     if (answer.letIn) {
-        return {text: `Unlinked. @${username} is still let in to watch.`, stillLetIn: username};
+        return {text: `Unlinked. @${username} is still let in to watch.${token}`, stillLetIn: username};
     }
 
-    return {text: `Unlinked. ${product} is locked for @${username}.`};
+    return {text: `Unlinked. ${product} is locked for @${username}.${token}`};
 }

@@ -22,6 +22,15 @@
 // the same connection. In each case, like Broadcast Box, the viewers stay
 // connected.
 //
+// Its admin API, which the plugin makes people's tokens through ("Set up
+// streaming"), opens with the token -admin-token gives. A stream made that way
+// has a token of its own, shown there and nowhere else, and goes on the air
+// like every other, by its name:
+//
+//	GET  /api/admin/profiles                the streams with a token
+//	POST /api/admin/profiles/add-profile    make one ({"streamKey": …})
+//	POST /api/admin/profiles/reset-token    replace its token
+//
 // Each stream's picture is in one codec, as on a real Broadcast Box, where it
 // is whatever the streamer's encoder sends: H.264 (-h264), what OBS sends and
 // the only video the plugin's clip recorder records, so a stream in H.264 is
@@ -94,7 +103,10 @@ import (
 )
 
 type stream struct {
-	Key    string
+	Key string
+	// Token is the bearer token of a stream made through the admin API; any
+	// other answers to its own name.
+	Token  string
 	MOTD   string
 	Live   bool
 	Paused bool
@@ -114,13 +126,15 @@ type session struct {
 }
 
 type box struct {
-	mu       sync.Mutex
-	streams  map[string]*stream
-	sessions map[string]*session
-	video    string
-	h264     string
-	audio    string
-	api      *webrtc.API
+	mu sync.Mutex
+	// adminToken opens the admin API; "" keeps it closed.
+	adminToken string
+	streams    map[string]*stream
+	sessions   map[string]*session
+	video      string
+	h264       string
+	audio      string
+	api        *webrtc.API
 	// inH264 is the streams that are in H.264 when they are first heard of.
 	inH264 map[string]bool
 	// open opens a codec's clip from its start; openVideo unless a test
@@ -139,6 +153,7 @@ func main() {
 	twitch := flag.String("twitch", "alice=Factorio,bob", "Twitch channels there are from the start: login, or login=game for a channel live in that category, comma separated")
 	mumble := flag.String("mumble", "127.0.0.1:64738", "where the stand-in Mumble server listens; empty for none")
 	voice := flag.String("voice", "bob,carol=muted,Guest", "who is in voice from the start: name, name=muted or name=deafened, comma separated")
+	adminToken := flag.String("admin-token", "", "the token that opens the admin API, as FRONTEND_ADMIN_TOKEN does; empty keeps it closed")
 	releases := flag.String("releases", "", "a folder of stand-in releases of the plugin (build/make-standin-update.sh), and of the newest Matty in its file app-latest, served as GitHub serves releases; empty for none")
 	flag.Parse()
 
@@ -147,6 +162,8 @@ func main() {
 		log.Fatal(err)
 	}
 	b := &box{
+		adminToken: *adminToken,
+
 		streams:  map[string]*stream{},
 		sessions: map[string]*session{},
 		video:    *video,
@@ -209,6 +226,8 @@ func (b *box) routes(steamAccounts, twitchChannels []string, releases string) *h
 	mux.HandleFunc("/api/status", b.status)
 	mux.HandleFunc("/api/whip/profile", b.profile)
 	mux.HandleFunc("/api/whep", b.whep)
+	mux.HandleFunc("/api/admin/profiles", b.adminProfiles)
+	mux.HandleFunc("/api/admin/profiles/", b.adminProfiles)
 	mux.HandleFunc("/fake/live", b.setLive)
 	mux.HandleFunc("/fake/codec", b.setCodec)
 
@@ -329,6 +348,16 @@ func (b *box) profile(w http.ResponseWriter, r *http.Request) {
 	defer b.mu.Unlock()
 
 	key := b.keyOf(r)
+	for _, s := range b.streams {
+		if s.Token != "" && strings.EqualFold(s.Token, key) {
+			key = s.Key
+			break
+		} else if s.Token != "" && s.Key == key {
+			// A stream with a token of its own answers to that alone.
+			key = ""
+			break
+		}
+	}
 	if key == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no token"})
 		return
@@ -347,6 +376,66 @@ func (b *box) profile(w http.ResponseWriter, r *http.Request) {
 		s.MOTD = body.MOTD
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"motd": s.MOTD, "isPublic": true, "isActive": s.Live, "streamKey": s.Key})
+}
+
+// adminProfiles is the admin API: the streams that have a token, making one and
+// replacing its token. Like Broadcast Box, neither of the two answers with the
+// token, which only the list has.
+func (b *box) adminProfiles(w http.ResponseWriter, r *http.Request) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.adminToken == "" || !strings.EqualFold(b.keyOf(r), b.adminToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var asked struct {
+		StreamKey string `json:"streamKey"`
+	}
+	if r.Method == http.MethodPost {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&asked)
+	}
+	s, known := b.streams[asked.StreamKey]
+
+	switch r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/admin/profiles") {
+	case "GET ":
+		listed := []map[string]any{}
+		for _, s := range b.streams {
+			if s.Token != "" {
+				listed = append(listed, map[string]any{"streamKey": s.Key, "token": s.Token, "isPublic": true, "motd": s.MOTD})
+			}
+		}
+		writeJSON(w, http.StatusOK, listed)
+	case "POST /add-profile":
+		if !streamName(asked.StreamKey) || known && s.Token != "" {
+			http.Error(w, "that name is not free", http.StatusBadRequest)
+			return
+		}
+		if !known {
+			s = b.newStream(asked.StreamKey, "Welcome to "+asked.StreamKey+"'s stream!")
+			b.streams[asked.StreamKey] = s
+		}
+		s.Token = newToken()
+		log.Printf("stream %q was made", s.Key)
+	case "POST /reset-token":
+		if !known || s.Token == "" {
+			http.Error(w, "no such stream", http.StatusBadRequest)
+			return
+		}
+		s.Token = newToken()
+		log.Printf("stream %q has a new token", s.Key)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// newToken is a UUID, as Broadcast Box's tokens are.
+func newToken() string {
+	raw := make([]byte, 16)
+	_, _ = rand.Read(raw)
+	raw[6], raw[8] = raw[6]&0x0f|0x40, raw[8]&0x3f|0x80
+
+	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:])
 }
 
 func (b *box) setLive(w http.ResponseWriter, r *http.Request) {
@@ -443,7 +532,9 @@ func (b *box) whep(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	key := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	// In base64, as it is always sent: Broadcast Box takes that off whatever
+	// arrives, so a name that happens to read as base64 is another name to it.
+	key := b.keyOf(r)
 	if !b.isLive(key) {
 		http.Error(w, "no such stream", http.StatusNotFound)
 		return

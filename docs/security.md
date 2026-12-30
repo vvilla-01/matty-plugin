@@ -343,7 +343,7 @@ What that produced, beyond the fixes themselves:
 - **Two hooks look at every post and every edit on the server, while the plugin runs.** First, a
   message that is nothing but a bearer token (a UUID, with or without "Bearer ") is refused: from
   anybody not linked, any such message while the plugin is set up; from somebody linked, their own
-  token; never from a bot, a webhook or Mattermost itself, and an edit only when its words change.
+  token, also with other words around it; never from a bot, a webhook or Mattermost itself, and an edit only when its words change.
   Nothing about the message is logged. See
   [A token pasted in the wrong place](unlocking.md#a-token-pasted-in-the-wrong-place). Then, a post of
   the plugin's types that it did not itself just make, for that person, channel, kind and id —
@@ -479,8 +479,7 @@ What that produced, beyond the fixes themselves:
   bar or fetched with a command, and are refused to a request that says it is for something in a page,
   as a browser's pictures and Matty's do.
   The airtime status is counts and timestamps only, never the tables.
-  The airtime routes touch this plugin's own KV documents and nothing else; the plugin still never
-  calls Broadcast Box's `/api/admin/*`. One deliberate exception to "no key reaches a browser" lives
+  The airtime routes touch this plugin's own KV documents and nothing else. One deliberate exception to "no key reaches a browser" lives
   here: the airtime tables are *keyed by stream key*, so the export contains them. A system admin already has
   those keys — they are what **Stream names** is written in — and keying the export by the
   opaque handle instead would make a backup useless, since the handle is an HMAC under a
@@ -1207,6 +1206,17 @@ What remains:
   behind a **Show** button (on the lock, the eye, **Show token**) that re-hides it after 15 seconds, so sharing your screen after peeking
   at it does not put it on display; your own stream key, which is public anyway, appears only in the
   link key's tooltip and the Relink sheet.
+- **Bearer tokens the plugin makes** exist only once an admin has entered Broadcast Box's admin token; until
+  then the plugin calls nothing under its `/api/admin`. That token can read every bearer token on Broadcast Box
+  and delete every stream, so it is a secret setting: never in a log, a browser or a settings backup without
+  passwords, sent to the **Broadcast Box URL** alone, and never along a redirect. The plugin lists, makes, replaces and hides
+  profiles with it, only ever ones it made itself, and removes none. Somebody's own token goes to that person
+  alone, in answer to a `POST` from a session of their own, never to an integration or a personal access token,
+  and never in `/me`. It is worth as much as a password for their stream. So it is replaced within a minute of
+  their Mattermost password being reset or changed, however that was done, and when their account is deactivated,
+  made a guest or unlinked by an admin: somebody who got into an account can't go on streaming as its owner. A
+  stream that is running already goes on until it stops; Broadcast Box has no way to end it. A token made for
+  one person can't be linked by another. See [Set up streaming](unlocking.md#set-up-streaming).
 - **A reserved profile's publish credential is the token, not the key.** Broadcast Box stores a
   profile as a file named `<streamKey>_<token>`, and `getProfileFileNameByBearerToken` matches only
   the token half — a UUID the streamer holds. Knowing someone's *key* does not let you publish as

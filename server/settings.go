@@ -92,8 +92,9 @@ const (
 // say to keep it confidential and share it with nobody. So is Hytale's client
 // secret, the password to the admin's Hytale application. Hytale's Client ID
 // is not a secret. The ntfy access token, or password, lets whoever has it
-// write to the admins' phones.
-var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret", "NtfyToken", "GiphyAPIKey"}
+// write to the admins' phones. Broadcast Box's admin token shows everybody's
+// bearer token to whoever has it.
+var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken", "TwitchClientSecret", "SteamWebAPIKey", "HytaleClientSecret", "NtfyToken", "GiphyAPIKey", "BroadcastBoxAdminToken"}
 
 // settingsNotIncluded is written into the file itself. An admin reading a
 // backup six months from now should not have to guess at its edges. Clips are
@@ -102,7 +103,7 @@ var settingsSecrets = []string{"BasicAuthPassword", "MumblePassword", "TMDBToken
 var settingsNotIncluded = []string{
 	"Recorded airtime — use Export in the Airtime section",
 	"The bot's picture — it lives on the bot's Mattermost account",
-	"Which person has linked which stream key",
+	"Which person has linked which stream key, whose bearer token was made here, and whom an admin keeps from setting up streaming",
 	"Who is let in to watch without a token — add them again in the Access section",
 	"The artwork, the 24/7 pictures and who is blocked from sharing preview pictures — they live in the plugin's store",
 	"Remembered movie, show and game titles — a cache, rebuilt by looking them up again",

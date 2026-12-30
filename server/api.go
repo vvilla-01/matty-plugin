@@ -255,6 +255,10 @@ type meResponse struct {
 	// From 4.14.0, as on /access: Mattermost's GIF picker in this browser is to
 	// ask this server (gif_picker.go).
 	GifSearch bool `json:"gifSearch,omitempty"`
+
+	// From 4.15.0, as on /access: what the reader may do about a bearer token
+	// made here (publishkeys.go). Never the token.
+	PublishKey *publishKeyWord `json:"publishKey,omitempty"`
 }
 
 type profileResponse struct {
@@ -639,6 +643,18 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		}
+
+	// A bearer token made here: setting up streaming, having it shown and
+	// having it replaced (publishkeys.go). The admins' list of whom they keep
+	// from it, and the test of the token it takes.
+	case "/api/v1/me/publish-key", "/api/v1/me/publish-key/show", "/api/v1/me/publish-key/new":
+		p.handlePublishKey(w, r, c, userID)
+
+	case "/api/v1/admin/publish-keys":
+		p.handleAdminPublishKeys(w, r, userID)
+
+	case "/api/v1/admin/publish-keys/test":
+		p.handlePublishKeysTest(w, r, userID)
 
 	case "/api/v1/me/profile":
 		switch r.Method {
@@ -1282,6 +1298,10 @@ type accessResponse struct {
 	// From 4.14.0 (gif_picker.go): a GIF picker asks this server, at
 	// GET /api/v1/gifs/, and GIPHY itself only while this is absent.
 	GifSearch bool `json:"gifSearch,omitempty"`
+
+	// From 4.15.0 (publishkeys.go): whether the reader may set up streaming
+	// here, or has. Costs one read of the store while the setting is on.
+	PublishKey *publishKeyWord `json:"publishKey,omitempty"`
 }
 
 // handleAccess answers GET /api/v1/access: the caller's access, and which
@@ -1322,13 +1342,14 @@ func (p *Plugin) handleAccess(w http.ResponseWriter, userID, sessionID, agent st
 
 	// A store that did not answer is "unknown", never a guess, as on /me: a
 	// player keeps playing and asks again.
-	level, _, err := p.accessOf(userID)
+	level, key, err := p.accessOf(userID)
 	if err != nil {
 		p.API.LogWarn("Could not read somebody's access to Matty", "error", err.Error())
 	} else {
 		response.Access = level.String()
 		response.Everybody, response.Can = accessCan(level)
 		response.Whip = whipFor(level, cfg)
+		response.PublishKey = p.publishKeyWordFor(userID, level, key, cfg)
 	}
 
 	writeJSON(w, http.StatusOK, response)
@@ -1384,6 +1405,7 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		response.Access = level.String()
 		response.Everybody, response.Can = accessCan(level)
 		response.Whip = whipFor(level, cfg)
+		response.PublishKey = p.publishKeyWordFor(userID, level, key, cfg)
 	}
 
 	if withKey {
@@ -1591,6 +1613,13 @@ func (p *Plugin) handleUnlink(w http.ResponseWriter, userID string) {
 		return
 	}
 
+	p.afterUnlink(userID)
+	writeJSON(w, http.StatusOK, p.linked(userID, ""))
+}
+
+// afterUnlink is what follows once somebody's link is gone, whoever took it
+// away.
+func (p *Plugin) afterUnlink(userID string) {
 	// Saying what is on is for linked streamers, so unlinking takes it
 	// down too. Not a reason to refuse the unlink if it cannot: the cards
 	// only show it on a stream a link proves is theirs, and the poller
@@ -1603,7 +1632,6 @@ func (p *Plugin) handleUnlink(w http.ResponseWriter, userID string) {
 	p.clipsLinkChanged(userID)
 	p.accessChanged(userID)
 	p.hoursAfterUnlink(userID)
-	writeJSON(w, http.StatusOK, p.linked(userID, ""))
 }
 
 // What a link that is refused says. These are the wording, for the lock
@@ -1676,6 +1704,11 @@ func (p *Plugin) handleLink(w http.ResponseWriter, r *http.Request, userID strin
 	if !validStreamKey(profile.StreamKey) {
 		p.API.LogWarn("Broadcast Box returned an unusable stream key", "user_id", userID)
 		writeCodedError(w, http.StatusBadGateway, linkBadName, "bad_name")
+		return
+	}
+
+	// A stream made here for somebody is only ever theirs (publishkeys.go).
+	if p.publishKeyLinkRefusal(w, userID, profile.StreamKey) {
 		return
 	}
 
@@ -1918,9 +1951,9 @@ func (p *Plugin) handleWHEP(w http.ResponseWriter, r *http.Request, userID strin
 //     every browser, Matty and Matty Plasma write. One format in common is
 //     enough: nothing is asked about profiles, about which formats come first
 //     or about what else there is.
-//
-// An offer's own section for something else (a data channel) is nobody's
-// business here.
+//   - Nothing else is in it. Broadcast Box 2.1 opens a data channel to a
+//     viewer who offers one, on which viewers reach each other past this
+//     server; no client of the plugin's offers one.
 func whepOfferServable(offer string) bool {
 	if strings.Contains(strings.ReplaceAll(offer, "\r\n", ""), "\r") {
 		return false
@@ -1941,7 +1974,7 @@ func whepOfferServable(offer string) bool {
 	for _, section := range description.MediaDescriptions {
 		kind := section.MediaName.Media
 		if kind != "audio" && kind != "video" {
-			continue
+			return false
 		}
 		if kind == "audio" {
 			audio++

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,5 +61,64 @@ func TestATokenIsItsStreamsName(t *testing.T) {
 		if got := keyUnder(token); got != token {
 			t.Errorf("%q is the stream %q", token, got)
 		}
+	}
+}
+
+// A stream made through the admin API has a token of its own, which only the
+// list shows, and no longer answers to its name. Replaced, the old one is
+// nobody's.
+func TestAStreamMadeThroughTheAdminAPI(t *testing.T) {
+	b := &box{adminToken: "Secret", streams: map[string]*stream{}, sessions: map[string]*session{}, inH264: map[string]bool{}}
+	routes := b.routes(nil, nil, "")
+	ask := func(method, path, token, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+base64.StdEncoding.EncodeToString([]byte(token)))
+		recorder := httptest.NewRecorder()
+		routes.ServeHTTP(recorder, request)
+
+		return recorder
+	}
+	const profiles = "/api/admin/profiles"
+	tokenOf := func(key string) string {
+		var listed []struct{ StreamKey, Token string }
+		if err := json.Unmarshal(ask(http.MethodGet, profiles, "secret", "").Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range listed {
+			if one.StreamKey == key {
+				return one.Token
+			}
+		}
+
+		return ""
+	}
+	nameOf := func(token string) string {
+		var profile struct{ StreamKey string }
+		_ = json.Unmarshal(ask(http.MethodGet, "/api/whip/profile", token, "").Body.Bytes(), &profile)
+
+		return profile.StreamKey
+	}
+
+	if code := ask(http.MethodGet, profiles, "wrong", "").Code; code != http.StatusUnauthorized {
+		t.Errorf("a wrong admin token: %d", code)
+	}
+	if code := ask(http.MethodPost, profiles+"/reset-token", "secret", `{"streamKey":"bob-x4k2m"}`).Code; code != http.StatusBadRequest {
+		t.Errorf("a new token for no stream: %d", code)
+	}
+	if code := ask(http.MethodPost, profiles+"/add-profile", "secret", `{"streamKey":"bob-x4k2m"}`).Code; code != http.StatusOK {
+		t.Errorf("making a stream: %d", code)
+	}
+	if code := ask(http.MethodPost, profiles+"/add-profile", "secret", `{"streamKey":"bob-x4k2m"}`).Code; code != http.StatusBadRequest {
+		t.Errorf("making it twice: %d", code)
+	}
+	first := tokenOf("bob-x4k2m")
+	if nameOf(first) != "bob-x4k2m" || nameOf("bob-x4k2m") != "" {
+		t.Errorf("the token is %q's, and its name %q's", nameOf(first), nameOf("bob-x4k2m"))
+	}
+	if code := ask(http.MethodPost, profiles+"/reset-token", "secret", `{"streamKey":"bob-x4k2m"}`).Code; code != http.StatusOK {
+		t.Errorf("a new token: %d", code)
+	}
+	if second := tokenOf("bob-x4k2m"); second == first || nameOf(second) != "bob-x4k2m" || nameOf(first) == "bob-x4k2m" {
+		t.Errorf("replaced: %q and %q", first, second)
 	}
 }
