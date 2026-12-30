@@ -37,7 +37,8 @@ import (
 // is and what was found (appWord). With the setting at "require", a request
 // that says it is Matty (its User-Agent) and whose session has not passed is
 // refused on every route but the five a Matty needs to prove itself and to
-// show why it cannot (passAppCheckGate). While a minimum is in force too
+// show why it cannot, and the GIF picker's, which is chat's
+// (passAppCheckGate). While a minimum is in force too
 // (app_version.go), a session that passed is refused as well when the
 // version the app said as it proved itself is older than the minimum, or
 // could not be read: under "require" the minimum goes by what the phone
@@ -75,14 +76,19 @@ const (
 )
 
 // appCheckExempt are the routes a Matty that has not passed may still use:
-// what its lock screen shows, whether this is a signed release, and the two
-// it proves itself with.
+// what its lock screen shows, whether this is a signed release, the two it
+// proves itself with, and the GIF picker's (gif_picker.go). Those are chat's,
+// which the check and the minimum leave alone: before 4.14.0 every picker asked
+// GIPHY itself, and a browser's is pointed here before /me has said anything.
 var appCheckExempt = map[string]bool{
 	"/api/v1/access":  true,
 	"/api/v1/me":      true,
 	"/api/v1/release": true,
 	appChallengePath:  true,
 	appAttestPath:     true,
+	gifTrendingPath:   true,
+	gifSearchPath:     true,
+	gifPicturePath:    true,
 }
 
 // appCheckExemptRequest is whether a request is one a Matty that has not

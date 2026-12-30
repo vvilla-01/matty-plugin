@@ -2,6 +2,64 @@
 
 # Upgrading
 
+## Upgrading to 4.14.0
+
+4.14.0 goes with Matty 0.1.46 for Android and Matty Plasma 0.44.0, and needs Mattermost 12.2 as 4.13.0
+does. Every setting keeps its name and its value, and nothing has to be saved again. Older versions of the
+apps go on working, and any of the three can be updated first; the ready-made announcement below looks right
+only in the new apps.
+
+**Different without anybody switching it on:**
+
+- **The GIF picker goes through your server**, so GIPHY no longer sees who searches: in browsers, in Matty from
+  0.1.46 and in Matty Plasma from 0.44.0. A page that is open follows when it is next loaded again. Results and
+  previews are kept for a while, up to 100 MB on disk. You can enter a GIPHY key of your own for everybody and
+  choose the rating, under **Chat**, **GIF picker**. nginx needs no change. The server has to reach
+  `api.giphy.com`, `media.giphy.com`, `media0.giphy.com` to `media4.giphy.com` and `i.giphy.com`, or nobody finds a
+  GIF. Where `giphy.com` is among the sites to leave alone, nothing changes. GIPHY's rules forbid passing its API on
+  and keeping it: to keep to them, switch **Load the GIF picker through this server** off. See
+  [The GIF picker](pictures.md#the-gif-picker).
+- **Announcements** start with a ready-made one, an advertisement for the Matty apps, once a month, on the first
+  Saturday at 12:00, in Town Square of the oldest team. Where **Post announcements** is on, it posts by itself,
+  for the first time on the first such Saturday at least 24 hours after the upgrade. If you don't want it, pause or
+  delete it right after upgrading. Update the apps before that day: Matty Plasma 0.43.0 shows its two buttons as
+  the text they are written in, and Matty 0.1.45 as links. See
+  [The ready-made announcement](announcements.md#the-ready-made-announcement).
+- **Two new achievements**, one for opening the official Matty for Android and one for the official Matty Plasma,
+  where **Give achievements** is on and **Check the Matty app** isn't off. People who are linked, or let in by **Let
+  everybody in**, get them by themselves soon after the upgrade, and everybody who sees their achievements sees
+  that they use the app. Older versions of the apps show another coin for them until they are updated, and Matty
+  Plasma earns its own from 0.44.0 on where no computer passes the check. See
+  [Matty's official apps](awards.md#mattys-official-apps).
+- **Plans** can say when everybody is free. Everybody who is linked, or let in by **Let everybody in**, can enter
+  their work hours and holidays under **When everyone's free**. Nobody is counted before they do, and nobody else sees
+  what they entered, admins included. There is nothing to set. See
+  [When everyone's free](up-next.md#when-everyones-free).
+- **Connected Twitch channels** show on profiles, in both apps, where **Show people live on Twitch** is on:
+  everybody who can open the panel and may watch sees who connected which channel, live or not. Until now they
+  showed only while somebody was live, so tell the people who connected one.
+- **The soundboard** shows the wait on the sound you played, not in a bar of its own.
+
+**New to use:** ntfy has **Test these settings** under the access token. It sends a test with what is entered,
+before it is saved. Matty shows it from 0.1.46 and Matty Plasma from 0.44.0 on. See [ntfy](ntfy.md).
+
+**No contract change.** Everything is an addition to revision 4: `gifSearch` in `GET /access` and `GET /me` with the
+`/gifs/` routes, `freeTimes` in the snapshot with `GET /free-times` and `/me/hours`, `twitch` in `GET /accounts`, `earn`
+in the `app` of `GET /access`, and `monthly` and `readyMade` in the announcements.
+
+**Going back to 4.13.0:**
+
+- **Announcements**: delete the ready-made one and the copies of it that were posted, and give every other monthly
+  one another rhythm, before going back. 4.13.0 knows no month, so a monthly announcement stays in the list and
+  never posts, and it has none of the ready-made one's pictures. Once deleted, that one doesn't come back with
+  the next upgrade.
+- **The GIF picker**: switch **Keep results and previews for a while** off and save first, which deletes the
+  previews; 4.13.0 leaves them on the disk. If you entered a key of your own, empty **GIPHY API key** and save
+  too: 4.13.0 does not know that it is a secret, and Mattermost then shows it to whoever may read its
+  configuration. Afterwards, load open pages again: a GIF picker already used in them finds nothing until then.
+- **Work hours and the two new achievements** stay stored, are not shown, and are back with the next upgrade.
+  Unlinking somebody on 4.13.0 does not remove their work hours, so whoever wants theirs gone removes them first.
+
 ## Upgrading to 4.13.0
 
 4.13.0 goes with Matty 0.1.45 for Android and Matty Plasma 0.43.0, and needs Mattermost 12.2 as 4.12.0

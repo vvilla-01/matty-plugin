@@ -83,7 +83,7 @@ It shows how a picture becomes a button. In the card's text,
 `[![Get Matty](https://example.com/button.png =300x83)](https://example.com/get)` is a picture 300
 wide that leads to a link. A large picture is drawn larger from the card's text than from **Large
 picture**: Mattermost draws it up to 350 high there. Matty for Android and Matty Plasma draw both the
-same way from the versions after 0.1.45 and 0.43.0. Before that, Matty for Android shows each button as
+same way from 0.1.46 and 0.44.0. Before that, Matty for Android shows each button as
 a link with its words, and Matty Plasma shows the button's Markdown as it is written.
 
 ## The editor

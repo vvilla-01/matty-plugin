@@ -357,8 +357,9 @@ adds; and the key is not one every app may use.
 
 With `require`, every request whose `User-Agent` begins `Matty/` and whose session has not passed is
 refused on every route but `GET /access`, `GET /me`, `GET /release`, the two above,
-`DELETE /me/push` (taking its own push registration back always works) and, from 4.3.0,
-`POST /voice/leave` (leaving voice always works), with `403` and
+`DELETE /me/push` (taking its own push registration back always works), from 4.3.0
+`POST /voice/leave` (leaving voice always works) and, from 4.14.0, the `GET /gifs/` routes
+(the GIF picker is chat's), with `403` and
 `app_unverified` (`fixtures/refusal-app-unverified.json`); the sentence says why. Requests that
 do not say they are Matty, the web panel's among them, are not refused by it. The check recognises
 the official app; it cannot wall out a program that hides what it is.
@@ -444,8 +445,8 @@ everybody once. The server reads a Matty's version from its
 (`Matty/0.1.32-debug (Android 17; Mattermost client)` is 0.1.32), compared with `minimum` part by
 part. A request whose `User-Agent` begins `Matty/` with a version older than `minimum`, or with no
 version that can be read, is refused on every route of the plugin's API but the ones the app check
-leaves open (`GET /access`, `GET /me`, `GET /release`, the two app check routes, `DELETE /me/push`
-and `POST /voice/leave`), before the app check is asked, with `403`, `Cache-Control: no-store` and
+leaves open (`GET /access`, `GET /me`, `GET /release`, the two app check routes, `DELETE /me/push`,
+`POST /voice/leave` and, from 4.14.0, the `GET /gifs/` routes), before the app check is asked, with `403`, `Cache-Control: no-store` and
 `app_outdated`: "This server needs Matty 0.1.32 or newer. You have 0.1.31.", without the second
 sentence when the version cannot be read. The static files and the Twitch, Steam and Hytale connect
 pages and their callbacks are outside this gate and the app check's alike. A request that does not
@@ -524,8 +525,8 @@ The codes a client of the routes above meets:
 
 | Code | From | Means |
 | --- | --- | --- |
-| `app_outdated` | every route of the plugin's API but `GET /access`, `/me`, `/release`, the two app check routes, `DELETE /me/push` and `POST /voice/leave`, to a request saying it is Matty, while a minimum Matty version is set, from 4.4.0 | This Matty is older than the server's minimum, or says no version that can be read; the sentence names the version needed. Asking again works once the app is updated or the server's minimum allows it: read `GET /access` again (see "A minimum Matty"). |
-| `app_unverified` | every route but `GET /access`, `/me`, `/release`, the two app check routes, `DELETE /me/push` and `POST /voice/leave`, to a request saying it is Matty, while the app check is `require` | This session's Matty has not passed the app check: not checked yet, or checked and failed (the sentence says which); or, from 4.5.0, it passed with a version older than the minimum in force, or with none kept ("… has to be checked again: this server needs Matty 0.1.33 or newer, and this phone last proved Matty 0.1.32."). Prove it (see "The app check") and ask again; a Matty that failed for what it is (another certificate, an unlocked phone) fails again. |
+| `app_outdated` | every route of the plugin's API but `GET /access`, `/me`, `/release`, the two app check routes, `DELETE /me/push`, `POST /voice/leave` and `GET /gifs/…`, to a request saying it is Matty, while a minimum Matty version is set, from 4.4.0 | This Matty is older than the server's minimum, or says no version that can be read; the sentence names the version needed. Asking again works once the app is updated or the server's minimum allows it: read `GET /access` again (see "A minimum Matty"). |
+| `app_unverified` | every route but `GET /access`, `/me`, `/release`, the two app check routes, `DELETE /me/push`, `POST /voice/leave` and `GET /gifs/…`, to a request saying it is Matty, while the app check is `require` | This session's Matty has not passed the app check: not checked yet, or checked and failed (the sentence says which); or, from 4.5.0, it passed with a version older than the minimum in force, or with none kept ("… has to be checked again: this server needs Matty 0.1.33 or newer, and this phone last proved Matty 0.1.32."). Prove it (see "The app check") and ask again; a Matty that failed for what it is (another certificate, an unlocked phone) fails again. |
 | `locked`, `watch_only` | any route that is not open | The reader may not do this: not let in at all, or let in to watch where a link is needed. Ask `GET /access` again (duty 3). |
 | `store` | any | The server could not read or save just now (its app check records among them, while the app check is `require`), or, from `PUT /me/push`, its confirm and its test, push is switched on but the server's push key is not ready yet. Worth trying again: a client keeps what it still has to send. |
 | `rate_limited` | any metered route | Too often. `retryAfterMs` says when. Not with the GIF picker's, which is GIPHY's own limit. Never from `DELETE /me/link`, `DELETE /me/banner`, the Twitch, Steam and Hytale disconnects (`DELETE /twitch/link`, `/steam/link`, `/hytale/link`) or dismissing their notices, which no meter stands in front of. Leaving or cancelling a plan, clearing What's on?, going back to Automatic and removing your own sounds share their route's meter (the schedule's, What's on?'s, the award picker's, the soundboard's edits), whose wait is seconds and is given in `retryAfterMs`. |

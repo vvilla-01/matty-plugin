@@ -31,8 +31,9 @@ With the soundboard on, it also **sends** audio: the sounds people play, shouted
 channel. See [Soundboard](#soundboard).
 
 This connection, and the one more for each person [talking from Matty](#talking-from-matty), to the
-same Mumble server, are the plugin's only outbound connections besides Broadcast Box itself — and,
-only if an admin switches them on, the title lookups (TMDB, Steam and IGDB), Twitch live (Twitch),
+same Mumble server, are the plugin's only outbound connections besides Broadcast Box itself, GIPHY for
+[the GIF picker][gif-picker], unless an admin switches that off — and, only if an admin switches them
+on, the title lookups (TMDB, Steam and IGDB), Twitch live (Twitch),
 Steam status (Steam), Hytale names (Hytale), the plugin's updates and **Minimum Matty version** at
 the latest release (GitHub), notices to ntfy (the server an admin enters, which also gets the test an
 admin sends before switching it on), UnifiedPush
@@ -730,3 +731,5 @@ The plugin did try to put its bot in the channel. But channel membership needs *
 first, and `AddChannelMember` does not add it — so on a server where the bot had never been put on
 a team by hand, every attempt failed, at debug level, where nobody was looking. 2.0 joins the team
 first and logs a warning that names the consequence if either step fails.
+
+[gif-picker]: pictures.md#the-gif-picker

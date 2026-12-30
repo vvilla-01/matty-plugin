@@ -636,7 +636,7 @@ One achievement for **Matty for Android** and one for **Matty Plasma**, the Linu
 everybody who uses the build Matty itself signed. Nobody has to do anything but open the app: it proves
 itself to this server, and the coin is there within a minute. On a phone that has worked since the
 app check was new, so people who use the released app today have theirs soon after the upgrade. A Matty
-Plasma newer than 0.43.0 proves itself for it also where no computer passes the check; an older one
+Plasma from 0.44.0 proves itself for it also where no computer passes the check; an older one
 only where **Matty on computers** lets computers pass.
 
 - **Only Matty's own signature counts.** A build signed with a certificate an admin lists under
