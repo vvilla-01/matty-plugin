@@ -739,8 +739,9 @@ func (p *Plugin) replaceAfterPassword(ctx context.Context, cfg *configuration, r
 
 // settlePublishKey closes or opens somebody's stream if what stands is not what
 // should: closed for whoever is blocked or may not have one, open for everybody
-// else, with another token if their password changed. A guest is unlinked as well, as the link was given to somebody who was
-// not one. It is an error when Broadcast Box or the store did not answer.
+// else, with another token if their password changed. A guest is unlinked as
+// well, as the link was given to somebody who was not one. It is an error when
+// Broadcast Box or the store did not answer.
 func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userID string) error {
 	record, err := p.publishKeyOf(userID)
 	if err != nil || record.Key == "" {

@@ -193,12 +193,13 @@ puts that into OBS. It happens:
 - **within a minute of their password being reset or changed**, by a link in an email, by an admin, by
   themselves, or by the plugin's own [Inactive accounts](inactive.md). Mattermost does not tell a plugin
   which of these it was, so each counts;
-- when their account is **deactivated** or made a guest. The stream also goes from the panel;
+- when their account is **deactivated** or made a guest. The stream also goes from the panel, and somebody made
+  a guest is unlinked;
 - when an admin **unlinks** them; see [Unlinking somebody](#unlinking-somebody).
 
 While Broadcast Box does not answer, it is tried again every minute. The old token cannot start a stream any
-more; one that is running already goes on until it stops, because Broadcast Box has no way to end one from
-outside. Tokens that were given out by hand are never touched, by a password or by anything else here.
+more. One that is running already goes on until it stops, because Broadcast Box has no way to end one from
+outside, and the new token starts one only after that. Tokens that were given out by hand are never touched, by a password or by anything else here.
 
 **To switch it on**, on Broadcast Box first:
 
