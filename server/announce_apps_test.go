@@ -95,8 +95,8 @@ func listedAnnouncements(t *testing.T, p *Plugin) []announceView {
 	return list.Announcements
 }
 
-// Every list starts with one announcement of the apps: every second Saturday
-// at noon in the oldest admin's time zone, in Town Square of the oldest team,
+// Every list starts with one announcement of the apps: the first
+// Saturday of every month at noon in the oldest admin's time zone, in Town Square of the oldest team,
 // told to nobody, one copy at a time.
 func TestTheListStartsWithAnAnnouncementOfTheApps(t *testing.T) {
 	w := newAnnounceWorld()
@@ -115,14 +115,14 @@ func TestTheListStartsWithAnAnnouncementOfTheApps(t *testing.T) {
 	require.Nil(t, view.Ntfy)
 	require.False(t, view.PinNewest)
 	require.True(t, view.RemovePrevious)
-	require.Equal(t, announceSchedule{Kind: announceDays, Zone: "Europe/London", Date: "2027-01-09", Time: "12:00", Every: 14}, view.Schedule)
-	require.Equal(t, time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC).UnixMilli(), view.Next)
+	require.Equal(t, announceSchedule{Kind: announceMonthly, Zone: "Europe/London", Date: "2027-02-06", Time: "12:00"}, view.Schedule)
+	require.Equal(t, time.Date(2027, 2, 6, 12, 0, 0, 0, time.UTC).UnixMilli(), view.Next)
 }
 
-// With announcements on it posts by itself, every second Saturday, and takes
-// its previous copy away. With them off it posts nothing.
-func TestTheAnnouncementOfTheAppsPostsEverySecondSaturday(t *testing.T) {
-	saturday := time.Date(2027, 1, 9, 12, 0, 2, 0, time.UTC)
+// With announcements on it posts by itself, on the first Saturday of every
+// month, and takes its previous copy away. With them off it posts nothing.
+func TestTheAnnouncementOfTheAppsPostsOnceAMonth(t *testing.T) {
+	saturday := time.Date(2027, 2, 6, 12, 0, 2, 0, time.UTC)
 
 	off := newAnnounceWorld()
 	p := appsNode(t, off, newAppsServer(), false)
@@ -149,11 +149,17 @@ func TestTheAnnouncementOfTheAppsPostsEverySecondSaturday(t *testing.T) {
 	require.Len(t, cards, 1)
 	require.Equal(t, "Get the official Matty apps", cards[0].Title)
 
-	require.Equal(t, first[0].Id, tick(saturday.AddDate(0, 0, 7))[0].Id, "nothing on the Saturday between")
+	for week := 1; week < 4; week++ {
+		require.Equal(t, first[0].Id, tick(saturday.AddDate(0, 0, 7*week))[0].Id, "nothing on the Saturdays between")
+	}
 
-	second := tick(saturday.AddDate(0, 0, 14))
+	second := tick(time.Date(2027, 3, 6, 12, 0, 2, 0, time.UTC))
 	require.Len(t, second, 1)
 	require.NotEqual(t, first[0].Id, second[0].Id)
+
+	// May 2027 has five Saturdays, and one copy all the same.
+	may := tick(time.Date(2027, 5, 1, 12, 0, 2, 0, time.UTC))
+	require.Equal(t, may[0].Id, tick(time.Date(2027, 5, 29, 12, 0, 2, 0, time.UTC))[0].Id)
 }
 
 // Its first Saturday leaves a day to say no to it, on the clock of its own
@@ -171,16 +177,17 @@ func TestTheFirstSaturdayLeavesADay(t *testing.T) {
 		now  time.Time
 		want string
 	}{
-		{london, time.Date(2027, 1, 8, 11, 59, 0, 0, time.UTC), "2027-01-09"},
-		{london, time.Date(2027, 1, 8, 12, 1, 0, 0, time.UTC), "2027-01-16"},
-		{london, time.Date(2027, 1, 9, 12, 0, 0, 0, time.UTC), "2027-01-16"},
+		{london, time.Date(2027, 1, 1, 11, 59, 0, 0, time.UTC), "2027-01-02"},
+		{london, time.Date(2027, 1, 1, 12, 1, 0, 0, time.UTC), "2027-02-06"},
+		{london, time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC), "2027-02-06"},
+		{london, time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC), "2027-02-06"},
 		// Friday 11:30 in London, half an hour earlier than noon by its summer
 		// clock.
 		{london, time.Date(2027, 7, 2, 10, 30, 0, 0, time.UTC), "2027-07-03"},
-		{london, time.Date(2027, 7, 2, 11, 30, 0, 0, time.UTC), "2027-07-10"},
+		{london, time.Date(2027, 7, 2, 11, 30, 0, 0, time.UTC), "2027-08-07"},
 		// Already past Friday noon in Auckland, still Thursday in Honolulu.
-		{auckland, time.Date(2027, 1, 8, 0, 0, 0, 0, time.UTC), "2027-01-16"},
-		{honolulu, time.Date(2027, 1, 8, 0, 0, 0, 0, time.UTC), "2027-01-09"},
+		{auckland, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "2027-02-06"},
+		{honolulu, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "2027-01-02"},
 	} {
 		first := firstAppsSaturday(tc.zone, tc.now)
 		require.Equal(t, tc.want, first, "%s from %s", tc.zone, tc.now)

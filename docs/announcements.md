@@ -63,9 +63,9 @@ official Matty apps, with a large picture, a button to download Matty for Androi
 on Linux and the TV, and links for keeping both up to date. It serves as an example too. It is an
 announcement like any other, so change it, pause it or delete it as you like.
 
-- It posts **every 2 weeks on Saturday at 12:00**, once **Post announcements** is on. While that is
-  off, as it is by default, it posts nothing. Its first Saturday is at least a day after it came to
-  the list, so there is time to change it.
+- It posts **once a month, on the first Saturday at 12:00**, once **Post announcements** is on. While
+  that is off, as it is by default, it posts nothing. Its first time is at least a day after it came
+  to the list, so there is time to change it. **Post now** posts it without waiting.
 - It posts in **Town Square** of the oldest team, the channel everybody in that team is in. It
   notifies nobody, and each new copy takes the one before it away.
 - Its noon is in the time zone set for [birthdays](voice.md#birthdays) or, where none is set, in
@@ -121,9 +121,11 @@ typed. On a narrow window the preview is under the form.
   day the plugin removes the uploaded pictures nothing uses any more, so a picture uploaded and
   never saved, or replaced, goes a day or so later.
 - **When.** **Once**, at a date and time; **Every few days**, every 1 to 365 days from a first day,
-  such as 14 for every second Saturday when the first day is one;
-  or **Weekly**, on the days of the week chosen. A time zone of its own, which starts as the admin's
-  own Mattermost time zone. Every few days and Weekly can have a last day.
+  such as 14 for every second Saturday when the first day is one; **Weekly**, on the days of the week
+  chosen; or **Monthly**, on the weekday of the month that the first day is. With Saturday 6 February
+  as the first day it posts on the first Saturday of every month. A fifth one, such as Friday 29
+  January, stands for the last of the month. A time zone of its own, which starts as the admin's own
+  Mattermost time zone. All but Once can have a last day.
 - **Remove the previous copy when posting.** Each new copy takes the one before it in that channel
   away, so only the newest is there. A copy anybody but the bot has replied to is kept, since
   deleting a post deletes its replies too; its history says "kept: it has replies".

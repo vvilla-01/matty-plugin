@@ -21,10 +21,11 @@ import (
 // and never put back. While Post announcements is off it posts nothing, as
 // everything in the list.
 //
-// It posts every second Saturday at 12:00, in Town Square of the oldest team,
-// notifying nobody, and takes its previous copy away, so the channel holds one
-// however long it runs. Its first Saturday is at least a day after it was put
-// in the list, so that an admin who does not want it has the time to say so.
+// It posts once a month, on the first Saturday at 12:00, in Town Square of the
+// oldest team, notifying nobody, and takes its previous copy away, so the
+// channel holds one however long it runs. Its first Saturday is at least a day
+// after it was put in the list, so that an admin who does not want it has the
+// time to say so.
 //
 // Its pictures are built in, and served at the addresses of uploaded ones
 // (/static/announce/<id>), under ids of their own. An address never changes
@@ -40,8 +41,7 @@ const (
 	// it at once, or one that stopped halfway, add one.
 	announceAppsID = "mattyappsreadymadeexample1"
 
-	announceAppsEvery = 14
-	announceAppsTime  = "12:00"
+	announceAppsTime = "12:00"
 
 	// announceAppsNotice is how long an admin has at least before its first
 	// copy.
@@ -120,8 +120,7 @@ func appsAnnouncement(site, channelID string, zone *time.Location, now time.Time
 	}
 
 	schedule := announceSchedule{
-		Kind: announceDays, Zone: zone.String(), Time: announceAppsTime, Every: announceAppsEvery,
-		Date: firstAppsSaturday(zone, now),
+		Kind: announceMonthly, Zone: zone.String(), Time: announceAppsTime, Date: firstAppsSaturday(zone, now),
 	}
 
 	return announcement{
@@ -159,15 +158,14 @@ func appsAnnouncement(site, channelID string, zone *time.Location, now time.Time
 	}
 }
 
-// firstAppsSaturday is the first Saturday whose noon in zone is at least
-// announceAppsNotice from now, as a schedule writes a day.
+// firstAppsSaturday is the first Saturday of the next month that has it at
+// least announceAppsNotice from now, at noon in zone, as a schedule writes a
+// day.
 func firstAppsSaturday(zone *time.Location, now time.Time) string {
-	from := now.Add(announceAppsNotice)
-	plan := schedulePlan{kind: announceWeekly, zone: zone, first: dayOfTime(now.In(zone)), hour: 12}
-	plan.weekdays[time.Saturday] = true
-
-	// A weekly plan with no last day always has a next time.
-	at, _ := plan.next(from)
+	// 1 January 2000 was a first Saturday, and a monthly plan with no last
+	// day always has a next time.
+	plan := schedulePlan{kind: announceMonthly, zone: zone, first: dayOf(2000, time.January, 1), hour: 12}
+	at, _ := plan.next(now.Add(announceAppsNotice))
 
 	return at.In(zone).Format("2006-01-02")
 }

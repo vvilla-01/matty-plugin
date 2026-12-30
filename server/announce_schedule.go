@@ -7,19 +7,21 @@ import (
 	"time"
 )
 
-// When an announcement posts (announce.go). Three kinds, each at a time of
+// When an announcement posts (announce.go). Four kinds, each at a time of
 // day in a time zone of its own: once, on a date; every N days from a first
-// date; and weekly, on chosen weekdays from a first date. The two that repeat
-// may have a last date. A time is worked out on each day with time.Date in
+// date; weekly, on chosen weekdays from a first date; and monthly, on the
+// weekday of the month the first date is, such as the second Tuesday. The
+// three that repeat may have a last date. A time is worked out on each day with time.Date in
 // the zone, so 09:00 stays 09:00 on the clock across summer time; a time the
 // clock skips that day (02:30 when it jumps from 02:00 to 03:00) posts when
 // the clock reads an hour on (03:30), and a time it passes twice (01:30 when
 // it goes back from 02:00 to 01:00) posts the first time, in every zone.
 
 const (
-	announceOnce   = "once"
-	announceDays   = "days"
-	announceWeekly = "weekly"
+	announceOnce    = "once"
+	announceDays    = "days"
+	announceWeekly  = "weekly"
+	announceMonthly = "monthly"
 
 	// announceMostEvery is the longest gap "every N days" takes.
 	announceMostEvery = 365
@@ -34,7 +36,7 @@ const (
 	announceZoneText       = "Choose a time zone, such as Europe/London."
 	announceDateText       = "Choose the date it starts on."
 	announceTimeText       = "Choose a time of day, such as 09:00."
-	announceKindText       = "Choose once, every few days or weekly."
+	announceKindText       = "Choose once, every few days, weekly or monthly."
 	announceEveryText      = "Every so many days takes a number from 1 to 365."
 	announceWeekdaysText   = "Choose at least one day of the week."
 	announceEndText        = "The last day can’t be before the first."
@@ -51,7 +53,8 @@ type announceSchedule struct {
 	Zone string `json:"zone"`
 
 	// YYYY-MM-DD: the day it posts (once), or the first day it may (the
-	// others).
+	// others). For monthly it is also which weekday of the month it posts
+	// on. The fifth one is the last, which every month has.
 	Date string `json:"date"`
 
 	// HH:MM, on a 24 hour clock.
@@ -139,7 +142,7 @@ func (s announceSchedule) plan() (schedulePlan, error) {
 	var plan schedulePlan
 
 	switch s.Kind {
-	case announceOnce, announceDays, announceWeekly:
+	case announceOnce, announceDays, announceWeekly, announceMonthly:
 		plan.kind = s.Kind
 	default:
 		return plan, errors.New(announceKindText)
@@ -228,9 +231,27 @@ func (p schedulePlan) postsOn(day civilDay) bool {
 		return day == p.first
 	case announceDays:
 		return int64(day-p.first)%int64(p.every) == 0
+	case announceMonthly:
+		return int64(day-p.first)%7 == 0 && sameWeekOfMonth(p.first, day)
 	default:
 		return p.weekdays[time.Unix(int64(day)*86400, 0).UTC().Weekday()]
 	}
+}
+
+// sameWeekOfMonth is whether day is as far in its month as first is in its
+// own: in the first seven days, the second, the third or the fourth, or in the
+// last seven when first is after the 28th.
+func sameWeekOfMonth(first, day civilDay) bool {
+	_, _, of := first.date()
+	if of > 28 {
+		_, month, _ := day.date()
+		_, later, _ := (day + 7).date()
+
+		return month != later
+	}
+	_, _, date := day.date()
+
+	return (date-1)/7 == (of-1)/7
 }
 
 // candidate is the first day at or after day that could be one it posts on,
@@ -249,6 +270,11 @@ func (p schedulePlan) candidate(day civilDay) (civilDay, bool) {
 		gap := int64(day - p.first)
 		every := int64(p.every)
 		day = p.first + civilDay((gap+every-1)/every*every)
+	case announceMonthly:
+		// At most five weeks lie between two of them.
+		for i := 0; i < 35 && !p.postsOn(day); i++ {
+			day++
+		}
 	default:
 		for i := 0; i < 7 && !p.postsOn(day); i++ {
 			day++

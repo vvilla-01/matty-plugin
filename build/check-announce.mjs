@@ -338,6 +338,12 @@ check('a schedule and a history line in plain words', () => {
         'Every Friday at 18:30 from 2027-01-01, UTC, until 2027-02-01');
     assert.equal(logic.scheduleWords({kind: 'days', zone: 'UTC', date: '', time: '18:30', every: 14}),
         'Every 14 days at 18:30 from , UTC', 'a day not chosen yet names no weekday');
+    const month = (date) => logic.scheduleWords({kind: 'monthly', zone: 'Europe/London', date, time: '12:00'});
+    assert.equal(month('2027-02-06'), 'Every month on the first Saturday at 12:00 from 2027-02-06, Europe/London');
+    assert.equal(month('2027-02-09'), 'Every month on the second Tuesday at 12:00 from 2027-02-09, Europe/London');
+    assert.equal(month('2027-02-22'), 'Every month on the fourth Monday at 12:00 from 2027-02-22, Europe/London');
+    assert.equal(month('2027-01-29'), 'Every month on the last Friday at 12:00 from 2027-01-29, Europe/London');
+    assert.equal(month(''), 'Every month at 12:00 from , Europe/London', 'a day not chosen yet names no weekday');
     assert.equal(logic.scheduleWords({kind: 'once', zone: 'UTC', date: '2027-01-01', time: '18:30', end: '2027-02-01'}),
         'Once, on 2027-01-01 at 18:30, UTC');
 
