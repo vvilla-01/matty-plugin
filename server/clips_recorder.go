@@ -83,7 +83,8 @@ const (
 	// A closed session's id stays ours this long, so a poll that still lists
 	// it does not count it as a viewer (§2.4.2).
 	recorderSessionLinger = 60 * time.Second
-	// The most a recording problem is logged at Warn for one stream.
+	// The most a recording problem is logged at Warn, and a recording that
+	// starts at Info, for one stream.
 	recorderProblemLogEvery = time.Minute
 	// What closing a session may take when the recorder decides to: the same
 	// five seconds that stopping every recorder may (§2.14).
@@ -600,6 +601,7 @@ type clipRecorder struct {
 	warnedNoID     bool
 	lastFailLogged string
 	lastProblemLog time.Time
+	lastReadyLog   time.Time
 }
 
 type recorderView struct {
@@ -1434,6 +1436,12 @@ func (r *clipRecorder) onPipeline(s *recorderSession, event pipelineEvent) {
 			r.ready, r.clipFromAt = true, event.at
 			r.failures, r.unsupported, r.reasonText, r.lastFailLogged = 0, "", "", ""
 		}
+		// One start a minute is logged, apart from the problems so that
+		// neither keeps the other out of the log.
+		say := current && (r.lastReadyLog.IsZero() || now.Sub(r.lastReadyLog) >= recorderProblemLogEvery)
+		if say {
+			r.lastReadyLog = now
+		}
 		r.mu.Unlock()
 		if !current {
 			return
@@ -1445,8 +1453,10 @@ func (r *clipRecorder) onPipeline(s *recorderSession, event pipelineEvent) {
 		}
 		s.mu.Unlock()
 
-		r.log.LogInfo("A clip recorder is recording", "stream_handle", r.handle, "epoch", status.epoch,
-			"size", fmt.Sprintf("%dx%d", status.width, status.height), "codec", status.codecs)
+		if say {
+			r.log.LogInfo("A clip recorder is recording", "stream_handle", r.handle, "epoch", status.epoch,
+				"size", fmt.Sprintf("%dx%d", status.width, status.height), "codec", status.codecs)
+		}
 
 	case pipeEventCut, pipeEventRestarted:
 		reason := r.scrub(event.reason)

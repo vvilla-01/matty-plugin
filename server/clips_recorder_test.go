@@ -852,6 +852,40 @@ func TestRecorderHandsOverTheTailOfACut(t *testing.T) {
 	require.Equal(t, 1, w.log.count("warn", "was cut"))
 }
 
+func TestRecorderSaysItIsRecordingOnceAMinute(t *testing.T) {
+	w := newRecorderWorld(t)
+	w.start()
+
+	s, _, _ := w.readySession("")
+	require.Equal(t, 1, w.log.count("info", "is recording"), "the first start at once")
+
+	ctx, cancel := context.WithTimeout(context.Background(), recorderTestPatience)
+	defer cancel()
+	startAgain := func(until time.Duration) {
+		t.Helper()
+		require.True(t, s.pipe.cut(s.pipe.epoch.Load(), ringOp{reason: cutParameterSets, keep: true}))
+		require.NoError(t, s.pipe.sync(ctx))
+		require.Equal(t, clipStateStarting, w.rec.state())
+		w.feed(s, until)
+		require.Equal(t, clipStateReady, w.rec.state())
+	}
+
+	// Those within the minute are at no level: Mattermost writes debug lines
+	// to its console unless told otherwise.
+	startAgain(12 * time.Second)
+	startAgain(18 * time.Second)
+	require.Equal(t, 1, w.log.count("info", "is recording"))
+	require.Zero(t, w.log.count("debug", "is recording"))
+
+	// The next one after it is logged like the first.
+	for until := 24 * time.Second; until <= time.Minute; until += 6 * time.Second {
+		w.feed(s, until)
+	}
+	startAgain(66 * time.Second)
+	require.Equal(t, 2, w.log.count("info", "is recording"))
+	require.Zero(t, w.log.count("debug", "is recording"))
+}
+
 func TestRecorderStopKeepsTheEndAsATail(t *testing.T) {
 	w := newRecorderWorld(t)
 	w.start()
