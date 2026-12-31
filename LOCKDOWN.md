@@ -451,16 +451,32 @@ it cannot read one. See [Push notifications](docs/push.md).
   refused when it registers, unless its push server is listed.
 - **At every connection**, after the name has been looked up, the address about to be connected to
   is checked, so a name cannot be pointed somewhere else later. A push server that is not listed
-  must be at a globally reachable address: nothing on this machine or your LAN (loopback,
-  `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`), nothing link-local,
+  must be at a globally reachable address: not loopback, not a private range (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`), nothing link-local,
   and nothing else in IANA's IPv4 and IPv6 special-purpose registries that is not globally
-  reachable. A listed one may be on your LAN, but never at a link-local address (`169.254.0.0/16`,
+  reachable. Where this server itself is reached (below), it must be at port 443 too. A listed one may
+  be on your LAN, but never at a link-local address (`169.254.0.0/16`,
   where a cloud's metadata service usually is, also through NAT64 as `64:ff9b::a9fe:0/112`, or
   `fe80::/10`), an unspecified, multicast or broadcast one, `0.0.0.0/8`, or a cloud's metadata
   service elsewhere (`fd00:ec2::254`, and `100.100.100.200`, also through NAT64 as
   `64:ff9b::6464:64c8`); and on the Mattermost machine itself only when its
   line names it (`localhost`, a name under `.localhost`, or a loopback address). A line without a
   port means the usual one: 443, or 80 for `http://`.
+- **Where this server itself is reached** is the networks this machine is on (for a rented server that
+  can be one it shares with other people's), and where the Site URL and the plugin's own addresses
+  (Broadcast Box, the public site, publishing and voice) lead as seen from this server, looked up when
+  a push needs them and remembered for a minute. An IPv6 address there stands for its whole `/48`: at
+  home, every machine with a public one. A push server that is not listed is reached at port 443 there
+  and at no other port, so one of your own behind the same router or reverse proxy works with nothing
+  to set; on another port it needs its line. This is checked at the connection, not when a phone
+  registers. While one of the names cannot be looked up, where it led in the last day counts, as far as
+  this server has seen since the plugin started or one of these addresses was changed, and pushes go on.
+- **What that leaves to your firewall.** Port 443 at your own public address, and at a machine of
+  yours with a public IPv6 address, is reached like any push server on the internet. And a public
+  address of yours that none of those names lead to as seen from this server counts as anybody's, on
+  every port: when your own name server gives the names a private address, for one, or when a service
+  in front of you answers for them. To keep the Mattermost server from these, refuse them in its
+  firewall, or switch on **Only the push servers listed above**.
 - **The client** uses no proxy from the environment and follows no redirect; it gives up after 5
   seconds to connect, 5 for TLS and 10 for the whole request; it takes no answer below `200` (one
   that switches protocols is refused and its connection closed), and once an answer's status has

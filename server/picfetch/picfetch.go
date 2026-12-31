@@ -209,13 +209,7 @@ type Picture struct {
 
 // New makes a Client.
 func New(options Options) *Client {
-	c := &Client{options: options}
-
-	for _, name := range options.Own {
-		if host, err := pushsend.CanonicalHost(name); err == nil {
-			c.own = append(c.own, host)
-		}
-	}
+	c := &Client{options: options, own: canonicalNames(options.Own)}
 
 	resolver := options.resolver
 	if resolver == nil {
@@ -223,24 +217,8 @@ func New(options Options) *Client {
 	}
 	c.places = options.own
 	if c.places == nil {
-		c.places = &ownPlaces{
-			names:  c.own,
-			listed: options.Networks,
-			lookup: func(ctx context.Context, network, host string) ([]netip.Addr, error) {
-				// The name as it stands. Tried under this machine's own domains
-				// as well, "no such host" there would stand in for a name
-				// server that couldn't say.
-				if strings.Contains(host, ".") {
-					host += "."
-				}
-
-				return resolver.LookupNetIP(ctx, network, host)
-			},
-			ifaces: net.InterfaceAddrs,
-			now:    time.Now,
-			unsure: options.Unsure,
-			stuck:  options.Stuck,
-		}
+		c.places = newOwnPlaces(c.own, resolver)
+		c.places.listed, c.places.unsure, c.places.stuck = options.Networks, options.Unsure, options.Stuck
 	}
 	if c.options.allowed == nil {
 		c.options.allowed = pushsend.PublicAddress

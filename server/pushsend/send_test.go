@@ -804,6 +804,62 @@ func TestAListedHostWithAndWithoutAPort(t *testing.T) {
 	require.Equal(t, 2, got.count())
 }
 
+// Where this server itself is reached, a push server that is not listed is at
+// port 443 only: one that shares the house's public address is there, and
+// another port is the admin's to list.
+func TestAPushServerAtAnOwnPlaceIsAtPort443(t *testing.T) {
+	own := netip.MustParsePrefix("81.2.69.142/32")
+	own6 := netip.MustParsePrefix("2a01:4b00:8d1::/48")
+	asked := 0
+	r := rules(t, "push.example:8444\n[2a01:4b00:8d1:1::20]:8444", false)
+	r.Own = func(context.Context) func(netip.Addr) bool {
+		asked++
+		return func(addr netip.Addr) bool { return own.Contains(addr) || own6.Contains(addr) }
+	}
+
+	for _, c := range []struct {
+		host, port, addr string
+		allowed          bool
+		asks             int
+	}{
+		{"push.example", "443", "81.2.69.142", true, 0},
+		{"push.example", "0443", "81.2.69.142", true, 0},
+		{"push.example", "8443", "81.2.69.142", false, 1},
+		{"push.example", "80", "81.2.69.142", false, 1},
+		{"push.example", "8443", "::ffff:81.2.69.142", false, 1},
+		{"push.example", "8443", "81.2.69.143", true, 1},
+		{"push.example", "8443", "192.168.1.10", false, 1},
+		{"push.example", "8444", "81.2.69.142", true, 0},
+		{"push.example", "8444", "192.168.1.10", true, 0},
+		{"2a01:4b00:8d1:1::20", "443", "2a01:4b00:8d1:1::20", true, 0},
+		{"2a01:4b00:8d1:1::20", "8443", "2a01:4b00:8d1:1::20", false, 1},
+		{"2a01:4b00:8d1:1::20", "8444", "2a01:4b00:8d1:1::20", true, 0},
+		{"2a01:4b00:8d2::20", "8443", "2a01:4b00:8d2::20", true, 1},
+	} {
+		asked = 0
+		permit := r.permit(context.Background(), "https", c.host, c.port)
+		require.Equal(t, c.allowed, permit.allows(netip.MustParseAddr(c.addr)), "%+v", c)
+		require.Equal(t, c.asks, asked, "%+v", c)
+	}
+
+	// Nothing said about this server's own places, the port says nothing.
+	r.Own = nil
+	require.True(t, r.permit(context.Background(), "https", "push.example", "8443").allows(netip.MustParseAddr("81.2.69.142")))
+
+	// A send asks before it connects, and one that is refused is told as any
+	// other address the rules refuse.
+	r.Own = func(context.Context) func(netip.Addr) bool {
+		return func(netip.Addr) bool { return true }
+	}
+	client := NewClient(Options{Rules: r, resolver: fakeDNS(t, answers("81.2.69.142"))})
+	defer client.Close()
+
+	requireRefusedByName(t, client.Send(context.Background(), "https://push.example:8443/"+secret, testAuthorization, testBody))
+	outcome := client.Send(context.Background(), "https://81.2.69.142:8443/"+secret, testAuthorization, testBody)
+	require.Equal(t, Permanent, outcome.Result, outcome.String())
+	require.Equal(t, KindAddress, outcome.Kind, outcome.String())
+}
+
 func TestChangedRulesApplyToTheNextSend(t *testing.T) {
 	var got seen
 	server := httptest.NewServer(got.handler(answerStatus(http.StatusCreated)))

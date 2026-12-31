@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -1037,6 +1038,140 @@ func TestAnOwnAddressIsNotForgottenAtOnce(t *testing.T) {
 	require.True(t, has("81.2.69.143"))
 	now = now.Add(ownKept)
 	require.False(t, has("81.2.69.143"))
+}
+
+// What can't wait for a name server goes by what is known without it: this
+// machine's own networks, where the other names lead, and where all of them led
+// before.
+func TestOwnPlacesAreKnownWithoutAName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stuck := map[string]bool{"voice.example.com": true}
+		lookups, unread := atomic.Int32{}, error(nil)
+		own := NewOwnPlaces([]string{"Chat.example.com", "voice.example.com", "not a name"})
+		own.places.ifaces = func() ([]net.Addr, error) {
+			if unread != nil {
+				return nil, unread
+			}
+
+			return []net.Addr{&net.IPNet{IP: net.ParseIP("81.2.69.10").To4(), Mask: net.CIDRMask(32, 32)}}, nil
+		}
+		own.places.lookup = func(_ context.Context, family, host string) ([]netip.Addr, error) {
+			lookups.Add(1)
+			switch {
+			case stuck[host]:
+				return nil, &net.DNSError{Err: "server misbehaving", IsTemporary: true}
+			case host == "chat.example.com" && family == "ip4":
+				return []netip.Addr{netip.MustParseAddr("81.2.69.142")}, nil
+			case host == "chat.example.com":
+				return []netip.Addr{netip.MustParseAddr("2a01:4b00:8d1:1::20")}, nil
+			case family == "ip4":
+				return []netip.Addr{netip.MustParseAddr("81.2.69.143")}, nil
+			}
+
+			return nil, nil
+		}
+		// What is started beside it has ended with it.
+		requireKnown := func(about string, want map[string]bool) {
+			t.Helper()
+			known := own.Known(context.Background())
+			for addr, is := range want {
+				require.Equal(t, is, known(netip.MustParseAddr(addr)), "%s: %s", about, addr)
+			}
+			synctest.Wait()
+		}
+
+		// The IPv6 address too, on a machine that has none of its own.
+		requireKnown("one name stuck", map[string]bool{
+			"81.2.69.10": true, "81.2.69.142": true, "2a01:4b00:8d1:2::1": true, "81.2.69.143": false, "93.184.216.34": false,
+		})
+		asked := lookups.Load()
+		requireKnown("and not looked up again for a moment", map[string]bool{"81.2.69.10": true, "81.2.69.142": true})
+		require.Equal(t, asked, lookups.Load())
+		_, err := own.places.list(context.Background())
+		require.Error(t, err, "which a picture waits for")
+
+		delete(stuck, "voice.example.com")
+		time.Sleep(ownStuck)
+		requireKnown("no longer, and looked up beside this", map[string]bool{"81.2.69.10": true, "81.2.69.142": true, "81.2.69.143": false})
+		requireKnown("no longer", map[string]bool{"81.2.69.10": true, "81.2.69.142": true, "81.2.69.143": true})
+		_, err = own.places.list(context.Background())
+		require.NoError(t, err)
+
+		stuck["chat.example.com"], stuck["voice.example.com"] = true, true
+		time.Sleep(ownFor)
+		requireKnown("every name stuck", map[string]bool{"81.2.69.10": true, "81.2.69.142": true, "81.2.69.143": true, "81.2.69.144": false})
+
+		// Nor is this machine's word needed for what the names say. What was
+		// found a day ago is nothing to go by.
+		delete(stuck, "chat.example.com")
+		unread = errors.New("not permitted")
+		time.Sleep(ownKept)
+		requireKnown("own networks not to be read", map[string]bool{"81.2.69.10": false, "81.2.69.142": true, "81.2.69.143": false})
+	})
+}
+
+// A name whose lookup never ends is waited for once. While pushes keep coming,
+// each goes by what the last lookup found, and one lookup at a time runs beside
+// them.
+func TestAStuckOwnNameIsWaitedForOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lookups atomic.Int32
+		var answers atomic.Bool
+		own := NewOwnPlaces([]string{"voice.example.com"})
+		own.places.ifaces = func() ([]net.Addr, error) {
+			return []net.Addr{&net.IPNet{IP: net.ParseIP("81.2.69.10").To4(), Mask: net.CIDRMask(32, 32)}}, nil
+		}
+		own.places.lookup = func(ctx context.Context, family, _ string) ([]netip.Addr, error) {
+			if family != "ip4" {
+				return nil, nil
+			}
+			lookups.Add(1)
+			if !answers.Load() {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+
+			return []netip.Addr{netip.MustParseAddr("81.2.69.143")}, nil
+		}
+		waited := func(addr string, is bool) time.Duration {
+			t.Helper()
+			began := time.Now()
+			require.Equal(t, is, own.Known(context.Background())(netip.MustParseAddr(addr)), addr)
+
+			return time.Since(began)
+		}
+
+		// A caller who had enough leaves nothing for the next to go by.
+		ended, end := context.WithCancel(context.Background())
+		end()
+		own.Known(ended)
+
+		require.Equal(t, ownTimeout, waited("81.2.69.10", true), "nothing is known yet")
+		lookups.Store(0)
+		for range 3 {
+			time.Sleep(ownStuck)
+			for range 4 {
+				require.Zero(t, waited("81.2.69.10", true))
+				time.Sleep(time.Second)
+			}
+			time.Sleep(ownTimeout)
+		}
+		require.EqualValues(t, 3, lookups.Load(), "one beside all who asked meanwhile")
+
+		// What it finds is for those who come after it.
+		answers.Store(true)
+		time.Sleep(ownStuck)
+		require.Zero(t, waited("81.2.69.143", false))
+		synctest.Wait()
+		require.Zero(t, waited("81.2.69.143", true))
+
+		// What was found longer ago than ownFor is nothing to go by.
+		answers.Store(false)
+		time.Sleep(ownFor)
+		require.Equal(t, ownTimeout, waited("81.2.69.143", true))
+		time.Sleep(ownFor)
+		require.Equal(t, ownTimeout, waited("81.2.69.143", true))
+	})
 }
 
 // At home the names may lead to the house's own network as seen from here, and

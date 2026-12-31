@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/mattermost/mattermost/server/public/model"
 
+	"github.com/vvilla-01/matty-plugin/server/picfetch"
 	"github.com/vvilla-01/matty-plugin/server/pushsend"
 	"github.com/vvilla-01/matty-plugin/server/webpush"
 )
@@ -488,6 +490,26 @@ func (c *configuration) pushRules() pushsend.Rules {
 	return pushsend.Rules{Listed: list, OnlyListed: c.PushOnlyListed}
 }
 
+// pushRulesNow are the rules pushes are sent under: the settings', and where
+// this server itself is reached. Those places are kept from one load of the
+// settings to the next while the names are the same, and with them where the
+// names led before.
+func (p *Plugin) pushRulesNow(cfg *configuration) pushsend.Rules {
+	names := p.ownHosts(cfg)
+	r := p.pushes()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.own == nil || !slices.Equal(r.ownNames, names) {
+		r.ownNames, r.own = names, picfetch.NewOwnPlaces(names)
+	}
+	rules := cfg.pushRules()
+	rules.Own = r.own.Known
+
+	return rules
+}
+
 // normalizePushSettings is normalize's part for push: the list of push
 // servers in its canonical form, a line that is not one left out (the
 // settings load logs which, pushHostsProblem), and a contact that may not go
@@ -527,7 +549,7 @@ func pushHostsProblem(setting string) string {
 // as they are now, and whether Mattermost can push is worked out afresh.
 func (p *Plugin) pushConfigured(cfg *configuration) {
 	r := p.pushes()
-	r.sendClient().SetRules(cfg.pushRules())
+	r.sendClient().SetRules(p.pushRulesNow(cfg))
 	r.forgetCanPush()
 }
 

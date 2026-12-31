@@ -1,11 +1,13 @@
 package picfetch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +62,11 @@ type ownPlaces struct {
 	unsure func()
 	stuck  func(name string)
 
+	// bothFamilies is that a name's IPv6 addresses are asked for also where
+	// this machine has no public one of its own (ownNow.six): what asks over
+	// IPv6 all the same has to know them.
+	bothFamilies bool
+
 	lock   sync.Mutex
 	at     time.Time
 	known  *ownNow
@@ -69,8 +76,121 @@ type ownPlaces struct {
 	led map[netip.Prefix]time.Time
 }
 
-// ownNow is the places as they were found.
+// newOwnPlaces is the places of names, each in its canonical form.
+func newOwnPlaces(names []string, resolver *net.Resolver) *ownPlaces {
+	return &ownPlaces{
+		names: names,
+		lookup: func(ctx context.Context, network, host string) ([]netip.Addr, error) {
+			// The name as it stands. Tried under this machine's own domains
+			// as well, "no such host" there would stand in for a name
+			// server that couldn't say.
+			if strings.Contains(host, ".") {
+				host += "."
+			}
+
+			return resolver.LookupNetIP(ctx, network, host)
+		},
+		ifaces: net.InterfaceAddrs,
+		now:    time.Now,
+	}
+}
+
+// canonicalNames is names as they are compared, without what is no name.
+func canonicalNames(names []string) []string {
+	hosts := []string{}
+	for _, name := range names {
+		if host, err := pushsend.CanonicalHost(name); err == nil {
+			hosts = append(hosts, host)
+		}
+	}
+
+	return hosts
+}
+
+// OwnPlaces is where this server and what stands beside it are reached, for
+// what else of the plugin asks an address that people give it. Unlike a
+// picture, which can wait, it goes on when a name can't be looked up.
+type OwnPlaces struct {
+	places *ownPlaces
+
+	// before is what the last lookup found when a name could not be looked up
+	// in it, nil once every name could; renewing, that one runs beside those
+	// who go by it.
+	lock     sync.Mutex
+	before   *ownNow
+	renewing bool
+}
+
+// NewOwnPlaces is the places of this server's own names, and those of what
+// stands beside it.
+func NewOwnPlaces(names []string) *OwnPlaces {
+	places := newOwnPlaces(canonicalNames(names), net.DefaultResolver)
+	places.bothFamilies = true
+
+	return &OwnPlaces{places: places}
+}
+
+// Known is whether an address is one of them, by what is known now: when a
+// name can't be looked up that is this machine's own networks, where the other
+// names lead, and where every name led in the last day (ownKept). It may wait
+// ownTimeout for the names. After a lookup that a name failed in, what it found
+// is gone by for ownFor and nobody waits: the next lookup runs beside them.
+func (o *OwnPlaces) Known(ctx context.Context) func(addr netip.Addr) bool {
+	if before := o.meanwhile(); before != nil {
+		return before.has
+	}
+
+	return o.find(ctx).has
+}
+
+// meanwhile is what there is to go by while a name can't be looked up, with a
+// lookup started beside it unless one runs; nil when there is nothing recent.
+func (o *OwnPlaces) meanwhile() *ownNow {
+	o.lock.Lock()
+	defer o.lock.Unlock()
+
+	if o.before == nil {
+		return nil
+	}
+	if age := o.places.now().Sub(o.before.at); age < 0 || age >= ownFor {
+		return nil
+	}
+	if !o.renewing {
+		o.renewing = true
+		go func() {
+			// No caller's context: it is for all who come after.
+			o.find(context.Background())
+
+			o.lock.Lock()
+			defer o.lock.Unlock()
+			o.renewing = false
+		}()
+	}
+
+	return o.before
+}
+
+// find looks the places up, and keeps what it found to go by when a name could
+// not be looked up.
+func (o *OwnPlaces) find(ctx context.Context) *ownNow {
+	found, err := o.places.list(ctx)
+
+	o.lock.Lock()
+	defer o.lock.Unlock()
+	switch {
+	case err == nil:
+		o.before = nil
+	case ctx.Err() == nil:
+		// Unless it was the caller who had enough.
+		o.before = found
+	}
+
+	return found
+}
+
+// ownNow is the places as they were found, and when they were asked for.
 type ownNow struct {
+	at     time.Time
 	places []netip.Prefix
 
 	// six is whether this machine has a public IPv6 address. Without one, a
@@ -91,8 +211,9 @@ func (o *ownNow) has(addr netip.Addr) bool {
 }
 
 // list is the places as they are now, or were a moment ago. It is an error when
-// a name could not be looked up: nothing is fetched on a guess. A name that
-// does not exist is no place, and no error.
+// a name could not be looked up: nothing is fetched on a guess. What comes with
+// the error is what is known all the same (OwnPlaces.Known). A name that does
+// not exist is no place, and no error.
 func (o *ownPlaces) list(ctx context.Context) (*ownNow, error) {
 	o.lock.Lock()
 	defer o.lock.Unlock()
@@ -102,14 +223,11 @@ func (o *ownPlaces) list(ctx context.Context) (*ownNow, error) {
 		return o.known, nil
 	}
 	if age := now.Sub(o.failed); !o.failed.IsZero() && age >= 0 && age < ownStuck {
-		return nil, errOwnStuck
+		return o.known, errOwnStuck
 	}
 
-	found := &ownNow{}
-	addrs, err := o.ifaces()
-	if err != nil {
-		return nil, err
-	}
+	found := &ownNow{at: now}
+	addrs, unread := o.ifaces()
 	for _, addr := range addrs {
 		network, ok := addr.(*net.IPNet)
 		if !ok {
@@ -125,18 +243,7 @@ func (o *ownPlaces) list(ctx context.Context) (*ownNow, error) {
 		found.six = found.six || ip.Is6() && pushsend.PublicAddress(ip)
 	}
 
-	led, name, err := o.look(ctx, found.six)
-	if err != nil {
-		// Unless it was the caller who had enough.
-		if ctx.Err() == nil {
-			o.failed = o.now()
-			if o.stuck != nil {
-				o.stuck(name)
-			}
-		}
-
-		return nil, err
-	}
+	led, name, err := o.look(ctx, found.six || o.bothFamilies)
 	if o.led == nil {
 		o.led = map[netip.Prefix]time.Time{}
 	}
@@ -154,10 +261,24 @@ func (o *ownPlaces) list(ctx context.Context) (*ownNow, error) {
 	// Of the listed ones, only a single address can be this server's own.
 	known := slices.ContainsFunc(found.places, isPublic4) ||
 		slices.ContainsFunc(o.listed, func(place netip.Prefix) bool { return place.IsSingleIP() && isPublic4(place) })
+	found.places = append(found.places, o.listed...)
+
+	if err != nil || unread != nil {
+		o.known, o.at = found, time.Time{}
+
+		// Unless it was the caller who had enough.
+		if ctx.Err() == nil {
+			o.failed = o.now()
+			if o.stuck != nil && err != nil {
+				o.stuck(name)
+			}
+		}
+
+		return found, cmp.Or(err, unread)
+	}
 	if o.unsure != nil && !known {
 		o.unsure()
 	}
-	found.places = append(found.places, o.listed...)
 	o.known, o.at, o.failed = found, now, time.Time{}
 
 	return found, nil
@@ -167,7 +288,7 @@ func isPublic4(place netip.Prefix) bool {
 	return place.Addr().Is4() && pushsend.PublicAddress(place.Addr())
 }
 
-// look is where every name leads, or which of them could not be looked up. The
+// look is where the names lead, and one of them that could not be looked up. The
 // two families are asked for apart: asked for together, one's answer hides
 // that the other's never came.
 func (o *ownPlaces) look(ctx context.Context, six bool) (led []netip.Prefix, stuck string, err error) {
@@ -199,14 +320,17 @@ func (o *ownPlaces) look(ctx context.Context, six bool) (led []netip.Prefix, stu
 
 	for _, q := range questions {
 		if q.err != nil && !noneThere(q.err) {
-			return nil, q.name, q.err
+			if err == nil {
+				stuck, err = q.name, q.err
+			}
+			continue
 		}
 		for _, ip := range q.ips {
 			led = append(led, placeOf(ip.Unmap(), 32))
 		}
 	}
 
-	return led, "", nil
+	return led, stuck, err
 }
 
 // noneThere is whether a lookup failed because there is nothing to find: no

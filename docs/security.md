@@ -44,7 +44,12 @@ What that produced, beyond the fixes themselves:
     server the admin did not list must be at an address that is globally reachable by IANA's IPv4
     and IPv6 special-purpose registries (loopback, private, shared, link-local, documentation,
     benchmarking, translation, 6to4, Teredo and the rest refused, an IPv4-mapped address as the
-    IPv4 address it maps); a listed one is still never reached at a link-local, unspecified,
+    IPv4 address it maps), and at port 443 where this server itself is reached: the networks this
+    machine is on, and where the names of this server and what stands beside it lead, as for
+    [pictures from other sites](#pictures-from-other-sites). That is checked here and not at
+    registration, and a name that cannot be looked up stops no push: where it led in the last day
+    counts meanwhile, as far as this server has seen since the plugin started or one of the names was
+    changed. A listed one is still never reached at a link-local, unspecified,
     multicast or broadcast address (link-local through NAT64 included), `0.0.0.0/8`, or a cloud's
     metadata or platform service (`fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, and the last two
     through NAT64), nor
@@ -52,7 +57,10 @@ What that produced, beyond the fixes themselves:
     `64:ff9b:1::/48`) are known to be translation: on an IPv6-only network whose NAT64 uses a prefix
     of its own, an address under that prefix looks globally reachable and leads to whatever IPv4
     address it embeds, your LAN's included, so there the firewall in front of the Mattermost server
-    must refuse that prefix.
+    must refuse that prefix. Port 443 at your own public address and at machines of yours with a public
+    IPv6 address is reached like any push server's, since a push server of your own is often there, and
+    a public address of yours that none of the names lead to as seen from this server counts as
+    anybody's; a firewall rule or **Only the push servers listed above** keeps the push client from them.
   - **The client** uses no proxy from the environment (a proxy would connect for it), follows no
     redirect, gives up after 5 seconds to connect, 5 for TLS and 10 in all, takes at most 16 KiB of
     headers and no answer below `200` (one that switches protocols is refused and its connection
@@ -1087,8 +1095,9 @@ hidden data out of a picture, and it knows nothing of **Sites to leave alone**.
   and whether a port is open. The lines in
   [`examples/npm-picture-copies.conf`](../examples/npm-picture-copies.conf) keep that answer from
   browsers.
-- Link previews, which are on in Mattermost by default, already ask in the same way. Only a firewall
-  rule for the Mattermost server keeps an address safe from all three.
+- Link previews, which are on in Mattermost by default, already ask in the same way, and with
+  **Send push notifications to Matty** on, a push server at your public address is reached at port 443.
+  Only a firewall rule for the Mattermost server keeps an address safe from all four.
 
 ## The GIF picker
 

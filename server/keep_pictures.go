@@ -400,9 +400,11 @@ func (k *pictureKeeper) noteUnread(typed []string) {
 }
 
 // ownHosts is every name this server and what stands beside it is known by.
-// Nothing at them, or where they lead, is fetched as somebody's picture. The
-// voice addresses matter most where the others lead to a service in front of
-// this server: voice can't go through one, so they are the server's own.
+// Nothing at them, or where they lead, is fetched as somebody's picture, and a
+// push server that is not listed is held to port 443 where they lead
+// (pushRulesNow). The voice addresses matter most where the others lead to a
+// service in front of this server: voice can't go through one, so they are the
+// server's own.
 func (p *Plugin) ownHosts(cfg *configuration) []string {
 	addresses := []string{cfg.BroadcastBoxURL, cfg.PublicSiteURL, cfg.WhipURL}
 	if server := p.API.GetConfig(); server != nil {

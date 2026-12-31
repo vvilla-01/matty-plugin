@@ -14,6 +14,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/pluginapi/cluster"
 
+	"github.com/vvilla-01/matty-plugin/server/picfetch"
 	"github.com/vvilla-01/matty-plugin/server/pushsend"
 	"github.com/vvilla-01/matty-plugin/server/webpush"
 )
@@ -210,6 +211,11 @@ type pushRuntime struct {
 	signer *webpush.Signer
 	client *pushsend.Client
 
+	// Where this server itself is reached, and the names that say so
+	// (pushRulesNow).
+	own      *picfetch.OwnPlaces
+	ownNames []string
+
 	canPushKnown  bool
 	canPushOK     bool
 	canPushReason string
@@ -343,6 +349,8 @@ func newPushRuntime() *pushRuntime {
 func (p *Plugin) pushes() *pushRuntime {
 	p.pushOnce.Do(func() {
 		r := newPushRuntime()
+		// Without the places of this server's own, which startPush gives it
+		// before anything is sent.
 		r.client.SetRules(p.getConfiguration().pushRules())
 		r.contactOf = func() string { return p.getConfiguration().PushContact }
 		p.pushState = r
@@ -504,7 +512,7 @@ func (p *Plugin) startPush() {
 	p.stopPush()
 
 	r := p.pushes()
-	r.sendClient().SetRules(p.getConfiguration().pushRules())
+	r.sendClient().SetRules(p.pushRulesNow(p.getConfiguration()))
 	p.refreshPushPeople()
 
 	ctx, cancel := context.WithCancel(context.Background())
