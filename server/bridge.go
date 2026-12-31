@@ -70,14 +70,38 @@ const (
 	channelMissTTL = time.Minute
 )
 
-// channelIDFor turns the team/channel an admin typed into a channel id, once.
+// channelIDFor is channelNamed for a caller about to post there as the bot,
+// which has to be a member of the channel for its @all to notify anybody
+// (joinBot). Resolved before, the channel may still be one the bot is not in:
+// joinBot can fail on a transient error. It is tried again here, until it works
+// once.
+func (p *Plugin) channelIDFor(setting string) string {
+	p.bridgeLock.RLock()
+	id, known := p.channelIDs[strings.TrimSpace(setting)]
+	joined, team := p.channelJoined[id], p.teamIDs[id]
+	p.bridgeLock.RUnlock()
+
+	if !known {
+		return p.channelNamed(setting)
+	}
+	if !joined {
+		p.joinBot(team, id)
+	}
+
+	return id
+}
+
+// channelNamed turns the team/channel an admin typed into a channel id, once.
+// The bot is put in the channel then, and not tried again here when that
+// failed: this answers for every post on the server, and which channel a
+// setting names does not depend on the bot being in it.
 //
 // Looked up rather than configured as an id because an admin types names, and
 // cached against the exact setting that produced it: change the setting and it
 // resolves again, change anything else and it does not. A failed lookup is not
 // cached, so fixing a typo — or creating the channel — takes effect without a
 // restart.
-func (p *Plugin) channelIDFor(setting string) string {
+func (p *Plugin) channelNamed(setting string) string {
 	want := strings.TrimSpace(setting)
 	if want == "" {
 		return ""
@@ -89,19 +113,6 @@ func (p *Plugin) channelIDFor(setting string) string {
 	p.bridgeLock.RUnlock()
 
 	if known {
-		// Resolved before, but the bot may still not be IN it: joinBot can fail
-		// on a transient error, and the result used to be discarded. Caching
-		// the id therefore also cached the failure, and the birthday greeting
-		// went out as a plain-text @all every day until somebody restarted the
-		// server. Retried here instead, until it works once.
-		p.bridgeLock.RLock()
-		joined := p.channelJoined[id]
-		p.bridgeLock.RUnlock()
-
-		if !joined {
-			p.joinBot(p.teamIDs[id], id)
-		}
-
 		return id
 	}
 
@@ -265,7 +276,9 @@ func (p *Plugin) relayFromMumble(event *gumble.TextMessageEvent, cfg *configurat
 		return
 	}
 
-	channelID := p.channelIDFor(cfg.BridgeChannel)
+	// Without a try at joining the bot: what is relayed notifies nobody
+	// (defuseMentions), so it need not be a member.
+	channelID := p.channelNamed(cfg.BridgeChannel)
 	botID := p.getBotUserID()
 	if channelID == "" || botID == "" || !p.mayRelay() {
 		return
@@ -340,7 +353,7 @@ func (p *Plugin) relayableAuthor(post *model.Post, cfg *configuration) *model.Us
 	}
 
 	// Last, because it is the only one that costs a lookup.
-	if post.ChannelId != p.channelIDFor(cfg.BridgeChannel) {
+	if post.ChannelId != p.channelNamed(cfg.BridgeChannel) {
 		return nil
 	}
 
