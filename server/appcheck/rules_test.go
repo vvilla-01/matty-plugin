@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
+	"encoding/pem"
 	"math/big"
 	"strings"
 	"sync"
@@ -815,7 +816,7 @@ func TestDigestsAreReadAsPeopleWriteThem(t *testing.T) {
 func TestTheBuiltInDataIsWhatItsReadmeSays(t *testing.T) {
 	roots, err := GoogleRoots()
 	require.NoError(t, err)
-	require.Equal(t, map[string]bool{GoogleRSARootKey: true, GoogleECDSARootKey: true}, roots)
+	require.Equal(t, map[string]bool{GoogleRSARootKey: true, GoogleECDSARootKey: true, GoogleMLDSARootKey: true}, roots)
 
 	revoked, err := RevokedSerials()
 	require.NoError(t, err)
@@ -834,5 +835,20 @@ func TestTheBuiltInDataIsWhatItsReadmeSays(t *testing.T) {
 		require.NoError(t, err)
 		sum := sha256.Sum256(root.RawSubjectPublicKeyInfo)
 		require.True(t, roots[hex.EncodeToString(sum[:])], file)
+	}
+
+	// Each root signed itself, with a kind of signature this build can check.
+	for _, file := range []string{
+		"google-rsa-root-2022-2042.pem",
+		"google-ecdsa-p384-key-attestation-ca1-2025-2035.pem",
+		"google-mldsa87-pqc-key-attestation-ca1-2026-2036.pem",
+	} {
+		raw, err := data.ReadFile("data/" + file)
+		require.NoError(t, err)
+		block, _ := pem.Decode(raw)
+		root, err := x509.ParseCertificate(block.Bytes)
+		require.NoError(t, err)
+		require.True(t, root.IsCA, file)
+		require.NoError(t, root.CheckSignature(root.SignatureAlgorithm, root.RawTBSCertificate, root.Signature), file)
 	}
 }
