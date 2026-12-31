@@ -1445,6 +1445,28 @@ func TestAClockSetBackBeforeTheLastRunStartsNoRun(t *testing.T) {
 	require.Equal(t, "The server's clock reads earlier than the start of the last run, on the night of 2026-12-23. No run starts until the clock is past it. Check the server's clock.", runs[0].NotStarted)
 }
 
+func TestALookNotedAheadOfTheClockHoldsUpNoLook(t *testing.T) {
+	now := historyStart
+	require.Zero(t, historyNextLook(now, cluster.JobMetadata{LastFinished: now.AddDate(1, 0, 0)}))
+	require.Equal(t, 9*time.Minute, historyNextLook(now, cluster.JobMetadata{LastFinished: now.Add(-time.Minute)}))
+	require.Equal(t, 11*time.Minute, historyNextLook(now, cluster.JobMetadata{LastFinished: now.Add(time.Minute)}))
+
+	// The job itself goes by it.
+	p, kv := kvBackedPlugin()
+	last, err := json.Marshal(cluster.JobMetadata{LastFinished: time.Now().AddDate(1, 0, 0)})
+	require.NoError(t, err)
+	kv["cron_"+historyJob] = last
+	looked := make(chan struct{}, 1)
+	job, err := newHistoryRuntime().schedule(p.API, func() { looked <- struct{}{} })
+	require.NoError(t, err)
+	select {
+	case <-looked:
+	case <-time.After(5 * time.Second):
+		t.Error("the job does not look")
+	}
+	require.NoError(t, job.Close())
+}
+
 func TestTheCountSaysHowManyChannelsLoseMessages(t *testing.T) {
 	table := &fakeHistoryTable{}
 	for i := 0; i < 60; i++ {

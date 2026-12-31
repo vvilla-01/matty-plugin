@@ -608,7 +608,7 @@ type historyRuntime struct {
 func newHistoryRuntime() *historyRuntime {
 	return &historyRuntime{
 		schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
-			job, err := cluster.Schedule(api, historyJob, cluster.MakeWaitForInterval(historyJobEvery), run)
+			job, err := cluster.Schedule(api, historyJob, historyNextLook, run)
 			if err != nil {
 				return nil, err
 			}
@@ -635,6 +635,17 @@ func (p *Plugin) historyState() *historyRuntime {
 	p.historyOnce.Do(func() { p.historyRuntimeState = newHistoryRuntime() })
 
 	return p.historyRuntimeState
+}
+
+// historyNextLook is how long the job waits. A last look further ahead than
+// the next one should be was noted by a clock that has been set right since,
+// and would hold up every look until then.
+func historyNextLook(now time.Time, metadata cluster.JobMetadata) time.Duration {
+	if metadata.LastFinished.Sub(now) > historyJobEvery {
+		return 0
+	}
+
+	return cluster.MakeWaitForInterval(historyJobEvery)(now, metadata)
 }
 
 // startHistory schedules the job, from OnActivate. It deletes nothing by
