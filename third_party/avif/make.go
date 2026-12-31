@@ -1,7 +1,8 @@
 // Package avif makes AVIF pictures with libavif and libaom, compiled to WebAssembly and run in the
 // program's own sandbox for it (wazero), so that nothing outside the program is needed or loaded.
 //
-// It is a part of github.com/gen2brain/avif; README.md says which, and what is changed.
+// It comes from github.com/gen2brain/avif, whose author has stopped; README.md says what is left of that
+// and what is Matty's.
 package avif
 
 import (
@@ -17,7 +18,6 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"golang.org/x/sys/cpu"
 )
@@ -32,9 +32,6 @@ const (
 
 	// The largest side a picture may have here.
 	maxSide = 4096
-
-	// Half the colour of the brightness each way, as every JPEG and WebP of ours has.
-	chroma420 = 3
 )
 
 // ErrEncode is a picture the encoder made nothing of.
@@ -74,7 +71,7 @@ func New(ctx context.Context) (maker *Maker, err error) {
 
 	// A call ends when its context does, so that no picture can take for ever.
 	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().
-		WithCoreFeatures(api.CoreFeaturesV2|experimental.CoreFeaturesThreads).
+		WithCoreFeatures(api.CoreFeaturesV2).
 		WithMemoryLimitPages(maxPages).
 		WithCloseOnContextDone(true))
 
@@ -147,7 +144,7 @@ func (m *Maker) Make(ctx context.Context, picture image.Image, quality, speed in
 
 	quality, speed = min(max(quality, 1), 100), min(max(speed, 0), 10)
 	answer, err := instance.ExportedFunction("encode").Call(ctx, uint64(in), uint64(width), uint64(height),
-		uint64(size), uint64(quality), uint64(quality), uint64(speed), chroma420, 0)
+		uint64(size), uint64(quality), uint64(speed))
 	if err != nil {
 		return nil, err
 	}
