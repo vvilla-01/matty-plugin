@@ -438,10 +438,12 @@ func (c *Client) Page(ctx context.Context, q Query) (Page, error) {
 			return ErrRefused
 		}
 
+		// With room for one page: what an answer has beyond that is passed
+		// over as it is read. A place that nothing came for stays nil.
 		var answer struct {
-			Data       []json.RawMessage `json:"data"`
-			Pagination Pagination        `json:"pagination"`
-			Meta       Meta              `json:"meta"`
+			Data       [MaxPage]json.RawMessage `json:"data"`
+			Pagination Pagination               `json:"pagination"`
+			Meta       Meta                     `json:"meta"`
 		}
 		body := &io.LimitedReader{R: response.Body, N: maxAnswer + 1}
 		if err := json.NewDecoder(body).Decode(&answer); err != nil {
@@ -455,6 +457,9 @@ func (c *Client) Page(ctx context.Context, q Query) (Page, error) {
 		}
 
 		for _, raw := range answer.Data {
+			if raw == nil {
+				break
+			}
 			var gif GIF
 			if json.Unmarshal(raw, &gif) != nil {
 				gif = GIF{}
