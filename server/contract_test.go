@@ -49,7 +49,8 @@ func contractFixture(t *testing.T, name string, raw []byte) {
 	// These files are copied into another repository, so they hold nobody's
 	// secrets: no bearer token but one the tests' Broadcast Box made up, where
 	// that is the answer, no provider key, and a stream key only where it is the
-	// caller's own answer (their /me).
+	// caller's own answer (their /me, or the stream they have just set up) or in
+	// the admins' list of streams.
 	if name != "publish-key-shown.json" {
 		require.NotContains(t, string(raw), "aaaaaaaa-0000-4000-8000-", name)
 	}
@@ -58,6 +59,9 @@ func contractFixture(t *testing.T, name string, raw []byte) {
 	}
 	if !strings.HasPrefix(name, "me-") {
 		require.NotContains(t, string(raw), "videokey-", "%s: never a stream key", name)
+	}
+	if !strings.HasPrefix(name, "me-") && name != "publish-key-set-up.json" && name != "admin-publish-keys.json" {
+		require.NotRegexp(t, `"streamKey"\s*:\s*"[^"]`, string(raw), "%s: never a stream key", name)
 	}
 
 	// Steam and Hytale are for readers who may watch: nothing of them rides

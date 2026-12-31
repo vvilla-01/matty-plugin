@@ -103,7 +103,15 @@ const UNLINK_HINT_MAKING = 'Their stream stops counting as theirs at once, and a
 
 const BLOCKED_HEAD = 'Can’t set up streaming';
 
-export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => {
+// The saved configuration, as System Console passes it to every custom setting.
+// It is another object after every save.
+type Props = AdminCardProps & {config?: unknown};
+
+// How long after a save the streams are asked for once more, as the plugin may be
+// told of it after the page is.
+const KEYS_AGAIN_MS = 2000;
+
+export const AdminAccess: React.FC<Props> = ({id, label, disabled, config}) => {
     const [list, setList] = React.useState<LetInList | null>(null);
     const [loadError, setLoadError] = React.useState('');
     const [busy, setBusy] = React.useState('');
@@ -203,13 +211,21 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         }).catch(() => undefined);
     }, []);
 
+    // Again after a save, since the card stays mounted while another tab is
+    // open: there the admin token may have been entered, or the 24/7 list
+    // changed.
+    const savedAs = React.useRef(config);
     React.useEffect(() => {
         loadKeys();
+        const saved = savedAs.current !== config;
+        savedAs.current = config;
+        const again = saved ? window.setTimeout(loadKeys, KEYS_AGAIN_MS) : 0;
 
         return () => {
+            window.clearTimeout(again);
             latestKeys.current++;
         };
-    }, [loadKeys]);
+    }, [loadKeys, config]);
 
     // A removed row's Undo lapses after its ten seconds, by the lab's clock
     // too.
@@ -485,8 +501,8 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         setBusy(id);
         setNote('');
         setError('');
-        resetPublishKey(person.userId).then(() => {
-            setNote(resetNote(person, PRODUCT_NAME));
+        resetPublishKey(person.userId).then((answer) => {
+            setNote(resetNote(answer, person, PRODUCT_NAME));
         }).catch((reason: unknown) => {
             setError(errorText(reason));
         }).finally(() => {
@@ -505,6 +521,11 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         setRetrying(true);
         load().finally(() => setRetrying(false));
     };
+
+    // The streams stay while there is something to say under them, though the
+    // list is empty by then: the admin token was taken out meanwhile, say.
+    const streamers = (keys?.on && keys.people) || [];
+    const streamsSay = part === 'streams' && (waiting || confirm.hint !== '' || note.text !== '' || error !== '');
 
     if (list === null) {
         return (
@@ -706,9 +727,9 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                 </div>
             ) : null}
 
-            {keys?.on && keys.people && keys.people.length > 0 ? (
+            {streamers.length > 0 || streamsSay ? (
                 <AdminStreams
-                    people={keys.people}
+                    people={streamers}
                     me={me}
                     disabled={disabled}
                     waiting={waiting}

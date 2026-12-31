@@ -21,7 +21,8 @@ import (
 //	link_user_<userID>        -> stream key
 //	link_key_<lowercased key> -> userID
 //	link_token_<userID>       -> publish token (sent to nobody, but for one made
-//	                             here, which its owner is shown: publishkeys.go)
+//	                             or taken over here, which its owner is
+//	                             shown: publishkeys.go)
 
 // validStreamKey bounds what an origin-supplied name may become as a KV key.
 // Broadcast Box only creates profiles matching [\p{L}\p{N}_-]+, so anything

@@ -22,6 +22,10 @@ import (
 // goes. Nothing on Broadcast Box changes for it. The name, the token in their
 // streaming software and their hours all stay.
 //
+// One stream each: if another one of theirs was looked after here before, its
+// token is worth nothing afterwards. Their row names that one, and it is not
+// taken over with everybody's.
+//
 // No answer here holds a token, and no admin is shown one: a new one is for its
 // owner to look at.
 
@@ -66,6 +70,18 @@ type publishKeyPerson struct {
 	CanTake  bool   `json:"canTake"`  // made by hand, and it can be taken over
 	CanReset bool   `json:"canReset"` // its token can be replaced from here
 	Why      string `json:"why"`      // why it can't be taken over, in words, or ""
+	Ends     string `json:"ends"`     // another stream of theirs that taking this one over ends, or ""
+}
+
+// endsWith is the stream whose token somebody loses when the one they have
+// linked is taken over, or "": a record names one stream, so nobody would look
+// after the other's token any more. A 24/7 stream is left as it is.
+func (r publishKeyRecord) endsWith(cfg *configuration, streamKey string) string {
+	if r.Key == "" || r.Closed || r.names(streamKey) || cfg.alwaysOnSet()[normalizeKey(r.Key)] {
+		return ""
+	}
+
+	return r.Key
 }
 
 // takeKeyRefusal is why somebody's stream can't be taken over, of what can be
@@ -201,6 +217,7 @@ func (p *Plugin) streamPerson(cfg *configuration, userID string) (publishKeyPers
 	}
 	if refused := takeKeyRefusal(cfg, record, linked, may); refused == nil {
 		person.CanTake = true
+		person.Ends = record.endsWith(cfg, linked)
 	} else if person.State == "active" {
 		person.Why = takeKeyWords(refused)
 	}
@@ -251,17 +268,21 @@ func (p *Plugin) takePublishKey(ctx context.Context, cfg *configuration, user *m
 		}
 	}
 
-	// They may have another one made here, from before they linked this one. A
-	// record names one stream, so nobody would look after that one's token any
-	// more: it is made worth nothing. One that isn't there has none.
-	if err = p.closePublishKey(ctx, cfg, user.Id); errors.Is(err, errPublishKeyGone) {
-		err = nil
+	// It was theirs here before, and taken off the list as that ended.
+	if !reserved && !profile.IsPublic {
+		err = p.saveProfile(ctx, cfg, profile.Token, profile.MOTD, true)
+	}
+	if ends := record.endsWith(cfg, linked); err == nil && ends != "" {
+		err = p.endPublishKey(ctx, cfg, user.Id, ends)
 	}
 	if err == nil {
 		_, err = p.changePublishKey(user.Id, func(now *publishKeyRecord) error {
 			switch {
 			case now.blocked():
 				return errPublishKeyBlocked
+			case now.names(linked):
+				// Another server of the cluster was asked as well, and was first.
+				return nil
 			case now.Key != record.Key:
 				return errPublishKeyBusy
 			}
@@ -272,13 +293,36 @@ func (p *Plugin) takePublishKey(ctx context.Context, cfg *configuration, user *m
 		})
 	}
 	if err != nil {
-		if reserved {
+		if now, unread := p.publishKeyOf(user.Id); reserved && unread == nil && !now.names(linked) {
 			_ = p.API.KVDelete(name)
 		}
 
 		return err
 	}
 	p.tellMe(user.Id)
+
+	return nil
+}
+
+// endPublishKey makes the token of a stream somebody no longer streams with
+// worth nothing, before their record names another. Written down first: if
+// Broadcast Box replaces the token and its answer is lost, the look does it
+// again, and they are told once they are back with that stream. One that isn't
+// on Broadcast Box has no token.
+func (p *Plugin) endPublishKey(ctx context.Context, cfg *configuration, userID, streamKey string) error {
+	if _, err := p.changePublishKey(userID, func(now *publishKeyRecord) error {
+		if !now.names(streamKey) {
+			return errPublishKeyBusy
+		}
+		now.owe()
+
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := p.closePublishKey(ctx, cfg, userID, streamKey); err != nil && !errors.Is(err, errPublishKeyGone) {
+		return err
+	}
 
 	return nil
 }
@@ -304,34 +348,38 @@ func (p *Plugin) provesStream(ctx context.Context, cfg *configuration, token str
 	return nil
 }
 
-// resetPublishKey gives somebody another token, as an admin asked. The panel
-// tells them. When Broadcast Box doesn't answer, the look does it.
-func (p *Plugin) resetPublishKey(ctx context.Context, cfg *configuration, user *model.User) error {
+// resetPublishKey gives somebody another token, as an admin asked, and is
+// whether the panel tells them: it does while they are linked, and not whoever
+// unlinked the stream themselves, until they set it up again. When Broadcast
+// Box doesn't answer, the look does it.
+func (p *Plugin) resetPublishKey(ctx context.Context, cfg *configuration, user *model.User) (bool, error) {
 	record, err := p.publishKeyOf(user.Id)
 	switch {
 	case err != nil:
-		return err
+		return false, err
 	case record.blocked():
-		return errPublishKeyBlocked
+		return false, errPublishKeyBlocked
 	case record.Key == "":
-		return errPublishKeyNone
-	case record.Closed:
-		// Their account is back, and the look hasn't opened the stream again:
-		// its token was replaced as it was closed, and nobody has seen it.
-		return p.openPublishKey(ctx, cfg, record, user)
+		return false, errPublishKeyNone
 	}
 	linked, err := p.linkOf(user.Id)
 	if err != nil {
-		return errStore
+		return false, errStore
 	}
 	if linked != "" && !record.names(linked) {
-		return errPublishKeyNone
+		return false, errPublishKeyNone
+	}
+	told := record.names(linked)
+	if record.Closed {
+		// Their account is back, and the look hasn't opened the stream again:
+		// its token was replaced as it was closed, and nobody has seen it.
+		return told, p.openPublishKey(ctx, cfg, record, user)
 	}
 	if err := p.owePublishKey(user.Id); err != nil {
-		return err
+		return false, err
 	}
 
-	return p.replaceAfterPassword(ctx, cfg, record, user)
+	return told, p.replaceAfterPassword(ctx, cfg, record, user)
 }
 
 type takenPublishKeys struct {
@@ -382,8 +430,8 @@ func (p *Plugin) readStreamPerson(w http.ResponseWriter, r *http.Request, adminI
 }
 
 // handleTakePublishKeys answers POST /api/v1/admin/publish-keys/take-over with
-// {"userId":…}, or {"all":true} for every stream that can be taken over. Who
-// wasn't is in the answer, with why.
+// {"userId":…}, or {"all":true} for every stream that can be taken over with
+// nothing ending. Who wasn't is in the answer, with why.
 func (p *Plugin) handleTakePublishKeys(w http.ResponseWriter, r *http.Request, adminID string) {
 	userID, all, ok := p.readStreamPerson(w, r, adminID)
 	if !ok {
@@ -394,7 +442,7 @@ func (p *Plugin) handleTakePublishKeys(w http.ResponseWriter, r *http.Request, a
 	if all {
 		people = nil
 		for _, person := range p.listStreams(cfg) {
-			if person.CanTake {
+			if person.CanTake && person.Ends == "" {
 				people = append(people, person.UserID)
 			}
 		}
@@ -452,6 +500,7 @@ func (p *Plugin) handleResetPublishKey(w http.ResponseWriter, r *http.Request, a
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), publishKeyTime)
 	defer cancel()
+	told := false
 	user, may, err := p.mayHavePublishKey(userID)
 	if err == nil && !may {
 		err = errPublishKeyGuest
@@ -460,7 +509,7 @@ func (p *Plugin) handleResetPublishKey(w http.ResponseWriter, r *http.Request, a
 		var release func()
 		if release, err = p.publishKeys().hold(ctx); err == nil {
 			defer release()
-			err = p.resetPublishKey(ctx, cfg, user)
+			told, err = p.resetPublishKey(ctx, cfg, user)
 		}
 	}
 	if err != nil {
@@ -481,7 +530,7 @@ func (p *Plugin) handleResetPublishKey(w http.ResponseWriter, r *http.Request, a
 	}
 
 	p.API.LogInfo("A system admin had somebody's bearer token replaced", "user_id", adminID, "stream_of", userID)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "told": told})
 }
 
 // owesPublishKey is whether the look is going to replace somebody's token.
