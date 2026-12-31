@@ -87,7 +87,8 @@ under the padlock, to everybody, and has no bar, since a token could only fail.
 
 **When Matty does not answer** as the lock opens, the page may never have known who you are, as when
 the plugin is restarting. Then there is no padlock, and the line says "Matty is not answering, so it
-can’t tell whether you’re unlocked." There is a **Try again**, and the bar stays usable.
+can’t tell whether you’re unlocked." There is a **Try again**, and the bar stays usable. The page also
+asks once more by itself, five seconds after the first question that got no answer.
 Somebody who is linked is never told they are locked just because the plugin was down.
 
 **With an account connected**, Twitch, Steam or Hytale, there is a small Disconnect line above the

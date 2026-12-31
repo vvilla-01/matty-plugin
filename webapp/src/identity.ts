@@ -49,9 +49,10 @@ let me: Me | null = null;
 let linkRequested = false;
 const linkListeners = new Set<Listener>();
 
-// How many times the identity has been cleared, which uninitialize does. A
-// refresh that was asked for before then is about a plugin that has since
-// been switched off, and is dropped rather than put back.
+// How many times the identity has been cleared, which uninitialize does, and
+// so do a sign-out and a sign-in. A refresh that was asked for before then is
+// about a plugin that has since been switched off, or about whoever was
+// signed in before, and is dropped rather than put back.
 let clearings = 0;
 
 // The last definite access this page had (linked, let in or locked), until
@@ -68,8 +69,16 @@ function signedInFor(next: Me): string {
 }
 
 export function setIdentity(next: Me | null): void {
+    let unanswered = false;
     if (next === null) {
         clearings++;
+
+        // A read on its way is dropped when its answer comes, and nobody who
+        // asks from now on shares it: they get a read of their own, which
+        // the dropped one leaves in its place as it ends.
+        refreshing = null;
+        following = null;
+        checking = null;
 
         // A request to open the link form was somebody's, signed in, in a
         // plugin that is now going away: not one for whatever loads next.
@@ -79,6 +88,10 @@ export function setIdentity(next: Me | null): void {
         const access = accessOfMe(next, signedInFor(next));
         if (isDefinite(access)) {
             lastDefinite = access;
+        } else {
+            // The store did not answer: "me" is taken for what else it says,
+            // and the page notes that it could not check.
+            unanswered = true;
         }
 
         // The banner as the server sent it, drawn on the next reload until
@@ -87,7 +100,7 @@ export function setIdentity(next: Me | null): void {
     }
 
     me = next;
-    readFailed = false;
+    readFailed = unanswered;
     listeners.forEach((listener) => listener());
 }
 
@@ -203,7 +216,9 @@ export function refreshIdentity(): Promise<Me | null> {
 
         return null;
     }).then((result) => {
-        refreshing = null;
+        if (asked === clearings) {
+            refreshing = null;
+        }
         lastReadAt = clockNow();
 
         return result;
@@ -227,9 +242,13 @@ export function refreshIdentityAfter(): Promise<Me | null> {
     if (!following) {
         const asked = clearings;
         following = refreshing.then(() => {
+            if (asked !== clearings) {
+                return null;
+            }
+
             following = null;
 
-            return asked === clearings ? refreshIdentity() : null;
+            return refreshIdentity();
         });
     }
 
@@ -299,7 +318,9 @@ export function refreshAccess(): Promise<void> {
             listeners.forEach((listener) => listener());
         }
     }).then(() => {
-        checking = null;
+        if (asked === clearings) {
+            checking = null;
+        }
         lastReadAt = clockNow();
     });
     checking = request;
