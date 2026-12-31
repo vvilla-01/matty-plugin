@@ -130,6 +130,7 @@ func newHistorySceneShared(t *testing.T, table *fakeHistoryTable, kv map[string]
 
 	h := p.historyState()
 	h.now = s.now
+	h.up = func() time.Duration { return time.Hour }
 	h.wait = func(ctx context.Context, _ time.Duration) bool { return ctx.Err() == nil }
 	h.store = func(*Plugin) (historyStore, error) { return table, nil }
 	h.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
@@ -1315,6 +1316,32 @@ func TestARunStopsWhenTheConfirmationIsGoneOrNewer(t *testing.T) {
 			require.Equal(t, historyStopSettings, s.runs()[0].Stopped)
 		})
 	}
+}
+
+func TestNoRunStartsRightAfterThePluginDoes(t *testing.T) {
+	s := newHistoryScene(t, townTable())
+	s.countAndConfirm()
+	h := s.p.historyState()
+
+	night := time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC)
+	h.up = func() time.Duration { return time.Minute }
+	s.runNight(night)
+	require.Empty(t, s.table.deletes)
+	require.Empty(t, s.runs(), "nothing is refused either")
+	require.Equal(t, night.Add(14*time.Minute).UnixMilli(), s.p.historyStatusNow().NextRun, "the card knows")
+
+	h.up = func() time.Duration { return historySettle }
+	s.runNight(night.Add(14 * time.Minute))
+	require.NotEmpty(t, s.table.deletes)
+
+	// The time since the start is by a clock that nobody sets.
+	p := &Plugin{}
+	h = p.historyState()
+	h.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
+	h.now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
+	p.startHistory()
+	defer p.stopHistory()
+	require.Less(t, h.up(), historySettle)
 }
 
 func TestAClockAheadDeletesNothing(t *testing.T) {

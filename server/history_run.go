@@ -25,9 +25,10 @@ import (
 // the day of the confirmation, every listed line still names the channel it
 // named at the confirmation, neither the server's clock nor the night is
 // earlier than at the last run (historyClockBehind; a night is earlier when
-// the clock was set back, and also when the hour or zone changed), somebody
-// other than the plugin's bot has posted since the cutoff, and this node wins
-// the night with a compare-and-set (as the birthdays do), so one node runs it.
+// the clock was set back, and also when the hour or zone changed), the plugin
+// has been running for a while (historySettle), somebody other than the
+// plugin's bot has posted since the cutoff, and this node wins the night with
+// a compare-and-set (as the birthdays do), so one node runs it.
 //
 // The run goes through the channels in the order of their ids, and through
 // each channel's old posts oldest first, 200 at a time; it re-reads each post
@@ -57,6 +58,10 @@ const (
 	// historySetBack is how far before its two hours the clock may read
 	// while a run goes on: a clock is put right by a little now and again.
 	historySetBack = time.Minute
+
+	// historySettle is how long after its start a plugin starts no run: a
+	// server that has just started may have its clock ahead.
+	historySettle = 15 * time.Minute
 
 	// historyKeptRuns is how many runs the audit keeps.
 	historyKeptRuns = 100
@@ -598,6 +603,9 @@ type historyRuntime struct {
 	running  bool
 	counting bool
 
+	// startedAt is when this node's part started.
+	startedAt time.Time
+
 	// switchedOn is when a save on this node switched the cleanup on, while
 	// a confirmation from before it may stand, or 0.
 	switchedOn int64
@@ -605,13 +613,14 @@ type historyRuntime struct {
 	// What tests replace.
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
 	now      func() time.Time
+	up       func() time.Duration
 	wait     func(ctx context.Context, d time.Duration) bool
 	store    func(p *Plugin) (historyStore, error)
 	root     func(p *Plugin) (string, error)
 }
 
 func newHistoryRuntime() *historyRuntime {
-	return &historyRuntime{
+	h := &historyRuntime{
 		schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
 			job, err := cluster.Schedule(api, historyJob, historyNextLook, run)
 			if err != nil {
@@ -634,6 +643,15 @@ func newHistoryRuntime() *historyRuntime {
 		store: func(p *Plugin) (historyStore, error) { return p.historySQLStore() },
 		root:  func(p *Plugin) (string, error) { return p.historyFilesRoot() },
 	}
+	// By a clock that nobody sets.
+	h.up = func() time.Duration {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		return time.Since(h.startedAt)
+	}
+
+	return h
 }
 
 func (p *Plugin) historyState() *historyRuntime {
@@ -662,6 +680,7 @@ func (p *Plugin) startHistory() {
 	ctx, cancel := context.WithCancel(duringJob(context.Background()))
 	h.mu.Lock()
 	h.started, h.ctx, h.cancel = true, ctx, cancel
+	h.startedAt = time.Now()
 	h.mu.Unlock()
 
 	job, err := h.schedule(p.API, func() { p.safely("looking for a history cleanup run", p.historyTick) })
@@ -1090,6 +1109,12 @@ func (p *Plugin) clearStaleHistoryRun(now time.Time) {
 	_, _ = p.API.KVCompareAndDelete(kvHistoryRunning, raw)
 }
 
+// historyRunsFrom is from when a run may start by the clock, for the card, or
+// now.
+func (p *Plugin) historyRunsFrom(now time.Time) time.Time {
+	return now.Add(max(0, historySettle-p.historyState().up()))
+}
+
 // historyTick is the job's look: whether a run starts now, on this node.
 func (p *Plugin) historyTick() {
 	h := p.historyState()
@@ -1122,6 +1147,10 @@ func (p *Plugin) historyTick() {
 			p.voidSwitchedOn()
 		}
 
+		return
+	}
+
+	if h.up() < historySettle {
 		return
 	}
 

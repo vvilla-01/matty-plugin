@@ -407,19 +407,25 @@ func historyDayOf(ms int64, loc *time.Location) string {
 // historyNextRun is when the next run starts: the first night's window that
 // has not ended, whose day is after the day of the confirmation (never a run
 // on the day it was confirmed) and after the night claimed last (a night
-// claimed under a clock that was ahead holds back every night up to it).
-// Inside a window that may still run, it is that window's start, which is
-// before now.
-func historyNextRun(now time.Time, loc *time.Location, hour int, confirmedAt int64, claimed string) time.Time {
+// claimed under a clock that was ahead holds back every night up to it), and
+// at from at the earliest. Inside a window that may still run, it is that
+// window's start, which is before now, or from when that is later than now.
+func historyNextRun(now time.Time, loc *time.Location, hour int, confirmedAt int64, claimed string, from time.Time) time.Time {
 	confirmedDay := historyDayOf(confirmedAt, loc)
 	local := now.In(loc)
+	if from.Before(now) {
+		from = now
+	}
 
 	for back := -1; back <= 3; back++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+back, 0, 0, 0, 0, loc)
 		start := time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, loc)
 		name := day.Format(historyDayLayout)
-		if !start.Add(historyWindowLength).After(now) || name <= confirmedDay || name <= claimed {
+		if !start.Add(historyWindowLength).After(from) || name <= confirmedDay || name <= claimed {
 			continue
+		}
+		if from.After(now) && from.After(start) {
+			return from
 		}
 
 		return start

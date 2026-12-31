@@ -137,6 +137,8 @@ server keeps a confirmation only if the restored settings delete no more.
 - Saving a change to what the cleanup deletes (switching it off, the days, Channels, the channel
   list, direct messages, the thread rule or the files) stops a run under way at once, before its next
   delete, and so does a new confirmation. The next run goes by the settings saved.
+- It does not start in the first 15 minutes after Mattermost or the plugin did, because the clock of a
+  server that has just started may still be put right.
 - It does not start when the server's clock looks wrong, and the run log says so: when the clock
   reads earlier than the start of the last run, or when nobody but the plugin's bot has posted for
   longer than the cleanup keeps (taken as the clock being ahead; a message dated later than the clock
