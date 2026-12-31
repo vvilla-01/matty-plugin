@@ -25,6 +25,7 @@ import (
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
 	"github.com/pion/stun/v4"
+	"github.com/pion/transport/v5/packetio"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -114,6 +115,14 @@ const (
 	// one it is given. A phone may repeat its candidates in every section, so
 	// the limit is a section's, and the limit on sections bounds the whole.
 	voiceMostCandidates = 16
+
+	// How many streams of sound and of reports one phone's connection may
+	// have in all, one for each stream number (SSRC) either names: about six
+	// for a phone, its microphone's and those of the tracks it hears people
+	// on. And how many bytes each holds unread, some seconds of voice; past
+	// that packets are dropped.
+	voiceMostStreams  = 32
+	voiceStreamUnread = 100_000
 
 	// How long a data channel the phone should not have opened holds up
 	// pion's next one while its connection closes.
@@ -477,17 +486,17 @@ type voiceListener struct {
 	mux  ice.UDPMux
 
 	// Voice over TCP: whether it is wanted, the port and pion's mux on it
-	// while it is open, why it is not, and the mux the API was built with.
+	// while it is open, why it is not, and the mux new phones are given.
 	tcpWanted  bool
 	tcpPort    int
 	tcpMux     ice.TCPMux
 	tcpProblem string
-	apiTCP     ice.TCPMux
+	servedTCP  ice.TCPMux
 
 	// This start's DTLS certificate, made once and kept while the plugin
-	// runs, and the API built on the mux for the addresses below.
+	// runs, and whether new phones are answered, with the addresses below.
 	cert      *webrtc.Certificate
-	api       *webrtc.API
+	serving   bool
 	addresses []string
 
 	// Why it is down, for the admins' card and alert: the port, the
@@ -523,13 +532,13 @@ func (l *voiceListener) state() voiceListenerState {
 	defer l.lock.Unlock()
 
 	state := voiceListenerState{
-		up:         l.api != nil,
+		up:         l.serving,
 		port:       l.port,
 		addresses:  slices.Clone(l.addresses),
 		problem:    l.problem,
 		cluster:    l.cluster,
 		tcpWanted:  l.tcpWanted,
-		tcpUp:      l.api != nil && l.tcpMux != nil && l.apiTCP == l.tcpMux,
+		tcpUp:      l.serving && l.tcpMux != nil && l.servedTCP == l.tcpMux,
 		tcpProblem: l.tcpProblem,
 	}
 	if l.conn != nil {
@@ -584,7 +593,7 @@ func (l *voiceListener) open(port int) error {
 	l.port = port
 	l.conn = conn
 	l.mux = webrtc.NewICEUDPMux(voiceSilentLogs.NewLogger("voice-udp"), conn)
-	l.api, l.apiTCP = nil, nil
+	l.serving, l.servedTCP = false, nil
 	l.addresses = nil
 
 	return nil
@@ -624,9 +633,8 @@ func (l *voiceListener) openTCP(port int) string {
 }
 
 // closeTCP closes the TCP port, if it is open; with wanted false, voice over
-// TCP is no longer wanted either. New phones are given UDP alone once the API
-// is built again (serve); a phone connected over TCP loses its connection and
-// joins again.
+// TCP is no longer wanted either. New phones are given UDP alone from the next
+// serve on; a phone connected over TCP loses its connection and joins again.
 func (l *voiceListener) closeTCP(wanted bool) {
 	l.lock.Lock()
 	mux := l.tcpMux
@@ -641,9 +649,10 @@ func (l *voiceListener) closeTCP(wanted bool) {
 	}
 }
 
-// serve builds the API for new phones on the open socket, and the TCP port
-// while it is open, giving them these addresses. Phones already connected
-// keep theirs.
+// serve answers new phones on the open socket, and the TCP port while it is
+// open, giving them these addresses. Phones already connected keep theirs.
+// Each phone gets an API of its own (answer); the one made here only shows
+// that pion takes the addresses.
 func (l *voiceListener) serve(addresses []string) error {
 	l.lock.Lock()
 	defer l.lock.Unlock()
@@ -651,17 +660,16 @@ func (l *voiceListener) serve(addresses []string) error {
 	if l.mux == nil {
 		return errors.New("the voice port is not open")
 	}
-	if l.api != nil && slices.Equal(l.addresses, addresses) && l.apiTCP == l.tcpMux {
+	if l.serving && slices.Equal(l.addresses, addresses) && l.servedTCP == l.tcpMux {
 		l.problem = ""
 		return nil
 	}
 
-	api, err := newVoiceAPI(l.mux, l.tcpMux, addresses)
-	if err != nil {
+	if _, err := newVoiceAPI(l.mux, l.tcpMux, addresses, &voicePhonePeer{}); err != nil {
 		return err
 	}
 
-	l.api, l.apiTCP, l.addresses, l.problem = api, l.tcpMux, slices.Clone(addresses), ""
+	l.serving, l.servedTCP, l.addresses, l.problem = true, l.tcpMux, slices.Clone(addresses), ""
 
 	return nil
 }
@@ -698,7 +706,7 @@ func (l *voiceListener) shut() {
 func (l *voiceListener) closeSocket(gone bool) {
 	l.lock.Lock()
 	conn, mux := l.conn, l.mux
-	l.conn, l.mux, l.api, l.apiTCP, l.addresses = nil, nil, nil, nil, nil
+	l.conn, l.mux, l.serving, l.servedTCP, l.addresses = nil, nil, false, nil, nil
 	peers := make([]*voicePhonePeer, 0, len(l.peers))
 	for peer := range l.peers {
 		peers = append(peers, peer)
@@ -739,12 +747,13 @@ func (l *voiceListener) forget(peer *voicePhonePeer) {
 	l.lock.Unlock()
 }
 
-// newVoiceAPI is pion as voice uses it: Opus alone, the audio level header
-// extension, RTCP reports, on the one port (UDP, and TCP when tcp is given,
-// taking connections and never opening one), IPv4 only, no mDNS, loopback
-// included, every candidate given as the admin's addresses, and none of the
-// phone's taken that this server should not send to.
-func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string) (*webrtc.API, error) {
+// newVoiceAPI is pion as voice uses it for one phone: Opus alone, the audio
+// level header extension, RTCP reports, on the one port (UDP, and TCP when tcp
+// is given, taking connections and never opening one), IPv4 only, no mDNS,
+// loopback included, every candidate given as the admin's addresses, none of
+// the phone's taken that this server should not send to, and only so many
+// streams (voicePhonePeer.stream).
+func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string, phone *voicePhonePeer) (*webrtc.API, error) {
 	media := &webrtc.MediaEngine{}
 	if err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: voiceOpusCapability, PayloadType: voiceOpusPayloadType}, webrtc.RTPCodecTypeAudio); err != nil {
 		return nil, err
@@ -770,6 +779,7 @@ func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string) (*webrtc.AP
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetIncludeLoopbackCandidate(true)
 	settings.SetRemoteIPFilter(voiceRemoteAllowed)
+	settings.BufferFactory = phone.stream
 	if err := settings.SetICEAddressRewriteRules(webrtc.ICEAddressRewriteRule{
 		External:        addresses,
 		AsCandidateType: webrtc.ICECandidateTypeHost,
@@ -1200,19 +1210,25 @@ func (c *voiceTCPConn) LocalAddr() net.Addr {
 // every candidate. receive is how many receive-only sections the offer has.
 func (l *voiceListener) answer(ctx context.Context, offer string, receive int, session *voiceSession) (*voicePhonePeer, string, error) {
 	l.lock.Lock()
-	api, cert := l.api, l.cert
+	serving, cert := l.serving, l.cert
+	mux, tcp, addresses := l.mux, l.servedTCP, l.addresses
 	l.lock.Unlock()
 
-	if api == nil || cert == nil {
+	if !serving || cert == nil {
 		return nil, "", voiceUnavailableRefusal(voiceTalkBrokenText, 0)
 	}
 
+	peer := &voicePhonePeer{listener: l, safely: l.safely, session: session, drainWait: voicePhoneDrainWait, closed: make(chan struct{})}
+	api, err := newVoiceAPI(mux, tcp, addresses, peer)
+	if err != nil {
+		return nil, "", voiceUnavailableRefusal(voicePeerFailedText, 0)
+	}
 	pc, err := api.NewPeerConnection(webrtc.Configuration{Certificates: []webrtc.Certificate{*cert}})
 	if err != nil {
 		return nil, "", voiceUnavailableRefusal(voicePeerFailedText, 0)
 	}
 
-	peer := &voicePhonePeer{listener: l, pc: pc, safely: l.safely, session: session, closed: make(chan struct{})}
+	peer.pc = pc
 	l.track(peer)
 	peer.wire()
 
@@ -1310,11 +1326,19 @@ type voicePhonePeer struct {
 	tracks  []*webrtc.TrackLocalStaticRTP
 	senders []*webrtc.RTPSender
 
+	// How many streams pion has made for the connection (stream).
+	streams atomic.Int64
+
+	// How long close waits for the data channel: voicePhoneDrainWait, or a
+	// test's.
+	drainWait time.Duration
+
 	lock         sync.Mutex
 	channel      *webrtc.DataChannel
 	channels     int
 	open         bool
 	gone         bool
+	misused      bool
 	reached      bool
 	disconnected *time.Timer
 
@@ -1437,8 +1461,7 @@ func (p *voicePhonePeer) wire() {
 // takes no further channel from the phone until it returns, so that no more
 // than two are ever made.
 func (p *voicePhonePeer) refuseChannel() {
-	p.goneNow()
-	go p.safely("closing a phone's voice connection", p.closeNow)
+	p.endMisused()
 
 	wait := time.NewTimer(voicePhoneRefuseWait)
 	defer wait.Stop()
@@ -1447,6 +1470,63 @@ func (p *voicePhonePeer) refuseChannel() {
 	case <-p.closed:
 	case <-wait.C:
 	}
+}
+
+// endMisused ends the connection of a phone that misused it, at once: its
+// session waits for it as for any that goes, and a close that is under way or
+// comes first waits for none of its messages either.
+func (p *voicePhonePeer) endMisused() {
+	p.lock.Lock()
+	p.misused = true
+	p.lock.Unlock()
+
+	p.goneNow()
+	go p.safely("closing a phone's voice connection", p.closeNow)
+}
+
+// stream is where pion keeps what has come in on one of the connection's
+// streams of sound or of reports until it is read. pion asks for one the first
+// time the phone names a stream number, and keeps it for as long as the
+// connection lasts. A phone has only so many: one more is closed, so that it
+// holds nothing, and ends the connection, on a goroutine of its own, as pion
+// asks with the lock on its streams held.
+func (p *voicePhonePeer) stream(packetio.BufferPacketType, uint32) io.ReadWriteCloser {
+	stream := voiceStream{packetio.NewBuffer()}
+	stream.SetLimitSize(voiceStreamUnread)
+
+	made := p.streams.Add(1)
+	if made > voiceMostStreams {
+		_ = stream.Close()
+	}
+	if made == voiceMostStreams+1 {
+		p.endMisused()
+	}
+
+	return stream
+}
+
+// voiceStream is pion's packet buffer as its streams use it, each packet with
+// what pion has noted about it.
+type voiceStream struct {
+	*packetio.Buffer
+}
+
+func (s voiceStream) Read(into []byte) (int, error) {
+	n, _, err := s.Buffer.Read(into, nil)
+
+	return n, err
+}
+
+func (s voiceStream) Write(packet []byte) (int, error) {
+	return s.Buffer.Write(packet, nil)
+}
+
+func (s voiceStream) ReadWithAttributes(into []byte, attributes packetio.Attributes) (int, packetio.Attributes, error) {
+	return s.Buffer.Read(into, attributes)
+}
+
+func (s voiceStream) WriteWithAttributes(packet []byte, attributes packetio.Attributes) (int, error) {
+	return s.Buffer.Write(packet, attributes)
 }
 
 // readMicrophone reads the phone's microphone track, with each packet's
@@ -1543,6 +1623,13 @@ func (p *voicePhonePeer) isGone() bool {
 	return p.gone
 }
 
+func (p *voicePhonePeer) isMisused() bool {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+
+	return p.misused
+}
+
 func (p *voicePhonePeer) writeSlot(slot int, packet *rtp.Packet) error {
 	if slot < 0 || slot >= len(p.tracks) {
 		return errors.New("no such voice track")
@@ -1570,7 +1657,8 @@ func (p *voicePhonePeer) signal(message any) {
 }
 
 // close waits for the data channel to send what it holds, a second at most,
-// then closes the connection. It is called on a goroutine of its own.
+// and not once the phone has misused the connection, then closes the
+// connection. It is called on a goroutine of its own.
 func (p *voicePhonePeer) close() {
 	p.closeOnce.Do(func() {
 		p.lock.Lock()
@@ -1579,8 +1667,8 @@ func (p *voicePhonePeer) close() {
 		p.lock.Unlock()
 
 		if channel != nil && open {
-			deadline := time.Now().Add(voicePhoneDrainWait)
-			for channel.BufferedAmount() > 0 && time.Now().Before(deadline) {
+			deadline := time.Now().Add(p.drainWait)
+			for channel.BufferedAmount() > 0 && !p.isMisused() && time.Now().Before(deadline) {
 				time.Sleep(10 * time.Millisecond)
 			}
 		}

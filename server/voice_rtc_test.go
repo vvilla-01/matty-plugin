@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,10 @@ import (
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
+	"github.com/pion/transport/v5/packetio"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -400,6 +403,20 @@ func (s *voiceScene) join(phone *testVoicePhone, userID string, channel uint32, 
 	phone.accept(answer.SDP)
 
 	return answer
+}
+
+// peerOf is the phone's connection that somebody's session has now.
+func (s *voiceScene) peerOf(userID string) *voicePhonePeer {
+	s.t.Helper()
+
+	session := s.p.voiceTalk().of(userID)
+	require.NotNil(s.t, session)
+	session.lock.Lock()
+	defer session.lock.Unlock()
+	peer, _ := session.peer.(*voicePhonePeer)
+	require.NotNil(s.t, peer)
+
+	return peer
 }
 
 func (s *voiceScene) word() voiceWord {
@@ -1178,6 +1195,193 @@ func TestVoiceTalkAPhoneThatOpensMoreDataChannelsIsDropped(t *testing.T) {
 	require.Eventually(t, func() bool { user, _ := s.relay.user(answer.Session); return user.selfDeaf }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, 1, s.p.voiceTalk().count())
 	require.Eventually(t, func() bool { return s.p.voiceListener().peerCount() == 0 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// voiceStreamsTrack is a phone's microphone that can also send a packet under
+// a stream number of the test's choice.
+type voiceStreamsTrack struct {
+	webrtc.TrackLocal
+	writer webrtc.TrackLocalWriter
+}
+
+func (v *voiceStreamsTrack) Bind(context webrtc.TrackLocalContext) (webrtc.RTPCodecParameters, error) {
+	v.writer = context.WriteStream()
+
+	return v.TrackLocal.Bind(context)
+}
+
+// A phone's connection has only so many streams of sound and of reports: a
+// phone needs about six, and one that names more than voiceMostStreams has its
+// connection ended, while its session waits for it as for any that goes.
+func TestVoiceTalkAPhoneHasOnlySoManyStreams(t *testing.T) {
+	report := func(number uint32) rtcp.Packet {
+		numbers := make([]uint32, 20)
+		for i := range numbers {
+			numbers[i] = number*20 + uint32(i)
+		}
+
+		return &rtcp.ReceiverEstimatedMaximumBitrate{SenderSSRC: 1, Bitrate: 64000, SSRCs: numbers}
+	}
+	cases := map[string]func(t *testing.T, phone *testVoicePhone) func(number uint32) error{
+		"of reports": func(_ *testing.T, phone *testVoicePhone) func(uint32) error {
+			return func(number uint32) error { return phone.pc.WriteRTCP([]rtcp.Packet{report(number)}) }
+		},
+		"of sound": func(t *testing.T, phone *testVoicePhone) func(uint32) error {
+			track := &voiceStreamsTrack{TrackLocal: phone.mic}
+			require.NoError(t, phone.micSender.ReplaceTrack(track))
+
+			return func(number uint32) error {
+				_, err := track.writer.WriteRTP(&rtp.Header{Version: 2, PayloadType: voiceOpusPayloadType, SSRC: number}, opus20ms)
+
+				return err
+			}
+		},
+	}
+
+	for name, sender := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newVoiceScene(t)
+
+			// Its offer does not say which stream number its microphone has.
+			phone := newTestVoicePhone(t, 4)
+			var lines []string
+			for line := range strings.Lines(phone.offer()) {
+				if !strings.HasPrefix(line, "a=ssrc") {
+					lines = append(lines, line)
+				}
+			}
+			recorder := s.call("/api/v1/voice/join", sceneLinked, map[string]any{"channel": 1, "sdp": strings.Join(lines, "")})
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			var answer voiceJoinResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &answer))
+			phone.accept(answer.SDP)
+
+			phone.speak(5, 20)
+			require.Eventually(t, func() bool { return len(s.relay.heardFrom(answer.Session)) >= 5 }, 5*time.Second, 5*time.Millisecond)
+			peer := s.peerOf(sceneLinked)
+			assert.NotZero(t, peer.streams.Load())
+			assert.LessOrEqual(t, peer.streams.Load(), int64(voiceMostStreams/2), "a phone that talks is far from the limit")
+			assert.False(t, peer.isGone())
+
+			send := sender(t, phone)
+			require.Eventually(t, func() bool {
+				for number := range uint32(voiceMostStreams) {
+					// Not checked: it fails once the connection has closed.
+					_ = send(1000 + number)
+				}
+				select {
+				case <-peer.closed:
+					return true
+				default:
+					return false
+				}
+			}, 10*time.Second, 10*time.Millisecond, "the connection ends")
+
+			require.Eventually(t, func() bool { user, _ := s.relay.user(answer.Session); return user.selfDeaf }, 5*time.Second, 5*time.Millisecond)
+			require.Eventually(t, func() bool { return s.p.voiceListener().peerCount() == 0 }, 5*time.Second, 5*time.Millisecond)
+
+			// It joins again, on the session it had.
+			again := s.join(newTestVoicePhone(t, 4), sceneLinked, 1, false)
+			assert.Equal(t, answer.Session, again.Session)
+		})
+	}
+}
+
+// A phone's connection takes packets on the streams it may have, and none on
+// one more.
+func TestVoiceTalkAStreamPastTheLimitTakesNothing(t *testing.T) {
+	s := newVoiceScene(t)
+	s.join(newTestVoicePhone(t, 4), sceneLinked, 1, false)
+	peer := s.peerOf(sceneLinked)
+
+	first := peer.stream(packetio.RTCPBufferPacket, 1000)
+	last := first
+	for number := uint32(1001); peer.streams.Load() <= voiceMostStreams; number++ {
+		last = peer.stream(packetio.RTCPBufferPacket, number)
+	}
+	further := peer.stream(packetio.RTPBufferPacket, 2000)
+
+	_, err := first.Write([]byte("packet"))
+	assert.NoError(t, err)
+	for _, stream := range []io.ReadWriteCloser{last, further} {
+		_, err := stream.Write([]byte("packet"))
+		assert.ErrorIs(t, err, io.ErrClosedPipe)
+	}
+}
+
+// A connection its phone misused closes without waiting for the messages the
+// phone has not taken, also when a close that waits for them came first.
+func TestVoiceTalkAMisusedConnectionWaitsForNoMessages(t *testing.T) {
+	cases := map[string]func(peer *voicePhonePeer){
+		"a stream past the limit": func(peer *voicePhonePeer) {
+			for peer.streams.Load() <= voiceMostStreams {
+				peer.stream(packetio.RTCPBufferPacket, 1000)
+			}
+		},
+		"a second data channel": (*voicePhonePeer).refuseChannel,
+	}
+
+	for name, misuse := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newVoiceScene(t)
+			phone := newTestVoicePhone(t, 4)
+			s.join(phone, sceneLinked, 1, false)
+			peer := s.peerOf(sceneLinked)
+			peer.drainWait = time.Hour
+
+			// More than pion takes in for a phone that reads none of it.
+			reads := make(chan struct{})
+			t.Cleanup(func() { close(reads) })
+			phone.channel.OnMessage(func(webrtc.DataChannelMessage) { <-reads })
+			peer.lock.Lock()
+			channel := peer.channel
+			peer.lock.Unlock()
+			for range 200 {
+				require.NoError(t, channel.SendText(strings.Repeat("a", 16<<10)))
+			}
+
+			go peer.close()
+			require.Eventually(t, peer.isGone, 5*time.Second, time.Millisecond)
+			require.NotZero(t, channel.BufferedAmount(), "the close waits")
+
+			misuse(peer)
+			select {
+			case <-peer.closed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the phone's connection was not closed")
+			}
+		})
+	}
+}
+
+// A stream holds only so much that nobody has read, drops what comes after
+// that, and gives each packet back whole, with what pion noted about it.
+func TestVoiceStreamHoldsOnlySoMuchUnread(t *testing.T) {
+	stream, ok := (&voicePhonePeer{}).stream(packetio.RTPBufferPacket, 1).(voiceStream)
+	require.True(t, ok)
+
+	held, packet := 0, make([]byte, 1000)
+	for range 2 * voiceStreamUnread / len(packet) {
+		_, err := stream.WriteWithAttributes(packet, packetio.Attributes{{Key: "number", Value: held}})
+		if err != nil {
+			require.ErrorIs(t, err, packetio.ErrFull)
+			break
+		}
+		held++
+	}
+	assert.LessOrEqual(t, held*len(packet), voiceStreamUnread)
+	assert.Greater(t, held*len(packet), voiceStreamUnread*9/10)
+
+	into := make([]byte, 1500)
+	n, err := stream.Read(into)
+	require.NoError(t, err)
+	assert.Equal(t, len(packet), n)
+	n, noted, err := stream.ReadWithAttributes(into, nil)
+	require.NoError(t, err)
+	assert.Equal(t, len(packet), n)
+	assert.Equal(t, 1, noted.Get("number"))
+	_, err = stream.Write(packet)
+	assert.NoError(t, err, "room again once some is read")
 }
 
 // A listener that is down is tried again after 30 seconds, then twice as

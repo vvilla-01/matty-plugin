@@ -268,10 +268,9 @@ func voiceTalkRetry(previous time.Duration) time.Duration {
 }
 
 // bringVoiceTalkUp is one pass: the port opened if it is not, the addresses
-// looked up, and the API for new phones built when they changed. While it
-// was up, a look-up that fails keeps the addresses it had: a name server
-// away for a moment takes nobody's voice. It is whether the listener is up,
-// and why not.
+// looked up, and given to new phones when they changed. While it was up, a
+// look-up that fails keeps the addresses it had: a name server away for a
+// moment takes nobody's voice. It is whether the listener is up, and why not.
 func (p *Plugin) bringVoiceTalkUp(ctx context.Context, cfg *configuration, wasUp bool) (bool, string) {
 	listener := p.voiceListener()
 

@@ -2406,7 +2406,9 @@ nothing to a candidate whose address is unspecified, multicast or broadcast. It 
 connection: the offer's passive TCP candidates are left out line by line, and an offer still
 holding one after that is `400 bad_request`. The phone opens the
 data channel `voice` itself, and no other: a second data channel, or one by another name, ends the
-connection at once. The
+connection at once. A connection has at most 32 streams of RTP and RTCP, and one more ends it too: a
+stream number (SSRC) counts once for the RTP sent under it and once for the RTCP that names it, and a
+phone with four `recvonly` sections needs about six. The
 server answers the first `min(4, recvonly sections)` with a track each, Opus at payload type 111,
 and the rest inactive. The server's candidates are host candidates on one UDP port, IPv4 only.
 From 4.8.0, while `voice.tcp`, also passive TCP host candidates on the same port number.
