@@ -4,11 +4,12 @@
 // and the one quiet "Stream to" line, only for a reader who may open the
 // panel and never on the lock screen; that the server's own answer for a
 // member reads as one by the rules the let-in sheet goes by; the admin
-// card's line after Unlink somebody; and Set up streaming, with the bearer
-// token it makes, by the server's own answers.
+// card's line after Unlink somebody; Set up streaming, with the bearer
+// token it makes, by the server's own answers; and the admins' list of
+// everybody's streams, with taking one over and resetting a token.
 //
-// webapp/src/memberLogic.ts and ownTokenLogic.ts import nothing, so they are transpiled with the
-// project's own TypeScript, imported from a data URL and run here, as
+// webapp/src/memberLogic.ts, ownTokenLogic.ts and streamsLogic.ts import nothing, so they are
+// transpiled with the project's own TypeScript, imported from a data URL and run here, as
 // check-twitch.mjs does with twitchLogic.ts; planLogic.ts is handed time.ts
 // in place of './time', as check-awards.mjs does. Run from the project root
 // (make check-webapp).
@@ -42,6 +43,7 @@ async function loadWith(file, standIns = {}) {
 const members = await loadWith('memberLogic.ts');
 const locks = await loadWith('lockLogic.ts');
 const tokens = await loadWith('ownTokenLogic.ts');
+const streams = await loadWith('streamsLogic.ts');
 const plans = await loadWith('planLogic.ts', {'./time': transpile('time.ts')});
 
 let checks = 0;
@@ -388,7 +390,7 @@ check('a new token is said until the reader has seen it, also once the server co
     assert.equal(tokens.tokenNews(false, 'replaced'), tokens.TOKEN_REPLACED);
     assert.equal(tokens.tokenNews(false, 'made'), 'You have a new bearer token. The old one no longer works, so put the new one into OBS.');
     assert.equal(tokens.tokenNews(false, 'unsure'), 'Your bearer token may have been replaced. Check that OBS has the one you have now.');
-    assert.equal(tokens.TOKEN_REPLACED, `${tokens.TOKEN_MADE} This happens when your password or your account changes.`);
+    assert.equal(tokens.TOKEN_REPLACED, `${tokens.TOKEN_MADE} This happens when your password or your account changes, or when an admin resets it.`);
 
     const own = sourceOf('src/components/OwnToken.tsx');
     assert.equal(own.match(/\bseen\(/g).length, 4, 'shown, made, copied, or there to be copied');
@@ -408,6 +410,42 @@ check('a press of Set up streaming is with the server as a token is, and its ref
     assert.deepEqual(locks.tokenStatus(refused, 'Matty'), {text: 'Guests can’t set up streaming here.', error: true});
     assert.equal(locks.tokenReducer(refused, {type: 'submit'}).making, undefined, 'the bar’s own turn');
     assert.equal(locks.tokenReducer(refused, {type: 'escape'}).making, undefined);
+});
+
+check('everybody’s streams by the server’s own answer: who looks after the token, and why one can’t be taken over', () => {
+    const {people} = answerOf('admin-publish-keys');
+    const [bob, chief, dan, dave] = people;
+    assert.deepEqual(people.map((person) => [person.canTake, person.canReset]), [[true, false], [false, false], [true, false], [false, true]]);
+    assert.equal(streams.streamMeta(dan, 'Matty'), 'tv-dan · Token set up by hand');
+    assert.equal(streams.streamMeta(dave, 'Matty'), 'tv-dave · Token looked after by Matty');
+    assert.equal(streams.streamMeta(chief, 'Matty'), 'tv-allday · Token set up by hand. It is one of the 24/7 stream keys, so its token stays as it is.');
+
+    assert.equal(streams.takeQuestion(dan, 'Matty'), 'Click again to let Matty look after @dan’s stream. It keeps its name, its hours and its token.');
+    assert.equal(streams.takeQuestion({...dan, username: ''}, 'Matty'), 'Click again to let Matty look after their stream. It keeps its name, its hours and its token.');
+    assert.equal(streams.takeAllWords(7), 'Take over all 7');
+    assert.equal(streams.takeAllQuestion(7, 'Matty'), 'Click again to let Matty look after 7 streams. They keep their names, their hours and their tokens.');
+    assert.equal(streams.resetQuestion(dave), 'Click again to give @dave a new bearer token. The one in their OBS stops working.');
+    assert.equal(streams.resetNote(dave, 'Matty'), '@dave has a new bearer token. Matty tells them to put it into OBS.');
+    assert.equal(streams.resetNote({...dave, username: ''}, 'Matty'), 'They have a new bearer token. Matty tells them to put it into OBS.');
+
+    const taken = answerOf('admin-publish-keys-taken');
+    assert.deepEqual(streams.takenNote(taken, null, 'Matty'), {
+        note: 'Matty looks after 1 stream now. Nothing changes in anybody’s OBS.',
+        error: '@bob: Broadcast Box has no reserved stream with this name.',
+    });
+    assert.deepEqual(streams.takenNote({ok: true, taken: 0, failed: taken.failed}, bob, 'Matty'), {note: '', error: 'Broadcast Box has no reserved stream with this name.'});
+    assert.deepEqual(streams.takenNote({ok: true, taken: 1, failed: []}, dan, 'Matty'), {note: 'Matty looks after @dan’s stream now. Nothing changes in their OBS.', error: ''});
+    assert.deepEqual(streams.takenNote({ok: true, taken: 0, failed: []}, null, 'Matty'), {note: 'There was no stream to take over.', error: ''});
+});
+
+check('the Access card takes over and resets on a second press only, and an older server’s answer lists nobody', () => {
+    const card = sourceOf('src/components/AdminAccess.tsx');
+    for (const [press, call] of [['take', 'takePublishKeys('], ['reset', 'resetPublishKey(']]) {
+        const [, body] = card.split(`const ${press} = (`);
+        assert.match(body.slice(0, body.indexOf(call)), /if \(!confirm\.press\([^\n]+\) \{\n\s+return;\n/, call);
+        assert.equal(card.split(call).length, 2, 'from one place');
+    }
+    assert.match(card, /\{keys\?\.on && keys\.people && keys\.people\.length > 0 \? \(\n\s+<AdminStreams/);
 });
 
 console.log(`check-people: ${checks} checks passed`);

@@ -1635,7 +1635,7 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                     type='button'
                     className='lab-chip'
                     aria-pressed={world.makesTokens}
-                    title='Broadcast Box has its admin token here, so Set up streaming is offered: on the lock, and in the let-in footer’s sheet. What Unlock gets next (Lock screen, below) goes for it too'
+                    title='Broadcast Box has its admin token here, so Set up streaming is offered: on the lock, and in the let-in footer’s sheet. What Unlock gets next (Lock screen, below) goes for it too. The Access card lists everybody’s streams, some of them set up by hand'
                     onClick={() => makeTokens(!world.makesTokens)}
                 >{'the server makes them'}</button>
                 <button
@@ -3603,6 +3603,7 @@ function makeTokens(on: boolean): void {
         current.madeToken = '';
         current.tokenReplaced = false;
         current.tokensBlocked = [];
+        current.streamsTaken = [];
     });
     meHeard();
 }
@@ -3617,6 +3618,7 @@ function madeToken(replaced: boolean): void {
         current.madeToken = '1abc0000-0000-4000-8000-000000000000';
         current.tokenReplaced = replaced;
         current.tokensBlocked = [];
+        current.streamsTaken = [];
     });
     meHeard();
 }

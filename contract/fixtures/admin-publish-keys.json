@@ -1,0 +1,60 @@
+{
+  "on": true,
+  "made": 1,
+  "blocked": [
+    {
+      "userId": "uid-erin",
+      "username": "erin",
+      "name": "Erin",
+      "at": 1767139200000,
+      "byUsername": "boss",
+      "state": "active"
+    }
+  ],
+  "people": [
+    {
+      "userId": "uid-bob",
+      "username": "bob",
+      "name": "Bob",
+      "state": "active",
+      "streamKey": "tv-gone",
+      "made": false,
+      "canTake": true,
+      "canReset": false,
+      "why": ""
+    },
+    {
+      "userId": "uid-chief",
+      "username": "chief",
+      "name": "",
+      "state": "active",
+      "streamKey": "tv-allday",
+      "made": false,
+      "canTake": false,
+      "canReset": false,
+      "why": "It is one of the 24/7 stream keys, so its token stays as it is."
+    },
+    {
+      "userId": "uid-dan",
+      "username": "dan",
+      "name": "Dan",
+      "state": "active",
+      "streamKey": "tv-dan",
+      "made": false,
+      "canTake": true,
+      "canReset": false,
+      "why": ""
+    },
+    {
+      "userId": "uid-dave",
+      "username": "dave",
+      "name": "Dave",
+      "state": "active",
+      "streamKey": "tv-dave",
+      "made": true,
+      "canTake": false,
+      "canReset": true,
+      "why": ""
+    }
+  ]
+}

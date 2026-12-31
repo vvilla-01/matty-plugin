@@ -7,6 +7,7 @@ import type {InactiveStatus} from './inactiveAdmin';
 import type {PurgeStatus} from './purgeAdmin';
 import type {AdminUnlinkAnswer} from './memberLogic';
 import type {NtfyStatus, NtfyTested} from './ntfyAdmin';
+import type {TakenStreams} from './streamsLogic';
 import type {
     AccountService,
     AppWord,
@@ -738,12 +739,21 @@ export const adminUnlink = (username: string): Promise<{ok: boolean} & AdminUnli
         body: JSON.stringify({username}),
     });
 
-// Whom an admin has kept from setting up streaming, by unlinking them, and
-// allowing it again.
+// Who has a stream, and whom an admin has kept from setting one up, by
+// unlinking them; and allowing it again.
 export const fetchPublishKeys = (): Promise<PublishKeysList> => requestJSON<PublishKeysList>('/api/v1/admin/publish-keys');
 
 export const allowPublishKey = (userId: string): Promise<{ok: boolean; allowed: boolean}> =>
     requestJSON<{ok: boolean; allowed: boolean}>(`/api/v1/admin/publish-keys?userId=${encodeURIComponent(userId)}`, {method: 'DELETE'});
+
+// Taking over the stream of one person, which was made by hand, or with nobody
+// named every one that can be; and another bearer token for somebody whose
+// token is looked after here.
+export const takePublishKeys = (userId: string | null): Promise<TakenStreams> =>
+    requestJSON<TakenStreams>('/api/v1/admin/publish-keys/take-over', {method: 'POST', body: JSON.stringify(userId === null ? {all: true} : {userId})});
+
+export const resetPublishKey = (userId: string): Promise<{ok: boolean}> =>
+    requestJSON<{ok: boolean}>('/api/v1/admin/publish-keys/reset', {method: 'POST', body: JSON.stringify({userId})});
 
 // Whether Broadcast Box takes the admin token, with what is on the page.
 export const testPublishKeys = (changes: Record<string, unknown>): Promise<NtfyTested> =>

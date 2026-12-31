@@ -645,13 +645,20 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 
 	// A bearer token made here: setting up streaming, having it shown and
-	// having it replaced (publishkeys.go). The admins' list of whom they keep
-	// from it, and the test of the token it takes.
+	// having it replaced (publishkeys.go). The admins' list of who has a stream
+	// and whom they keep from it, taking one over and replacing a token
+	// (publishkeys_admin.go), and the test of the token it takes.
 	case "/api/v1/me/publish-key", "/api/v1/me/publish-key/show", "/api/v1/me/publish-key/new":
 		p.handlePublishKey(w, r, c, userID)
 
 	case "/api/v1/admin/publish-keys":
 		p.handleAdminPublishKeys(w, r, userID)
+
+	case "/api/v1/admin/publish-keys/take-over":
+		p.handleTakePublishKeys(w, r, userID)
+
+	case "/api/v1/admin/publish-keys/reset":
+		p.handleResetPublishKey(w, r, userID)
 
 	case "/api/v1/admin/publish-keys/test":
 		p.handlePublishKeysTest(w, r, userID)

@@ -1,4 +1,5 @@
 import type {PublishKeyWord} from './ownTokenLogic';
+import type {StreamPerson} from './streamsLogic';
 
 export type Stream = {
     // The real stream key never reaches the browser; this opaque handle
@@ -1336,13 +1337,16 @@ export type LetInList = {
     readOnly: boolean;
 };
 
-// Whom an admin unlinked and has not allowed to set up streaming again, newest
-// first, as GET /api/v1/admin/publish-keys sends it; at is when. on is whether
-// the server makes bearer tokens, and made for how many people it has.
+// What GET /api/v1/admin/publish-keys sends. on is whether the server makes
+// bearer tokens, and made how many it looks after. blocked is whom an admin
+// unlinked and has not allowed to set up streaming again, newest first; at is
+// when. people is everybody who has a stream, by username; a server before
+// 4.16.0 leaves it out.
 export type PublishKeysList = {
     on: boolean;
     made: number;
     blocked: LetInPerson[];
+    people?: StreamPerson[];
 };
 
 // ---- Mattermost's own shapes ----

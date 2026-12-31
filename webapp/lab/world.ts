@@ -183,12 +183,14 @@ export type World = {
     // ---- Bearer tokens the server makes (server/publishkeys.go) ----
     // Whether the lab's Broadcast Box has an admin token, so that Set up
     // streaming is offered; Victor's own made token, '' while his is not one
-    // made here; that it was replaced and he has not seen the new one; and
-    // whom an unlink keeps from having one made.
+    // made here; that it was replaced and he has not seen the new one; whom an
+    // unlink keeps from having one made; and whose stream, set up by hand, an
+    // admin has taken over.
     makesTokens: boolean;
     madeToken: string;
     tokenReplaced: boolean;
     tokensBlocked: LetInPerson[];
+    streamsTaken: string[];
 
     // ---- Work hours and free times ----
     // Everybody's hours by user id, as their own panels saved them, and how
@@ -972,6 +974,7 @@ function starting(): World {
         madeToken: '',
         tokenReplaced: false,
         tokensBlocked: [],
+        streamsTaken: [],
         hours: labCrew(Date.now()),
         hoursRev: 1,
         freeTimes: 'on',

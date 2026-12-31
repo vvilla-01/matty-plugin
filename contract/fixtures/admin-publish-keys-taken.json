@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "taken": 1,
+  "failed": [
+    {
+      "userId": "uid-bob",
+      "username": "bob",
+      "error": "Broadcast Box has no reserved stream with this name."
+    }
+  ]
+}

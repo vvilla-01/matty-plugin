@@ -48,6 +48,7 @@ import type {HistoryStatus} from '../../src/historyAdmin';
 import type {InactiveStatus} from '../../src/inactiveAdmin';
 import type {PurgeStatus} from '../../src/purgeAdmin';
 import type {NtfyEntry, NtfyStatus, NtfyTested} from '../../src/ntfyAdmin';
+import type {StreamPerson, TakenStreams} from '../../src/streamsLogic';
 import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, LinkAnswer, MediaCacheStatus, NewSound, NowPlayingAnswer, OwnTokenAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
@@ -961,7 +962,76 @@ export const fetchPublishKeys = (): Promise<PublishKeysList> => answer(() => {
     adminOnly();
     const world = getWorld();
 
-    return {on: world.makesTokens, made: world.madeToken === '' ? 1 : 2, blocked: world.tokensBlocked.map((person) => ({...person}))};
+    const people = labStreams(world);
+
+    return {on: world.makesTokens, made: people.filter((person) => person.made).length, blocked: world.tokensBlocked.map((person) => ({...person})), people: world.makesTokens ? people : []};
+});
+
+// Everybody's streams: Dave's was made here, and so may Victor's be; the rest
+// were set up by hand. Bob's can't be taken over, as it is on the 24/7 list,
+// nor can Erin's, whose account is off. Broadcast Box doesn't have Grace's.
+const LAB_STREAMERS = [
+    ...LAB_USERS.filter((user) => user.id !== 'u-carol' && user.id !== 'u-hooks'),
+    {id: 'u-frank', username: 'frank', first_name: 'Frank'},
+    {id: 'u-grace', username: 'grace', nickname: 'Gracie'},
+];
+
+function labStreams(world: World): StreamPerson[] {
+    return LAB_STREAMERS.filter((user) => (user.id !== ME_ID || labAccessOf(world) === 'linked') && !world.tokensBlocked.some((person) => person.userId === user.id)).map((user) => {
+        const active = !LAB_DEACTIVATED.has(user.id);
+        const allDay = user.id === 'u-bob';
+        const made = user.id === ME_ID ? world.madeToken !== '' : user.id === 'u-dave' || world.streamsTaken.includes(user.id);
+        const state: StreamPerson['state'] = active ? 'active' : 'deactivated';
+
+        return {
+            userId: user.id,
+            username: user.username || '',
+            name: letInNameOf(user),
+            state,
+            streamKey: user.id === 'u-dave' ? 'dave-x7k2m' : `tv-${user.username}`,
+            made,
+            canTake: !made && active && !allDay,
+            canReset: made && active,
+            why: allDay ? 'It is one of the 24/7 stream keys, so its token stays as it is.' : '',
+        };
+    }).sort((a, b) => (a.username < b.username ? -1 : 1));
+}
+
+export const takePublishKeys = (userId: string | null): Promise<TakenStreams> => write(() => {
+    adminOnly();
+    const wanted = labStreams(getWorld()).filter((person) => (userId === null ? person.canTake : person.userId === userId));
+    const taken = wanted.filter((person) => person.canTake && person.userId !== 'u-grace');
+    change((current) => {
+        current.streamsTaken = current.streamsTaken.concat(taken.map((person) => person.userId));
+        if (taken.some((person) => person.userId === ME_ID)) {
+            current.madeToken = '1abc0000-0000-4000-8000-000000000000';
+        }
+    });
+
+    return {
+        ok: true,
+        taken: taken.length,
+        failed: wanted.filter((person) => !taken.includes(person)).map((person) => ({
+            userId: person.userId,
+            username: person.username,
+            error: person.why || 'Broadcast Box has no reserved stream with this name.',
+        })),
+    };
+});
+
+export const resetPublishKey = (userId: string): Promise<{ok: boolean}> => write(() => {
+    adminOnly();
+    if (!labStreams(getWorld()).some((person) => person.userId === userId && person.canReset)) {
+        throw refused(409, 'not_made', 'Their bearer token was made by hand. Take the stream over first.');
+    }
+    change((current) => {
+        if (userId === ME_ID) {
+            current.madeToken = '2abc0000-0000-4000-8000-000000000000';
+            current.tokenReplaced = true;
+        }
+    });
+
+    return {ok: true};
 });
 
 export const allowPublishKey = (userId: string): Promise<{ok: boolean; allowed: boolean}> => write(() => {

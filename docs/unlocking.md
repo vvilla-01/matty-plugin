@@ -183,8 +183,8 @@ The sheet is there whenever they want it, as **Your stream**. Pasting another to
 as for anybody. The same button and the same three are in Matty for Android and in Matty Plasma.
 
 **Who may**: everybody who is not a guest or a bot. A guest streams with a token an admin gives them.
-Somebody who streams with a token they were given by hand keeps it, and nothing changes for them. To have
-one made here instead, they unlink and press Set up streaming; it is then a new stream, with airtime of its own.
+Somebody who streams with a token they were given by hand keeps it, and nothing changes for them, unless you
+have the plugin [take their stream over](#taking-over-streams-you-set-up-by-hand).
 
 **When a token is replaced by itself.** Its owner sees "You have a new bearer token. The old one no longer
 works, so put the new one into OBS.", over the bar until they have looked at the new one. It happens:
@@ -195,6 +195,7 @@ works, so put the new one into OBS.", over the bar until they have looked at the
   and, once after some updates of Mattermost, when it stores an old password in a newer form as they sign in;
 - when their account is **deactivated** or made a guest. The stream also goes from the panel, and somebody made
   a guest is unlinked;
+- when an admin presses [**Reset token**](#taking-over-streams-you-set-up-by-hand);
 - when an admin **unlinks** them; see [Unlinking somebody](#unlinking-somebody).
 
 While Broadcast Box does not answer, or does not have the stream's profile for a moment, it is tried again every
@@ -205,10 +206,11 @@ token starts one only after that. Restarting Broadcast Box ends it, with every o
 
 Three things it does not do:
 
-- Tokens that were given out by hand are never touched, by a password or by anything else here.
+- Tokens that were given out by hand are never touched, by a password or by anything else here, until you have
+  their stream taken over.
 - Somebody who signs in through LDAP, SAML, GitLab or the like has no password in Mattermost, which hears nothing
-  when it is reset there. They press **Make a new one**, or an admin [unlinks](#unlinking-somebody) them and
-  allows it again.
+  when it is reset there. They press **Make a new one**, or an admin presses
+  [**Reset token**](#taking-over-streams-you-set-up-by-hand).
 - It signs nobody out. Mattermost does, with `TerminateSessionsOnPasswordChange` under `ServiceSettings` in its
   configuration, which is off on a server that is older than that setting. While it is off, a device that signed
   in before the password changed is not shown the token: "Your password changed after you signed in here. Sign
@@ -245,6 +247,42 @@ A few limits:
 - Emptying **Broadcast Box admin token** takes the button away. Everybody stays linked and their tokens go on
   working, but nobody can look at theirs any more, and none is replaced: not after a new password, and not by
   **Unlink** either. Remove it on Broadcast Box then.
+
+### Taking over streams you set up by hand
+
+With the admin token entered, the Access card (**System Console > Plugins > Matty > Access**) lists everybody who
+has a stream, under **Streams and bearer tokens**: the stream's name on Broadcast Box, and whether the plugin
+looks after its token or it was set up by hand. The same list is in Matty for Android and Matty Plasma, for system
+admins.
+
+**Take over** has the plugin look after one that was set up by hand, and **Take over all** every one at once. Each
+asks for a second press. Nothing changes on Broadcast Box: the stream keeps its name, its airtime, its clips and
+the token its owner has in OBS. Nobody has to unlink, and a stream that is running goes on. From then on it is like
+one made here:
+
+- its owner finds the token under **Your stream**, with Show, Copy and Make a new one;
+- the token is replaced when their password changes, and when their account is deactivated or made a guest;
+- **Unlink** ends it as well, and **Allow again** and Set up streaming bring the same stream back;
+- the stream is theirs for good: nobody else can link it, whatever token they paste.
+
+There is no button to undo it. To have it by hand again, take the stream away on Broadcast Box and reserve another.
+A **Stream names** line for it does nothing, as before, because a linked stream goes by its owner's name
+here. So you can take those lines out.
+
+Some it leaves alone, and says why in their row:
+
+- a stream on the [24/7 stream keys](panel.md#247-channels) list, which streams by itself, so that nobody's new
+  password stops it. A 24/7 stream nobody has linked isn't in the list at all, and nothing here ever changes its
+  token;
+- one with an underscore in its name, because Broadcast Box 2.0.2 can't replace its token;
+- a guest's or a bot's, or one of somebody you unlinked before, until **Allow again**;
+- one whose linked token no longer works on Broadcast Box, since the stream may be somebody else's by now. Its
+  owner links the token they stream with first.
+
+**Reset token** gives somebody a new token when theirs may have got out. The old one can't stream as them from then
+on; a stream that is running goes on until it stops. They see "You have a new bearer token", and look at it
+themselves: no admin is shown anybody's token, here or in the apps. While Broadcast Box does not answer, it is
+tried again every minute.
 
 ### A token pasted in the wrong place
 
@@ -365,9 +403,8 @@ says "Click again to unlink @alice.", and the second press does it.
 Under the heading it always says "Their stream stops counting as theirs at once. They can link it again
 with their bearer token unless you also revoke it in Broadcast Box, which by itself does not unlink
 anybody here." Where the plugin [makes bearer tokens](#set-up-streaming), it says instead "Their stream stops
-counting as theirs at once, and a bearer token made for them here stops working. They can’t set up streaming
-again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it
-there."
+counting as theirs at once, and a bearer token that Matty looks after stops working. They can’t set up streaming
+again until you allow it. A token set up by hand still works on Broadcast Box until you remove it there."
 
 It does exactly what the person's own Unlink would do:
 
@@ -387,7 +424,7 @@ the server):
 - "@alice had no linked stream."
 
 **Where the plugin makes bearer tokens**, it also keeps them from setting up streaming again, linked or not,
-and has the token it made for them replaced, so that it is worth nothing. The card says what became of it, as in
+and has the token it made for them, or took over, replaced, so that it is worth nothing. The card says what became of it, as in
 "Unlinked. Matty is locked for @alice. Their bearer token no longer works, and they can’t set up streaming again
 until you allow it." They are then under **Can’t set up streaming**, with who unlinked them and when, and
 **Allow again** lets them press the button again. Their old stream then comes back, with its airtime and a new

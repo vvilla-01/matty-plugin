@@ -1,19 +1,23 @@
 import React from 'react';
 
-import {adminUnlink, allowPublishKey, fetchLetIn, fetchPublishKeys, letIn, letOut} from '../client';
+import {adminUnlink, allowPublishKey, fetchLetIn, fetchPublishKeys, letIn, letOut, resetPublishKey, takePublishKeys} from '../client';
 import {now as clockNow, onClockAdvance} from '../clock';
 import {useFocusHome} from '../focusHome';
 import {currentUserId} from '../mattermost';
 import {adminUnlinkNote} from '../memberLogic';
 import {PRODUCT_NAME} from '../name';
+import {resetNote, resetQuestion, takeAllQuestion, takenNote, takeQuestion} from '../streamsLogic';
+import type {StreamPerson} from '../streamsLogic';
 import type {LetInList, LetInPerson, PublishKeysList} from '../types';
 
 import {AdminCard, AdminHead, AdminPill, AdminStatus, useCardConfirm} from './adminParts';
 import type {AdminCardProps} from './adminParts';
-import {Avatar} from './Avatar';
+import {displayOf, PersonCells} from './adminPerson';
+import {AdminStreams} from './AdminStreams';
 
 // System Console > Plugins > Matty > Access (design/lock-screen.md 8.1):
-// who may watch without a bearer token, and unlinking somebody's stream.
+// who may watch without a bearer token, everybody's streams with their tokens
+// (AdminStreams.tsx), and unlinking somebody's stream.
 //
 // Everybody, system admins included, sees the panel locked until they
 // unlock it with the bearer token their streaming software publishes with. A
@@ -89,56 +93,13 @@ function listOrder(a: LetInPerson, b: LetInPerson): number {
     return a.userId < b.userId ? -1 : 1;
 }
 
-// A display name that only repeats the username is no name: the row would
-// read "carol @carol". The server sends "" for it; this holds whatever
-// case either is in.
-function realName(person: LetInPerson): string {
-    if (!person.name || (person.username && person.name.toLowerCase() === person.username.toLowerCase())) {
-        return '';
-    }
-
-    return person.name;
-}
-
-function displayOf(person: LetInPerson): string {
-    return realName(person) || (person.username ? `@${person.username}` : person.userId);
-}
-
-// A row's picture and words, in both of the card's lists.
-const PersonCells: React.FC<{person: LetInPerson; me: string; meta: string}> = ({person, me, meta}) => (
-    <>
-        <span
-            className='vntv-admin-thumb'
-            data-shape='circle'
-            data-size='small'
-        >
-            <Avatar
-                userId={person.state === 'gone' ? undefined : person.userId}
-                name={displayOf(person)}
-                className='vntv-admin-thumb-image'
-                decorative={true}
-            />
-        </span>
-        <div className='vntv-admin-row-main'>
-            <p className='vntv-admin-row-title'>
-                <span className='vntv-admin-row-name'>{displayOf(person)}</span>
-                {realName(person) && person.username ? <span className='vntv-access-handle'>{`@${person.username}`}</span> : null}
-                {person.userId === me ? <span className='vntv-access-handle'>{'(you)'}</span> : null}
-                {person.state === 'deactivated' ? <span className='vntv-admin-flag'>{'Deactivated'}</span> : null}
-                {person.state === 'gone' ? <span className='vntv-admin-flag'>{'Account deleted'}</span> : null}
-            </p>
-            <p className='vntv-admin-row-meta'>{meta}</p>
-        </div>
-    </>
-);
-
 // What Unlink does, always there under its heading rather than only during
 // the few seconds its second press waits (section 8.1). It does not promise
 // a lock: somebody on the let-in list keeps watching.
 const UNLINK_HINT = 'Their stream stops counting as theirs at once. They can link it again with their bearer token unless you also revoke it in Broadcast Box, which by itself does not unlink anybody here.';
 
 // The same on a server that makes people's bearer tokens (server/publishkeys.go).
-const UNLINK_HINT_MAKING = 'Their stream stops counting as theirs at once, and a bearer token made for them here stops working. They can’t set up streaming again until you allow it. A token they were given by hand still works on Broadcast Box until you remove it there.';
+const UNLINK_HINT_MAKING = 'Their stream stops counting as theirs at once, and a bearer token that Matty looks after stops working. They can’t set up streaming again until you allow it. A token set up by hand still works on Broadcast Box until you remove it there.';
 
 const BLOCKED_HEAD = 'Can’t set up streaming';
 
@@ -156,10 +117,11 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
     const [retrying, setRetrying] = React.useState(false);
 
     // Which part of the card the last thing said belongs to: the list (Let
-    // in, Remove, Undo) or Unlink. It is said under that part, beside the box
-    // that was used, rather than in one place under Unlink, where a let-in's
-    // answer read as an unlink's and, under a long list, was out of sight.
-    const [part, setPart] = React.useState<'letin' | 'unlink'>('letin');
+    // in, Remove, Undo), the streams or Unlink. It is said under that part,
+    // beside the box that was used, rather than in one place under Unlink,
+    // where a let-in's answer read as an unlink's and, under a long list, was
+    // out of sight.
+    const [part, setPart] = React.useState<'letin' | 'streams' | 'unlink'>('letin');
     const partNow = React.useRef(part);
     partNow.current = part;
 
@@ -227,7 +189,7 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         };
     }, [load]);
 
-    // Whom an unlink keeps from setting up streaming. Only the newest answer is
+    // Who has a stream, and whom an unlink keeps from one. Only the newest answer is
     // used; one that did not come leaves what was there, since nothing on the
     // card depends on it.
     const [keys, setKeys] = React.useState<PublishKeysList | null>(null);
@@ -335,15 +297,16 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
     // adminParts.tsx, here with a status line for each part): the line under
     // the part that was last used, which by then says what was done.
     const letInStatus = React.useRef<HTMLParagraphElement | null>(null);
+    const streamsStatus = React.useRef<HTMLParagraphElement | null>(null);
     const unlinkStatus = React.useRef<HTMLParagraphElement | null>(null);
-    const focus = useFocusHome(() => (partNow.current === 'unlink' ? unlinkStatus.current : letInStatus.current));
+    const focus = useFocusHome(() => ({letin: letInStatus, streams: streamsStatus, unlink: unlinkStatus})[partNow.current].current);
 
-    // Unlink's second press. Arming it says, in Unlink's status line, what the
-    // second press will do, in place of whatever was said last.
+    // The second press of Unlink, and of what the streams have. Arming one says,
+    // in the status line of its part, what the second press will do, in place
+    // of whatever was said last.
     const confirm = useCardConfirm(() => {
         setNote('');
         setError('');
-        setPart('unlink');
     });
 
     // The let-in list saved by a newer version of the plugin, or a System Console this
@@ -437,12 +400,15 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
 
             return;
         }
-        if (waiting || disabled || !confirm.press('unlink', `Click again to unlink @${username}.`, event)) {
+        if (waiting || disabled) {
+            return;
+        }
+        setPart('unlink');
+        if (!confirm.press('unlink', `Click again to unlink @${username}.`, event)) {
             return;
         }
 
         setBusy('unlink');
-        setPart('unlink');
         setNote('');
         setError('');
         adminUnlink(username).then((answer) => {
@@ -471,6 +437,56 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
         allowPublishKey(person.userId).then(() => {
             setNote(`${person.username ? `@${person.username}` : 'They'} can set up streaming again.`);
             setKeys((current) => current && {...current, blocked: current.blocked.filter((row) => row.userId !== person.userId)});
+        }).catch((reason: unknown) => {
+            setError(errorText(reason));
+        }).finally(() => {
+            setBusy('');
+            loadKeys();
+        });
+    };
+
+    // One person's stream, or with nobody every one that can be. Then the list
+    // is asked for again: their pill turns into Reset token in its place.
+    const take = (person: StreamPerson | null, count: number, event: {detail: number}) => {
+        if (waiting || disabled) {
+            return;
+        }
+        const id = person ? `take:${person.userId}` : 'take';
+        setPart('streams');
+        if (!confirm.press(id, person ? takeQuestion(person, PRODUCT_NAME) : takeAllQuestion(count, PRODUCT_NAME), event)) {
+            return;
+        }
+
+        setBusy(id);
+        setNote('');
+        setError('');
+        takePublishKeys(person ? person.userId : null).then((answer) => {
+            const said = takenNote(answer, person, PRODUCT_NAME);
+            setNote(said.note);
+            setError(said.error);
+        }).catch((reason: unknown) => {
+            setError(errorText(reason));
+        }).finally(() => {
+            setBusy('');
+            loadKeys();
+        });
+    };
+
+    const reset = (person: StreamPerson, event: {detail: number}) => {
+        if (waiting || disabled) {
+            return;
+        }
+        const id = `reset:${person.userId}`;
+        setPart('streams');
+        if (!confirm.press(id, resetQuestion(person), event)) {
+            return;
+        }
+
+        setBusy(id);
+        setNote('');
+        setError('');
+        resetPublishKey(person.userId).then(() => {
+            setNote(resetNote(person, PRODUCT_NAME));
         }).catch((reason: unknown) => {
             setError(errorText(reason));
         }).finally(() => {
@@ -690,6 +706,26 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
                 </div>
             ) : null}
 
+            {keys?.on && keys.people && keys.people.length > 0 ? (
+                <AdminStreams
+                    people={keys.people}
+                    me={me}
+                    disabled={disabled}
+                    waiting={waiting}
+                    busy={busy}
+                    armed={confirm.armed}
+                    onTake={take}
+                    onReset={reset}
+                    hint={part === 'streams' ? confirm.hint : ''}
+                >
+                    <AdminStatus
+                        ref={streamsStatus}
+                        note={part === 'streams' ? confirm.hint || note.text : ''}
+                        error={part === 'streams' ? problem : ''}
+                    />
+                </AdminStreams>
+            ) : null}
+
             <h4 className='vntv-admin-sub'>{'Unlink somebody’s stream'}</h4>
             <p
                 id={ids.unlinkHint}
@@ -735,7 +771,7 @@ export const AdminAccess: React.FC<AdminCardProps> = ({id, label, disabled}) => 
 
             <AdminStatus
                 ref={unlinkStatus}
-                note={confirm.hint || (part === 'unlink' ? note.text : '')}
+                note={part === 'unlink' ? confirm.hint || note.text : ''}
                 error={part === 'unlink' ? problem : ''}
             />
 
