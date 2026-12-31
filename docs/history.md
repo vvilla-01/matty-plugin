@@ -15,9 +15,10 @@ Mattermost, the plugin or Matty brings it back. A backup of the database taken b
 messages back, but not files removed from disk, unless the file storage was backed up too. The
 backup also brings back the cleanup's own state from that time, confirmed as it was then and not
 paused. So press **Pause**, or switch the cleanup off, as soon as the restore is done. Do not wait
-for the next night: during the cleanup's two hours it looks again within ten minutes, and deletes
-the restored messages again. Switching it off before the restore holds only when the settings are
-kept in a config file, not in the database.
+for the next night: during the cleanup's two hours a run may start again within minutes, and deletes
+the restored messages again. Only after a backup that is more than a day old does it wait a day first.
+Switching it off before the restore holds only when the settings are kept in a config file, not in the
+database.
 
 ## What is deleted, and what is not
 
@@ -139,6 +140,11 @@ server keeps a confirmation only if the restored settings delete no more.
   delete, and so does a new confirmation. The next run goes by the settings saved.
 - It does not start in the first 15 minutes after Mattermost or the plugin did, because the clock of a
   server that has just started may still be put right.
+- After the server or the plugin was off for more than a day, or the server's clock was changed by more
+  than a day, no run starts until a day later. By a clock that is ahead, new messages look old, and the
+  day is there for you to notice. The run log says so, the admin who confirmed is told, and the next run
+  on the card is the one after the wait. It is the same after a backup of the database that is more than
+  a day old was restored.
 - It does not start when the server's clock looks wrong, and the run log says so: when the clock
   reads earlier than the start of the last run, or when nobody but the plugin's bot has posted for
   longer than the cleanup keeps (taken as the clock being ahead; a message dated later than the clock

@@ -1347,6 +1347,7 @@ func TestTheReportWaitsForHistoryCleanup(t *testing.T) {
 
 	// One that never starts holds the report up until the two hours are over.
 	s.look(night(3))
+	s.looked(night(3))
 	require.Len(t, s.sent, 1)
 	s.look(night(3).Add(historyWindowLength))
 	require.Len(t, s.sent, 2)

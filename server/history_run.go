@@ -26,7 +26,8 @@ import (
 // named at the confirmation, neither the server's clock nor the night is
 // earlier than at the last run (historyClockBehind; a night is earlier when
 // the clock was set back, and also when the hour or zone changed), the plugin
-// has been running for a while (historySettle), somebody other than the
+// has been running for a while (historySettle), the job's looks have come
+// without a long gap for a day (historyLooks), somebody other than the
 // plugin's bot has posted since the cutoff, and this node wins the night with
 // a compare-and-set (as the birthdays do), so one node runs it.
 //
@@ -80,6 +81,7 @@ const (
 	kvHistoryRuns    = "history_runs"
 	kvHistoryRunning = "history_running"
 	kvHistoryVoided  = "history_voided"
+	kvHistoryLooks   = "history_looks"
 
 	// kvHistoryClock is the last word on the server's clock that was
 	// recorded, so that it is recorded once.
@@ -107,6 +109,7 @@ const (
 const (
 	historyClockBehindNight = "The night of %s already had its run, and this night is earlier: the server's clock, or the cleanup's hour or zone, changed. No run starts until that night is over."
 	historyClockBehindRun   = "The server's clock reads earlier than the start of the last run, on the night of %s. No run starts until the clock is past it. Check the server's clock."
+	historyClockGap         = "The server or the plugin was off for more than a day, or the server's clock was changed by as much. No run starts until a day later. Check the server's clock."
 	historyClockAhead       = "Nobody has posted for longer than the cleanup keeps, so the server's clock is taken to be ahead. Check the server's clock."
 )
 
@@ -1109,10 +1112,36 @@ func (p *Plugin) clearStaleHistoryRun(now time.Time) {
 	_, _ = p.API.KVCompareAndDelete(kvHistoryRunning, raw)
 }
 
+// historyLooked keeps a look of the job, and is the looks with it.
+func (p *Plugin) historyLooked(now time.Time) (historyLooks, error) {
+	var looks historyLooks
+	if _, err := p.readHistoryJSON(kvHistoryLooks, &looks); err != nil {
+		return looks, err
+	}
+
+	before := looks
+	looks.look(now.UnixMilli())
+	if looks == before {
+		return looks, nil
+	}
+
+	return looks, p.writeHistoryJSON(kvHistoryLooks, looks)
+}
+
 // historyRunsFrom is from when a run may start by the clock, for the card, or
-// now.
+// now: with the looks as the next one will find them.
 func (p *Plugin) historyRunsFrom(now time.Time) time.Time {
-	return now.Add(max(0, historySettle-p.historyState().up()))
+	from := now.Add(max(0, historySettle-p.historyState().up()))
+
+	var looks historyLooks
+	if _, err := p.readHistoryJSON(kvHistoryLooks, &looks); err == nil {
+		looks.look(from.UnixMilli())
+		if wait := looks.runsFrom(); wait.After(from) {
+			from = wait
+		}
+	}
+
+	return from
 }
 
 // historyTick is the job's look: whether a run starts now, on this node.
@@ -1122,6 +1151,19 @@ func (p *Plugin) historyTick() {
 	now := h.now()
 
 	p.clearStaleHistoryRun(now)
+
+	// Looks are kept whatever the settings say, or the cleanup being off would
+	// be taken for the server being off. The first ones after the start are
+	// not: the clock may still be put right.
+	settled := h.up() >= historySettle
+	var looks historyLooks
+	if settled {
+		var err error
+		if looks, err = p.historyLooked(now); err != nil {
+			p.API.LogWarn("Could not keep when History cleanup looked, so no run starts; the next look tries again", "error", err.Error())
+			settled = false
+		}
+	}
 
 	if !cfg.EnableHistoryCleanup {
 		p.voidHistory(historyVoidOff)
@@ -1150,7 +1192,7 @@ func (p *Plugin) historyTick() {
 		return
 	}
 
-	if h.up() < historySettle {
+	if !settled {
 		return
 	}
 
@@ -1169,6 +1211,18 @@ func (p *Plugin) historyTick() {
 		return
 	}
 	if window.Day <= historyDayOf(confirmation.At, loc) {
+		return
+	}
+	if from := looks.runsFrom(); now.Before(from) {
+		// A wait that ends inside the two hours leaves some of the night.
+		if !from.Before(window.End) {
+			p.noteHistoryClock(window.Day+" "+historyClockGap, historyRunRecord{
+				Night: window.Day, Start: now.UnixMilli(), End: now.UnixMilli(),
+				ConfirmedBy: confirmation.By, ConfirmedAt: confirmation.At, Values: confirmation.Values, NotStarted: historyClockGap,
+				Tally: historyTally{Channels: []historyChannelTally{}},
+			})
+		}
+
 		return
 	}
 

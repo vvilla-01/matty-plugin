@@ -38,6 +38,17 @@ const (
 	historyWindowLength = 2 * time.Hour
 
 	historyDayLayout = "2006-01-02"
+
+	// historyAway is how far apart two looks of the job may be before runs
+	// wait: the server was off for that long, or its clock was changed, and
+	// then yesterday's messages may look long due.
+	historyAway = 24 * time.Hour
+
+	// historyWait is how long they wait then: time for an admin to notice.
+	historyWait = 24 * time.Hour
+
+	// historyLookNoted is how far the last look may lag in the store.
+	historyLookNoted = time.Hour
 )
 
 // historyDays is how many days of history are kept: at least seven, so that
@@ -402,6 +413,48 @@ func historyWindowAt(now time.Time, loc *time.Location, hour int) historyWindow 
 // historyDayOf is the date of a moment in milliseconds, in the zone.
 func historyDayOf(ms int64, loc *time.Location) string {
 	return time.UnixMilli(ms).In(loc).Format(historyDayLayout)
+}
+
+// historyLooks are the looks of the job, as the servers of a cluster agree on
+// them. Both times are in milliseconds.
+type historyLooks struct {
+	// Looked is the last look, give or take historyLookNoted.
+	Looked int64 `json:"looked"`
+
+	// Since is the look that last came further than historyAway from the one
+	// before it, or 0.
+	Since int64 `json:"since,omitempty"`
+}
+
+// apart is how far the clock is from the last look, either way: a look far
+// ahead was noted by a clock that has been set back since. The little that a
+// clock is put right by after a server's start is no gap.
+func (l *historyLooks) apart(now int64) time.Duration {
+	if l.Looked == 0 {
+		return 0
+	}
+
+	return time.Duration(max(now-l.Looked, l.Looked-now)) * time.Millisecond
+}
+
+// look adds a look.
+func (l *historyLooks) look(now int64) {
+	apart := l.apart(now)
+	if apart > historyAway || l.Since > now {
+		l.Since = now
+	}
+	if l.Looked == 0 || l.Looked > now || apart >= historyLookNoted {
+		l.Looked = now
+	}
+}
+
+// runsFrom is from when a run may start, as far as the looks go.
+func (l *historyLooks) runsFrom() time.Time {
+	if l.Since == 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(l.Since).Add(historyWait)
 }
 
 // historyNextRun is when the next run starts: the first night's window that
