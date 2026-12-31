@@ -228,6 +228,9 @@ type keyScene struct {
 	endsSessions bool
 }
 
+// scenePasswordAt is when everybody in the scene last changed their password.
+const scenePasswordAt = 1767139200000
+
 func newKeyScene(t *testing.T, old bool) *keyScene {
 	t.Helper()
 
@@ -243,6 +246,11 @@ func newKeyScene(t *testing.T, old bool) *keyScene {
 		cfg.WhipURL = "https://tv.example.com/api/whip"
 	})
 	s.users["uid-guest"] = &model.User{Id: "uid-guest", Username: "guest", Roles: model.SystemGuestRoleId}
+	for userID := range s.users {
+		// As in Mattermost, where it is never 0: a record without it would have
+		// the look replace the token.
+		s.account(userID, func(user *model.User) { user.LastPasswordUpdate = scenePasswordAt })
+	}
 	s.api.On("GetSession", mock.Anything).Return(func(id string) (*model.Session, *model.AppError) {
 		owner, pat := strings.CutPrefix(id, "pat-")
 		if !pat {
@@ -969,7 +977,7 @@ func TestANewPasswordWhileBroadcastBoxIsDown(t *testing.T) {
 		s.p.checkPublishKeys(t.Context())
 	}
 	require.Len(t, logged(s.api, "LogWarn", "Could not bring every bearer token made here up to date; it is tried again every minute"), 1)
-	require.Zero(t, s.record(t, sceneLocked).Password)
+	require.EqualValues(t, scenePasswordAt, s.record(t, sceneLocked).Password, "as the old token was made")
 
 	// Reset, and then the answer is lost: another one is made, never none.
 	resets := 0
@@ -984,7 +992,7 @@ func TestANewPasswordWhileBroadcastBoxIsDown(t *testing.T) {
 		return 0
 	})
 	s.p.checkPublishKeys(t.Context())
-	require.Zero(t, s.record(t, sceneLocked).Password)
+	require.EqualValues(t, scenePasswordAt, s.record(t, sceneLocked).Password, "as the old token was made")
 	s.p.checkPublishKeys(t.Context())
 	require.EqualValues(t, 5, s.record(t, sceneLocked).Password)
 	profile, _ := s.box.profile(key)

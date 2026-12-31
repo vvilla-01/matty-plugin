@@ -1,6 +1,6 @@
 {
   "on": true,
-  "made": 1,
+  "made": 2,
   "blocked": [
     {
       "userId": "uid-erin",
@@ -21,7 +21,20 @@
       "made": false,
       "canTake": true,
       "canReset": false,
-      "why": ""
+      "why": "",
+      "ends": ""
+    },
+    {
+      "userId": "uid-boss",
+      "username": "boss",
+      "name": "Victor",
+      "state": "active",
+      "streamKey": "tv-boss-two",
+      "made": false,
+      "canTake": true,
+      "canReset": false,
+      "why": "",
+      "ends": "tv-boss"
     },
     {
       "userId": "uid-chief",
@@ -32,7 +45,8 @@
       "made": false,
       "canTake": false,
       "canReset": false,
-      "why": "It is one of the 24/7 stream keys, so its token stays as it is."
+      "why": "It is one of the 24/7 stream keys, so its token stays as it is.",
+      "ends": ""
     },
     {
       "userId": "uid-dan",
@@ -43,7 +57,8 @@
       "made": false,
       "canTake": true,
       "canReset": false,
-      "why": ""
+      "why": "",
+      "ends": ""
     },
     {
       "userId": "uid-dave",
@@ -54,7 +69,8 @@
       "made": true,
       "canTake": false,
       "canReset": true,
-      "why": ""
+      "why": "",
+      "ends": ""
     }
   ]
 }

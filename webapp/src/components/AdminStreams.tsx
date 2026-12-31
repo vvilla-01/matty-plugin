@@ -1,7 +1,7 @@
 import React from 'react';
 
 import {PRODUCT_NAME} from '../name';
-import {RESET_TOKEN, streamMeta, STREAMS_HEAD, streamsHint, TAKE_OVER, takeAllWords} from '../streamsLogic';
+import {RESET_TOKEN, streamMeta, STREAMS_HEAD, streamsHint, TAKE_OVER, takeAllWords, takenWithAll} from '../streamsLogic';
 import type {StreamPerson} from '../streamsLogic';
 
 import {AdminPill} from './adminParts';
@@ -40,7 +40,7 @@ const FOLD_AFTER = 8;
 
 export const AdminStreams: React.FC<Props> = ({people, me, disabled, waiting, busy, armed, onTake, onReset, hint, children}) => {
     const [unfolded, setUnfolded] = React.useState(false);
-    const byHand = people.filter((person) => person.canTake).length;
+    const byHand = people.filter(takenWithAll).length;
     const drawn = unfolded ? people : people.slice(0, FOLD_AFTER);
     const inRow = hint !== '' && armed !== 'take';
 

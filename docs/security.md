@@ -200,7 +200,8 @@ What that produced, beyond the fixes themselves:
   people and channels it looks up are forgotten when its reader signs out, and a search still on its
   way then cannot put them back, so the next person on the same page never sees full names
   Mattermost sent only to an admin.
-- **No stream key is serialized to a browser.** Streams are addressed by an HMAC handle. There is a
+- **No stream key is serialized to a browser**, but for a person's own, and for the lists only a system admin gets
+  (see "no key reaches a browser" below). Streams are addressed by an HMAC handle. There is a
   test asserting the marshalled snapshot contains no key, including for an unnamed stream, whose
   title used to be the key itself. Nor is one in the answer to a playback request any more:
   Broadcast Box v2.0.2 names each session's media stream after its key, every release before 3.0.0
@@ -480,8 +481,9 @@ What that produced, beyond the fixes themselves:
   bar or fetched with a command, and are refused to a request that says it is for something in a page,
   as a browser's pictures and Matty's do.
   The airtime status is counts and timestamps only, never the tables.
-  The airtime routes touch this plugin's own KV documents and nothing else. One deliberate exception to "no key reaches a browser" lives
-  here: the airtime tables are *keyed by stream key*, so the export contains them. A system admin already has
+  The airtime routes touch this plugin's own KV documents and nothing else. There are three deliberate exceptions to
+  "no key reaches a browser", all for system admins alone: the list of 24/7 channels' pictures, the Access card's list
+  of everybody's streams (their names, never a token), and the one here: the airtime tables are *keyed by stream key*, so the export contains them. A system admin already has
   those keys — they are what **Stream names** is written in — and keying the export by the
   opaque handle instead would make a backup useless, since the handle is an HMAC under a
   per-installation secret and would not resolve after a rebuild. Nothing a non-admin receives
@@ -1200,7 +1202,7 @@ What remains:
   plugin; this hook would let Broadcast Box itself refuse anybody who reached it directly with a
   stream key, and let streamers publish with a long random secret that maps to a short stream key.
   The plugin does not implement it yet.
-- **Stream keys never reach the browser.** The panel addresses a stream by an opaque handle — an
+- **Stream keys never reach the browser** of anybody who isn't a system admin, but for their own. The panel addresses a stream by an opaque handle — an
   HMAC of the key under a per-installation secret — and the plugin maps it back server-side when it
   relays the WHEP offer. Only keys that are live right now resolve, so the relay cannot be used to
   probe for keys that are not already being served, and only an offer that Broadcast Box can answer

@@ -157,8 +157,9 @@ See [How a person gets a red dot](#how-a-person-gets-a-red-dot) for why.
 
 The plugin sends the token once to Broadcast Box, which says whose stream it is, and keeps it on the
 server, in the plugin's store, because the stream title is written to Broadcast Box with it. A token you
-pasted is never sent back to a browser; one the plugin had made for you is, to you alone, when you press
-**Show** or **Copy**. Neither is written to a log, put in an address, or kept in the browser. The bar
+pasted is never sent back to a browser, unless an admin has had the plugin
+[take your stream over](#taking-over-streams-you-set-up-by-hand). One the plugin looks after, made here or taken
+over, is sent to you alone, when you press **Show** or **Copy**. Neither is written to a log, put in an address, or kept in the browser. The bar
 masks it, and **Show** (on the lock, the eye, **Show token**) reveals it for 15 seconds. Where the browser can mask an
 ordinary text box, the
 bar is one rather than a password field. That way the browser's password manager neither offers your
@@ -251,11 +252,13 @@ A few limits:
 ### Taking over streams you set up by hand
 
 With the admin token entered, the Access card (**System Console > Plugins > Matty > Access**) lists everybody who
-has a stream, under **Streams and bearer tokens**: the stream's name on Broadcast Box, and whether the plugin
-looks after its token or it was set up by hand. The same list is in Matty for Android and Matty Plasma, for system
-admins.
+has linked a stream or had one made here, under **Streams and bearer tokens**: the stream's name on Broadcast Box,
+and whether the plugin looks after its token or it was set up by hand. The same list is in Matty for Android and
+Matty Plasma, for system admins. Somebody who streams with a token you gave them, and never linked it, isn't in the
+list. They link it once, by pasting it in Matty, and then their stream can be taken over.
 
-**Take over** has the plugin look after one that was set up by hand, and **Take over all** every one at once. Each
+**Take over** has the plugin look after one that was set up by hand, and **Take over all** every one at once. Look
+through the list first: a stream goes to whoever has it linked at that moment, for good. Each
 asks for a second press. Nothing changes on Broadcast Box: the stream keeps its name, its airtime, its clips and
 the token its owner has in OBS. Nobody has to unlink, and a stream that is running goes on. From then on it is like
 one made here:
@@ -265,23 +268,36 @@ one made here:
 - **Unlink** ends it as well, and **Allow again** and Set up streaming bring the same stream back;
 - the stream is theirs for good: nobody else can link it, whatever token they paste.
 
-There is no button to undo it. To have it by hand again, take the stream away on Broadcast Box and reserve another.
+There is no button to undo it. To have one by hand again, take the stream away on Broadcast Box and reserve one with
+another name, since the old name stays with that person.
+
+The plugin looks after one stream for each person. If it already looks after another one for somebody, made with Set
+up streaming or taken over before, that one ends as you take over the stream they have linked now: its token stops
+working and its card goes. Their row and the question before the second press name it, and **Take over all** leaves
+that person out. A stream on the 24/7 stream keys list doesn't end that way.
+
 A **Stream names** line for it does nothing, as before, because a linked stream goes by its owner's name
 here. So you can take those lines out.
 
 Some it leaves alone, and says why in their row:
 
 - a stream on the [24/7 stream keys](panel.md#247-channels) list, which streams by itself, so that nobody's new
-  password stops it. A 24/7 stream nobody has linked isn't in the list at all, and nothing here ever changes its
-  token;
+  password stops it. A 24/7 stream nobody has linked isn't in the list of people at all, and nothing here ever
+  changes its token;
 - one with an underscore in its name, because Broadcast Box 2.0.2 can't replace its token;
-- a guest's or a bot's, or one of somebody you unlinked before, until **Allow again**;
-- one whose linked token no longer works on Broadcast Box, since the stream may be somebody else's by now. Its
-  owner links the token they stream with first.
+- a guest's or a bot's, or one of somebody you unlinked before, until **Allow again**.
+
+Enter a stream under 24/7 stream keys before you press Take over. One the plugin looks after already, and that you
+put on that list later, still gets a new token with its owner's new password.
+
+A stream whose linked token no longer works on Broadcast Box, or that is no longer there, is found out only as you
+press Take over, and the card says so then: the stream may be somebody else's by now. Its owner links the token they
+stream with first.
 
 **Reset token** gives somebody a new token when theirs may have got out. The old one can't stream as them from then
 on; a stream that is running goes on until it stops. They see "You have a new bearer token", and look at it
-themselves: no admin is shown anybody's token, here or in the apps. While Broadcast Box does not answer, it is
+themselves: no admin is shown anybody's token, here or in the apps. Somebody who has unlinked their stream
+themselves sees that only once they press Set up streaming again, and the card says so. While Broadcast Box does not answer, it is
 tried again every minute.
 
 ### A token pasted in the wrong place
@@ -632,8 +648,9 @@ token half**. Stream keys are public — they are printed in `/api/status` — s
 cannot claim somebody else's stream.
 
 The token is stored server-side in the plugin's KV store, because profile edits authenticate
-with it. One a person pasted is never sent to a browser; one [made here](#set-up-streaming) is shown to that
-person alone, when they ask. The stream key, being public, is shown plainly.
+with it. One a person pasted is never sent to a browser, unless an admin had their stream
+[taken over](#taking-over-streams-you-set-up-by-hand); that one, and one [made here](#set-up-streaming), is shown to
+that person alone, when they ask. The stream key, being public, is shown plainly.
 
 **Linked means both halves agree.** A link is two entries in the plugin's store: the person's stream
 key, and the key's owner. Somebody counts as linked only while each names the other, and a stream is

@@ -7,7 +7,7 @@ import type {InactiveStatus} from './inactiveAdmin';
 import type {PurgeStatus} from './purgeAdmin';
 import type {AdminUnlinkAnswer} from './memberLogic';
 import type {NtfyStatus, NtfyTested} from './ntfyAdmin';
-import type {TakenStreams} from './streamsLogic';
+import type {ResetToken, TakenStreams} from './streamsLogic';
 import type {
     AccountService,
     AppWord,
@@ -752,8 +752,8 @@ export const allowPublishKey = (userId: string): Promise<{ok: boolean; allowed: 
 export const takePublishKeys = (userId: string | null): Promise<TakenStreams> =>
     requestJSON<TakenStreams>('/api/v1/admin/publish-keys/take-over', {method: 'POST', body: JSON.stringify(userId === null ? {all: true} : {userId})});
 
-export const resetPublishKey = (userId: string): Promise<{ok: boolean}> =>
-    requestJSON<{ok: boolean}>('/api/v1/admin/publish-keys/reset', {method: 'POST', body: JSON.stringify({userId})});
+export const resetPublishKey = (userId: string): Promise<ResetToken> =>
+    requestJSON<ResetToken>('/api/v1/admin/publish-keys/reset', {method: 'POST', body: JSON.stringify({userId})});
 
 // Whether Broadcast Box takes the admin token, with what is on the page.
 export const testPublishKeys = (changes: Record<string, unknown>): Promise<NtfyTested> =>
