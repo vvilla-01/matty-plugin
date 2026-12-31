@@ -112,6 +112,29 @@ func (m *arrivalMap) take(ts uint32) (int64, bool) {
 	return arrival, ok
 }
 
+// packetLeap finds the leaps in one track's RTP packet numbers: a packet more
+// than most ahead of the newest one before it. The packets between them can no
+// longer all come, so a reader has its samplebuilder hand over what it holds
+// before it takes the packet, and starts again on the far side of the gap. A
+// repeat or a packet from behind is no leap, however far back it comes from:
+// the samplebuilder knows it as late by the newer ones it holds, and leaves it
+// out, as it does those of the gap that still come.
+type packetLeap struct {
+	most    uint16
+	started bool
+	newest  uint16
+}
+
+func (l *packetLeap) leapt(seq uint16) bool {
+	ahead := seq - l.newest // numbers wrap; more than half way round is behind
+	if l.started && (ahead == 0 || ahead > 1<<15) {
+		return false
+	}
+	leapt := l.started && ahead > l.most
+	l.started, l.newest = true, seq
+	return leapt
+}
+
 // arrivalClock maps one track's RTP timestamps onto wall time, for one epoch.
 // The first sample sets the offset, so a wall time is never near 1970; during
 // the first arrivalAnchorWindow the offset may only move earlier, to the
@@ -382,6 +405,7 @@ type videoReader struct {
 	pipe     *clipPipeline
 	out      queueSender
 	sb       *samplebuilder.SampleBuilder
+	leap     packetLeap
 	arrivals arrivalMap
 	isH264   func(pt uint8) bool
 
@@ -418,6 +442,7 @@ func newVideoReader(pipe *clipPipeline, isH264 func(pt uint8) bool) *videoReader
 		pipe:   pipe,
 		out:    queueSender{pipe: pipe},
 		sb:     samplebuilder.New(1024, &h264Unpacker{}, videoClockRate, samplebuilder.WithMaxTimeDelay(time.Second)),
+		leap:   packetLeap{most: videoPacketLeap},
 		isH264: isH264,
 	}
 }
@@ -440,6 +465,9 @@ func (r *videoReader) push(pkt *rtp.Packet, arrival int64) error {
 	}
 
 	r.arrivals.note(pkt.Timestamp, arrival)
+	if r.leap.leapt(pkt.SequenceNumber) {
+		r.sb.Flush()
+	}
 	r.sb.Push(pkt)
 	for sample := r.sb.Pop(); sample != nil; sample = r.sb.Pop() {
 		// A frame whose first packet went unrecorded is stamped with now,
@@ -621,6 +649,7 @@ type audioReader struct {
 	pipe     *clipPipeline
 	out      queueSender
 	sb       *samplebuilder.SampleBuilder
+	leap     packetLeap
 	arrivals arrivalMap
 
 	// lastSample is the arrival of the newest audio sample that went on to
@@ -638,11 +667,15 @@ func newAudioReader(pipe *clipPipeline) *audioReader {
 		pipe: pipe,
 		out:  queueSender{pipe: pipe},
 		sb:   samplebuilder.New(64, &codecs.OpusPacket{}, audioClockRate, samplebuilder.WithMaxTimeDelay(500*time.Millisecond)),
+		leap: packetLeap{most: audioPacketLeap},
 	}
 }
 
 func (r *audioReader) push(pkt *rtp.Packet, arrival int64) {
 	r.arrivals.note(pkt.Timestamp, arrival)
+	if r.leap.leapt(pkt.SequenceNumber) {
+		r.sb.Flush()
+	}
 	r.sb.Push(pkt)
 	for sample := r.sb.Pop(); sample != nil; sample = r.sb.Pop() {
 		at, ok := r.arrivals.take(sample.PacketTimestamp)
