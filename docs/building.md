@@ -755,7 +755,9 @@ are those above, with the browser in place of the window:
 3. The browser arrives at the callback, which connects nothing and spends nothing. Its page, **Back to
    Matty**, opens `ceo.villa.mattyplasma:/{steam,hytale,twitch}?from=<this callback>&<raw query>`,
    and has a button that does the same. The state in the query has to be a live one that was started
-   this way; every other gets the page it always got.
+   this way; every other gets the page it always got. So does a browser whose `User-Agent` names
+   Android, an iPhone, an iPad or an iPod, because Matty Plasma runs on desktop computers only: its
+   page says **Finish in Matty**, and the sign-in is spent.
 4. The app compares `from` with the callback of the server it asked, and the `state` in the query (for
    Steam it is in `openid.return_to`, and comes back beside it) with the one in the `url` it opened,
    and drops everything if either differs. If both are the same it takes `from` off and sends the
@@ -769,9 +771,9 @@ and Matty would send it to the hostile one. With `from` Matty sees that it came 
 A link attaches nobody's account to somebody else's: the browser only hands the query to the Matty of
 the person at that desk, which did not start that sign-in and drops it, and the server takes it from no
 session but the one that did. So the query is worth something only to whoever pressed Connect, and the
-page tells everybody else to close it and not to share its address. What is left is a computer that two
-people use at the same time: other accounts on it can read the address while it is handed over, and one
-of them could have started the sign-in. Nobody should approve a sign-in they did not begin.
+page tells everybody else to close it and not to share its address. What is left is another program on
+that device, and other accounts on a computer that two people use at the same time. Both can read the
+address while it is handed over, so nobody should approve a sign-in they did not begin.
 
 **Events** (the names after `custom_ceo.villa.matty_`):
 

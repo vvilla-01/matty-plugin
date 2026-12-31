@@ -141,9 +141,10 @@ What that produced, beyond the fixes themselves:
   From 4.16.0 Matty Plasma does the same with the person's own browser in place of that window. The
   browser then connects nothing: its page hands the answer to the Matty on that computer, which drops
   it unless it started that very sign-in at this very server, and this server takes it from no other
-  session. So a sign-in address that somebody posts connects nobody's account to theirs. Other
-  accounts on the same computer can read the answer while it is handed over, so nobody should approve
-  a sign-in they did not begin.
+  session. So a sign-in address that somebody posts connects nobody's account to theirs. A browser
+  that says it is on a phone or a tablet, where Matty Plasma does not run, is handed nothing, and the
+  sign-in is spent there. Where an answer is handed over, another program on that device and other
+  accounts on the same computer can read it, so nobody should approve a sign-in they did not begin.
   Only people who have unlocked the panel with their bearer token can connect, checked again when
   Twitch sends them back, and a Twitch connection unlocks nothing.
 - **Connecting Steam or Hytale cannot be started by a link, an image in a post or another site, and

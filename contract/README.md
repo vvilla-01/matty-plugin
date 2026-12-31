@@ -718,6 +718,8 @@ anything here: it opens `ceo.villa.mattyplasma:/twitch?from=<finishAt>&<the raw 
 `finishAt` of the server it asked (compared as above) and `state` is the one in the `url` it opened.
 Both are needed: a hostile server can answer with a state that is live on another, and the reader's
 answer there must never reach it. The client takes `from` off and finishes with step 3.
+A browser whose `User-Agent` names Android, an iPhone, an iPad or an iPod does not get that page: it
+connects nothing there, and the sign-in is spent.
 `/steam/app-connect` and `/hytale/app-connect` do the same, with `/steam` and `/hytale` in the
 address. For Steam, the state is in the `openid.return_to` of `url`, and comes back as `state`.
 
