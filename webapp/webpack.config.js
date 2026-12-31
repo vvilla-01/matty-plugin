@@ -1,4 +1,5 @@
 const path = require('path');
+const MinimizerPlugin = require('minimizer-webpack-plugin');
 const webpack = require('webpack');
 
 module.exports = {
@@ -53,4 +54,8 @@ module.exports = {
     },
     performance: {hints: false},
     mode: 'production',
+
+    // Terser, as before webpack 5.114, and not webpack's own new minifier:
+    // that of 5.114.5 breaks parts of the panel (build/check-minify.mjs).
+    optimization: {minimizer: [new MinimizerPlugin({minify: MinimizerPlugin.terserMinify})]},
 };

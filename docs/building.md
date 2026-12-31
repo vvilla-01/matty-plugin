@@ -35,8 +35,9 @@ runs `npm ci --ignore-scripts`, which checks every package against its SHA-512 t
 run `npm install` in `webapp`, read the lock file's diff and commit both files; `npm audit` there says
 whether a tool has a known hole.
 
-webpack stays at 5.114.4 for now: the minifier of 5.114.5 breaks parts of the panel (the clip editor, for
-one). `build/check-minify.mjs` finds that fault, so `make check-webapp` says whether a newer webpack is safe.
+The panel is minified with terser, as before webpack 5.114, and not with the minifier webpack has had since:
+that of 5.114.5 breaks parts of the panel (the clip editor, for one). `build/check-minify.mjs`, in
+`make check-webapp`, finds such a fault in whichever minifier `webapp/webpack.config.js` names.
 
 ```bash
 make check                # both halves below

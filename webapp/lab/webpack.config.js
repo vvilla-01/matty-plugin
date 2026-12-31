@@ -93,4 +93,7 @@ module.exports = {
     performance: {hints: false},
     mode: 'production',
     devtool: false,
+
+    // Minified like the plugin, so the lab runs the code people get.
+    optimization: require('../webpack.config.js').optimization,
 };

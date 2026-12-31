@@ -1,12 +1,14 @@
 // Prove that minifying the web panel does not change what its code does.
 //
 // The other checks run the panel's source, so none of them sees a fault the
-// minifier makes. webpack 5.114.5 made one: `ref.current?.bad` came out asking
-// a different variable, and parts of the panel threw.
+// minifier makes. The one webpack has of its own made one in 5.114.5:
+// TypeScript writes `ref.current?.bad` with a variable in between, the
+// minifier dropped what fills it and went on asking it, and parts of the panel
+// threw. So webpack.config.js names terser.
 //
 // This builds webapp/lab/minify-fixture.ts twice with the plugin's own webpack
 // config, minified and not, runs both, and fails where they differ. Run it
-// after every change of webpack's version, which make check does.
+// after every change of webpack or the minifier, which make check does.
 
 import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
@@ -31,7 +33,7 @@ function build(name, minimize) {
             context: webapp,
             entry: './lab/minify-fixture.ts',
             output: {path: out, filename: name, library: {name: 'fixture', type: 'var'}},
-            optimization: {minimize},
+            optimization: {...config.optimization, minimize},
         }, (error, stats) => {
             if (error || stats.hasErrors()) {
                 reject(error || new Error(stats.toString({all: false, errors: true})));
@@ -84,7 +86,7 @@ try {
     const want = run(plain.fixture);
     assert.ok(want.length > 20 && !want.some(({result}) => String(result).startsWith('threw')), 'the fixture itself fails');
     assert.deepEqual(run(small.fixture), want);
-    console.log(`check-minify: ${want.length} calls do the same after webpack ${webpack.version} minified them`);
+    console.log(`check-minify: ${want.length} calls do the same minified, with webpack ${webpack.version}`);
 } catch (error) {
     console.error(`check-minify: ${error.message}`);
     process.exitCode = 1;
