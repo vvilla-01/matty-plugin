@@ -265,6 +265,51 @@ func TestThePickerIsForWhoeverIsSignedIn(t *testing.T) {
 	}
 }
 
+// In a browser, a page of GIFs is for whoever asks for one, as GIPHY's library
+// does with fetch. For something a browser shows, or an address that is opened in
+// one, GIPHY isn't asked, and nobody is sent there. An app's request doesn't say
+// what it is for, and is answered: Matty Plasma's search has the headers that a
+// picture in an app has. The previews are pictures, and are shown as such.
+func TestInABrowserASearchIsForAPickerAlone(t *testing.T) {
+	const opened = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+	pickers := map[string]map[string]string{
+		"a browser":           {"Accept": "*/*", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"},
+		"a browser over http": {"Accept": "*/*"},
+		"Matty":               {"User-Agent": mattyEqual, "X-Requested-With": "XMLHttpRequest"},
+		"Matty Plasma":        {"User-Agent": plasmaAgent},
+	}
+	others := map[string]map[string]string{
+		"a picture":           pictureInAPost["a browser"],
+		"a picture over http": pictureInAPost["a browser over http"],
+		"opened":              {"Accept": opened, "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"},
+		"opened over http":    {"Accept": opened},
+	}
+
+	s := newGifScene(t)
+	for _, target := range []string{gifSearchOfTest, "/api/v1/gifs/trending?api_key=Key1&limit=10&offset=0&rating=g"} {
+		for who, headers := range pickers {
+			require.Equal(t, http.StatusOK, s.serve(http.MethodGet, target, sceneLocked, "", headers).Code, "%s for %s", target, who)
+		}
+		before, _ := s.giphy.counts()
+		for _, on := range []bool{true, false} {
+			s.change(func(cfg *configuration) { cfg.ProxyGifPicker = on })
+			for who, headers := range others {
+				answer := s.serve(http.MethodGet, target+"&lang=de", sceneLocked, "", headers)
+				require.Equal(t, http.StatusNotFound, answer.Code, "%s for %s", target, who)
+				require.Equal(t, "no-store", answer.Header().Get("Cache-Control"), "the picker may ask for the same")
+				require.Empty(t, answer.Header().Get("Location"))
+			}
+		}
+		s.change(func(cfg *configuration) { cfg.ProxyGifPicker = true })
+		after, _ := s.giphy.counts()
+		require.Equal(t, before, after)
+	}
+
+	for who, headers := range pictureInAPost {
+		require.Equal(t, http.StatusOK, s.serve(http.MethodGet, pictureOf(gifOfTest), sceneLocked, "", headers).Code, who)
+	}
+}
+
 func TestOnlyGiphyIsAsked(t *testing.T) {
 	s := newGifScene(t)
 	for _, target := range []string{

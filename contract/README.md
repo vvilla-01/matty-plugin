@@ -1523,7 +1523,11 @@ a stream, and this one never says here. It then asks GIPHY itself, until `gifSea
 `/access` again on Mattermost's `plugin_enabled` event for this plugin, which comes after every restart. An app that
 has not had an answer from `/access` yet can send its search here all the same, since the answer tells it.
 
-A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`.
+A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`. `GET /gifs/trending` and
+`GET /gifs/search` are for a picker that asks, so in a browser they answer a script's `fetch`, and not a picture, a
+frame or an address that is opened: a `Sec-Fetch-Dest` other than `empty` is a `404`, and without that header, as
+over plain http, so is an `Accept` that names a kind of picture or `text/html`. An app sends neither header with them,
+and is answered.
 
 ## Clips
 
@@ -2496,8 +2500,9 @@ channel may still say deafened, and a later one follows once the voice server ta
    [for system admins](#for-system-admins)), because in a browser a picture in a post
    cannot carry it. A native client chooses its own headers, so it keeps the rule itself: nothing
    it loads as a picture, as video or as a download sends that header. Such loads send the session
-   token only, and only to the signed-in server's exact origin. (Whatever reaches a provider
-   outside, the title search, is a `POST` and does not rest on this.)
+   token only, and only to the signed-in server's exact origin. (The title search, which asks a
+   provider outside, is a `POST` and does not rest on this. The GIF picker's searches ask one too and
+   are `GET`s, as GIPHY's own library makes them: [the GIF picker](#the-gif-picker) says what they answer.)
 2. **Ask while playing.** Nothing can end a playing stream from outside: the relay only carries
    its start. While a stream plays, on screen or not, the player asks `GET /access` at least once a
    minute and stops when the answer is `locked` or `configured` is false. `unknown` takes nothing

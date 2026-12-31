@@ -1113,6 +1113,9 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   are left out. A preview has to be a GIF or a WebP by its first bytes, of at most 6 MB, and goes out with
   that type, `nosniff`, a `Content-Security-Policy` that lets nothing run and
   `Cross-Origin-Resource-Policy: same-origin`. A request made by another site's page gets nothing.
+- **In a browser, only a picker searches.** A search counts as the reader's own, so a browser's is answered when a
+  script asks for it, as the picker does. There, a picture in a message or an address that is opened gets a 404, and
+  GIPHY is not asked. An app's request does not say what it is for, and is answered as a search.
 - **How much.** On average, one person can search 120 times a minute, and load 900 previews a minute and 1 GB an
   hour, 200 unanswered at a time and eight being fetched. Somebody who asked for nothing before can have twice
   that in the first minute or hour. The server fetches 48 at a time, and once half of that is
@@ -1131,6 +1134,8 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
 What remains:
 
 - Somebody signed in can use up the key's searches for everybody, yours as well as Mattermost's.
+- A preview is a picture, so its address is answered wherever a picture is shown, in a message too, and counts
+  towards what whoever looks at it can load in an hour.
 - While results are kept, an answer that comes at once tells whoever searches that somebody here has searched for
   the same within hours, though not who. Switch keeping off if that is too much.
 - Whoever can read the reverse proxy's access log can read what people searched for

@@ -222,9 +222,36 @@ func (p *Plugin) serveGifs(w http.ResponseWriter, r *http.Request, userID string
 	p.handleGifPage(w, r, userID, r.URL.Path == gifTrendingPath)
 }
 
+// askedAsData reports whether a request for a page of GIFs can be a picker's.
+// A search counts as the reader's own and asks GIPHY, so a browser gets an
+// answer for a script that asks, and not for something it shows, such as a
+// picture in a post, or for an address somebody opens. An app's request doesn't
+// say what it is for, and is taken for a picker's.
+//
+// GIPHY's library asks with fetch, which a browser calls "empty", and can't be
+// told to send a header of ours: so this is not madeByScript. Nor is it
+// loadedIntoAPage, to which an app's request without that header is a picture's:
+// Matty Plasma sends its searches so.
+func askedAsData(r *http.Request) bool {
+	if what := r.Header.Get("Sec-Fetch-Dest"); what != "" {
+		return what == "empty"
+	}
+
+	// Over plain http a browser doesn't say it. A picture is then asked for by
+	// the kinds of picture the browser can show, and a page by text/html; fetch
+	// takes anything.
+	accept := r.Header.Get("Accept")
+
+	return !strings.Contains(accept, "image/") && !strings.Contains(accept, "text/html")
+}
+
 func (p *Plugin) handleGifPage(w http.ResponseWriter, r *http.Request, userID string, trending bool) {
 	w.Header().Set("Cache-Control", "no-store")
 
+	if !askedAsData(r) {
+		writeError(w, http.StatusNotFound, "Unknown endpoint.")
+		return
+	}
 	query, err := giphy.ParseQuery(trending, r.URL.Query())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, gifQueryText)

@@ -120,8 +120,9 @@ func (p *Plugin) handleMediaSearch(w http.ResponseWriter, r *http.Request) {
 //
 // That is a fact about browsers. A native client chooses its own headers, so
 // this guards only reads that stay on this server (the caller's own stream
-// profile, the soundboard's own files, the System Console's reads). Whatever reaches a provider
-// outside is a POST instead: see handleMediaSearch. And a native client keeps
+// profile, the soundboard's own files, the System Console's reads). What reaches a provider
+// outside is a POST instead, as handleMediaSearch says, but for the GIF
+// picker's searches, which GIPHY's own library makes: see askedAsData. And a native client keeps
 // its half: it never sends this header on anything it loads as a picture or as
 // video (contract/README.md, "What a client must do").
 func madeByScript(r *http.Request) bool {
