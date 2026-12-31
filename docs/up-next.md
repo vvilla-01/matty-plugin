@@ -238,37 +238,54 @@ offer what would be refused:
 
 ### When everyone's free
 
-From 4.14.0. Everybody who can plan or join can say when they work and when they are on holiday, and the
-plugin then says when everybody is free. It is in the sheet behind the calendar in the bar, under
+From 4.14.0. Everybody who can plan or join can say when they are usually free and when they are on holiday,
+and the plugin then says when everybody is. It is in the sheet behind the calendar in the bar, under
 the form: two weeks from today, with the best time to start on each day. A day everybody is free on is
-filled in, a day most are is only outlined, and a day that suits too few has no time. Pressing a day
-puts its time in the form. The line over the days says who is counted, which is everybody who entered
-their hours.
+filled in, a day most are is only outlined, as the line under the days says, and a day that suits too few
+has no time. Pressing a day puts its time in the form. The line over the days says whose times these are,
+which is everybody who added theirs.
 
 Whatever time is in the form, the line under it says who isn't free then, who is on holiday, and what
 the time is for somebody whose clock says something else. When a time close by suits more people, it is
 one press away. None of this keeps anybody from saving a plan.
 
-**Your hours** opens the editor. Hours are a time of day on days of the week, as many rows as it takes: a
-night shift may end the next morning, and no rows at all means no fixed hours. They are on the clock of
-the time zone chosen there, so nine to five in Chicago stays that across summer time and is read
-rightly by somebody in London. A holiday is a first and a last day, and either **Free**, which is off work
-and up for plans, or **Away**, which is not free at all. A Free one spent in another time zone can say so:
-its days and nights are then that place's.
+**Add your free times**, the button over the days for somebody who has not, opens a week: a row for each
+day, and in it the morning, the afternoon and the evening. Press the ones you are usually free, and
+**Save**. That is all there is to it. A press on the name of a day does the whole day, and one on **Evening**
+does every evening. From then on the button is **Your free times**, beside the heading, and opens the same
+week to change it.
+
+Under the week, for whoever wants more:
+
+- **Set exact times** says from when until when, on which days, in as many rows as it takes. A time may end
+  the next morning. The week then shows a part that is free for some of the time filled that far, with
+  "from 19:30" or "until 21:00" on it.
+- **Add a holiday** takes a first and a last day, and either **Away**, which is not free at all, or **Free
+  all day**. A free one spent in another time zone can say so: its days and nights are then that place's.
+- **Change**, after the name of the city, is for somebody whose times are on another clock than their
+  device's. Six in the evening in Chicago stays that across summer time and is read rightly by somebody in
+  London.
+
+Until 4.15.0 this was **Your hours** and asked for the hours somebody works, which many people took for the
+hours they are free. What was entered then is still there and still counts: the week shows it as the times
+in between. Somebody who had it the wrong way round sees that at a glance, and puts it right by pressing.
+Older versions of the apps still ask for work hours, and go on working.
 
 **What others see of it** is whether somebody is free at a time, whether they are away on holiday, and what
-their clock reads (which Mattermost shows on their profile too), but not where they are away to. What
+their clock reads (which Mattermost shows on their profile too), but not where they are away to. That they
+added their free times at all is an [achievement](awards.md#adding-your-free-times). What
 somebody entered is shown to nobody but them, and not to a system admin either; see
-[Security](security.md#work-hours).
+[Security](security.md#free-times).
 
-**How a time is chosen.** A stream is taken to last two hours. Somebody isn't free while they work, while they are
+**How a time is chosen.** A stream is taken to last two hours. Somebody isn't free outside the times they
+chose, while they are
 away or within three hours of the start of another plan they are in on, and a stream should not start
 between one and eight in the morning where they are. A day's best time has at least two people free, and half of everybody who
-entered hours; of those times it is the one the fewest are missing from, nearest to eight in the evening for
-the people who are free. Somebody who has not entered anything is not counted.
+added free times; of those times it is the one the fewest are missing from, nearest to eight in the evening for
+the people who are free. Somebody who has not added anything is not counted.
 
-A member while [Let everybody in](unlocking.md#let-everybody-in) is on enters hours and sees all of this too,
-without the form. Somebody let in only to watch does not. Unlinking a stream removes the hours,
+A member while [Let everybody in](unlocking.md#let-everybody-in) is on adds theirs and sees all of this too,
+without the form. Somebody let in only to watch does not. Unlinking a stream removes the free times,
 unless the person is still a member.
 
 ### An empty queue

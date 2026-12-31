@@ -130,13 +130,19 @@ export function askedQuiet(asked: FreeAsked, crew: Crew, zone: string | undefine
 // one; '' when there is.
 export function insteadWords(view: FreeTimes, me: string): string {
     if (view.people.length === 0) {
-        return 'Add your work hours to see when everyone’s free.';
+        return 'Nobody has added their free times yet.';
     }
     if (view.people.length === 1) {
-        return view.people[0].userId === me ? 'Only you have added your hours so far.' : `Only ${view.people[0].who} has added their hours so far.`;
+        return view.people[0].userId === me ? 'Only you have added your free times so far.' : `Only ${view.people[0].who} has added free times so far.`;
     }
 
     return view.days.some((day) => day.best) ? '' : 'No time in the next two weeks suits enough people.';
+}
+
+// Over the button that asks a reader for theirs: that nobody counts on them
+// yet, or, while there are not two people, how many there are.
+export function notCounted(view: FreeTimes, me: string): string {
+    return enoughPeople(view) ? 'You’re not counted yet.' : insteadWords(view, me);
 }
 
 // Whether there is anybody to say anything about: one person's hours say
@@ -145,15 +151,17 @@ export function enoughPeople(view: FreeTimes): boolean {
     return view.people.length >= 2;
 }
 
-// Who is counted, over the days: "everyone" is these people. '' while there
-// is nobody to be free with.
+// What the times on the days are, and who is counted in them: "everyone" is
+// these people. '' while there is nobody to be free with.
 export function countingWords(view: FreeTimes, me: string): string {
     const {people} = view;
     if (!enoughPeople(view)) {
         return '';
     }
 
-    return `Counting ${people.length > 3 ? `${people.length} people` : listed(namesOf(people.map(({userId}) => userId), {people, me}))}`;
+    const who = people.length > 3 ? `${people.length} people` : listed(namesOf(people.map(({userId}) => userId), {people, me}));
+
+    return view.days.some((day) => day.best) ? `The best time each day for ${who}` : `Added so far: ${who}`;
 }
 
 // Whether the best of a day has begun, which makes it nothing to offer.

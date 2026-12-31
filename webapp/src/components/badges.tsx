@@ -441,9 +441,11 @@ export const FanBadge: React.FC<{size?: number}> = ({size = DEFAULT_SIZE}) => (
 // name the way gold, silver and bronze stay what they are. The halo pass and the ink pass are the set's, so a
 // coin sits beside the crown at the same weight.
 //
-// Matty's official apps have one step each, so their coins are gold whatever
-// the step, as every award with one kind of holder is.
-export type AchievementGlyph = 'streamed' | 'snooped' | 'podium' | 'thumbs' | 'android' | 'plasma' | 'channel';
+// Adding free times and Matty's official apps have one step each, so their
+// coins are gold whatever the step, as every award with one kind of holder is.
+export type AchievementGlyph = 'streamed' | 'snooped' | 'podium' | 'thumbs' | 'freetimes' | 'android' | 'plasma' | 'channel';
+
+const ONE_STEP: AchievementGlyph[] = ['freetimes', 'android', 'plasma'];
 
 type CoinTier = {body: string; ring: string; ringWidth: number; glyph: string};
 
@@ -469,6 +471,7 @@ function coinTier(tier: number): CoinTier {
     }
 }
 
+const CALENDAR_WITH_CHECK = 'M49 30a4.5 4.5 0 0 1 4.5 4.5V37H74.5V34.5a4.5 4.5 0 0 1 9 0V37H88A7 7 0 0 1 95 44V88A7 7 0 0 1 88 95H40A7 7 0 0 1 33 88V44A7 7 0 0 1 40 37H44.5V34.5A4.5 4.5 0 0 1 49 30ZM41 49.5V54.5H87V49.5ZM45.2 73.4L59.3 87.5L83.5 63.3L77.8 57.6L59.3 76.1L50.9 67.7Z';
 const PHONE_WITH_MARK = 'M52 30H76A8 8 0 0 1 84 38V90A8 8 0 0 1 76 98H52A8 8 0 0 1 44 90V38A8 8 0 0 1 52 30ZM48.4 77.3Q55.1 74.3 62.5 74.2A14.0 14.0 0 1 0 51.5 63.2Q51.4 70.6 48.4 77.3ZM57.2 60.5a8.0 8.0 0 1 0 16.1 0a8.0 8.0 0 1 0 -16.1 0ZM57 87.5a2.2 2.2 0 0 0 0 4.4H71a2.2 2.2 0 0 0 0 -4.4Z';
 const SCREEN_WITH_MARK = 'M38 36H90A6 6 0 0 1 96 42V76A6 6 0 0 1 90 82H38A6 6 0 0 1 32 76V42A6 6 0 0 1 38 36ZM47.2 76.0Q54.5 72.7 62.5 72.7A15.2 15.2 0 1 0 50.5 60.7Q50.5 68.7 47.2 76.0ZM56.7 57.8a8.7 8.7 0 1 0 17.5 0a8.7 8.7 0 1 0 -17.5 0Z';
 
@@ -567,6 +570,16 @@ const Glyph: React.FC<{kind: AchievementGlyph; color: string; cut: string}> = ({
                 <path d='M8.6 21V10.5l2.8-6.3a1.9 1.9 0 0 1 3.5 1.2l-.6 4.1h5a2 2 0 0 1 2 2.4l-1.4 7a2.5 2.5 0 0 1-2.5 2.1z'/>
             </g>
         );
+    case 'freetimes':
+        // FREE TIMES: a calendar with a check mark. The month's own calendar
+        // is a shape of its own, not a coin, and has a place on it.
+        return (
+            <path
+                d={CALENDAR_WITH_CHECK}
+                fill={color}
+                fillRule='evenodd'
+            />
+        );
     case 'android':
         // MATTY FOR ANDROID: Matty's own mark, the speech bubble with the
         // round hole, cut out of a phone.
@@ -608,6 +621,7 @@ export function glyphOf(kindId: string): AchievementGlyph {
     case 'snooped':
     case 'podium':
     case 'thumbs':
+    case 'freetimes':
     case 'android':
     case 'plasma':
         return kindId;
@@ -617,7 +631,7 @@ export function glyphOf(kindId: string): AchievementGlyph {
 }
 
 export const AchievementBadge: React.FC<{kind: AchievementGlyph; tier: number; size?: number}> = ({kind, tier, size = DEFAULT_SIZE}) => {
-    const look = coinTier(kind === 'android' || kind === 'plasma' ? 3 : tier);
+    const look = coinTier(ONE_STEP.includes(kind) ? 3 : tier);
     const pips = Math.max(0, Math.min(3, tier - 5));
 
     return (

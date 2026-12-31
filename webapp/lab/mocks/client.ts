@@ -60,6 +60,7 @@ import {
     accountsViewOf,
     labHytaleOn,
     labSteamOn,
+    achievementFigures,
     LAB_ACHIEVEMENT_KINDS,
     LAB_CHANNELS,
     LAB_CHAT,
@@ -1434,7 +1435,7 @@ const NO_HOURS: WorkHours = {set: false, zone: '', shifts: [], off: []};
 // Reading and removing one's own is for anybody signed in.
 export const fetchMyHours = (): Promise<WorkHours> => answer(() => {
     if (getWorld().freeTimes === 'fails') {
-        throw refused(503, 'store', 'Your work hours could not be read just now. Try again in a moment.');
+        throw refused(503, 'store', 'Your free times could not be read just now. Try again in a moment.');
     }
 
     return getWorld().hours[ME_ID] || NO_HOURS;
@@ -3470,7 +3471,7 @@ export const fetchTakebacks = (): Promise<Takebacks> => answer(() => {
 export const fetchMyAchievements = (): Promise<AchievementProgress> => answer(() => {
     accessGate(true);
     const world = getWorld();
-    const values = world.achievementValues[ME_ID] || {};
+    const values = achievementFigures(world)[ME_ID] || {};
 
     return {
         progress: (world.achievementsOn ? LAB_ACHIEVEMENT_KINDS : []).map((kind) => {

@@ -368,7 +368,7 @@ the panel and Matty without a token, as a **member**, with their Mattermost name
 member can do everything somebody let in can, and also:
 
 - upvote clips, and their upvotes count for Best Clipper and the 3 most upvoted clips;
-- join plans in Up next and on shared plan cards, and enter their work hours, so that
+- join plans in Up next and on shared plan cards, and add their free times, so that
   [Plans counts them](up-next.md#when-everyones-free);
 - see their own awards and achievements on the Trophies card's **You** tab, and choose which awards
   show beside their name;
@@ -411,7 +411,7 @@ It does exactly what the person's own Unlink would do:
 - the link goes, and so does their What's on?;
 - their streamer rights over clips of that stream go, and their votes stop counting, unless they
   are still a member under **Let everybody in**;
-- the [work hours](up-next.md#when-everyones-free) they entered go, unless they are still a member;
+- the [free times](up-next.md#when-everyones-free) they added go, unless they are still a member;
 - their open windows are told at once.
 
 The card then says one of these (the System Console calls the plugin Matty, whatever its name on

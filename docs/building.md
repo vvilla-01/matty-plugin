@@ -326,7 +326,7 @@ that had already cost two debugging sessions. It is now a compile error.
 - **Show › System Console** includes the **Access** card, with lists of every kind and an add refused
   with each of the server's codes.
 
-**Work hours** sets who has entered hours, for the days under **Plan a stream**: everybody but Victor,
+**Free times** sets who has added theirs, for the days under **Plan a stream**: everybody but Victor,
 Victor too, one person, nobody, or people who are never free together. Its last two make the lab a
 server before 4.14.0, or one whose reads fail.
 
@@ -616,7 +616,7 @@ from 4.11.0, about connecting Twitch the same way.
 | `GET /looks` | anybody signed in, from 4.8.0 | — | `{"version", "people": {"<user id>": {"name"?, "nameOnDark"?, "nameOnLight"?, "background"?, "chosenBackground"?, "accent"?, "accentOnDark"?, "accentOnLight"?, "text"?, "picture"?: {"v", "type", "crop"?}}}}` (`contract/README.md`, "Profile looks"); `304` to a client that sends back the `ETag` of the answer it holds | `conflict` (looks are off), `store` |
 | `PUT /me/look` | regular members (not guests, not bots), 30 in 10 minutes, from 4.8.0 | `{"name"?, "background"?, "accent"?}`, each `"#rrggbb"` or `null` | the look as one `people` entry | `bad_look` (up to 4.11.0), `bad_request`, `conflict`, `forbidden`, `rate_limited`, `store` |
 | `DELETE /me/look` | anybody signed in, never metered, from 4.8.0 | — | `{"ok": true}`, also when there was none or looks are off | `store` |
-| `GET /me/hours` | anybody signed in, from 4.14.0 | — | the caller's own work hours, and nobody else's (`contract/README.md`, "Work hours and free times") | `store` |
+| `GET /me/hours` | anybody signed in, from 4.14.0 | — | when the caller is not free, their own and nobody else's (`contract/README.md`, "Work hours and free times") | `store` |
 | `PUT /me/hours` | linked, or a member, 30 in 10 minutes, from 4.14.0 | `{"zone", "shifts": [{"days", "from", "to"}], "off": [{"first", "last", "away", "zone"?}]}`, all of it every time | as the `GET` | `bad_request`, `full`, `locked`, `watch_only`, `rate_limited`, `store` |
 | `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | — | `{"ok": true}`, also when there were none | `store` |
 | `GET /free-times?zone=&at=&plan=` | linked, or a member, 60 a minute, from 4.14.0 | — | when everybody is free on each of the next fourteen days, who isn't free at `at`, and a better time close to it (`contract/README.md`, "Work hours and free times") | `bad_request`, `locked`, `watch_only`, `rate_limited`, `store` |

@@ -1024,7 +1024,7 @@ const Controls: React.FC<ControlProps> = ({width, onWidth, showingConsole, onCon
                 ))}
             </Row>
 
-            <Row label='Work hours'>
+            <Row label='Free times'>
                 {([
                     ['crew', 'everybody but Victor', 'Bob in Chicago, Caro in Berlin with a night shift on Fridays, Dave with no fixed hours, and Erin in London, away for a week from the day after tomorrow. Victor is asked to add his'],
                     ['all', 'Victor too', 'The same, and Victor in New York, with a night shift on Saturdays, a holiday in Tokyo off work and one day away'],

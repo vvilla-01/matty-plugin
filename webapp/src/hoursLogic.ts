@@ -1,15 +1,18 @@
-// The reader's own work hours, as the editor behind "Your hours" holds them
-// (contract/README.md, "Work hours and free times"): what a first opening
-// starts with, what a press changes, whether there is anything to save, and
-// how the time zones and the holidays read. Worked out without a browser.
+// What the reader says of when they are free, as the editor behind "Your free
+// times" holds it (contract/README.md, "Work hours and free times"): what a
+// first opening starts with, what a press changes, whether there is anything
+// to save, and how the time zones and the holidays read. The week itself is
+// freeWeek.ts's. Worked out without a browser.
 //
-// Imports only time.ts, so build/check-free-times.mjs can transpile the two
-// and run them.
+// Imports only time.ts and freeWeek.ts, so build/check-free-times.mjs can
+// transpile them and run them.
 
+import {everFree, hoursOf, NEVER, press, sameWeek, timesOf, weekOf, weekOfTimes} from './freeWeek';
+import type {Part, Week} from './freeWeek';
 import {dateOf, dayMonth, noonOf} from './time';
 import type {DaysOff, WorkHours, WorkShift} from './types';
 
-// The server's own limits, so that a row it would refuse is never offered.
+// The server's own limits, so that what it would refuse is never offered.
 export const MOST_SHIFTS = 14;
 export const MOST_HOLIDAYS = 20;
 
@@ -18,10 +21,10 @@ const LONGEST_DAYS = 366;
 const AHEAD_DAYS = 2 * 366;
 const DAY_MS = 86400000;
 
-// What the editor holds: what a save sends.
-export type Draft = {zone: string; shifts: WorkShift[]; off: DaysOff[]};
-
-const WORKWEEK: WorkShift = {days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00'};
+// What the editor holds. shifts is what a save sends, when they are not free;
+// exact is when they are, while the exact times are open instead of the week,
+// and shifts follows it.
+export type Draft = {zone: string; shifts: WorkShift[]; off: DaysOff[]; exact?: WorkShift[]};
 
 // ---- Time zones ----
 
@@ -108,16 +111,16 @@ export function weekOrder(first: number): number[] {
     return Array.from({length: 7}, (_, index) => (first + index) % 7);
 }
 
-// Whether a shift ends on the day after it starts.
-export function endsNextDay(shift: WorkShift): boolean {
-    return shift.to <= shift.from;
+// Whether a row of times ends on the day after it starts.
+export function endsNextDay(row: WorkShift): boolean {
+    return row.to <= row.from;
 }
 
-// What the editor opens with: what is saved, or a working week for somebody
-// who has not entered anything, on the clock of their device.
+// What the editor opens with: what is saved, or a week with nothing chosen
+// for somebody who has not said anything, on the clock of their device.
 export function draftOf(saved: WorkHours, device: string): Draft {
     if (!saved.set) {
-        return {zone: device, shifts: [WORKWEEK], off: []};
+        return {zone: device, shifts: NEVER, off: []};
     }
 
     return {
@@ -127,31 +130,51 @@ export function draftOf(saved: WorkHours, device: string): Draft {
     };
 }
 
-export function withDay(shift: WorkShift, day: number): WorkShift {
-    const days = shift.days.includes(day) ? shift.days.filter((other) => other !== day) : shift.days.concat(day).sort((a, b) => a - b);
+export const weekIn = (draft: Draft): Week => weekOf(draft.shifts);
 
-    return {...shift, days};
+// Parts of the week pressed: one, a whole day, or one part of every day.
+export function pressed(draft: Draft, cells: Array<{day: number; part: Part}>): Draft {
+    return {...draft, shifts: hoursOf(press(weekIn(draft), cells))};
 }
 
-// Another block: the days no other has yet, which is what other hours are
-// for, or none chosen when every day has some.
-export function anotherShift(shifts: WorkShift[]): WorkShift {
-    if (shifts.length === 0) {
-        return WORKWEEK;
-    }
+export function withDay(row: WorkShift, day: number): WorkShift {
+    const days = row.days.includes(day) ? row.days.filter((other) => other !== day) : row.days.concat(day).sort((a, b) => a - b);
 
-    return {...WORKWEEK, days: [0, 1, 2, 3, 4, 5, 6].filter((day) => !shifts.some((shift) => shift.days.includes(day)))};
+    return {...row, days};
+}
+
+// The exact times of the week as it is, open to be changed; and the week
+// again, with what was changed in them.
+export function withExact(draft: Draft): Draft {
+    const exact = timesOf(weekIn(draft));
+
+    return {...draft, exact: exact.length > 0 ? exact : [anotherRow()]};
+}
+
+export function withoutExact(draft: Draft): Draft {
+    const {exact: _, ...rest} = draft;
+
+    return rest;
+}
+
+export function withRows(draft: Draft, exact: WorkShift[]): Draft {
+    return {...draft, exact, shifts: hoursOf(weekOfTimes(exact))};
+}
+
+// Another row of exact times: an evening, on no day until one is chosen.
+export function anotherRow(): WorkShift {
+    return {days: [], from: '18:00', to: '23:00'};
 }
 
 // ---- The holidays ----
 
 const dateAfter = (date: string, days: number) => dateOf(noonOf(date) + (days * DAY_MS), 'UTC');
 
-// A new holiday: tomorrow, one day long, off work and up for plans.
+// A new holiday: tomorrow, one day long, and away.
 export function newHoliday(now: number, zone: string): DaysOff {
     const tomorrow = dateAfter(dateOf(now, zone), 1);
 
-    return {first: tomorrow, last: tomorrow, away: false};
+    return {first: tomorrow, last: tomorrow, away: true};
 }
 
 // Its first day moved: it keeps its last one while that is still after it
@@ -197,7 +220,7 @@ export function elsewhere(off: DaysOff, zone: string): boolean {
 // ---- Saving ----
 
 // What a save sends: a holiday's zone only where it is another.
-export function bodyOf(draft: Draft): Draft {
+export function bodyOf(draft: Draft): Omit<Draft, 'exact'> {
     return {
         zone: draft.zone,
         shifts: draft.shifts.map(({days, from, to}) => ({days, from, to})),
@@ -210,26 +233,36 @@ export function bodyOf(draft: Draft): Draft {
     };
 }
 
-// Whether the editor would send anything else than it opened with. The server
-// keeps the holidays in the order they start, so their order is no change.
+// Whether the editor would send anything else than it opened with. A week is
+// compared by when they are free in it, however its hours are written, and
+// the server keeps the holidays in the order they start.
 export function changedFrom(opened: Draft, draft: Draft): boolean {
     const words = (hours: Draft) => {
         const body = bodyOf(hours);
         const off = body.off.map((item) => JSON.stringify([item.first, item.last, item.away, item.zone ? currentName(item.zone) : '']));
 
-        return JSON.stringify([currentName(body.zone), body.shifts, off.sort()]);
+        return JSON.stringify([currentName(body.zone), off.sort()]);
     };
 
-    return words(opened) !== words(draft);
+    return words(opened) !== words(draft) || !sameWeek(weekIn(opened), weekIn(draft));
 }
 
-// A block with no day chosen is one the server refuses, so Save waits for it.
-export function daysChosen(draft: Draft): boolean {
-    return draft.shifts.every((shift) => shift.days.length > 0);
+// What a save has to wait for, in words; '' for nothing.
+export const NEEDS_TIMES = 'Pick at least one time you’re free.';
+export const NEEDS_DAYS = 'Choose at least one day for each of your times.';
+export const TOO_MANY = 'That’s more different times than there’s room for. Use the same times on more days.';
+
+export function needs(draft: Draft): string {
+    if (draft.exact?.some((row) => row.days.length === 0)) {
+        return NEEDS_DAYS;
+    }
+    if (draft.shifts.length > MOST_SHIFTS) {
+        return TOO_MANY;
+    }
+
+    return everFree(weekIn(draft)) ? '' : NEEDS_TIMES;
 }
 
-// The working week a first opening starts with is no change, and can be saved
-// as it is.
 export function maySave(saved: WorkHours, opened: Draft, draft: Draft): boolean {
-    return (!saved.set || changedFrom(opened, draft)) && daysChosen(draft);
+    return (!saved.set || changedFrom(opened, draft)) && needs(draft) === '';
 }

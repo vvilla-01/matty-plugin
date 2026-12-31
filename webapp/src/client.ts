@@ -1116,7 +1116,7 @@ export const fetchFreeTimes = (zone: string, at?: number, plan?: string): Promis
     requestJSON<FreeTimes>(`/api/v1/free-times?zone=${encodeURIComponent(zone)}${
         at === undefined ? '' : `&at=${at}`}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}`);
 
-// The reader's own work hours, which nobody else is ever answered. Saving
+// When the reader is not free, as the server keeps it, which nobody else is ever answered. Saving
 // sends all of them, and the answer is what was kept.
 export const fetchMyHours = (): Promise<WorkHours> => requestJSON<WorkHours>('/api/v1/me/hours');
 

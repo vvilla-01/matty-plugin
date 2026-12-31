@@ -193,7 +193,7 @@ export function labHoursKept(sent: Pick<WorkHours, 'zone' | 'shifts' | 'off'>, n
         throw new Error('Choose a time zone, such as Europe/London.');
     }
     if (sent.shifts.some((shift) => shift.days.length === 0)) {
-        throw new Error('Choose at least one day of the week for each of your hours.');
+        throw new Error('Choose at least one day of the week for each of your times.');
     }
     if (sent.off.some((off) => off.last < off.first)) {
         throw new Error('The last day of a holiday can’t be before the first.');
