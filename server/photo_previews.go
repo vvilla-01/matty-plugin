@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -233,7 +234,8 @@ func readPhoto(files *os.Root, name string, limit int64) ([]byte, error) {
 // video's range, or errPhotoLeftAlone for one that needs nothing done, or that
 // would not come out as Mattermost had it: one with see-through parts, and one
 // that may say which way up it goes, which Mattermost follows and Matty's own
-// photos never say.
+// photos never say. All of that is known before anything is decoded, which is
+// what takes the time.
 func decodePhoto(data []byte) (photo *image.YCbCr, err error) {
 	defer func() {
 		if fault := recover(); fault != nil {
@@ -241,7 +243,7 @@ func decodePhoto(data []byte) (photo *image.YCbCr, err error) {
 		}
 	}()
 
-	if pictureTypeOf(data) != pictureWebP || webpAnimated(data) || webpHasEXIF(data) {
+	if pictureTypeOf(data) != pictureWebP || webpAnimated(data) || webpHasEXIF(data) || !webpPlainLossy(data) {
 		return nil, errPhotoLeftAlone
 	}
 	shape, err := webp.DecodeConfig(bytes.NewReader(data))
@@ -268,6 +270,31 @@ func decodePhoto(data []byte) (photo *image.YCbCr, err error) {
 // notes: the fourth bit of its flags (RFC 9649, 2.7).
 func webpHasEXIF(data []byte) bool {
 	return len(data) > 20 && bytes.Equal(data[12:16], []byte("VP8X")) && data[20]&0x08 != 0
+}
+
+// webpPlainLossy reports whether the picture in a still WebP is a lossy one
+// with no see-through parts, by the names of the chunks up to it (RFC 9649,
+// 2.3). The library's DecodeConfig takes a lossless picture that has a colour
+// profile for a lossy one.
+func webpPlainLossy(data []byte) bool {
+	for at := 12; len(data)-at >= 8; {
+		switch string(data[at : at+4]) {
+		case "VP8 ":
+			return true
+		case "VP8L", "ALPH":
+			return false
+		}
+
+		// A chunk of an odd length is followed by a byte of nothing.
+		length := int64(binary.LittleEndian.Uint32(data[at+4 : at+8]))
+		length += length % 2
+		if length > int64(len(data)-at-8) {
+			return false
+		}
+		at += 8 + int(length)
+	}
+
+	return false
 }
 
 // replaceJPEG puts a photo in the place of a JPEG Mattermost made of it, the
