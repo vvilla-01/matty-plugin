@@ -414,27 +414,33 @@ check('a press of Set up streaming is with the server as a token is, and its ref
 
 check('everybody’s streams by the server’s own answer: who looks after the token, and why one can’t be taken over', () => {
     const {people} = answerOf('admin-publish-keys');
-    const [bob, chief, dan, dave] = people;
-    assert.deepEqual(people.map((person) => [person.canTake, person.canReset]), [[true, false], [false, false], [true, false], [false, true]]);
+    const [bob, boss, chief, dan, dave] = people;
+    assert.deepEqual(people.map((person) => [person.canTake, person.canReset]), [[true, false], [true, false], [false, false], [true, false], [false, true]]);
     assert.equal(streams.streamMeta(dan, 'Matty'), 'tv-dan · Token set up by hand');
     assert.equal(streams.streamMeta(dave, 'Matty'), 'tv-dave · Token looked after by Matty');
     assert.equal(streams.streamMeta(chief, 'Matty'), 'tv-allday · Token set up by hand. It is one of the 24/7 stream keys, so its token stays as it is.');
 
-    assert.equal(streams.takeQuestion(dan, 'Matty'), 'Click again to let Matty look after @dan’s stream. It keeps its name, its hours and its token.');
-    assert.equal(streams.takeQuestion({...dan, username: ''}, 'Matty'), 'Click again to let Matty look after their stream. It keeps its name, its hours and its token.');
+    assert.equal(streams.streamMeta(boss, 'Matty'), 'tv-boss-two · Token set up by hand. Taking it over ends their other stream, tv-boss.');
+
+    assert.deepEqual([bob, boss, chief, dan, dave].map(streams.takenWithAll), [true, false, false, true, false]);
+    assert.equal(streams.takeQuestion(dan, 'Matty'), 'Click again to let Matty look after @dan’s stream. It keeps its name, its hours and its token, and stays theirs for good.');
+    assert.equal(streams.takeQuestion({...dan, username: ''}, 'Matty'), 'Click again to let Matty look after their stream. It keeps its name, its hours and its token, and stays theirs for good.');
+    assert.equal(streams.takeQuestion(boss, 'Matty'), 'Click again to let Matty look after @boss’s stream. It keeps its name, its hours and its token, and stays theirs for good. Their other stream, tv-boss, stops working.');
     assert.equal(streams.takeAllWords(7), 'Take over all 7');
-    assert.equal(streams.takeAllQuestion(7, 'Matty'), 'Click again to let Matty look after 7 streams. They keep their names, their hours and their tokens.');
+    assert.equal(streams.takeAllQuestion(7, 'Matty'), 'Click again to let Matty look after 7 streams. They keep their names, their hours and their tokens, and stay for good with whoever has them linked now.');
     assert.equal(streams.resetQuestion(dave), 'Click again to give @dave a new bearer token. The one in their OBS stops working.');
-    assert.equal(streams.resetNote(dave, 'Matty'), '@dave has a new bearer token. Matty tells them to put it into OBS.');
-    assert.equal(streams.resetNote({...dave, username: ''}, 'Matty'), 'They have a new bearer token. Matty tells them to put it into OBS.');
+    assert.equal(streams.resetNote({ok: true, told: true}, dave, 'Matty'), '@dave has a new bearer token. Matty tells them to put it into OBS.');
+    assert.equal(streams.resetNote({ok: true, told: true}, {...dave, username: ''}, 'Matty'), 'They have a new bearer token. Matty tells them to put it into OBS.');
+    assert.equal(streams.resetNote({ok: true, told: false}, dave, 'Matty'), '@dave has a new bearer token. They have unlinked their stream, so Matty can’t tell them until they set up streaming again.');
 
     const taken = answerOf('admin-publish-keys-taken');
     assert.deepEqual(streams.takenNote(taken, null, 'Matty'), {
-        note: 'Matty looks after 1 stream now. Nothing changes in anybody’s OBS.',
+        note: 'Matty took over 1 stream. Nothing changes in anybody’s OBS.',
         error: '@bob: Broadcast Box has no reserved stream with this name.',
     });
     assert.deepEqual(streams.takenNote({ok: true, taken: 0, failed: taken.failed}, bob, 'Matty'), {note: '', error: 'Broadcast Box has no reserved stream with this name.'});
     assert.deepEqual(streams.takenNote({ok: true, taken: 1, failed: []}, dan, 'Matty'), {note: 'Matty looks after @dan’s stream now. Nothing changes in their OBS.', error: ''});
+    assert.deepEqual(streams.takenNote({ok: true, taken: 1, failed: []}, boss, 'Matty'), {note: 'Matty looks after @boss’s stream now. Their other one, tv-boss, no longer works.', error: ''});
     assert.deepEqual(streams.takenNote({ok: true, taken: 0, failed: []}, null, 'Matty'), {note: 'There was no stream to take over.', error: ''});
 });
 
@@ -445,7 +451,8 @@ check('the Access card takes over and resets on a second press only, and an olde
         assert.match(body.slice(0, body.indexOf(call)), /if \(!confirm\.press\([^\n]+\) \{\n\s+return;\n/, call);
         assert.equal(card.split(call).length, 2, 'from one place');
     }
-    assert.match(card, /\{keys\?\.on && keys\.people && keys\.people\.length > 0 \? \(\n\s+<AdminStreams/);
+    assert.match(card, /const streamers = \(keys\?\.on && keys\.people\) \|\| \[\];/);
+    assert.match(card, /\{streamers\.length > 0 \|\| streamsSay \? \(\n\s+<AdminStreams/, 'and what was said stays, though the list is empty by then');
 });
 
 console.log(`check-people: ${checks} checks passed`);

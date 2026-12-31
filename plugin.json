@@ -1300,7 +1300,7 @@
                         "key": "AccessList",
                         "display_name": "Let in without a token",
                         "type": "custom",
-                        "help_text": "People let in here can watch streams and clips without a token.\nThey cannot use What's on?, clip, vote, share or plan. The System Console works without a token.\nBelow them is everybody who has a stream, once the **Broadcast Box admin token** is entered: Matty can look after the bearer token of a stream you set up by hand, and **Reset token** gives somebody a new one. And **Unlink**, which takes somebody's stream away."
+                        "help_text": "People let in here can watch streams and clips without a token.\nThey cannot use What's on?, clip, vote, share or plan. The System Console works without a token.\nBelow them is everybody who has linked a stream or had one made, once the **Broadcast Box admin token** is entered: Matty can look after the bearer token of a stream you set up by hand, and **Reset token** gives somebody a new one. And **Unlink**, which takes somebody's stream away."
                     },
                     {
                         "key": "LetEverybodyIn",

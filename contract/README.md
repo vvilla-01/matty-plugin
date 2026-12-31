@@ -122,7 +122,8 @@ version of the plugin it needs; an app meeting a newer one shows what it can rea
 of the two. So raising the number puts every installed app out of step until it is updated.
 
 No fixture holds a secret (no bearer token but the made-up one in `fixtures/publish-key-shown.json`, no
-provider key, and a stream key only in the caller's own `/me`), and no snapshot or event fixture holds anything of Steam or Hytale: the test that
+provider key, and a stream key only in the caller's own answers and in the admins' list of streams,
+`fixtures/admin-publish-keys.json`), and no snapshot or event fixture holds anything of Steam or Hytale: the test that
 writes them checks.
 
 ## What a client reads
@@ -1756,19 +1757,21 @@ Mattermost user id.
 | `POST /admin/let-in` `{"username"}` | Lets somebody in to watch; an `@` in front is fine. `{ok, added, linked}`: `added` is `false` when they were on the list already, and `linked` says that they have linked a stream and need no letting in. `400` `bad_request`, `bot` or `deactivated`, `404 no_user`, `409 list_full`, `503` `newer`, `busy` or `store`. |
 | `DELETE /admin/let-in?userId=` | Takes somebody off the list. `{ok, removed}`. |
 | `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. From 4.15.0, on a server that [makes bearer tokens](#setting-up-streaming), also `blocked: true`: they can't set up streaming again until an admin allows it; `made`, whether the token of their stream was made here, and the admin token is still entered; and `replaced`, whether that token is worth nothing already. With `made` and not `replaced`, Broadcast Box did not answer, and it is tried again every minute. Without `made`, a token they had linked still works on Broadcast Box, so it has to be removed there. `400 bad_request`, `404 no_user`, `503 store`. |
-| `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked, people}` (`fixtures/admin-publish-keys.json`): whether this server makes bearer tokens, how many it looks after, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. From 4.16.0 also `people`, everybody who has a stream, by username, and nobody while `on` is `false`: see below. |
+| `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked, people}` (`fixtures/admin-publish-keys.json`): whether this server makes bearer tokens, how many it looks after, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. From 4.16.0 also `people`, everybody who has linked a stream or had one made here, by username, and nobody while `on` is `false`: see below. |
 | `DELETE /admin/publish-keys?userId=` | Allows somebody to set up streaming again. `{ok, allowed}`. |
-| `POST /admin/publish-keys/take-over` `{"userId"}` or `{"all": true}` | From 4.16.0. Takes over somebody's stream that was set up by hand, or every one whose `canTake` is `true`. `{ok, taken, failed}` (`fixtures/admin-publish-keys-taken.json`): how many are looked after here now, and who is not, each `{userId, username, error}` with a sentence to show. One that was taken over already counts as taken. |
-| `POST /admin/publish-keys/reset` `{"userId"}` | From 4.16.0. Another bearer token for somebody whose token is looked after here. The old one stops working, and `publishKey` tells them `replaced`. `{ok}`, never with a token. `409` `not_made` when it was set up by hand (`fixtures/refusal-publish-key-reset.json`), `blocked` or `guest`. `409 gone`, and most often `502 unreachable`, when Broadcast Box did not do it: it is tried again every minute then, and the sentence says so. |
+| `POST /admin/publish-keys/take-over` `{"userId"}` or `{"all": true}` | From 4.16.0. Takes over somebody's stream that was set up by hand, or every one whose `canTake` is `true` and whose `ends` is `""`. `{ok, taken, failed}` (`fixtures/admin-publish-keys-taken.json`): how many of those asked for were taken over, and who was not, each `{userId, username, error}` with a sentence to show. One asked for by `userId` that was taken over already counts as taken. |
+| `POST /admin/publish-keys/reset` `{"userId"}` | From 4.16.0. Another bearer token for somebody whose token is looked after here. The old one stops working. `{ok, told}`, never with a token: `told` is whether `publishKey` tells them `replaced` now. It is `false` for somebody who unlinked the stream themselves, whom it tells once they have set up streaming again, and a client says so. `409` `not_made` when it was set up by hand (`fixtures/refusal-publish-key-reset.json`), `blocked` or `guest`. `409 gone`, and most often `502 unreachable`, when Broadcast Box did not do it: it is tried again every minute then, and the sentence says so. |
 
 Each of `people` in `GET /admin/publish-keys` is `{userId, username, name, state, streamKey, made, canTake,
-canReset, why}`. `streamKey` is the stream's name on Broadcast Box. `made` says that its bearer token is
+canReset, why, ends}`. `streamKey` is the stream's name on Broadcast Box. `made` says that its bearer token is
 looked after here: its owner can look at it, and it is replaced when their password changes. `canTake` and
 `canReset` say which of the two buttons to offer, and a client offers by these alone. `why` is `""`, or a
 sentence on why a stream set up by hand can't be taken over: a 24/7 stream key, a name with an
-underscore, a guest's. No answer here holds a token. Both routes answer `503 off` while no admin token is
+underscore, a guest's. `ends` is `""`, or the name of another stream of theirs that is looked after here and that
+taking this one over ends: its token stops working. A client names it before it asks, and counts nobody with one for
+taking over all. No answer here holds a token. Both routes answer `503 off` while no admin token is
 entered, `503` `busy` or `store`, `502 unreachable`, and `400 bad_request`. A client asks before either: a take-over
-can't be undone from here, though nothing changes for what the person streams with, and a reset ends
+can't be undone from here, though nothing changes for the stream itself, and a reset ends
 the token in it.
 
 ### Chat levels

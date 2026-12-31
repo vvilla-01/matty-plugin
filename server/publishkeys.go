@@ -668,10 +668,18 @@ func (p *Plugin) showPublishKey(ctx context.Context, cfg *configuration, user *m
 // While Broadcast Box doesn't have the profile it is errPublishKeyGone, here
 // and below, and nothing is written down: its folder may not be there for a
 // while, or the file not be readable, and then the old token is back with it.
-func (p *Plugin) closePublishKey(ctx context.Context, cfg *configuration, userID string) error {
+//
+// streamKey is the stream as its caller read it: with several servers in a
+// cluster, the record may name another one by now, which is not to be closed.
+func (p *Plugin) closePublishKey(ctx context.Context, cfg *configuration, userID, streamKey string) error {
 	record, err := p.publishKeyOf(userID)
-	if err != nil || record.Key == "" || record.Closed {
+	switch {
+	case err != nil || record.Key == "":
 		return err
+	case !record.names(streamKey):
+		return errPublishKeyBusy
+	case record.Closed:
+		return nil
 	}
 	listed, err := p.listProfiles(ctx, cfg)
 	if err != nil {
@@ -691,6 +699,9 @@ func (p *Plugin) closePublishKey(ctx context.Context, cfg *configuration, userID
 		return err
 	}
 	if _, err := p.changePublishKey(userID, func(record *publishKeyRecord) error {
+		if !record.names(streamKey) {
+			return errPublishKeyBusy
+		}
 		record.Closed, record.Unseen = true, true
 
 		return nil
@@ -803,7 +814,7 @@ func (p *Plugin) settlePublishKey(ctx context.Context, cfg *configuration, userI
 	if err := p.owePublishKey(userID); err != nil {
 		return err
 	}
-	if err := p.closePublishKey(ctx, cfg, userID); err != nil {
+	if err := p.closePublishKey(ctx, cfg, userID, record.Key); err != nil {
 		return err
 	}
 	if !record.Closed {
@@ -1143,7 +1154,10 @@ func (p *Plugin) closeBlockedKey(ctx context.Context, userID string) bool {
 	release, err := p.publishKeys().hold(ctx)
 	if err == nil {
 		defer release()
-		err = p.closePublishKey(ctx, cfg, userID)
+		var record publishKeyRecord
+		if record, err = p.publishKeyOf(userID); err == nil {
+			err = p.closePublishKey(ctx, cfg, userID, record.Key)
+		}
 	}
 	if err != nil {
 		p.API.LogWarn("Could not replace the bearer token of somebody an admin unlinked; it is tried again within a minute", "user_id", userID, "error", err.Error())
