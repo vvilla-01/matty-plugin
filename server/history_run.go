@@ -34,10 +34,10 @@ import (
 // on the master right before deleting it (historyRecheckPasses), deletes it
 // with the plugin API's DeletePost, removes its files from disk when the
 // settings say so, and waits a fifth of a second. It stops at the end of the
-// two hours, when paused, when the settings it started with change or the
-// confirmation it started with is gone or replaced, or when the plugin
-// stops, and keeps where it was in the store, so the next night carries on
-// from there.
+// two hours, when the clock is set back to before them, when paused, when the
+// settings it started with change or the confirmation it started with is gone
+// or replaced, or when the plugin stops, and keeps where it was in the store,
+// so the next night carries on from there.
 
 const (
 	historyJob = "history_cleanup"
@@ -53,6 +53,10 @@ const (
 	// historyMostErrors is how many deletes may fail in one run before it
 	// stops, and how many of their reasons are kept.
 	historyMostErrors = 20
+
+	// historySetBack is how far before its two hours the clock may read
+	// while a run goes on: a clock is put right by a little now and again.
+	historySetBack = time.Minute
 
 	// historyKeptRuns is how many runs the audit keeps.
 	historyKeptRuns = 100
@@ -90,6 +94,7 @@ const (
 	historyStopErrors   = "too many deletes failed"
 	historyStopDatabase = "the database could not be read"
 	historyStopSettings = "the settings changed"
+	historyStopClock    = "the server's clock was set back to before the run"
 )
 
 // Why a run does not start when the server's clock looks wrong, or when the
@@ -1274,6 +1279,8 @@ func (p *Plugin) runHistory(ctx context.Context, store historyStore, cfg *config
 				return historyStopPlugin
 			case !h.now().Before(window.End):
 				return historyStopWindow
+			case h.now().Before(window.Start.Add(-historySetBack)):
+				return historyStopClock
 			case p.historyPaused():
 				return historyStopPaused
 			case p.historyRunMoved(settings, confirmation.At):

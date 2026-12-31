@@ -130,6 +130,8 @@ server keeps a confirmation only if the restored settings delete no more.
 - Where it stops (the two hours, a pause, a change of the settings, the plugin stopping), it keeps
   its place, and the next night carries on from there. A big first backlog therefore takes several
   nights.
+- It stops, too, when the server's clock is set back to before the run while it goes on: what is old
+  was worked out by the clock at its start.
 - **Pause** on the card stops a run under way at once, and no run starts while paused. **Resume**
   lets the next night's run start again.
 - Saving a change to what the cleanup deletes (switching it off, the days, Channels, the channel

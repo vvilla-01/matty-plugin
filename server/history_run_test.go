@@ -912,6 +912,37 @@ func TestARunStopsAtTheEndOfTheTwoHours(t *testing.T) {
 	require.Equal(t, historyStopWindow, s.runs()[0].Stopped)
 }
 
+// What is old, and when the two hours end, is by the clock at the start.
+func TestARunStopsWhenTheClockIsSetBackToBeforeIt(t *testing.T) {
+	night := time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC)
+	setBack := func(start, to time.Time) *historyScene {
+		s := newHistoryScene(t, twoChannelsOfOldPosts())
+		s.countAndConfirm()
+		s.table.beforeRecheck = func(historyStep) {
+			if len(s.table.deletes) == 2 {
+				s.at(to)
+			}
+		}
+		s.runNight(start)
+
+		return s
+	}
+
+	s := setBack(night.Add(5*time.Minute), night.AddDate(0, 0, -20))
+	require.Len(t, s.table.deletes, 3, "the delete under way finishes; none starts after it")
+	require.Equal(t, historyStopClock, s.runs()[0].Stopped)
+	require.Contains(t, s.told[0], "It stopped because the server's clock was set back to before the run. The next run carries on from there.")
+	var cursor historyCursor
+	found, err := s.p.readHistoryJSON(kvHistoryCursor, &cursor)
+	require.NoError(t, err)
+	require.True(t, found, "it keeps its place")
+
+	// Not for the little that a clock is put right by now and again, nor for
+	// a time that is still in the two hours.
+	require.True(t, setBack(night.Add(time.Second), night.Add(-50*time.Second)).runs()[0].Finished)
+	require.True(t, setBack(night.Add(time.Hour), night).runs()[0].Finished)
+}
+
 func TestARunCutOffByACrashStopsShowingAsRunningAfterItsTwoHours(t *testing.T) {
 	s := newHistoryScene(t, townTable())
 	s.countAndConfirm()

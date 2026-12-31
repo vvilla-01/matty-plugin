@@ -137,10 +137,11 @@ func (p *Plugin) reportCleanups(ctx context.Context) {
 }
 
 // cleanupStopped is why a run stopped, and whether the next night goes on with
-// it. After a change of the settings that depends on the change.
+// it. After a change of the settings that depends on the change, and History
+// cleanup waits until the clock is past the night of the run it was set back in.
 func cleanupStopped(what, why string) string {
 	switch text := what + " stopped because " + why + "."; why {
-	case historyStopSettings, historyStopPaused:
+	case historyStopSettings, historyStopPaused, historyStopClock:
 		return text
 	case purgeStopCut:
 		return text + " The numbers may be too low. The next night carries on."
