@@ -426,8 +426,10 @@ channel is yours. The window says when it is done, and closes itself where the b
 sheet then shows your Twitch name. If no window appeared, the sheet says after four seconds to allow
 pop-ups for this site. If Twitch shows the wrong account, sign out of Twitch in that window first.
 
-From 4.11.0, a Matty that has it connects Twitch as well, in a sign-in window of its own that is
-cleared once it closes. It is the same connection, wherever it is made, and either can disconnect it.
+From 4.11.0, Matty for Android connects Twitch as well, in a sign-in window of its own that is
+cleared once it closes. From 4.16.0, so does Matty Plasma, in your own browser: the page at the end
+says **Back to Matty** and hands the sign-in to it. Both have it, with Steam and Hytale, under
+**Connected accounts**. It is the same connection, wherever it is made, and either can disconnect it.
 
 One Twitch account per person. If somebody else proves the same account, it moves to them, as a
 stream key does, and you see a notice over your bar saying so. Only people who have unlocked

@@ -57,6 +57,11 @@ import (
 // and links nothing (the "app" page), so a sign-in address Matty asked for and
 // somebody passed on attaches nobody's account to anybody.
 //
+// Matty Plasma does have a way back from the browser (signin_return.go), and
+// asks for it in app-connect. For such a state the callback spends nothing and
+// links nothing: its page hands the query to the Matty on that computer, and
+// app-finish still needs the session that started it.
+//
 // Disconnecting is open to everybody, the lock screen included, works whatever
 // the switch says, and needs no purge worker: neither service has derived data.
 // A connection's status lives only in the accounts loop's memory
@@ -395,6 +400,7 @@ type accountState struct {
 	Return   string `json:"r"`           // Steam: the exact return_to; Hytale: the exact redirect_uri
 	Nonce    string `json:"n,omitempty"` // Hytale: the OIDC nonce
 	Verifier string `json:"v,omitempty"` // Hytale: the PKCE code_verifier
+	ReturnTo string `json:"b,omitempty"` // Matty Plasma: the scheme it is handed back to (signin_return.go)
 }
 
 func (prov *accountProvider) ticketKey(userID string) string { return prov.id + "_ticket_" + userID }
@@ -1234,7 +1240,7 @@ func (p *Plugin) serveAccountConnect(c *plugin.Context, w http.ResponseWriter, r
 		return
 	}
 
-	location, refusal := p.startAccountState(prov, cfg, userID, c.SessionId, accountModeWeb)
+	location, refusal := p.startAccountState(prov, cfg, userID, c.SessionId, accountModeWeb, "")
 	if refusal != nil {
 		p.writeAccountPage(w, prov, refusal, userID)
 		return
@@ -1246,13 +1252,13 @@ func (p *Plugin) serveAccountConnect(c *plugin.Context, w http.ResponseWriter, r
 
 // startAccountState makes a state for a connection starting now (C8-C9,
 // AC5-AC6) and says where the browser or Matty's window goes next.
-func (p *Plugin) startAccountState(prov *accountProvider, cfg *configuration, userID, sessionID, mode string) (string, *accountRefusal) {
+func (p *Plugin) startAccountState(prov *accountProvider, cfg *configuration, userID, sessionID, mode, scheme string) (string, *accountRefusal) {
 	state, err := randomHex(32)
 	if err != nil {
 		return "", accountRefused(accountPageStore, "")
 	}
 
-	st := accountState{Provider: prov.id, User: userID, Session: sessionID, At: p.accounts().now().UnixMilli(), Mode: mode}
+	st := accountState{Provider: prov.id, User: userID, Session: sessionID, At: p.accounts().now().UnixMilli(), Mode: mode, ReturnTo: scheme}
 
 	location, err := prov.start(p, cfg, state, &st)
 	if err != nil {
@@ -1328,6 +1334,12 @@ func (p *Plugin) serveAccountCallback(c *plugin.Context, w http.ResponseWriter, 
 	query := r.URL.Query()
 	s := p.accounts()
 	now := s.now()
+
+	// Matty Plasma's, from the person's own browser: handed over, not spent.
+	if address := p.accountReturn(prov, query, r.URL.RawQuery, now.UnixMilli()); address != "" {
+		p.writeReturnPage(w, prov.name, address)
+		return
+	}
 
 	state, st, refusal := p.spendAccountState(prov, query, now.UnixMilli())
 	if refusal != nil {
@@ -1475,11 +1487,17 @@ func (p *Plugin) noteAccountRefusal(prov *accountProvider, userID string, refusa
 // ticket: a ticket protects a GET that a page could fire with somebody's
 // cookie, and this state is made by a Bearer POST only the session's holder
 // can send.
-func (p *Plugin) handleAccountAppConnect(c *plugin.Context, w http.ResponseWriter, prov *accountProvider, userID string) {
+func (p *Plugin) handleAccountAppConnect(c *plugin.Context, w http.ResponseWriter, r *http.Request, prov *accountProvider, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	if !p.interactiveSession(c, userID) {
 		p.writeAccountCode(w, prov, accountCodeInteractiveOnly, "", userID)
+		return
+	}
+
+	scheme, readable := readAppReturn(r)
+	if !readable {
+		p.writeAccountCode(w, prov, accountCodeBadRequest, "", userID)
 		return
 	}
 
@@ -1501,13 +1519,13 @@ func (p *Plugin) handleAccountAppConnect(c *plugin.Context, w http.ResponseWrite
 		return
 	}
 
-	location, refusal := p.startAccountState(prov, cfg, userID, c.SessionId, accountModeApp)
+	location, refusal := p.startAccountState(prov, cfg, userID, c.SessionId, accountModeApp, scheme)
 	if refusal != nil {
 		p.writeAccountCode(w, prov, refusal.code, refusal.problem, userID)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"url": location, "finishAt": finishAt, "expiresIn": accountTicketSeconds})
+	writeAppStart(w, location, finishAt, scheme)
 }
 
 // readAppFinish is app-finish's body, Twitch's too: the raw query of the
@@ -1768,7 +1786,7 @@ var accountPageWords = map[string][2]string{
 }
 
 // accountPageTemplate is the page every one of them shares. The style is
-// Twitch's, a copy of twitchPageTemplate's, and the one script is Twitch's.
+// Twitch's, signInPageStyle, and so is the one script.
 var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype html>
 <html lang="en">
 <head>
@@ -1777,11 +1795,7 @@ var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype
 <meta name="referrer" content="no-referrer">
 <title>{{.Brand}} · {{template "heading" .}}</title>
 <style>
-body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0b; color: #e6e6e6; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 26rem; margin: 1.5rem; padding: 1.5rem 1.75rem; background: #161616; border-top: 3px solid #3a3a3a; border-radius: 6px; }
-h1 { margin: 0 0 0.75rem; font-size: 1.15rem; font-weight: 600; }
-p { margin: 0.5rem 0 0; }
-.problem { color: #ff8a8a; }
+` + signInPageStyle + `
 </style>
 </head>
 <body>

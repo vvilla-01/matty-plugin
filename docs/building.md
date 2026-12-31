@@ -492,8 +492,8 @@ Broadcast Box  ←── /api/status (poll) ──────────┐
   Hytale's cookies, Cloudflare's analytics, and report to Hytale's Sentry; Hytale's page may also
   offer signing in with Google, Microsoft, Discord, Twitch or Epic Games, and a person who picks one
   reaches that service too. For (3) and (4), these are examples from each page's own policy, not a
-  complete list. In Matty, (3) and (4) happen in Matty's own sign-in window, and from 4.11.0 so does
-  (1) in a Matty that has it. The Steam profile button in a profile popover is an ordinary link,
+  complete list. In Matty for Android, (3) and (4) happen in Matty's own sign-in window, and from
+  4.11.0 so does (1). In Matty Plasma all three happen in the person's own browser, from 4.16.0. The Steam profile button in a profile popover is an ordinary link,
   opened only when pressed, like Watch on Twitch.
 - With **Show people live on Twitch** on, the server also asks `api.twitch.tv` once a minute who of
   the connected people is live (only while somebody is connected), once a day for their names, and
@@ -626,9 +626,9 @@ from 4.11.0, about connecting Twitch the same way.
 | `GET /look/picture?user=&v=` | anybody signed in, loaded as a picture, from 4.8.0 | — | the picture's bytes, as they were sent | `conflict` (pictures are off), `not_found` |
 | `DELETE /admin/look?user=` | system admins, whatever the settings, from 4.8.0 | — | `{"ok": true}`: the colours and the picture taken away, also when there were none | `forbidden`, `bad_request`, `store` |
 | `GET /accounts` | linked or let in | — | everybody's Steam status and Hytale names, from 3.6.0 what each person is doing (`activity`), and from 4.14.0 who connected which Twitch channel, in one request; `304` to a client that sends back the `ETag` of the answer it holds | `locked` |
-| `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}` | `{"url", "finishAt", "expiresIn": 600}` | `locked`, `watch_only`, `interactive_only`, `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
+| `POST /steam/app-connect`, `POST /hytale/app-connect` | linked | `{}`, or from 4.16.0 `{"returnTo": "ceo.villa.mattyplasma"}` | `{"url", "finishAt", "expiresIn": 600}`, and `returnTo` when it was asked for | `locked`, `watch_only`, `interactive_only`, `bad_request` (any other `returnTo`), `off`, `setup`, `blocked`, `full`, `rate_limited`, `store` |
 | `POST /steam/app-finish`, `POST /hytale/app-finish` | linked | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's>}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `busy`, `scope`, `no_profile`, `off`, `blocked`, `full`, `store` |
-| `POST /twitch/app-connect` | linked, from 4.11.0 | `{}` | `{"url", "finishAt", "expiresIn": 600}` | the same as Steam's |
+| `POST /twitch/app-connect` | linked, from 4.11.0 | the same as Steam's | the same as Steam's | the same as Steam's |
 | `POST /twitch/app-finish` | linked, from 4.11.0 | `{"query": "<the raw query of the intercepted address>"}` | `{"ok": true, "account": <as /me's "twitch">}` | `locked`, `watch_only`, `interactive_only`, `bad_request`, `expired`, `other_session`, `cancelled`, `provider_error`, `off`, `blocked`, `full`, `purging`, `store` |
 | `DELETE /steam/link`, `DELETE /hytale/link` | anybody signed in | — | `{"ok": true}`, also when nothing was connected | `store` |
 | `POST /steam/notice`, `POST /hytale/notice` | anybody signed in | — | `{"ok": true}`: the takeover notice is read | `store` |
@@ -737,9 +737,29 @@ that reaches the callback with it is refused and the sign-in is spent, so somebo
 and sends its address to someone else gets nothing, and nobody can finish anybody else's. Nothing
 more is registered with Steam, Hytale or Twitch for this: the app catches the same return address
 the web uses, and Hytale's and Twitch's client secrets and the PKCE verifier of Hytale's sign-in stay
-on the server. A browser-based alternative, a link the phone's browser opens with no Mattermost
-session behind it, was looked at and not built: anybody could post such a link and attach the account
-of whoever opened it to their own.
+on the server.
+
+**Connecting in the person's own browser** (from 4.16.0), for Matty Plasma. People are signed in to
+these services in their desktop's browser already, and Twitch turns embedded browsers away. The steps
+are those above, with the browser in place of the window:
+
+1. `POST /{steam,hytale,twitch}/app-connect {"returnTo": "ceo.villa.mattyplasma"}`. The answer names
+   the same `returnTo`. One without it is from an older server, whose callback page would spend the
+   sign-in, so an app opens nothing then. That scheme is the only one this server hands anything to.
+2. Open `url` in the browser, once it is the service's own and ends at the server that was asked, as
+   in step 1 above.
+3. The browser arrives at the callback, which connects nothing and spends nothing. Its page, **Back to
+   Matty**, opens `ceo.villa.mattyplasma:/{steam,hytale,twitch}?<raw query>`, and has a button that
+   does the same. The state in the query has to be a live one that was started this way; every other
+   gets the page it always got.
+4. The app compares the `state` in the query (for Steam it is in `openid.return_to`, and comes back
+   beside it) with the one in the `url` it opened, and drops the query if they differ. If they are the
+   same it sends the query to `app-finish`.
+
+No link attaches the account of whoever opens it to somebody else's: the browser only hands the query
+to the Matty of the person at that desk, which did not start that sign-in and drops it, and the server
+takes it from no session but the one that did. So the query is worth something only to the person who
+pressed Connect. The page tells anybody else to close it, and not to share its address.
 
 **Events** (the names after `custom_ceo.villa.matty_`):
 
