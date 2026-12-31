@@ -12,15 +12,17 @@ import (
 )
 
 // Work hours (contract/README.md, "Work hours and free times"): what somebody
-// says of when they work, so that Plans can say when everybody is free
-// (free_times.go).
+// says of when they are free, so that Plans can say when everybody is
+// (free_times.go). It is kept as the other side of it, the hours they are not
+// free: the first apps with this asked for those, and still read them.
 //
 // What somebody enters is theirs. GET /me/hours answers its own caller and
 // nobody else: no other route, a system admin's included, gives anybody's
 // hours or the dates of their holidays, and nothing here writes them to the
 // log. What others learn is what free_times.go answers of a time: whether
 // somebody is free, whether that is because they are away on holiday, and
-// what their clock reads.
+// what their clock reads; and, from an achievement, that they entered something
+// at all (freeTimesAchievement).
 //
 // All of it is one KV document, work_hours, written by compare and set. Hours
 // are kept as they are said, a time of day on days of the week in a time zone,
@@ -58,20 +60,20 @@ const (
 	// The longest name a time zone is taken with; the longest there is has 32.
 	maxZoneName = 64
 
-	hoursUnreadableText = "Your work hours did not get through. Try again."
+	hoursUnreadableText = "Your free times did not get through. Try again."
 	hoursZoneText       = "Choose a time zone, such as Europe/London."
-	hoursDaysText       = "Choose at least one day of the week for each of your hours."
+	hoursDaysText       = "Choose at least one day of the week for each of your times."
 	hoursTimeText       = "Write each time as 09:00."
-	hoursManyText       = "That is more rows than there is room for. Fourteen is the most."
+	hoursManyText       = "That is more times than there is room for. Fourteen is the most."
 	hoursOffText        = "The last day of a holiday can’t be before the first."
 	hoursOffDateText    = "Choose the first and the last day of each holiday."
 	hoursOffLongText    = "A holiday can be up to a year long, and up to two years ahead."
 	hoursOffManyText    = "That is more holidays than there is room for. Twenty is the most."
 	hoursTooManyText    = "Too many changes in a short time. Wait a few minutes, then try again."
-	hoursStoreText      = "Your work hours could not be saved just now. Try again in a moment."
-	hoursReadText       = "Your work hours could not be read just now. Try again in a moment."
-	hoursTakeText       = "Your work hours could not be removed just now. Try again in a moment."
-	hoursFullText       = "This server already keeps the work hours of 100 people, which is as many as it can."
+	hoursStoreText      = "Your free times could not be saved just now. Try again in a moment."
+	hoursReadText       = "Your free times could not be read just now. Try again in a moment."
+	hoursTakeText       = "Your free times could not be removed just now. Try again in a moment."
+	hoursFullText       = "This server already keeps the free times of 100 people, which is as many as it can."
 )
 
 var errHoursFull = errors.New("no room for another person's hours")
@@ -256,6 +258,23 @@ func (p *Plugin) hoursDocument(oldest time.Duration) (*hoursDoc, error) {
 	store.lock.Unlock()
 
 	return fresh, nil
+}
+
+// plannedPeople is who has entered anything, for their achievement, and nothing
+// of what they entered. before stands while the document cannot be read. The
+// answer is replaced whole and never changed, so a reader may keep it.
+func (p *Plugin) plannedPeople(before map[string]bool) map[string]bool {
+	doc, err := p.hoursDocument(hoursReadTTL)
+	if err != nil {
+		return before
+	}
+
+	people := make(map[string]bool, len(doc.People))
+	for userID := range doc.People {
+		people[userID] = true
+	}
+
+	return people
 }
 
 // changeHours writes the document with one person's entry changed. change

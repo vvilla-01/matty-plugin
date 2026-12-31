@@ -75,7 +75,7 @@ sites: `pictures` in `GET /access` and `GET /picture`, in
 [pictures from other sites](#pictures-from-other-sites). From 4.14.0, `twitch` in `GET /accounts`:
 who has connected which Twitch channel, in [what somebody is doing](#what-somebody-is-doing). A
 button in the settings that tries the ones beside it out: the `type` `test`, in
-[the settings page](#the-settings-page). When people work and when everybody is free:
+[the settings page](#the-settings-page). When people are free, and when everybody is:
 `snapshot.freeTimes`, `GET`, `PUT` and `DELETE /me/hours` and `GET /free-times`, in
 [work hours and free times](#work-hours-and-free-times). And the GIF picker through this server:
 `gifSearch` in `GET /access` and `GET /me`, and the `/gifs/` routes, in [the GIF picker](#the-gif-picker).
@@ -177,8 +177,8 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /clips/share?id=` `{channelId}`, `POST /schedule/share` `{id, channelId}` | linked | `201 {postId, channelId}` for a new post; `200` with the earlier post for the same share made in the last minute. |
 | `GET /sounds`, `POST /sounds`, `POST /sounds/play`, `/edit`, `/remove` and `/remove-mine`, `GET /sounds/audio` | linked; removing one's own for anybody signed in | The soundboard (`fixtures/sounds.json`). See [the soundboard](#the-soundboard). |
 | `POST /schedule/join` `{id, join}` | joining: linked, and from 4.8.0 a member let in by Let everybody in; leaving: anybody signed in | `{ok: true}`. The plan in the snapshot says whether there is room (`full`). |
-| `GET /me/hours`, `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | `{set, zone?, shifts, off, savedAt?}` (`fixtures/hours.json`, `fixtures/hours-none.json`): the reader's own work hours, and nobody else's. The `DELETE` removes them, and answers `{ok: true}`, also when there were none. See [work hours and free times](#work-hours-and-free-times). |
-| `PUT /me/hours` `{zone, shifts, off}` | linked, or a member let in by Let everybody in; 30 in 10 minutes; from 4.14.0 | The reader's work hours, all of them, in place of what there was. Answers as the `GET`. |
+| `GET /me/hours`, `DELETE /me/hours` | anybody signed in, never metered, from 4.14.0 | `{set, zone?, shifts, off, savedAt?}` (`fixtures/hours.json`, `fixtures/hours-none.json`): when the reader is not free, their own and nobody else's. The `DELETE` removes them, and answers `{ok: true}`, also when there were none. See [work hours and free times](#work-hours-and-free-times). |
+| `PUT /me/hours` `{zone, shifts, off}` | linked, or a member let in by Let everybody in; 30 in 10 minutes; from 4.14.0 | When the reader is not free, all of it, in place of what there was. Answers as the `GET`. |
 | `GET /free-times?zone=&at=&plan=` | the same, 60 a minute, from 4.14.0 | `{people, days, pick?, asked?}` (`fixtures/free-times.json`): the best time to start on each of the next fourteen days, and what `at` means for everybody. `Cache-Control: no-store`. |
 | `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). Nothing else may be in the offer: from 4.15.0 one with a data channel, or any other section, is refused, as Broadcast Box can't answer it. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
@@ -861,9 +861,14 @@ says beforehand which kinds can be looked up.
 
 ## Work hours and free times
 
-From 4.14.0. People say when they work and when they are on holiday, and Plans says when everybody is
-free. The server works it out, so that every client says the same and nobody's hours are sent to
-anybody.
+From 4.14.0. People say when they are free and when they are on holiday, and Plans says when everybody
+is. The server works it out, so that every client says the same and nobody's hours are sent to anybody.
+
+What the server keeps is the other side of it: `shifts`, the hours somebody is **not** free. Until
+4.15.0 the clients asked for those, as work hours, and people wrote down when they were free instead. From
+4.16.0 a client asks when somebody is free and turns that into `shifts` itself, by
+[the rules below](#asking-when-somebody-is-free). The routes are the same, so this works with a server from
+4.14.0 on, and an older client still reads what it finds.
 
 **In the snapshot**, always, which is also how a client knows that this server has them at all:
 
@@ -902,7 +907,39 @@ takes, without `set` and `savedAt`:
 - The server puts the days and the holidays in order, and drops holidays that are over. A client shows
   what the answer to its `PUT` says.
 
-**When everybody is free** (`fixtures/free-times.json`): `GET /free-times?zone=<IANA name>`, the zone being
+### Asking when somebody is free
+
+A client shows a week to press, and exact times for whoever wants them, both of when they **are** free. The
+words are in the table further down. `fixtures/free-weeks.json` holds every rule here with its cases, and
+each client's tests, and the server's, go through all of them.
+
+- **The week** has a row for each day, in the reader's own order, and three parts to a day: morning, 06:00
+  to 12:00; afternoon, 12:00 to 18:00; and evening, 18:00 to 02:00 on the day after, said as "from 18:00".
+  Between two and six in the morning nobody is asked anything.
+- **A part** is free for all of it, for none of it, or for some of it, which is what exact times and the
+  hours of an older client come to. Each says so in a word as well as in colour: "Free", nothing, and "until
+  09:00", "from 17:00" or "Partly", with as much of it filled as is free.
+- **A press** on a part that is free takes that back, and on any other makes it free for all of it. The name
+  of a day presses its three parts and the name of a part presses it on all seven days: that makes them all
+  free, or, when they all are already, none.
+- **Somebody who has said nothing yet** starts with nothing chosen, which is every day busy from 02:00 to
+  02:00, on the clock of their device. Save waits until something is.
+- **From the week to `shifts`**: a day runs from 02:00 to 02:00. Each stretch of it that is not free is one of
+  the hours, on the day it starts on, and stretches of different days with the same two times are one row
+  with all of those days. Rows are in the order they are met in, from Monday to Sunday and through each day.
+  What was busy between two and six stays as it was. `saved` in the fixture is the outcome.
+- **Exact times** are rows of days with a time from and a time to, as `shifts` are, but of when they are
+  free (`times` in the fixture). The hours from two to six are left out of them on a day on which all of
+  those and the minute after are free, and a stretch longer than 24 hours is cut into rows of 24. Changed,
+  they are the whole answer: everything outside them is not free. A new row is 18:00 to 23:00 with no day.
+- **Whether anything was changed** is asked of the week and not of its rows: two lists of `shifts` that leave
+  the same minutes free are the same.
+- **Holidays** start tomorrow, one day long and `away`. The time zone is the device's, and is only asked about
+  behind a press; over the week a client says when the two differ.
+
+### When everybody is free
+
+**The answer** (`fixtures/free-times.json`): `GET /free-times?zone=<IANA name>`, the zone being
 the one the client shows times in, with `&at=<ms>` for a time the reader is choosing, and `&plan=<id>` for
 the plan it would move, which then keeps nobody from it. It needs `X-Requested-With`, since it is asked for
 and not loaded.
@@ -960,21 +997,38 @@ reader is "you", last, and "You" at the start.
 | `asked`, more are out | 3 of 8 aren’t free then |
 | after any of them but “on holiday then”, when somebody is in `holiday` | bob is on holiday · You’re on holiday · bob and erin are on holiday · 3 people are on holiday |
 | after that, `clocks` | 02:00 for erin · 11:00 for bob and carol · 13:00 for 3 people |
-| `people` is empty | Add your work hours to see when everyone’s free. |
-| only the reader is in `people` | Only you have added your hours so far. |
-| only one other is | Only bob has added their hours so far. |
+| `people` is empty | Nobody has added their free times yet. |
+| only the reader is in `people` | Only you have added your free times so far. |
+| only one other is | Only bob has added free times so far. |
 | two or more are, and no day has a best | No time in the next two weeks suits enough people. |
 | a day without a best, to a screen reader or where a remote passes over it | No good time |
 | `better`, to take with a press | Today 20:00 · Everyone’s free · Tomorrow 20:00 · All but bob · Fri 20:00 · 5 of 8 free |
-| over the days, where two or more are in `people`, whether or not a day has a best | Counting bob and you · Counting bob, carol and you · Counting 8 people |
-| over the reader's own hours | Others see when you’re free or on holiday and your local time, never your hours. |
-| a row of hours without a day, which can't be saved | Choose at least one day of the week for each of your hours. |
-| under the holidays, when there is one | Free: off work, up for plans. Away: not free at all. |
-| before all of them are removed | Remove your hours? |
+| over the days, where two or more are in `people` and a day has a best | The best time each day for bob and you · The best time each day for bob, carol and you · The best time each day for 8 people |
+| the same, and no day has one | Added so far: bob and carol · Added so far: 8 people |
+| under the days, what their colours are | Everyone’s free · Some can’t |
+| there too, where a press puts the day's time into a form | Pick a day to use its time |
+| to a reader who is not in `people`, where two or more are | You’re not counted yet. |
+| on the button for them under that, or under the line that says nobody or only one other is | Add your free times |
+| on the button for a reader who is in `people` | Your free times |
+| once theirs are saved for the first time | Saved. You’re counted now. |
+| over the week to press | Pick when you’re usually free. It repeats every week. |
+| over it, when the time zone is not the device's, with a button | These are New York times, and this device is in London. · Use London |
+| the parts of a day | Morning, 6:00–12:00 · Afternoon, 12:00–18:00 · Evening, from 18:00 |
+| in a part | Free · until 09:00 · from 17:00 · Partly |
+| under the week, and under the exact times | Set exact times · Back to the week, and Add other times |
+| while nothing is chosen, which can't be saved | Pick at least one time you’re free. |
+| a row of exact times without a day, which can't be saved | Choose at least one day for each of your times. |
+| more rows of `shifts` than 14 | That’s more different times than there’s room for. Use the same times on more days. |
+| under those, before there is a holiday, and once there is one | Going away? Add a holiday · Holidays, Add a holiday |
+| the two kinds of a holiday, `away` `true` first | Away · Free all day |
+| the time zone, with a button | In London time, 17:10 now · Change |
+| under all of it | Others only see whether you’re free or on holiday at a time, and your local time. |
+| to remove all of it, and before it is done | Remove my free times · Remove your free times? |
 | in the search for a time zone, and when it finds nothing | Search for a city · Not in the list. Try a bigger city with the same time. |
 
 - The first row that fits is the one to say. The pieces are joined by “ · ”: “bob isn’t free then · 13:30 for
   carol”.
+- A client says neither "work hours" nor "busy" to anybody: it asks for one thing only, when they are free.
 - `clocks` are said by what they read: one for each reading, the earliest of them first, by day and then by
   time, with the weekday after the time where it is another day there (“05:30 Sat for bob”). One or two people
   are named, more are counted. Three readings at most, and then how many readings are left: “and 2 more”.
@@ -1017,8 +1071,8 @@ nothing about who holds what.
   `snooper`; `clipper`; `past` (a past month's medal, `rank` its best place); `fan`; `ach` (an
   achievement's coin, by `family` and `tier`). `label` is what it says to a screen reader.
 - The families are `streamed`, `snooped`, `podium`, `thumbs`, one `ch-` and twelve hex for each 24/7
-  channel with a line, and from 4.14.0 `android` and `plasma`, Matty's official apps. A client that has no
-  coin for a family draws one it has.
+  channel with a line, from 4.16.0 `freetimes`, for adding one's free times, and from 4.14.0 `android` and
+  `plasma`, Matty's official apps. A client that has no coin for a family draws one it has.
 - The clapperboard beside "Clipped by" is drawn for whoever has a `clipper` award in
   `people[id].awards`: beside the name is beside the name.
 
@@ -1050,11 +1104,14 @@ nothing about who holds what.
 - Everything above `people` is as the snapshot carried it until 3.6.0, under the same names. Each is
   left out while its feature is off, as before.
 - `achievementKinds` is the ladder of each family that is on: `{id, name, unit, tiers, names}`, `tiers`
-  lowest first in `unit`, and `names` what each step is called. `unit` is `hours`, `months`, `thumbs` or,
-  from 4.14.0, `app`: an official app, which somebody has opened or not. It has one step, `1`, and no
-  figure worth writing: a client says "Official" for the step, and to a reader without it what to do
-  ("Open the official app on your phone to get it."). `GET /achievements/mine` gives such a family as
-  `value` 0 and `next` 1, or 1 and 0.
+  lowest first in `unit`, and `names` what each step is called. `unit` is `hours`, `months`, `thumbs`,
+  from 4.16.0 `once`, something somebody has done or not, or, from 4.14.0, `app`: an official app, which
+  somebody has opened or not. The last two have one step, `1`, and no figure worth writing: a client says
+  "Added" for the step of `freetimes` and "Official" for an app's, and to a reader without it what to do
+  ("Add your free times to get it.", "Open the official app on your phone to get it."). `GET
+  /achievements/mine` gives such a family as `value` 0 and `next` 1, or 1 and 0.
+- `freetimes` is held by whoever has saved anything with `PUT /me/hours`, for as long as it is saved. It
+  says that and no more: a client says "Added their free times" of it, and nothing about what they are.
 - `people[id].rows` is the whole record whatever the person shows beside their name, for everybody
   who holds anything (at most 500 people hold achievements here: past that, some who hold only an official
   app's are left out, though `GET /achievements/mine` tells them they have it); `people` is `{}`, never absent, when nobody does. A row carries the facts of

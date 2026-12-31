@@ -166,6 +166,17 @@
       ]
     },
     {
+      "id": "freetimes",
+      "name": "Free times",
+      "unit": "once",
+      "tiers": [
+        1
+      ],
+      "names": [
+        "Added free times"
+      ]
+    },
+    {
       "id": "android",
       "name": "Matty for Android",
       "unit": "app",
@@ -196,6 +207,10 @@
       "have": [
         {
           "id": "podium",
+          "tier": 1
+        },
+        {
+          "id": "freetimes",
           "tier": 1
         },
         {
@@ -279,6 +294,11 @@
               "id": "podium",
               "tier": 1,
               "name": "On the podium 1 month"
+            },
+            {
+              "id": "freetimes",
+              "tier": 1,
+              "name": "Added free times"
             },
             {
               "id": "android",

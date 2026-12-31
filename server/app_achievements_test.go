@@ -505,7 +505,7 @@ func TestAppAchievementsShowDuringAnOutage(t *testing.T) {
 	store[kvAppAchievements] = []byte(`{"v":1,"families":{"android":{"uid-bob":1,"uid-dave":2}}}`)
 	p.refreshAwardDocs(true)
 	cfg := p.getConfiguration()
-	p.noteAppHolders(cfg, p.newPollPeople())
+	p.noteOnceHolders(cfg, p.newPollPeople())
 	current := &snapshot{}
 	p.addAchievements(current, cfg)
 	require.Equal(t, map[string]map[string]int{
@@ -539,7 +539,7 @@ func TestPeopleWithHoursKeepTheirPlaceAmongManyApps(t *testing.T) {
 	for userID := range apps {
 		people.resolve.people[userID] = &model.User{Id: userID, Username: userID}
 	}
-	p.addAppHolders(&facts, p.getConfiguration(), people)
+	p.addOnceHolders(&facts, p.getConfiguration(), people)
 	require.Len(t, facts.linked, maxAchievementHolders)
 	require.Equal(t, maxAchievementHolders-30, looked)
 	require.True(t, facts.linked["uid-0529"])

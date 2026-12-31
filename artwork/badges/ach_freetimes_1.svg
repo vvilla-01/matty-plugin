@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<circle cx="64" cy="64" r="52" fill="#F2C94C" stroke="#FAF7EF" stroke-width="14"/>
+<circle cx="64" cy="64" r="52" fill="#F2C94C" stroke="#102338" stroke-width="6"/>
+<circle cx="64" cy="64" r="43" fill="none" stroke="#C99A22" stroke-width="5"/>
+<g fill="#102338">
+<path fill-rule="evenodd" d="M49 30a4.5 4.5 0 0 1 4.5 4.5V37H74.5V34.5a4.5 4.5 0 0 1 9 0V37H88A7 7 0 0 1 95 44V88A7 7 0 0 1 88 95H40A7 7 0 0 1 33 88V44A7 7 0 0 1 40 37H44.5V34.5A4.5 4.5 0 0 1 49 30ZM41 49.5V54.5H87V49.5ZM45.2 73.4L59.3 87.5L83.5 63.3L77.8 57.6L59.3 76.1L50.9 67.7Z"/>
+</g>
+</svg>

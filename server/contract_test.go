@@ -176,6 +176,9 @@ func TestContractSnapshot(t *testing.T) {
 	// Both have proved their phone's Matty, and Dave a computer's.
 	g.store[kvAppAchievements] = []byte(`{"v":1,"families":{"android":{"u-bob":1790000000000,"u-dave":1790000000000},"plasma":{"u-dave":1790000000000}}}`)
 
+	// Bob has added their free times. What they are is nowhere below.
+	g.store[kvHours] = []byte(`{"v":1,"rev":"9f2c4e1a7b3d5068","people":{"u-bob":{"zone":"Europe/London","shifts":[{"days":[1],"from":"09:00","to":"17:00"}],"at":1790000000000}}}`)
+
 	// Three people with a banner, a PNG and a JPEG, each kept as an upload
 	// keeps it: small pictures kept for tests, so the versions are the same
 	// on every machine. Alice chose the part of hers that shows, the middle

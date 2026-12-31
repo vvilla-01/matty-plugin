@@ -114,6 +114,17 @@
         ]
       },
       {
+        "id": "freetimes",
+        "name": "Free times",
+        "unit": "once",
+        "tiers": [
+          1
+        ],
+        "names": [
+          "Added free times"
+        ]
+      },
+      {
         "id": "android",
         "name": "Matty for Android",
         "unit": "app",
