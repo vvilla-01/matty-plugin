@@ -311,7 +311,11 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
         }
 
         lastKnown.current = known;
-        if (!known || known === me) {
+
+        // Both changed at once, and the effect above has just put the panel's
+        // in the identity's place: this one is no longer news. Taking it
+        // would hand the two back and forth until React gave up.
+        if (!known || known === me || known !== getIdentity()) {
             return;
         }
 
