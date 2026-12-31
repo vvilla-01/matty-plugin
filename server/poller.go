@@ -1025,8 +1025,8 @@ func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, stri
 	return "", ""
 }
 
-// cleanStreamStart is when a stream began, as Broadcast Box wrote it, or
-// nothing when that is not a time: it goes to every client as it is. A time
+// cleanStreamStart is when a stream began, as Broadcast Box or Twitch wrote it,
+// or nothing when that is not a time: it goes to every client as it is. A time
 // takes up 35 characters at the most; the length is asked for as well because
 // time.Parse takes a fraction of a second of any number of digits.
 func cleanStreamStart(start string) string {
