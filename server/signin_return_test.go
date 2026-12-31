@@ -49,6 +49,13 @@ func (s *accountsScene) startReturn(t *testing.T, prov *accountProvider, userID 
 	return state, location
 }
 
+// finishAt is the callback of a service on this scene's site.
+func (s *accountsScene) finishAt(prov *accountProvider) string {
+	callback, _, _ := strings.Cut(s.steamCallbackFor(""), "?")
+
+	return strings.Replace(callback, "/steam/", "/"+prov.id+"/", 1)
+}
+
 // answerFor is what the service sends the browser back with.
 func (s *accountsScene) answerFor(t *testing.T, prov *accountProvider, state string, location *url.URL) string {
 	t.Helper()
@@ -84,6 +91,17 @@ func handedTo(t *testing.T, response *httptest.ResponseRecorder, service string)
 	return html.UnescapeString(found[1])
 }
 
+// handedQuery is what Matty sends to app-finish: the address without the
+// parameter that names this server, which has to be the first and right.
+func handedQuery(t *testing.T, address, service, finishAt string) string {
+	t.Helper()
+
+	query, found := strings.CutPrefix(address, "ceo.villa.mattyplasma:/"+service+"?from="+url.QueryEscape(finishAt)+"&")
+	require.True(t, found, address)
+
+	return query
+}
+
 func TestABrowserHandsTheSignInBackToMatty(t *testing.T) {
 	for _, prov := range accountProviders {
 		// Whoever the browser is signed in to Mattermost as, or nobody.
@@ -98,13 +116,7 @@ func TestABrowserHandsTheSignInBackToMatty(t *testing.T) {
 					session = web(caller)
 				}
 				address := handedTo(t, s.callback(prov, caller, session, query), prov.name)
-				require.True(t, strings.HasPrefix(address, "ceo.villa.mattyplasma:/"+prov.id+"?"), address)
-
-				handed, err := url.Parse(address)
-				require.NoError(t, err)
-				sent, err := url.ParseQuery(query)
-				require.NoError(t, err)
-				require.Equal(t, sent, handed.Query())
+				require.Equal(t, query, handedQuery(t, address, prov.id, s.finishAt(prov)))
 
 				require.NotNil(t, s.kv(prov.id+"_state_"+state), "Matty spends it")
 				require.Empty(t, s.fake.requests(), "no outside request")
@@ -113,7 +125,7 @@ func TestABrowserHandsTheSignInBackToMatty(t *testing.T) {
 				// A page that is loaded again hands over the same.
 				require.Equal(t, address, handedTo(t, s.callback(prov, caller, session, query), prov.name))
 
-				response := s.appFinish(prov, acDave, matty(acDave), handed.RawQuery)
+				response := s.appFinish(prov, acDave, matty(acDave), query)
 				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 				require.Contains(t, s.links(t, prov).Users, acDave)
 				require.Nil(t, s.kv(prov.id+"_state_"+state), "spent")
@@ -167,10 +179,13 @@ func TestOnlyMattyPlasmasSchemeIsHandedTo(t *testing.T) {
 	for _, query := range []string{
 		"", "state=a b", "state=a\"b", "state=a<b", "state=a\nb", "state=\xc3\xa9", "state=" + strings.Repeat("a", maxAccountReturnQuery),
 	} {
-		require.Empty(t, accountReturnAddress(accountReturnPlasma, accountSteam, query), "%.40q", query)
+		require.Empty(t, accountReturnAddress(accountReturnPlasma, accountSteam, "https://a.example/c", query), "%.40q", query)
 	}
-	require.Empty(t, accountReturnAddress("https", accountSteam, "state=a"))
-	require.Empty(t, accountReturnAddress("", accountSteam, "state=a"))
+	require.Empty(t, accountReturnAddress("https", accountSteam, "https://a.example/c", "state=a"))
+	require.Empty(t, accountReturnAddress("", accountSteam, "https://a.example/c", "state=a"))
+	require.Empty(t, accountReturnAddress(accountReturnPlasma, accountSteam, "", "state=a"), "no name of its own")
+	require.Equal(t, "ceo.villa.mattyplasma:/steam?from=https%3A%2F%2Fa.example%2Fc&state=a&from=b",
+		accountReturnAddress(accountReturnPlasma, accountSteam, "https://a.example/c?state=a", "state=a&from=b"), "its own comes first")
 }
 
 // An address that is too long, or too old, is not handed over, and the state
@@ -228,7 +243,7 @@ func TestTwitchIsHandedBackToMattyToo(t *testing.T) {
 	s.fake.grant("the-code", fakeGrant{sub: daveTwitch.ID, nonce: location.Query().Get("nonce"), who: daveTwitch})
 	query := "code=the-code&scope=openid&state=" + state
 	page := s.callback("", "", query)
-	require.Equal(t, "ceo.villa.mattyplasma:/twitch?"+query, handedTo(t, page, "Twitch"))
+	require.Equal(t, query, handedQuery(t, handedTo(t, page, "Twitch"), "twitch", answer.FinishAt))
 	require.Empty(t, s.fake.requests())
 	require.NotNil(t, s.kv(kvTwitchStatePrefix+state))
 	if out := os.Getenv("VILLANET_PAGES_OUT"); out != "" {

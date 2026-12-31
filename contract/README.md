@@ -713,10 +713,13 @@ signed in to Twitch already. Matty Plasma does. `POST /twitch/app-connect`
 (`fixtures/twitch-app-connect-browser.json`), and no other value is taken. A server before 4.16.0
 leaves it out, and a client then opens nothing, because that server's page would spend the sign-in.
 Otherwise the client opens `url` in the browser. The page at `finishAt` neither connects nor spends
-anything here: it opens `ceo.villa.mattyplasma:/twitch?<the raw query>`. The client drops the query
-unless its `state` is the one in the `url` it opened, and finishes with step 3. `/steam/app-connect`
-and `/hytale/app-connect` do the same, with `/steam` and `/hytale` in the address. For Steam, the
-state is in the `openid.return_to` of `url`, and comes back as `state`.
+anything here: it opens `ceo.villa.mattyplasma:/twitch?from=<finishAt>&<the raw query>`, with
+`finishAt` percent-encoded and always first. The client drops all of it unless `from` is the
+`finishAt` of the server it asked (compared as above) and `state` is the one in the `url` it opened.
+Both are needed: a hostile server can answer with a state that is live on another, and the reader's
+answer there must never reach it. The client takes `from` off and finishes with step 3.
+`/steam/app-connect` and `/hytale/app-connect` do the same, with `/steam` and `/hytale` in the
+address. For Steam, the state is in the `openid.return_to` of `url`, and comes back as `state`.
 
 `DELETE /twitch/link` disconnects, whatever the setting says, and is `{ok: true}` also when nothing
 was connected. `POST /twitch/notice` says that the reader has seen `lost`, which then goes; it is

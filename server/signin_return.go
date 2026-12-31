@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 // Handing a sign-in back from the person's own browser, for Matty Plasma
@@ -25,6 +26,13 @@ import (
 // every app sign-in has: only the session that started it can finish it.
 // Somebody who starts one and gets another person to open its address has it
 // handed to that person's own Matty, which did not start it and drops it.
+//
+// The address also names this server (accountReturnFrom). A person can be
+// signed in to several, and one of them can be hostile: it could answer their
+// Matty with an address whose state is its owner's own, live on this server,
+// and lead the browser here halfway. Matty would then hand the hostile one an
+// answer that is good here. So Matty takes an answer only from the server it
+// asked, which is what "iss" is for in RFC 9207.
 
 // accountReturnPlasma is the scheme of Matty Plasma's addresses, its desktop
 // file's MimeType. It is the only one a sign-in is ever handed to: app-connect
@@ -34,6 +42,11 @@ const accountReturnPlasma = "ceo.villa.mattyplasma"
 // maxAccountReturnQuery is the longest query handed over, short of what
 // app-finish reads (maxAccountAppFinishBytes) with its JSON around it.
 const maxAccountReturnQuery = 7 << 10
+
+// accountReturnFrom is the first parameter of a handed-back address: the
+// callback of this server that the service ended at. It is not the service's,
+// and Matty takes it off before app-finish gets the query.
+const accountReturnFrom = "from"
 
 // accountReturnQuery is a raw query with nothing in it but the characters an
 // address may have. Anything else was put there by hand.
@@ -74,14 +87,17 @@ func writeAppStart(w http.ResponseWriter, location, finishAt, scheme string) {
 }
 
 // accountReturnAddress is where a callback's page sends the person: Matty,
-// with the service in the path and the query as it came. "" when the query
-// cannot be a service's.
-func accountReturnAddress(scheme, service, rawQuery string) string {
-	if scheme != accountReturnPlasma || len(rawQuery) > maxAccountReturnQuery || !accountReturnQuery.MatchString(rawQuery) {
+// with the service in the path, this server's callback, and the query as it
+// came. "" when the query cannot be a service's. ended is the callback as the
+// service was given it, for Steam with the state behind it.
+func accountReturnAddress(scheme, service, ended, rawQuery string) string {
+	callback, _, _ := strings.Cut(ended, "?")
+	if scheme != accountReturnPlasma || callback == "" || len(rawQuery) > maxAccountReturnQuery ||
+		!accountReturnQuery.MatchString(rawQuery) {
 		return ""
 	}
 
-	return scheme + ":/" + service + "?" + rawQuery
+	return scheme + ":/" + service + "?" + accountReturnFrom + "=" + url.QueryEscape(callback) + "&" + rawQuery
 }
 
 // accountReturn is where a callback for Steam or Hytale hands its query, or
@@ -104,7 +120,7 @@ func (p *Plugin) accountReturn(prov *accountProvider, query url.Values, rawQuery
 		return ""
 	}
 
-	return accountReturnAddress(st.ReturnTo, prov.id, rawQuery)
+	return accountReturnAddress(st.ReturnTo, prov.id, st.Return, rawQuery)
 }
 
 // twitchReturn is accountReturn for Twitch, whose states are its own.
@@ -125,7 +141,7 @@ func (p *Plugin) twitchReturn(query url.Values, rawQuery string, nowMS int64) st
 		return ""
 	}
 
-	return accountReturnAddress(st.ReturnTo, twitchWords.id, rawQuery)
+	return accountReturnAddress(st.ReturnTo, twitchWords.id, st.Redirect, rawQuery)
 }
 
 // accountReturnScript opens Matty as the page loads. The browser asks the

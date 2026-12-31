@@ -749,17 +749,25 @@ are those above, with the browser in place of the window:
 2. Open `url` in the browser, once it is the service's own and ends at the server that was asked, as
    in step 1 above.
 3. The browser arrives at the callback, which connects nothing and spends nothing. Its page, **Back to
-   Matty**, opens `ceo.villa.mattyplasma:/{steam,hytale,twitch}?<raw query>`, and has a button that
-   does the same. The state in the query has to be a live one that was started this way; every other
-   gets the page it always got.
-4. The app compares the `state` in the query (for Steam it is in `openid.return_to`, and comes back
-   beside it) with the one in the `url` it opened, and drops the query if they differ. If they are the
-   same it sends the query to `app-finish`.
+   Matty**, opens `ceo.villa.mattyplasma:/{steam,hytale,twitch}?from=<this callback>&<raw query>`,
+   and has a button that does the same. The state in the query has to be a live one that was started
+   this way; every other gets the page it always got.
+4. The app compares `from` with the callback of the server it asked, and the `state` in the query (for
+   Steam it is in `openid.return_to`, and comes back beside it) with the one in the `url` it opened,
+   and drops everything if either differs. If both are the same it takes `from` off and sends the
+   query to `app-finish`.
 
-No link attaches the account of whoever opens it to somebody else's: the browser only hands the query
-to the Matty of the person at that desk, which did not start that sign-in and drops it, and the server
-takes it from no session but the one that did. So the query is worth something only to the person who
-pressed Connect. The page tells anybody else to close it, and not to share its address.
+`from` is there for people with several servers, one of them hostile. That one could give their Matty
+an address whose state is its owner's own on an honest server, and lead the browser there halfway. The
+honest server's page would hand over an answer that is good for the owner, with the right state in it,
+and Matty would send it to the hostile one. With `from` Matty sees that it came from another server.
+
+A link attaches nobody's account to somebody else's: the browser only hands the query to the Matty of
+the person at that desk, which did not start that sign-in and drops it, and the server takes it from no
+session but the one that did. So the query is worth something only to whoever pressed Connect, and the
+page tells everybody else to close it and not to share its address. What is left is a computer that two
+people use at the same time: other accounts on it can read the address while it is handed over, and one
+of them could have started the sign-in. Nobody should approve a sign-in they did not begin.
 
 **Events** (the names after `custom_ceo.villa.matty_`):
 

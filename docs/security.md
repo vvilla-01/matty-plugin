@@ -130,8 +130,10 @@ What that produced, beyond the fixes themselves:
   the app's own route, never by a browser, and one started in the panel can never be finished there.
   From 4.16.0 Matty Plasma does the same with the person's own browser in place of that window. The
   browser then connects nothing: its page hands the answer to the Matty on that computer, which drops
-  it unless it started that very sign-in, and this server takes it from no other session. So a
-  sign-in address that somebody posts connects nobody's account to theirs.
+  it unless it started that very sign-in at this very server, and this server takes it from no other
+  session. So a sign-in address that somebody posts connects nobody's account to theirs. Other
+  accounts on the same computer can read the answer while it is handed over, so nobody should approve
+  a sign-in they did not begin.
   Only people who have unlocked the panel with their bearer token can connect, checked again when
   Twitch sends them back, and a Twitch connection unlocks nothing.
 - **Connecting Steam or Hytale cannot be started by a link, an image in a post or another site, and
