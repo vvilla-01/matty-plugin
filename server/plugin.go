@@ -825,6 +825,10 @@ type Plugin struct {
 	// by setLink, clearLink and carryOldLink, which are all that write one.
 	linkWriteLock sync.Mutex
 
+	// nobodys are the streams that belong to nobody, as the boards last found
+	// them. Whoever writes a link forgets them, still under linkWriteLock.
+	nobodys nobodysStreams
+
 	// statsWriteLock serialises the read-modify-write of the airtime tables.
 	// The poller is the usual writer; an admin restoring a backup or importing
 	// a file is the other, and without this one of them silently wins. The

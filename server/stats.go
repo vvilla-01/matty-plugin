@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
@@ -20,10 +21,10 @@ import (
 // already been credited, so nothing is counted twice.
 //
 // Three KV documents rather than one row per streamer: the whole table is small
-// and this keeps a poll to a fixed number of reads and writes regardless of how
-// many people stream. Reading and writing them — and the rules that keep them
-// from being destroyed by a future version of this plugin — live in
-// statsstore.go.
+// and this keeps the hours to a fixed number of reads and writes a poll,
+// regardless of how many people stream. Reading and writing them — and the
+// rules that keep them from being destroyed by a future version of this plugin
+// — live in statsstore.go.
 
 type statEntry struct {
 	Seconds int64  `json:"seconds"`
@@ -583,7 +584,8 @@ func dropOldestMarks(marks sessionMarks, present map[string]bool) bool {
 // once per row per board. Each row used to cost a KVGet and a GetUser, and the
 // same streamer appears on both the monthly and the all-time board — with the
 // boards cut to three that was twelve round trips a poll, and with every
-// streamer listed it grows with the roster.
+// streamer listed it grows with the roster. That a stream belongs to nobody is
+// remembered from one poll to the next (nobodysStreams).
 type identityResolver struct {
 	plugin *Plugin
 	users  map[string]*model.User
@@ -603,9 +605,15 @@ func (r *identityResolver) user(streamKey string) *model.User {
 	}
 
 	var user *model.User
-	if userID := r.plugin.getLinkedUser(streamKey); userID != "" {
-		if found, err := r.plugin.API.GetUser(userID); err == nil {
-			user = found
+	if nobodys, generation := r.plugin.nobodys.has(streamKey); !nobodys {
+		userID, err := r.plugin.streamOwner(streamKey)
+		switch {
+		case userID != "":
+			if found, err := r.plugin.API.GetUser(userID); err == nil {
+				user = found
+			}
+		case err == nil:
+			r.plugin.nobodys.add(streamKey, generation)
 		}
 	}
 	r.users[streamKey] = user
@@ -627,6 +635,68 @@ func (r *identityResolver) person(userID string) *model.User {
 	r.people[userID] = user
 
 	return user
+}
+
+const (
+	// nobodysKept is how long it is remembered that a stream belongs to
+	// nobody. A link made on another server of a cluster shows by then.
+	nobodysKept = time.Minute
+
+	// nobodysMost is how many of them are remembered at once.
+	nobodysMost = 10 * maxTrackedStreamers
+)
+
+// nobodysStreams remembers which streams belong to nobody, for the boards of
+// the next polls: most names on them may be such, and every one would be asked
+// about each time. Only that answer is remembered. A stream somebody has linked
+// is asked about every poll, so an unlink shows on the next one, and a read
+// that failed is no answer. It decides nobody's access.
+type nobodysStreams struct {
+	lock sync.Mutex
+	keys map[string]bool
+
+	// since is when the first of keys was added.
+	since time.Time
+
+	// generation moves on with every forget, so that an answer read before a
+	// link was written is not added after it.
+	generation uint64
+}
+
+// has is whether a stream is remembered as nobody's, and the generation to add
+// it with if it turns out to be.
+func (n *nobodysStreams) has(streamKey string) (bool, uint64) {
+	n.lock.Lock()
+	defer n.lock.Unlock()
+
+	if len(n.keys) > 0 && time.Since(n.since) >= nobodysKept {
+		clear(n.keys)
+	}
+
+	return n.keys[normalizeKey(streamKey)], n.generation
+}
+
+// add remembers a stream as nobody's, as read in that generation.
+func (n *nobodysStreams) add(streamKey string, generation uint64) {
+	n.lock.Lock()
+	defer n.lock.Unlock()
+
+	if generation != n.generation || len(n.keys) >= nobodysMost {
+		return
+	}
+	if len(n.keys) == 0 {
+		n.keys, n.since = map[string]bool{}, time.Now()
+	}
+	n.keys[normalizeKey(streamKey)] = true
+}
+
+// forget is for whoever has written a link, before linkWriteLock is let go.
+func (n *nobodysStreams) forget() {
+	n.lock.Lock()
+	defer n.lock.Unlock()
+
+	n.generation++
+	clear(n.keys)
 }
 
 // boardRow is one line on a board: a person, or a stream nobody has linked.

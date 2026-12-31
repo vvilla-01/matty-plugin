@@ -152,8 +152,10 @@ How the hours are measured matters, because `/api/status` only ever describes th
   switched on" would discard the airtime accrued while the plugin was down — on every upgrade,
   which is the one moment this is all supposed to protect.
 
-Totals live in three KV documents rather than a row per streamer, so a poll costs a fixed number of
-reads and writes no matter how many people stream. Leaderboard rows never carry a stream key.
+Totals live in three KV documents rather than a row per streamer, so they cost a poll a fixed number of
+reads and writes no matter how many people stream. Whose a stream is comes on top: a poll looks up every
+linked stream on the boards again, and a stream that nobody has linked about once a minute. Leaderboard
+rows never carry a stream key.
 
 Each table keeps 1,000 streams. When there are more, those with the fewest hours that nobody has
 linked make room, and the server log says so, once a day at the most. A stream that somebody has
