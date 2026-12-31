@@ -47,6 +47,11 @@ const (
 	// historyWait is how long they wait then: time for an admin to notice.
 	historyWait = 24 * time.Hour
 
+	// historyAwayLong is how far apart two looks may be before the
+	// confirmation goes as well: by a clock that is ahead by more than the
+	// fewest days that can be kept, no message at all may look new.
+	historyAwayLong = historyMinDays * 24 * time.Hour
+
 	// historyLookNoted is how far the last look may lag in the store.
 	historyLookNoted = time.Hour
 )

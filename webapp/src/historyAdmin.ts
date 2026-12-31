@@ -237,9 +237,10 @@ export const historyCountFreshMs = 24 * 60 * 60 * 1000;
 // The server's answer to Confirm for a count older than that.
 export const historyCountStaleText = 'This count is more than a day old. Count again.';
 
-// Whether a count ended recently enough to be confirmed at [now].
+// Whether a count ended recently enough to be confirmed at [now], and not far
+// ahead of it, by a clock that has been put right since.
 function historyCountFresh(count: HistoryCount, now: number): boolean {
-    return now - (count.endedAt ?? count.startedAt) <= historyCountFreshMs;
+    return Math.abs(now - (count.endedAt ?? count.startedAt)) <= historyCountFreshMs;
 }
 
 // Whether Confirm has anything to confirm: a finished count, made with the

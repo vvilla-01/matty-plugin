@@ -113,6 +113,9 @@ whenever they are saved and before each run:
   messages off, the thread rule on, files left on disk, another hour or zone.
 - Switching **Delete old messages** off voids it, so switching it on again needs a new count and
   confirmation.
+- After the server or the plugin was off for more than a week, or the server's clock was changed by more
+  than a week, it is voided as well, and the admin who confirmed is told in a direct message from the
+  plugin's bot. By a clock that far ahead, no message at all may look new.
 - A voided confirmation takes its count with it: **Confirm** takes only a count made after the void,
   even when the settings are back to what was confirmed.
 - If a listed line names a different channel at a run than it did at the confirmation (a channel
@@ -144,7 +147,8 @@ server keeps a confirmation only if the restored settings delete no more.
   than a day, no run starts until a day later. By a clock that is ahead, new messages look old, and the
   day is there for you to notice. The run log says so, the admin who confirmed is told, and the next run
   on the card is the one after the wait. It is the same after a backup of the database that is more than
-  a day old was restored.
+  a day old was restored. After more than a week, it needs a new count and confirmation
+  ([what voids a confirmation](#count-and-confirm)).
 - It does not start when the server's clock looks wrong, and the run log says so: when the clock
   reads earlier than the start of the last run, or when nobody but the plugin's bot has posted for
   longer than the cleanup keeps (taken as the clock being ahead; a message dated later than the clock
@@ -182,7 +186,7 @@ be opened as it is.
 |---|---|
 | `GET /admin/history` | The card's view: the settings in force with the channel lines resolved, problems, the last count, the confirmation or why it was voided, the next run, paused, a run under way and the last 10 runs. |
 | `POST /admin/history/count` | Starts a count. 202 with the view. 409 while switched off, on a database other than PostgreSQL, while a line cannot be used, or while a count is running. |
-| `POST /admin/history/confirm` | `{"startedAt": <the count's startedAt>}`. Confirms that count. 409 when there is no finished count, it is not the latest, it is more than a day old, the settings changed since, or a confirmation was voided after it started. |
+| `POST /admin/history/confirm` | `{"startedAt": <the count's startedAt>}`. Confirms that count. 409 when there is no finished count, it is not the latest, it is more than a day old or dated more than a day ahead of the server's clock, the settings changed since, or a confirmation was voided after it started. |
 | `POST /admin/history/pause` | `{"paused": true}` or `{"paused": false}`. |
 | `GET /admin/history/runs` | The run log as a JSON file. |
 

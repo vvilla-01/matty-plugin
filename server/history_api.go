@@ -363,7 +363,7 @@ func (p *Plugin) handleHistoryConfirm(w http.ResponseWriter, r *http.Request, us
 	}
 
 	now := p.historyState().now()
-	if now.Sub(time.UnixMilli(count.EndedAt)) > historyCountFresh {
+	if now.Sub(time.UnixMilli(count.EndedAt)).Abs() > historyCountFresh {
 		writeError(w, http.StatusConflict, historyRefuseOldCount)
 		return
 	}

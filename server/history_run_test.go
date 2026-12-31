@@ -1534,6 +1534,129 @@ func TestAGapBetweenLooksHoldsUpRunsForADay(t *testing.T) {
 	})
 }
 
+// A day is not enough for a gap of more than a week: a clock that far ahead
+// may stay so for days, and then every message looks old.
+func TestALongGapBetweenLooksVoidsTheConfirmation(t *testing.T) {
+	const reason = "the server or the plugin was off for more than a week, or the server's clock was changed by as much"
+	night := time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC)
+	confirmed := func(t *testing.T) (*historyScene, historyStatus) {
+		s := newHistoryScene(t, townTable())
+		status := s.countAndConfirm()
+		s.looked(historyStart.Add(time.Hour))
+
+		return s, status
+	}
+
+	t.Run("a clock a year ahead for days", func(t *testing.T) {
+		s, first := confirmed(t)
+		for day := range 4 {
+			ahead := night.AddDate(1, 0, day)
+			s.table.post(historyPost{ID: fmt.Sprintf("since-%d", day), ChannelID: "ch-elsewhere", CreateAt: ahead.Add(-time.Minute).UnixMilli()})
+			s.runNight(ahead)
+		}
+		require.Empty(t, s.table.deletes)
+		require.Empty(t, s.runs())
+		require.Equal(t, []string{"History cleanup's confirmation was voided because " + reason + ". Check the server's clock. Nothing is deleted until you count and confirm again."}, s.told)
+
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+		require.Zero(t, status.NextRun)
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: first.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+
+		// Put right and confirmed anew, it goes on after a day.
+		s.runNight(night)
+		s.at(night.Add(time.Hour))
+		s.countAndConfirm()
+		s.runNight(night.AddDate(0, 0, 1))
+		require.Equal(t, []string{"p-old", "t1", "t3-r1"}, s.table.deletes)
+	})
+
+	t.Run("a confirmation made while the clock was ahead", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.looked(night.AddDate(1, 0, 0))
+		s.countAndConfirm()
+		s.runNight(night)
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: status.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, "its count goes with it")
+		require.Contains(t, recorder.Body.String(), historyRefuseOldCount)
+		s.at(night.Add(time.Hour))
+		s.countAndConfirm()
+	})
+
+	t.Run("a week is not more than a week", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.runNight(historyStart.Add(time.Hour).AddDate(0, 0, historyMinDays))
+		require.NotNil(t, s.p.historyStatusNow().Confirmation)
+	})
+
+	// The confirmation is dated within a week of the clock then.
+	t.Run("a clock put right after more than a week ahead", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		ahead := night.AddDate(0, 0, 8)
+		s.looked(ahead)
+		s.countAndConfirm()
+		for day := range 6 {
+			s.looked(ahead.AddDate(0, 0, day+1))
+		}
+		s.runNight(ahead.AddDate(0, 0, 6-12))
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+		require.Len(t, s.told, 1)
+	})
+
+	t.Run("a confirmation made after the last look that was written", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.looked(historyStart)
+		s.at(historyStart.Add(30 * time.Minute))
+		first := s.countAndConfirm()
+		s.runNight(historyStart.AddDate(0, 0, historyMinDays).Add(10 * time.Minute))
+		require.Nil(t, s.p.historyStatusNow().Confirmation)
+
+		s.at(historyStart.Add(2 * time.Hour))
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: first.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, "its count goes with it")
+	})
+
+	t.Run("a confirmation made since stands", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.at(night.AddDate(0, 0, 10).Add(-time.Hour))
+		again := s.countAndConfirm()
+		s.runNight(night.AddDate(0, 0, 10))
+		status := s.p.historyStatusNow()
+		require.NotNil(t, status.Confirmation)
+		require.Equal(t, again.Confirmation.At, status.Confirmation.At)
+		require.Empty(t, s.table.deletes)
+		s.runNight(night.AddDate(0, 0, 11))
+		require.NotEmpty(t, s.table.deletes)
+	})
+
+	t.Run("a void that cannot be written", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.faults.writeFails[kvHistoryVoided] = true
+		for day := range 3 {
+			s.runNight(night.AddDate(1, 0, day))
+		}
+		require.Empty(t, s.table.deletes)
+		require.Empty(t, s.told)
+		require.NotNil(t, s.p.historyStatusNow().Confirmation)
+
+		delete(s.faults.writeFails, kvHistoryVoided)
+		s.runNight(night.AddDate(1, 0, 3))
+		require.Nil(t, s.p.historyStatusNow().Confirmation)
+		require.Len(t, s.told, 1)
+	})
+}
+
 func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
 	table := &fakeHistoryTable{}
 	table.channel("ch-a", "team-a", "alpha", "O")

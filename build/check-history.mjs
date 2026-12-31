@@ -173,6 +173,9 @@ check('a count more than a day old is not offered to Confirm, as the server refu
     assert.equal(history.historyCanConfirm(status({count: recent})), true);
     assert.ok(!texts(status({count: recent})).includes(history.historyCountStaleText));
 
+    // Nor is one that lies as far ahead, from before the clock was put right.
+    assert.equal(history.historyCanConfirm(status({count: counted({startedAt: now + 25 * hour, endedAt: now + 25 * hour})})), false);
+
     // After a void, a count made since but more than a day old needs a new one.
     const voided = {reason: 'history cleanup was switched off', at: now - 26 * hour};
     assert.equal(history.historyCanConfirm(status({count: old, voided})), false);
@@ -305,6 +308,9 @@ check('a confirmation, the next run, and a voided one', () => {
     const changed = texts(status({count: counted({startedAt: Date.UTC(2026, 11, 21, 11, 45)}), countMatches: false, voided: off}));
     assert.ok(changed.includes('The confirmation was voided because history cleanup was switched off. Count and confirm again.'), changed.join('\n'));
     assert.match(SERVER, /historyVoidOff = "history cleanup was switched off"/, 'a reason finishes the card’s sentence');
+    const gap = 'the server or the plugin was off for more than a week, or the server\'s clock was changed by as much';
+    assert.ok(texts(status({voided: {reason: gap, at: 1}})).includes(`The confirmation was voided because ${gap}. Count and confirm again.`));
+    assert.ok(SERVER.includes(`historyVoidGap = "${gap}"`), 'and so does this one');
 });
 
 check('each run of the log in a line', () => {

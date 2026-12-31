@@ -1984,7 +1984,7 @@ nobody.
 | Read | Does |
 | --- | --- |
 | `POST /admin/history/count` | Starts a count. `202` with the state; read it again until `count.state` is no longer `counting`. `409` while it is off, cannot work here, or is counting already. |
-| `POST /admin/history/confirm` `{"startedAt"}` | Confirms the count that started then, which lets the nightly run delete. Show the admin the count first, and ask. `409` when that is not the last count, it is not done, it is over a day old, or the settings changed since. |
+| `POST /admin/history/confirm` `{"startedAt"}` | Confirms the count that started then, which lets the nightly run delete. Show the admin the count first, and ask. `409` when that is not the last count, it is not done, it is more than a day old or dated more than a day ahead of the server's clock, or the settings changed since. |
 | `POST /admin/history/pause` `{"paused"}` | Pauses it or lets it go on. |
 | `GET /admin/history/runs` | Every run on record, as a file, `matty-history-runs.json`. |
 

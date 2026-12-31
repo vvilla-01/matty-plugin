@@ -70,7 +70,9 @@ const (
 	// historyMostChannels is how many channels a run's record names.
 	historyMostChannels = 50
 
-	// historyCountFresh is how old a count may be and still be confirmed.
+	// historyCountFresh is how old a count may be and still be confirmed, and
+	// how far ahead: one from further ahead was made before the clock was put
+	// right.
 	historyCountFresh = 24 * time.Hour
 
 	kvHistoryConfirm = "history_confirm"
@@ -114,7 +116,10 @@ const (
 )
 
 // Why a confirmation is voided without a widening change.
-const historyVoidOff = "history cleanup was switched off"
+const (
+	historyVoidOff = "history cleanup was switched off"
+	historyVoidGap = "the server or the plugin was off for more than a week, or the server's clock was changed by as much"
+)
 
 // The cleanup's refusal on a database it does not read.
 const historyNotPostgres = "History cleanup works only with PostgreSQL, and this server's database is %s."
@@ -873,6 +878,12 @@ func (p *Plugin) historyPaused() bool {
 // confirmation stays and the next save, look or tick voids it again. It is
 // whether the confirmation is gone.
 func (p *Plugin) voidHistory(reason string) bool {
+	return p.voidHistoryAt(reason, p.historyState().now().UnixMilli())
+}
+
+// voidHistoryAt is voidHistory for a void that counts from another time than
+// now.
+func (p *Plugin) voidHistoryAt(reason string, at int64) bool {
 	confirmation, err := p.historyConfirmationNow()
 	if err != nil {
 		return false
@@ -881,7 +892,7 @@ func (p *Plugin) voidHistory(reason string) bool {
 		return true
 	}
 
-	if err := p.writeHistoryJSON(kvHistoryVoided, historyVoided{Reason: reason, At: p.historyState().now().UnixMilli()}); err != nil {
+	if err := p.writeHistoryJSON(kvHistoryVoided, historyVoided{Reason: reason, At: at}); err != nil {
 		p.API.LogWarn("Could not void history cleanup's confirmation", "error", err.Error())
 		return false
 	}
@@ -1112,11 +1123,42 @@ func (p *Plugin) clearStaleHistoryRun(now time.Time) {
 	_, _ = p.API.KVCompareAndDelete(kvHistoryRunning, raw)
 }
 
-// historyLooked keeps a look of the job, and is the looks with it.
+// voidHistoryGap voids the confirmation after more than historyAwayLong since
+// the last look, and tells the admin who made it: nothing else would. One made
+// within historyAway of now is taken as made since, because the job looks
+// within minutes after a gap. It is whether none from before is left.
+func (p *Plugin) voidHistoryGap(now time.Time, looked int64) bool {
+	confirmation, err := p.historyConfirmationNow()
+	if err != nil {
+		return false
+	}
+	if confirmation == nil || now.Sub(time.UnixMilli(confirmation.At)).Abs() <= historyAway {
+		return true
+	}
+	// It counts as voided at the last sign of life before the gap. The clock
+	// may be ahead just now, and once it is put right, a count made then has
+	// to be later than the void.
+	if !p.voidHistoryAt(historyVoidGap, min(now.UnixMilli(), max(looked, confirmation.CountAt))) {
+		return false
+	}
+	p.tellHistory(confirmation.By, "History cleanup's confirmation was voided because "+historyVoidGap+". Check the server's clock. Nothing is deleted until you count and confirm again.")
+
+	return true
+}
+
+var errHistoryVoid = errors.New("the confirmation from before a long gap could not be voided")
+
+// historyLooked keeps a look of the job, and is the looks with it. One after a
+// long gap is kept once the confirmation is voided, so that a void that cannot
+// be written is tried again at the next.
 func (p *Plugin) historyLooked(now time.Time) (historyLooks, error) {
 	var looks historyLooks
 	if _, err := p.readHistoryJSON(kvHistoryLooks, &looks); err != nil {
 		return looks, err
+	}
+
+	if looks.apart(now.UnixMilli()) > historyAwayLong && !p.voidHistoryGap(now, looks.Looked) {
+		return looks, errHistoryVoid
 	}
 
 	before := looks
@@ -1522,20 +1564,25 @@ func historyRunMessage(record historyRunRecord) string {
 	return strings.Join(lines, " ")
 }
 
-// tellHistoryAdmin sends the run's totals from the bot to the admin who
-// confirmed, in their direct messages with the bot.
+// tellHistoryAdmin sends the run's totals to the admin who confirmed.
 func (p *Plugin) tellHistoryAdmin(record historyRunRecord) {
+	p.tellHistory(record.ConfirmedBy, historyRunMessage(record))
+}
+
+// tellHistory sends a message from the bot to the admin who confirmed, in
+// their direct messages with the bot.
+func (p *Plugin) tellHistory(admin, message string) {
 	botID := p.getBotUserID()
-	if botID == "" || record.ConfirmedBy == "" {
+	if botID == "" || admin == "" {
 		return
 	}
 
-	channel, appErr := p.API.GetDirectChannel(botID, record.ConfirmedBy)
+	channel, appErr := p.API.GetDirectChannel(botID, admin)
 	if appErr != nil || channel == nil {
-		p.API.LogWarn("Could not open a direct message to tell an admin about history cleanup", "user_id", record.ConfirmedBy)
+		p.API.LogWarn("Could not open a direct message to tell an admin about history cleanup", "user_id", admin)
 		return
 	}
-	if _, appErr := p.API.CreatePost(&model.Post{UserId: botID, ChannelId: channel.Id, Message: historyRunMessage(record)}); appErr != nil {
-		p.API.LogWarn("Could not tell an admin about history cleanup", "user_id", record.ConfirmedBy, "error", appErr.Error())
+	if _, appErr := p.API.CreatePost(&model.Post{UserId: botID, ChannelId: channel.Id, Message: message}); appErr != nil {
+		p.API.LogWarn("Could not tell an admin about history cleanup", "user_id", admin, "error", appErr.Error())
 	}
 }
