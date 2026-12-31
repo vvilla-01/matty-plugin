@@ -111,9 +111,10 @@ export function hoursOf(week: Week): Hours[] {
 
 // Whether a stretch is what somebody typed, night and all: one that begins or
 // ends at midnight, as a whole day does, or that is shorter than half a day.
-// Any other that goes through a night is an evening and the morning after it.
+// One from two in the morning is what is left of a day taken back, and any
+// other that goes through a night is an evening and the morning after it.
 const atMidnight = ({from, to}: Run) => at(from) % DAY === 0 || at(to) % DAY === 0;
-const asTyped = (run: Run) => atMidnight(run) || run.to - run.from < 12 * HOUR;
+const asTyped = (run: Run) => atMidnight(run) || (run.to - run.from < 12 * HOUR && at(run.from) % DAY !== DAY_STARTS);
 
 // A stretch cut where a day has gone by, or at each midnight.
 function cut(run: Run): Run[] {
@@ -127,9 +128,8 @@ function cut(run: Run): Run[] {
     return pieces;
 }
 
-// A week as exact times: when somebody is free. The hours of the night that
-// nobody was asked about are left out where they are only on the way from an
-// evening to a morning.
+// A week as exact times: when somebody is free. The hours of the night, which
+// nobody was asked about, are left out of a stretch that nobody typed.
 export function timesOf(week: Week): Hours[] {
     // From a minute that is not free, so that no stretch is cut in two; there
     // is none in a week that is free throughout, and then nobody typed it.
@@ -138,7 +138,7 @@ export function timesOf(week: Week): Hours[] {
     const said = week.slice();
     DAYS.forEach((day) => {
         const [from, to] = [(day * DAY) + DAY_STARTS, (day * DAY) + MORNING];
-        if (runs(week, from, to + 1, 0).length === 0) {
+        if (runs(week, from, to, 0).length === 0) {
             fill(said, from, to, 0);
         }
     });

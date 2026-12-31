@@ -929,12 +929,12 @@ each client's tests, and the server's, go through all of them.
   with all of those days. Rows are in the order they are met in, from Monday to Sunday and through each day.
   What was busy between two and six stays as it was. `saved` in the fixture is the outcome.
 - **Exact times** are rows of days with a time from and a time to, as `shifts` are, but of when they are
-  free (`times` in the fixture), one for each stretch, those with the same two times together. The hours from
-  two to six are left out of a stretch that has all of them and the minute after, for it is an evening and the
-  next morning; but one that begins or ends at midnight, or is shorter than 12 hours, is what somebody typed
-  and stays whole. A stretch that begins or ends at midnight is then cut at every midnight, and any other
-  longer than 24 hours into rows of 24. A week free throughout has no such stretch. Changed, they are the
-  whole answer: everything outside them is not free. A new row is 18:00 to 23:00 with no day.
+  free (`times` in the fixture), one for each stretch, those with the same two times together. A stretch that
+  begins or ends at midnight, or is shorter than 12 hours and does not begin at 02:00, is what somebody typed
+  and stays whole. Out of any other, which is evenings and the mornings after them, the hours from two to six
+  are left out wherever it has all of them. A stretch that begins or ends at midnight is then cut at every midnight,
+  and any other longer than 24 hours into rows of 24. In a week free throughout nobody typed anything. Changed,
+  they are the whole answer: everything outside them is not free. A new row is 18:00 to 23:00 with no day.
 - **Whether anything was changed** is asked of the week and not of its rows: two lists of `shifts` that leave
   the same minutes free are the same. A row of exact times with no day yet counts once its times are no longer
   those of a new row.
