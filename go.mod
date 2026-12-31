@@ -10,7 +10,6 @@ require (
 	github.com/bluenviron/mediacommon/v2 v2.11.0
 	github.com/gen2brain/avif v0.6.0
 	github.com/gen2brain/webp v0.6.4
-	github.com/golang/protobuf v1.5.4
 	github.com/lib/pq v1.12.3
 	github.com/mattermost/mattermost/server/public v0.6.1
 	github.com/pion/ice/v4 v4.4.11
@@ -27,6 +26,7 @@ require (
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
+	google.golang.org/protobuf v1.36.12
 	layeh.com/gumble v0.0.0-20221205141517-d1df60a3cc14
 )
 
@@ -39,6 +39,7 @@ require (
 	github.com/francoispqt/gojay v1.2.13 // indirect
 	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
+	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
@@ -82,7 +83,6 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 	google.golang.org/grpc v1.86.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
 
