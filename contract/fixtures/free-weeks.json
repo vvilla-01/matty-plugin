@@ -1,0 +1,449 @@
+{
+  "parts": {
+    "morning": { "from": "06:00", "to": "12:00" },
+    "afternoon": { "from": "12:00", "to": "18:00" },
+    "evening": { "from": "18:00", "to": "02:00" }
+  },
+  "weeks": [
+    {
+      "what": "somebody who has said nothing yet starts here: free at no time",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["none", "none", "none"],
+        "1": ["none", "none", "none"],
+        "2": ["none", "none", "none"],
+        "3": ["none", "none", "none"],
+        "4": ["none", "none", "none"],
+        "5": ["none", "none", "none"],
+        "6": ["none", "none", "none"]
+      },
+      "times": [],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "no fixed hours, from an older app: free all week",
+      "shifts": [],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["all", "all", "all"],
+        "2": ["all", "all", "all"],
+        "3": ["all", "all", "all"],
+        "4": ["all", "all", "all"],
+        "5": ["all", "all", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "06:00", "to": "02:00" }
+      ],
+      "saved": []
+    },
+    {
+      "what": "nine to five from Monday to Friday, from an older app",
+      "shifts": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["until 09:00", "from 17:00", "all"],
+        "2": ["until 09:00", "from 17:00", "all"],
+        "3": ["until 09:00", "from 17:00", "all"],
+        "4": ["until 09:00", "from 17:00", "all"],
+        "5": ["until 09:00", "from 17:00", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [1, 2, 3, 4, 5], "from": "06:00", "to": "09:00" },
+        { "days": [1, 2, 3, 4, 5], "from": "17:00", "to": "02:00" },
+        { "days": [0, 6], "from": "06:00", "to": "02:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" }
+      ]
+    },
+    {
+      "what": "the same, with a night shift on Saturday that ends on Sunday morning",
+      "shifts": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" },
+        { "days": [6], "from": "22:00", "to": "06:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["until 09:00", "from 17:00", "all"],
+        "2": ["until 09:00", "from 17:00", "all"],
+        "3": ["until 09:00", "from 17:00", "all"],
+        "4": ["until 09:00", "from 17:00", "all"],
+        "5": ["until 09:00", "from 17:00", "all"],
+        "6": ["all", "all", "until 22:00"]
+      },
+      "times": [
+        { "days": [1, 2, 3, 4, 5], "from": "06:00", "to": "09:00" },
+        { "days": [1, 2, 3, 4, 5], "from": "17:00", "to": "02:00" },
+        { "days": [6], "from": "06:00", "to": "22:00" },
+        { "days": [0], "from": "06:00", "to": "02:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" },
+        { "days": [6], "from": "22:00", "to": "02:00" },
+        { "days": [0], "from": "02:00", "to": "06:00" }
+      ]
+    },
+    {
+      "what": "two hours that overlap, and one of 24 hours",
+      "shifts": [
+        { "days": [1], "from": "08:00", "to": "14:00" },
+        { "days": [1], "from": "13:00", "to": "19:30" },
+        { "days": [3], "from": "08:00", "to": "08:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["until 08:00", "none", "from 19:30"],
+        "2": ["all", "all", "all"],
+        "3": ["until 08:00", "none", "none"],
+        "4": ["from 08:00", "all", "all"],
+        "5": ["all", "all", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [1, 3], "from": "06:00", "to": "08:00" },
+        { "days": [1], "from": "19:30", "to": "02:00" },
+        { "days": [0, 2, 5, 6], "from": "06:00", "to": "02:00" },
+        { "days": [4], "from": "08:00", "to": "02:00" }
+      ],
+      "saved": [
+        { "days": [1], "from": "08:00", "to": "19:30" },
+        { "days": [3], "from": "08:00", "to": "02:00" },
+        { "days": [4], "from": "02:00", "to": "08:00" }
+      ]
+    },
+    {
+      "what": "a break at lunch, and free only for a while in the evening",
+      "shifts": [
+        { "days": [2], "from": "02:00", "to": "13:00" },
+        { "days": [2], "from": "14:00", "to": "19:00" },
+        { "days": [2], "from": "21:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["all", "all", "all"],
+        "2": ["none", "partly", "partly"],
+        "3": ["all", "all", "all"],
+        "4": ["all", "all", "all"],
+        "5": ["all", "all", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [0, 1, 3, 4, 5, 6], "from": "06:00", "to": "02:00" },
+        { "days": [2], "from": "13:00", "to": "14:00" },
+        { "days": [2], "from": "19:00", "to": "21:00" }
+      ],
+      "saved": [
+        { "days": [2], "from": "02:00", "to": "13:00" },
+        { "days": [2], "from": "14:00", "to": "19:00" },
+        { "days": [2], "from": "21:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "exact times after midnight: free from ten in the evening to four",
+      "shifts": [
+        { "days": [5], "from": "02:00", "to": "22:00" },
+        { "days": [6], "from": "04:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["all", "all", "all"],
+        "2": ["all", "all", "all"],
+        "3": ["all", "all", "all"],
+        "4": ["all", "all", "all"],
+        "5": ["none", "none", "from 22:00"],
+        "6": ["none", "none", "none"]
+      },
+      "times": [
+        { "days": [0, 1, 2, 3, 4], "from": "06:00", "to": "02:00" },
+        { "days": [5], "from": "22:00", "to": "04:00" }
+      ],
+      "saved": [
+        { "days": [5], "from": "02:00", "to": "22:00" },
+        { "days": [6], "from": "04:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "free from Friday evening to Sunday, and not a minute after",
+      "shifts": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "18:00" },
+        { "days": [0], "from": "18:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "none"],
+        "1": ["none", "none", "none"],
+        "2": ["none", "none", "none"],
+        "3": ["none", "none", "none"],
+        "4": ["none", "none", "none"],
+        "5": ["none", "none", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [5], "from": "18:00", "to": "02:00" },
+        { "days": [6], "from": "06:00", "to": "02:00" },
+        { "days": [0], "from": "06:00", "to": "18:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "18:00" },
+        { "days": [0], "from": "18:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "all of Saturday and Sunday, typed from midnight to midnight",
+      "shifts": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "00:00" },
+        { "days": [1], "from": "00:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "until 00:00"],
+        "1": ["none", "none", "none"],
+        "2": ["none", "none", "none"],
+        "3": ["none", "none", "none"],
+        "4": ["none", "none", "none"],
+        "5": ["none", "none", "from 00:00"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [0, 6], "from": "00:00", "to": "00:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "00:00" },
+        { "days": [1], "from": "00:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "free through the night on Friday and Saturday, typed from ten to seven",
+      "shifts": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "22:00" },
+        { "days": [6], "from": "07:00", "to": "22:00" },
+        { "days": [0], "from": "07:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["until 07:00", "none", "none"],
+        "1": ["none", "none", "none"],
+        "2": ["none", "none", "none"],
+        "3": ["none", "none", "none"],
+        "4": ["none", "none", "none"],
+        "5": ["none", "none", "from 22:00"],
+        "6": ["until 07:00", "none", "from 22:00"]
+      },
+      "times": [
+        { "days": [5, 6], "from": "22:00", "to": "07:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4], "from": "02:00", "to": "02:00" },
+        { "days": [5], "from": "02:00", "to": "22:00" },
+        { "days": [6], "from": "07:00", "to": "22:00" },
+        { "days": [0], "from": "07:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "a late shift that ends at midnight, from an older app",
+      "shifts": [
+        { "days": [1, 2, 3, 4, 5], "from": "16:00", "to": "00:00" }
+      ],
+      "week": {
+        "0": ["all", "all", "all"],
+        "1": ["all", "until 16:00", "from 00:00"],
+        "2": ["all", "until 16:00", "from 00:00"],
+        "3": ["all", "until 16:00", "from 00:00"],
+        "4": ["all", "until 16:00", "from 00:00"],
+        "5": ["all", "until 16:00", "from 00:00"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [1, 2, 3, 4, 5], "from": "00:00", "to": "16:00" },
+        { "days": [0, 6], "from": "00:00", "to": "00:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4, 5], "from": "16:00", "to": "00:00" }
+      ]
+    },
+    {
+      "what": "free from eight in the evening to eight in the morning: half a day is an evening and a morning",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "08:00", "to": "20:00" }
+      ],
+      "week": {
+        "0": ["until 08:00", "none", "from 20:00"],
+        "1": ["until 08:00", "none", "from 20:00"],
+        "2": ["until 08:00", "none", "from 20:00"],
+        "3": ["until 08:00", "none", "from 20:00"],
+        "4": ["until 08:00", "none", "from 20:00"],
+        "5": ["until 08:00", "none", "from 20:00"],
+        "6": ["until 08:00", "none", "from 20:00"]
+      },
+      "times": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "06:00", "to": "08:00" },
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "20:00", "to": "02:00" }
+      ],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "08:00", "to": "20:00" }
+      ]
+    },
+    {
+      "what": "nine to five from an older app, with all of Sunday taken back",
+      "shifts": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" },
+        { "days": [0], "from": "06:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["none", "none", "none"],
+        "1": ["until 09:00", "from 17:00", "all"],
+        "2": ["until 09:00", "from 17:00", "all"],
+        "3": ["until 09:00", "from 17:00", "all"],
+        "4": ["until 09:00", "from 17:00", "all"],
+        "5": ["until 09:00", "from 17:00", "all"],
+        "6": ["all", "all", "all"]
+      },
+      "times": [
+        { "days": [1, 2, 3, 4, 5], "from": "06:00", "to": "09:00" },
+        { "days": [1, 2, 3, 4, 5], "from": "17:00", "to": "02:00" },
+        { "days": [6], "from": "06:00", "to": "02:00" }
+      ],
+      "saved": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" },
+        { "days": [0], "from": "06:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "all of it taken back, but for the nights nobody was asked about: no times",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "06:00", "to": "02:00" }
+      ],
+      "week": {
+        "0": ["none", "none", "none"],
+        "1": ["none", "none", "none"],
+        "2": ["none", "none", "none"],
+        "3": ["none", "none", "none"],
+        "4": ["none", "none", "none"],
+        "5": ["none", "none", "none"],
+        "6": ["none", "none", "none"]
+      },
+      "times": [],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "06:00", "to": "02:00" }
+      ]
+    }
+  ],
+  "presses": [
+    {
+      "what": "three evenings, one after another",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ],
+      "presses": [
+        [[1, "evening"]],
+        [[3, "evening"]],
+        [[5, "evening"]]
+      ],
+      "saved": [
+        { "days": [1, 3, 5], "from": "02:00", "to": "18:00" },
+        { "days": [0, 2, 4, 6], "from": "02:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "a press again takes it back",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ],
+      "presses": [
+        [[1, "evening"]],
+        [[6, "morning"]],
+        [[1, "evening"]]
+      ],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5], "from": "02:00", "to": "02:00" },
+        { "days": [6], "from": "02:00", "to": "06:00" },
+        { "days": [6], "from": "12:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "a part free for some of it is free for all of it after one press, and for none after two",
+      "shifts": [
+        { "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "17:00" }
+      ],
+      "presses": [
+        [[1, "morning"]],
+        [[2, "morning"]],
+        [[2, "morning"]]
+      ],
+      "saved": [
+        { "days": [1], "from": "12:00", "to": "17:00" },
+        { "days": [2], "from": "06:00", "to": "17:00" },
+        { "days": [3, 4, 5], "from": "09:00", "to": "17:00" }
+      ]
+    },
+    {
+      "what": "the name of a day: all of it",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ],
+      "presses": [
+        [[6, "morning"], [6, "afternoon"], [6, "evening"]]
+      ],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5], "from": "02:00", "to": "02:00" },
+        { "days": [6], "from": "02:00", "to": "06:00" }
+      ]
+    },
+    {
+      "what": "the name of a day that is free already: none of it",
+      "shifts": [],
+      "presses": [
+        [[1, "morning"], [1, "afternoon"], [1, "evening"]]
+      ],
+      "saved": [
+        { "days": [1], "from": "06:00", "to": "02:00" }
+      ]
+    },
+    {
+      "what": "the name of a part: every day, where some are free already",
+      "shifts": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "02:00" }
+      ],
+      "presses": [
+        [[1, "evening"], [2, "evening"]],
+        [[0, "evening"], [1, "evening"], [2, "evening"], [3, "evening"], [4, "evening"], [5, "evening"], [6, "evening"]]
+      ],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "02:00", "to": "18:00" }
+      ]
+    },
+    {
+      "what": "the name of a part that is free every day: none of them",
+      "shifts": [],
+      "presses": [
+        [[0, "afternoon"], [1, "afternoon"], [2, "afternoon"], [3, "afternoon"], [4, "afternoon"], [5, "afternoon"], [6, "afternoon"]]
+      ],
+      "saved": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "from": "12:00", "to": "18:00" }
+      ]
+    },
+    {
+      "what": "what the night says is left alone",
+      "shifts": [
+        { "days": [6], "from": "22:00", "to": "06:00" }
+      ],
+      "presses": [
+        [[0, "morning"]]
+      ],
+      "saved": [
+        { "days": [6], "from": "22:00", "to": "02:00" },
+        { "days": [0], "from": "02:00", "to": "12:00" }
+      ]
+    }
+  ]
+}

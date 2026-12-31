@@ -2,15 +2,15 @@ import React from 'react';
 
 import {fetchMyHours} from '../client';
 import {useFocusHome} from '../focusHome';
-import {getFreeFailure, readFreeTimes} from '../freeTimes';
+import {getFreeFailure, getFreeTimes, onFreeTimes, readFreeTimes} from '../freeTimes';
 import {countingWords, enoughPeople} from '../freeTimesLogic';
 import {composing} from '../keys';
 import {useTwoClicks} from '../twoClicks';
 import type {FreeTimes, ScheduleItem, WorkHours} from '../types';
 import {useFreeTimes} from '../useFreeTimes';
 
-import {FREE_TITLE, FreeCalendar, HoursButton} from './FreeTimes';
-import {HOURS_NOTE, HOURS_TITLE, HoursEditor} from './HoursEditor';
+import {FREE_TITLE, FreeAdd, FreeCalendar, HoursButton} from './FreeTimes';
+import {HOURS_ASK, HOURS_TITLE, HoursEditor} from './HoursEditor';
 import type {Held} from './HoursEditor';
 import {Reveal} from './Reveal';
 import {ScheduleControls} from './ScheduleControls';
@@ -18,7 +18,7 @@ import {SheetHead} from './SheetHead';
 
 // The sheet behind the calendar in the footer's bar: planning a stream, and
 // under the form when everybody is free (contract/README.md, "Work hours and
-// free times"). "Your hours" turns the same sheet into the editor of the
+// free times"). "Your free times" turns the same sheet into the editor of the
 // reader's own, with an arrow back; the form waits behind it as it was, so
 // nothing typed in it is lost on the way. Changed hours are not lost without
 // a word either: leaving with some asks first.
@@ -68,9 +68,19 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
     const [error, setError] = React.useState('');
 
     // Whether they have entered any, as the last answer about their own said:
-    // the free times name them too, a moment later.
+    // the free times name them too, a moment later. Once theirs are removed
+    // that holds until an answer comes without them: one still on its way
+    // would put the other button back for a moment, and take focus with it.
     const [entered, setEntered] = React.useState<boolean | null>(null);
-    React.useEffect(() => setEntered((was) => (was === false ? null : was)), [news]);
+    React.useEffect(() => onFreeTimes(() => {
+        if (!getFreeTimes()?.people.some((person) => person.userId === me)) {
+            setEntered((was) => (was === false ? null : was));
+        }
+    }), [me]);
+
+    // Said once theirs are saved for the first time, until the sheet closes
+    // or they go back in.
+    const [thanked, setThanked] = React.useState(false);
 
     const alive = React.useRef(true);
     React.useEffect(() => {
@@ -112,6 +122,7 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
 
     const openHours = () => {
         setReading(true);
+        setThanked(false);
         setError('');
         fetchMyHours().then((answer) => {
             if (!alive.current) {
@@ -154,20 +165,35 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
 
     // Saved or removed: the calendar is asked for again at once, rather than
     // when the snapshot says so.
-    const hoursChanged = React.useCallback((set: boolean) => {
+    const hoursChanged = React.useCallback((set: boolean, first: boolean) => {
         setEntered(set);
+        setThanked(first);
         setHours(null);
         void readFreeTimes();
     }, []);
 
-    const hoursKey = (view: FreeTimes) => (
+    // Beside the heading once they have said when they are free, and until
+    // then under a line of its own, over the days.
+    const counted = (view: FreeTimes) => entered ?? view.people.some((person) => person.userId === me);
+    const hoursKey = (view: FreeTimes, set: boolean) => (counted(view) === set ? (
         <HoursButton
-            set={entered ?? view.people.some((person) => person.userId === me)}
+            set={set}
             busy={reading}
             onPress={openHours}
             buttonRef={hoursButton}
         />
-    );
+    ) : null);
+    const askFor = (view: FreeTimes) => (counted(view) ? thanked && (
+        <p
+            className='vntv-free-saved'
+            role='status'
+        >{'Saved. You’re counted now.'}</p>
+    ) : (
+        <FreeAdd
+            view={view}
+            me={me}
+        >{hoursKey(view, false)}</FreeAdd>
+    ));
     const problem = error === '' ? null : (
         <span
             className='vntv-hint vntv-notice-error'
@@ -223,7 +249,7 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                         className='vntv-sr-only'
                         role='status'
                     >{asks}</span>
-                    <p className='vntv-hours-note'>{HOURS_NOTE}</p>
+                    <p className='vntv-hours-note'>{HOURS_ASK}</p>
                     <HoursEditor
                         id={id}
                         saved={hours}
@@ -264,13 +290,15 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                                                         <p className='vntv-accounts-heading'>{FREE_TITLE}</p>
                                                         {enoughPeople(view) && <p className='vntv-free-counting'>{countingWords(view, me)}</p>}
                                                     </div>
-                                                    {hoursKey(view)}
+                                                    {hoursKey(view, true)}
                                                 </div>
+                                                {askFor(view)}
                                                 <FreeCalendar
                                                     view={view}
                                                     me={me}
                                                     at={at}
                                                     onTake={onTake}
+                                                    asking={!counted(view)}
                                                 />
                                                 {problem}
                                             </div>
@@ -286,7 +314,9 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
                         me={me}
                         title={title}
                         onClose={onClose}
-                        hoursKey={hoursKey}
+                        hoursKey={(view) => hoursKey(view, true)}
+                        counted={counted}
+                        askFor={askFor}
                     >{problem}</FreeAlone>
                 )}
             </div>
@@ -304,8 +334,10 @@ const FreeAlone: React.FC<{
     title: string;
     onClose: () => void;
     hoursKey: (view: FreeTimes) => React.ReactNode;
+    counted: (view: FreeTimes) => boolean;
+    askFor: (view: FreeTimes) => React.ReactNode;
     children: React.ReactNode;
-}> = ({news, me, title, onClose, hoursKey, children}) => {
+}> = ({news, me, title, onClose, hoursKey, counted, askFor, children}) => {
     const view = useFreeTimes(news);
     const failure = view ? '' : getFreeFailure();
     const [checking, setChecking] = React.useState(false);
@@ -353,9 +385,11 @@ const FreeAlone: React.FC<{
             >
                 {view ? (
                     <div className='vntv-free'>
+                        {askFor(view)}
                         <FreeCalendar
                             view={view}
                             me={me}
+                            asking={!counted(view)}
                         />
                     </div>
                 ) : null}

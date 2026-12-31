@@ -25,9 +25,9 @@ type Props = {
     onChange: (next: number) => void;
     onClose: () => void;
 
-    // Half of it, for the reader's work hours (HoursEditor.tsx): only the
-    // calendar, for a holiday's days, or only the clock, for the time a day
-    // of work starts or ends.
+    // Half of it, for the reader's exact free times (HoursEditor.tsx): only the
+    // calendar, for a holiday's days, or only the clock, for the time somebody
+    // is free from or until.
     only?: 'day' | 'time';
 
     // What the head says in place of the day and the time.

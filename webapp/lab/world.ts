@@ -990,14 +990,15 @@ function starting(): World {
 
 // The catalogue as the server sends it: the four built-in families, the
 // Lo-fi radio channel (a ChannelAchievements line, "radio = Lo-fi radio = 1,
-// 10, 50, 100, 250"), whose id is a hash of its key, and Matty's two official
-// apps, which are held or not.
+// 10, 50, 100, 250"), whose id is a hash of its key, the one for adding free
+// times and Matty's two official apps, which are held or not.
 export const LAB_ACHIEVEMENT_KINDS: AchievementKind[] = ([
     {id: 'streamed', name: 'Streamed', unit: 'hours', tiers: [10, 50, 100, 250, 500, 1000]},
     {id: 'snooped', name: 'Snooped', unit: 'hours', tiers: [10, 50, 100, 250, 500]},
     {id: 'podium', name: 'Podium', unit: 'months', tiers: [1, 3, 6, 12]},
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
+    {id: 'freetimes', name: 'Free times', unit: 'once', tiers: [1]},
     {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
     {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ] as Array<Omit<AchievementKind, 'names'>>).map(namedKind);
@@ -1034,6 +1035,17 @@ export function startingAchievementValues(): World['achievementValues'] {
         'u-bob': {streamed: 58, snooped: 72, podium: 6, thumbs: 112},
         'u-erin': {streamed: 12, snooped: 114, podium: 4, 'ch-1a2b3c4d5e6f': 131},
     };
+}
+
+// Everybody's figures as the server has them: the ones above, and whoever has
+// their free times in Plans, for as long as they are there.
+export function achievementFigures(current: Pick<World, 'achievementValues' | 'hours'>): World['achievementValues'] {
+    const values = {...current.achievementValues};
+    Object.keys(current.hours).forEach((userId) => {
+        values[userId] = {...values[userId], freetimes: 1};
+    });
+
+    return values;
 }
 
 // 3.2.0 as the lab starts: nobody has chosen (so every badge is 3.1.0's),
@@ -1123,7 +1135,7 @@ function gathered320(current: World): {fans: FanView[]; fansOn: boolean; kinds: 
         sort((a, b) => (a.streamerId < b.streamerId ? -1 : 1)) : [];
 
     const kinds = current.achievementsOn ? LAB_ACHIEVEMENT_KINDS : [];
-    const achievements: AchievementHolder[] = Object.entries(current.achievementValues).
+    const achievements: AchievementHolder[] = Object.entries(achievementFigures(current)).
         filter(([userId]) => linked(userId)).
         map(([userId, values]) => {
             const user = LAB_USERS.find((candidate) => candidate.id === userId);
@@ -1873,7 +1885,7 @@ export function pastMonthsOnly(): void {
     });
 }
 
-// Whose hours the lab's server has (the Work hours row): everybody's but
+// Whose hours the lab's server has (the Free times row): everybody's but
 // Victor's, as the lab starts, or his as well; Erin's holiday spent away, or
 // off work and up for plans; one person's alone, which is nobody to find a
 // time with; and three who are never free at once.

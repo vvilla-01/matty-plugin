@@ -2,14 +2,17 @@
 // without a browser (contract/README.md, "Work hours and free times"): that
 // the contract's words are said to the letter, with its own fixture and with
 // the cases the fixture has no room for; which day of the calendar is which,
-// and where the arrow keys go; what the editor starts with, changes and
-// sends; when the server is asked, whose answer is taken, and what is left
-// when it gives none; and how the editor, its clock and its list are drawn.
+// and where the arrow keys go; that a week of free times and the hours the
+// server keeps are two sides of one thing, by every case of the contract's
+// free-weeks.json; what the editor starts with, changes and sends; when the
+// server is asked, whose answer is taken, and what is left when it gives
+// none; and how the editor, its clock and its list are drawn.
 //
-// webapp/src/freeTimesLogic.ts and hoursLogic.ts import only time.ts, so
-// they are transpiled with the project's own TypeScript, imported from a
-// data URL and run here, as check-people.mjs does with planLogic.ts;
-// freeTimes.ts, the store, is handed a stand-in for the server as well. The
+// webapp/src/freeWeek.ts imports nothing, freeTimesLogic.ts only time.ts and
+// hoursLogic.ts only those two, so they are transpiled with the project's own
+// TypeScript, imported from a data URL and run here, as check-people.mjs does
+// with planLogic.ts; freeTimes.ts, the store, is handed a stand-in for the
+// server as well. The
 // components are drawn to HTML with the panel's own React, as
 // check-announce.mjs draws its editor. Run from the project root (make
 // check-webapp).
@@ -54,7 +57,9 @@ async function loadWith(file, standIns = {}) {
 const time = transpile('time.ts');
 const {dateOf} = await import(dataURL(time));
 const words = await loadWith('freeTimesLogic.ts', {'./time': time});
-const hours = await loadWith('hoursLogic.ts', {'./time': time});
+const freeWeek = transpile('freeWeek.ts');
+const week = await import(dataURL(freeWeek));
+const hours = await loadWith('hoursLogic.ts', {'./freeWeek': freeWeek, './time': time});
 
 let checks = 0;
 async function check(name, run) {
@@ -176,25 +181,32 @@ await check('the fixture, as its reader reads it', () => {
     assert.equal(words.askedOf({...view, people: view.people.slice(0, 1)}, view.asked.start), null, 'one person’s hours are nobody to be free with');
 });
 
-await check('who is counted: up to three by name, the reader last, and nobody until there are two', () => {
-    const say = (...names) => words.countingWords({...crewOf(names), days: []}, 'u-dave');
+await check('whose times they are: up to three by name, the reader last, and nobody until there are two', () => {
+    const days = [{date: '2026-10-05', best: {start: 0, from: 0, to: 0, out: []}}, {date: '2026-10-06'}];
+    const say = (...names) => words.countingWords({...crewOf(names), days}, 'u-dave');
     assert.equal(say(), '');
     assert.equal(say('Dave'), '');
-    assert.equal(say('Bob', 'Dave'), 'Counting Bob and you');
-    assert.equal(say('Bob', 'Carol', 'Dave'), 'Counting Bob, Carol and you');
-    assert.equal(say('Bob', 'Carol', 'Erin'), 'Counting Bob, Carol and Erin', 'the reader has entered nothing');
-    assert.equal(say('Bob', 'Carol', 'Dave', 'Erin'), 'Counting 4 people');
-    assert.equal(words.countingWords(view, 'uid-dave'), 'Counting Bob, Carol and you');
+    assert.equal(say('Bob', 'Dave'), 'The best time each day for Bob and you');
+    assert.equal(say('Bob', 'Carol', 'Dave'), 'The best time each day for Bob, Carol and you');
+    assert.equal(say('Bob', 'Carol', 'Erin'), 'The best time each day for Bob, Carol and Erin', 'the reader has added nothing');
+    assert.equal(say('Bob', 'Carol', 'Dave', 'Erin'), 'The best time each day for 4 people');
+    assert.equal(words.countingWords(view, 'uid-dave'), 'The best time each day for Bob, Carol and you');
+    assert.equal(words.countingWords({...crewOf(['Bob', 'Dave']), days: days.slice(1)}, 'u-dave'), 'Added so far: Bob and you', 'no best to speak of');
 });
 
 await check('nobody to find a time with, and no time to be found', () => {
     const bob = {userId: 'u-bob', who: 'Bob'};
     const none = [{date: '2026-10-05'}, {date: '2026-10-06'}];
-    assert.equal(words.insteadWords({people: [], days: none}, 'u-dave'), 'Add your work hours to see when everyone’s free.');
-    assert.equal(words.insteadWords({people: [{userId: 'u-dave', who: 'Dave'}], days: none}, 'u-dave'), 'Only you have added your hours so far.');
-    assert.equal(words.insteadWords({people: [bob], days: none}, 'u-dave'), 'Only Bob has added their hours so far.');
+    assert.equal(words.insteadWords({people: [], days: none}, 'u-dave'), 'Nobody has added their free times yet.');
+    assert.equal(words.insteadWords({people: [{userId: 'u-dave', who: 'Dave'}], days: none}, 'u-dave'), 'Only you have added your free times so far.');
+    assert.equal(words.insteadWords({people: [bob], days: none}, 'u-dave'), 'Only Bob has added free times so far.');
     assert.equal(words.insteadWords({people: [bob, {userId: 'u-dave', who: 'Dave'}], days: none}, 'u-dave'), 'No time in the next two weeks suits enough people.');
     assert.equal(words.insteadWords(view, 'uid-dave'), '');
+
+    // Over the button that asks for the reader's own.
+    assert.equal(words.notCounted({people: [], days: none}, 'u-dave'), 'Nobody has added their free times yet.');
+    assert.equal(words.notCounted({people: [bob], days: none}, 'u-dave'), 'Only Bob has added free times so far.');
+    assert.equal(words.notCounted({people: [bob, {userId: 'u-erin', who: 'Erin'}], days: none}, 'u-dave'), 'You’re not counted yet.');
 });
 
 // ---- The calendar ----
@@ -241,40 +253,140 @@ await check('the arrow keys, in two rows of seven, never off the ends', () => {
 const saved = fixture('hours.json');
 const unset = fixture('hours-none.json');
 
-await check('the editor opens with what is saved, or a working week nobody has saved yet', () => {
+const DAYS = [0, 1, 2, 3, 4, 5, 6];
+const NEVER = [{days: DAYS, from: '02:00', to: '02:00'}];
+const EVENINGS = [{day: 1, part: 'evening'}, {day: 3, part: 'evening'}];
+const weeks = fixture('free-weeks.json');
+const partSays = ({state, since, until}) => (state === 'some' ? (since && `from ${since}`) || (until && `until ${until}`) || 'partly' : state);
+
+await check('the week of the contract: its parts, what each says, its exact times and what is saved', () => {
+    assert.deepEqual(Object.fromEntries(week.PARTS.map((part) => [part, week.partTimes(part)])), weeks.parts);
+    assert.ok(weeks.weeks.length > 0);
+    for (const {what, shifts, week: said, times, saved: kept} of weeks.weeks) {
+        const read = week.weekOf(shifts);
+        assert.deepEqual(Object.fromEntries(DAYS.map((day) => [day, week.PARTS.map((part) => partSays(week.cellOf(read, day, part)))])), said, what);
+        assert.deepEqual(week.timesOf(read), times, what);
+        assert.deepEqual(week.hoursOf(read), kept, what);
+        assert.deepEqual(week.hoursOf(week.weekOf(kept)), kept, `${what}: saved and read again, it stays`);
+        assert.deepEqual(week.timesOf(week.weekOfTimes(times)), times, `${what}: and so do the exact times`);
+        assert.ok(week.sameWeek(read, week.weekOf(kept)), what);
+    }
+});
+
+await check('the presses of the contract, as the editor takes them', () => {
+    assert.ok(weeks.presses.length > 0);
+    for (const {what, shifts, presses, saved: kept} of weeks.presses) {
+        const draft = presses.reduce((was, cells) => hours.pressed(was, cells.map(([day, part]) => ({day, part}))), {zone: 'Europe/London', shifts, off: []});
+        assert.deepEqual(draft.shifts, kept, what);
+        assert.ok(draft.shifts.length <= hours.MOST_SHIFTS, what);
+    }
+});
+
+await check('how much of a part is free, for it to be filled that far', () => {
+    const read = week.weekOf([{days: [1], from: '09:00', to: '15:00'}]);
+    assert.deepEqual(week.cellOf(read, 1, 'morning'), {state: 'some', spans: [[0, 0.5]], until: '09:00'});
+    assert.deepEqual(week.cellOf(read, 1, 'afternoon'), {state: 'some', spans: [[0.5, 1]], since: '15:00'});
+    assert.deepEqual(week.cellOf(read, 1, 'evening'), {state: 'all', spans: [[0, 1]]});
+    assert.deepEqual(week.cellOf(week.weekOf(NEVER), 1, 'evening'), {state: 'none', spans: []});
+});
+
+await check('exact times come back as they were typed, a whole day and a night through included', () => {
+    for (const typed of [
+        [{days: [6], from: '00:00', to: '00:00'}],
+        [{days: [0, 6], from: '00:00', to: '00:00'}],
+        [{days: [6], from: '00:00', to: '23:00'}],
+        [{days: [1, 2, 3, 4, 5], from: '18:00', to: '22:00'}, {days: [0, 6], from: '00:00', to: '00:00'}],
+        [{days: [5, 6], from: '22:00', to: '07:00'}],
+        [{days: [0, 1, 2, 3, 4, 5, 6], from: '20:00', to: '00:00'}],
+    ]) {
+        assert.deepEqual(week.timesOf(week.weekOfTimes(typed)), typed);
+    }
+    assert.deepEqual(week.timesOf(week.weekOf([])), [{days: [0, 1, 2, 3, 4, 5, 6], from: '06:00', to: '02:00'}], 'free all week, which nobody typed');
+});
+
+await check('any week pressed together is never more rows than the server takes', () => {
+    // Every pattern a day can have, all seven days different.
+    for (let first = 0; first < 8; first++) {
+        let draft = {zone: 'UTC', shifts: NEVER, off: []};
+        DAYS.forEach((day) => week.PARTS.forEach((part, index) => {
+            if (((first + day) >> index) & 1) {
+                draft = hours.pressed(draft, [{day, part}]);
+            }
+        }));
+        assert.ok(draft.shifts.length <= hours.MOST_SHIFTS, `${first}: ${draft.shifts.length}`);
+    }
+});
+
+await check('the editor opens with what is saved, or with nothing chosen, which cannot be saved', () => {
     const first = hours.draftOf(unset, 'Europe/London');
-    assert.deepEqual(first, {zone: 'Europe/London', shifts: [{days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00'}], off: []});
+    assert.deepEqual(first, {zone: 'Europe/London', shifts: NEVER, off: []});
     assert.equal(hours.changedFrom(first, first), false, 'leaving it as it is loses nothing');
-    assert.equal(hours.maySave(unset, first, first), true, 'it is not saved, so it can be');
+    assert.equal(hours.needs(first), 'Pick at least one time you’re free.');
+    assert.equal(hours.maySave(unset, first, first), false);
+
+    const pressed = hours.pressed(first, [{day: 1, part: 'evening'}]);
+    assert.equal(hours.needs(pressed), '');
+    assert.equal(hours.changedFrom(first, pressed), true);
+    assert.equal(hours.maySave(unset, first, pressed), true);
+    assert.equal(hours.changedFrom(first, hours.pressed(pressed, [{day: 1, part: 'evening'}])), false, 'pressed and taken back is no change');
 
     const draft = hours.draftOf(saved, 'Europe/London');
     assert.equal(draft.zone, 'America/Chicago', 'their own zone, wherever they are now');
-    assert.equal(hours.changedFrom(saved, draft), false);
+    assert.equal(hours.changedFrom(draft, draft), false);
     assert.equal(hours.maySave(saved, draft, draft), false, 'nothing to save');
 
     const {set: _set, savedAt: _savedAt, ...sent} = saved;
     assert.deepEqual(hours.bodyOf(draft), sent, 'what is sent is what the contract takes');
 });
 
-await check('days on and off, in order, and Save waits for a block with none', () => {
+await check('the same free minutes are no change, however the hours are written', () => {
     const draft = hours.draftOf(saved, CHICAGO);
-    const [week, night] = draft.shifts;
-    assert.deepEqual(hours.withDay(week, 0).days, [0, 1, 2, 3, 4, 5]);
-    assert.deepEqual(hours.withDay(week, 3).days, [1, 2, 4, 5]);
-    assert.equal(hours.changedFrom(saved, {...draft, shifts: [hours.withDay(hours.withDay(week, 3), 3), night]}), false, 'off and on again is no change');
+    const split = {...draft, shifts: [{days: [1, 2, 3, 4, 5], from: '09:00', to: '12:00'}, {days: [1, 2, 3, 4, 5], from: '11:30', to: '17:00'}, draft.shifts[1]]};
+    assert.equal(hours.changedFrom(draft, split), false);
+    assert.equal(hours.changedFrom(draft, {...draft, shifts: [draft.shifts[1], draft.shifts[0]]}), false);
+    assert.equal(hours.changedFrom(draft, {...draft, zone: 'Europe/London'}), true);
+});
 
-    const bare = {...draft, shifts: [week, hours.withDay(night, 6)]};
-    assert.equal(hours.changedFrom(saved, bare), true);
-    assert.equal(hours.daysChosen(bare), false);
-    assert.equal(hours.maySave(saved, draft, bare), false);
-    assert.equal(hours.maySave(saved, draft, {...draft, shifts: []}), true, 'no fixed hours is an answer');
+await check('exact times are when they are free, open with the week as it is, and Save waits for a day', () => {
+    const draft = hours.pressed(hours.draftOf(unset, 'Europe/London'), EVENINGS);
+    const exact = hours.withExact(draft);
+    assert.deepEqual(exact.exact, [{days: [1, 3], from: '18:00', to: '02:00'}]);
+    assert.equal(hours.changedFrom(draft, exact), false, 'looking changes nothing');
+    assert.deepEqual('exact' in hours.bodyOf(exact), false);
 
-    assert.equal(hours.endsNextDay(week), false);
+    const [evening] = exact.exact;
+    const later = hours.withRows(exact, [{...evening, from: '19:30', to: '23:00'}]);
+    assert.deepEqual(later.shifts, [
+        {days: [1, 3], from: '02:00', to: '19:30'},
+        {days: [1, 3], from: '23:00', to: '02:00'},
+        {days: [0, 2, 4, 5, 6], from: '02:00', to: '02:00'},
+    ]);
+    assert.equal(partSays(week.cellOf(hours.weekIn(hours.withoutExact(later)), 1, 'evening')), 'partly', 'and the week shows it');
+
+    const another = hours.withRows(exact, exact.exact.concat(hours.anotherRow()));
+    assert.deepEqual(another.exact[1], {days: [], from: '18:00', to: '23:00'});
+    assert.equal(hours.needs(another), 'Choose at least one day for each of your times.');
+    assert.equal(hours.maySave(unset, draft, another), false);
+    assert.equal(hours.needs(hours.withRows(exact, [evening, hours.withDay(hours.anotherRow(), 6)])), '');
+
+    const empty = hours.draftOf(unset, 'Europe/London');
+    assert.deepEqual(hours.withExact(empty).exact, [hours.anotherRow()], 'nothing chosen yet: one row to fill in');
+    assert.equal(hours.changedFrom(empty, hours.withExact(empty)), false);
+    assert.equal(hours.changedFrom(empty, hours.withRows(empty, [{...hours.anotherRow(), to: '22:00'}])), true, 'times that only want a day are not thrown away without a word');
+
+    // Fifteen different times are more than the server keeps.
+    const many = hours.withRows(exact, DAYS.flatMap((day) => [0, 1].map((half) => ({days: [day], from: `0${7 + half}:${10 + day}`, to: `0${7 + half}:${30 + day}`}))));
+    assert.ok(many.shifts.length > hours.MOST_SHIFTS);
+    assert.equal(hours.needs(many), 'That’s more different times than there’s room for. Use the same times on more days.');
+});
+
+await check('days on and off, in order, and a time on the day after', () => {
+    const [work, night] = saved.shifts;
+    assert.deepEqual(hours.withDay(work, 0).days, [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(hours.withDay(work, 3).days, [1, 2, 4, 5]);
+    assert.equal(hours.endsNextDay(work), false);
     assert.equal(hours.endsNextDay(night), true);
     assert.equal(hours.endsNextDay({days: [1], from: '08:00', to: '08:00'}), true, 'the same time twice is 24 hours');
-
-    assert.deepEqual(hours.anotherShift(draft.shifts).days, [0], 'the days no other block has');
-    assert.deepEqual(hours.anotherShift([]).days, [1, 2, 3, 4, 5]);
     assert.deepEqual(hours.weekOrder(1), [1, 2, 3, 4, 5, 6, 0]);
     assert.deepEqual(hours.weekOrder(0), [0, 1, 2, 3, 4, 5, 6]);
 });
@@ -282,26 +394,26 @@ await check('days on and off, in order, and Save waits for a block with none', (
 await check('a holiday: tomorrow, moved, bounded, read, and sent with its zone only where it is another', () => {
     const now = at('2026-10-07T17:10:00Z');
     const off = hours.newHoliday(now, 'Europe/London');
-    assert.deepEqual(off, {first: '2026-10-08', last: '2026-10-08', away: false});
+    assert.deepEqual(off, {first: '2026-10-08', last: '2026-10-08', away: true}, 'away, which is what most holidays are');
     assert.equal(hours.newHoliday(now, 'Asia/Tokyo').first, '2026-10-09', 'tomorrow where they are');
 
     assert.equal(hours.holidayDates(off), '8 Oct');
     assert.equal(hours.holidayDates(saved.off[1]), '24 Dec – 2 Jan');
 
-    assert.deepEqual(hours.withFirst({...off, last: '2026-10-12'}, '2026-10-10'), {first: '2026-10-10', last: '2026-10-12', away: false});
-    assert.deepEqual(hours.withFirst({...off, last: '2026-10-12'}, '2026-11-01'), {first: '2026-11-01', last: '2026-11-01', away: false});
+    assert.deepEqual(hours.withFirst({...off, last: '2026-10-12'}, '2026-10-10'), {first: '2026-10-10', last: '2026-10-12', away: true});
+    assert.deepEqual(hours.withFirst({...off, last: '2026-10-12'}, '2026-11-01'), {first: '2026-11-01', last: '2026-11-01', away: true});
     assert.deepEqual(hours.holidayBounds(off, 'first', now, 'Europe/London').from, '2026-10-07');
     assert.deepEqual(hours.holidayBounds({...off, first: '2026-10-01'}, 'first', now, 'Europe/London').from, '2026-10-01', 'one already begun may stay as it is');
     assert.deepEqual(hours.holidayBounds(off, 'last', now, 'Europe/London'), {from: '2026-10-08', to: '2027-10-08'}, 'a year at most');
 
-    const body = hours.bodyOf({zone: 'Europe/London', shifts: [], off: [{...off, zone: 'Europe/London'}, {...off, zone: 'Asia/Tokyo'}]});
+    const body = hours.bodyOf({zone: 'Europe/London', shifts: [], off: [{...off, away: false, zone: 'Europe/London'}, {...off, away: false, zone: 'Asia/Tokyo'}]});
     assert.deepEqual(body.off.map((item) => item.zone), [undefined, 'Asia/Tokyo']);
     assert.equal('zone' in body.off[0], false);
 
     const draft = hours.draftOf(saved, CHICAGO);
     const [work, away, tokyo] = draft.off;
-    assert.equal(hours.changedFrom(saved, {...draft, off: draft.off.slice().reverse()}), false, 'the server puts them in order');
-    assert.equal(hours.changedFrom(saved, {...draft, off: [{...work, away: true}, away, tokyo]}), true);
+    assert.equal(hours.changedFrom(draft, {...draft, off: draft.off.slice().reverse()}), false, 'the server puts them in order');
+    assert.equal(hours.changedFrom(draft, {...draft, off: [{...work, away: true}, away, tokyo]}), true);
 });
 
 await check('a holiday away has no time zone, and keeps the one chosen while it was free', () => {
@@ -511,38 +623,113 @@ function componentURL(file) {
     return built.get(file);
 }
 const load = (name) => import(componentURL(`components/${name}.tsx`));
-const {HoursEditor, HOURS_NOTE} = await load('HoursEditor');
+const {HoursEditor, HOURS_ASK, HOURS_NOTE} = await load('HoursEditor');
+const {cellWords} = await load('FreeWeek');
 const {ZonePicker} = await load('ZonePicker');
 const {WhenPicker} = await load('WhenPicker');
-const {FreeCalendar} = await load('FreeTimes');
+const {FreeAdd, FreeCalendar, HoursButton} = await load('FreeTimes');
 const draw = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 const drawHours = (more = {}) => draw(HoursEditor, {id: 'sheet', saved: {...saved, ...more}, held: {current: ''}, onSaved: () => {}});
-const NEEDS_DAYS = 'Choose at least one day of the week for each of your hours.';
 
-await check('the editor’s own words are the contract’s', () => {
-    const contract = read('contract/README.md');
+// What is read of a drawing: its words, without the marks.
+const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, '\'').replace(/\s+/g, ' ').trim();
+
+await check('the words round the week are the contract’s', () => {
+    const contract = read('contract/README.md').split('\n').filter((line) => line.startsWith('| ')).join('\n');
     const editor = sourceOf('src/components/HoursEditor.tsx');
-    assert.ok(contract.includes(`| ${HOURS_NOTE} |`));
-    assert.ok(contract.includes(`| ${NEEDS_DAYS} |`));
-    for (const words of ['Free: off work, up for plans. Away: not free at all.', 'Remove your hours?']) {
-        assert.ok(contract.includes(`| ${words} |`) && editor.includes(`'${words}'`), words);
+    const sheet = sourceOf('src/components/PlanSheet.tsx');
+    const calendar = sourceOf('src/components/FreeTimes.tsx');
+    for (const said of [HOURS_ASK, HOURS_NOTE, hours.NEEDS_TIMES, hours.NEEDS_DAYS, hours.TOO_MANY]) {
+        assert.ok(contract.includes(`| ${said} |`), said);
     }
+    for (const [source, ...said] of [
+        [editor, 'Add other times', 'Set exact times', 'Back to the week', 'Going away?', 'Add a holiday', 'Holidays', 'Away', 'Free all day', 'Change', 'Remove my free times', 'Remove your free times?'],
+        [sheet, 'Saved. You’re counted now.'],
+        [calendar, 'Add your free times', 'Your free times', 'Everyone’s free', 'Some can’t', 'Pick a day to use its time'],
+        [sourceOf('src/freeTimesLogic.ts'), 'You’re not counted yet.', 'Nobody has added their free times yet.', 'Only you have added your free times so far.', 'No time in the next two weeks suits enough people.'],
+    ]) {
+        said.forEach((line) => assert.ok(contract.includes(line) && source.includes(`'${line}'`), line));
+    }
+    assert.deepEqual([{state: 'all'}, {state: 'none'}, {state: 'some', until: '09:00'}, {state: 'some', since: '17:00'}, {state: 'some'}].map(cellWords),
+        ['Free', '', 'until 09:00', 'from 17:00', 'Partly']);
+    assert.ok(contract.includes('| Free · until 09:00 · from 17:00 · Partly |'));
 
     const html = draw(ZonePicker, {zones: [], chosen: '', now: 0, onPick: () => {}});
     const [, box, none] = html.match(/placeholder="([^"]+)".*<p class="vntv-zones-none">([^<]+)<\/p>/);
     assert.ok(contract.includes(`| ${box} · ${none} |`));
 });
 
-await check('the editor: another time zone only for a holiday they are free on, and what Save waits for', () => {
+await check('nobody is asked when they work, or told that they are busy', () => {
+    for (const file of ['components/FreeWeek.tsx', 'components/HoursEditor.tsx', 'components/FreeTimes.tsx', 'components/PlanSheet.tsx', 'components/ZonePicker.tsx', 'freeTimesLogic.ts', 'hoursLogic.ts']) {
+        const said = Array.from(sourceOf(`src/${file}`).replace(/^\s*\/\/.*$/gm, '').matchAll(/'((?:[^'\n\\]|\\.)*)'|`([^`]*)`/g), ([, plain, filled]) => plain ?? filled);
+        said.filter((line) => !line.includes('vntv-') && (line.includes(' ') || /^[A-Z]/.test(line))).forEach((line) => assert.doesNotMatch(line, /\bwork(ing)?\b|\bbusy\b|\bhours\b/i, `${file}: ${line}`));
+    }
+});
+
+await check('the week as it is drawn: a row for every day, in words, each part a box to tick, one way in for Tab', () => {
+    const html = drawHours();
+    assert.match(html, /role="grid" aria-label="Pick when you’re usually free/);
+    const boxes = Array.from(html.matchAll(/role="checkbox"[^>]*data-state="(\w+)" aria-checked="(\w+)" aria-label="([^"]+)"[^>]*>([^<]*)</g), ([, state, checked, name, said]) => [state, checked, name, said]);
+    assert.equal(boxes.length, 21);
+    // By name: which day comes first is this machine's to say.
+    const boxOf = (day) => boxes.filter(([,, name]) => name.startsWith(day));
+    assert.deepEqual(boxOf('Monday'), [
+        ['some', 'mixed', 'Monday morning, until 09:00', 'until 09:00'],
+        ['some', 'mixed', 'Monday afternoon, from 17:00', 'from 17:00'],
+        ['all', 'true', 'Monday evening', 'Free'],
+    ]);
+    assert.deepEqual(boxOf('Saturday')[2], ['some', 'mixed', 'Saturday evening, until 22:00', 'until 22:00']);
+    assert.deepEqual(Array.from(html.matchAll(/data-at="([^"]+)" tabindex="0"/g), ([, at]) => at), ['1 1']);
+
+    // The names say what they are of, the hours included, and whether all of it is free already.
+    for (const [name, all] of [['All of Monday', 'mixed'], ['All of Sunday', 'true'], ['Every morning, 6:00–12:00', 'mixed'], ['Every afternoon, 12:00–18:00', 'mixed'], ['Every evening, from 18:00', 'mixed']]) {
+        assert.ok(html.includes(`aria-label="${name}" aria-pressed="${all}"`), name);
+    }
+    const evenings = drawHours({shifts: [{days: DAYS, from: '02:00', to: '18:00'}]});
+    assert.ok(evenings.includes('aria-label="Every evening, from 18:00" aria-pressed="true"'));
+    assert.ok(evenings.includes('aria-label="Every morning, 6:00–12:00" aria-pressed="false"'));
+
+    const fresh = drawHours({...unset, off: []});
+    assert.equal(fresh.match(/data-state="none" aria-checked="false"/g).length, 21, 'nothing is chosen for them');
+    assert.match(fresh, /class="vntv-sheet-primary" disabled="" aria-describedby="sheet-missing"/);
+    assert.match(fresh, /<p id="sheet-missing" class="vntv-hours-hint">Pick at least one time you’re free\.<\/p>/);
+    assert.equal(fresh.includes('Remove my free times'), false, 'there is nothing to remove');
+    assert.equal(html.includes('sheet-missing'), false);
+
+    // Whoever has taken all of it back may still remove it.
+    const none = drawHours({shifts: week.NEVER, off: []});
+    assert.match(none, /<p id="sheet-missing" class="vntv-hours-hint">Pick at least one time/);
+    assert.ok(none.includes('Remove my free times'));
+});
+
+await check('the days’ short names fit their column in every language', () => {
+    assert.deepEqual(hours.shortDays('en-GB'), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    assert.deepEqual(hours.shortDays('de'), ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']);
+    assert.deepEqual(hours.shortDays('pt-PT'), ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], 'not the whole word');
+    for (const locale of ['ar', 'th', 'pl', 'hi', 'vi', 'sw', 'he']) {
+        assert.ok(hours.shortDays(locale).every((name) => name.length <= 5), locale);
+    }
+});
+
+await check('the editor: another time zone only for a holiday they are free on, and which clock it is all on', () => {
     const html = drawHours();
     assert.equal(html.match(/vntv-hours-dates"/g).length, 3);
-    assert.deepEqual(Array.from(html.matchAll(/class="vntv-hours-where">([^<]+)</g), ([, words]) => words), ['Another time zone', 'in Tokyo']);
-    assert.equal(html.includes(NEEDS_DAYS), false);
-    assert.equal(html.includes('aria-describedby'), false);
+    assert.deepEqual(Array.from(html.matchAll(/class="vntv-hours-where">([^<]+)</g), ([, said]) => said), ['Another time zone', 'in Tokyo']);
+    const zone = new RealFormat().resolvedOptions().timeZone;
+    assert.ok(textOf(html).includes(`These are Chicago times, and this device is in ${hours.zoneWords(zone).city}.`));
+    assert.match(textOf(html), /In Chicago time, \d\d:\d\d now Change/);
+    assert.equal(drawHours({zone}).includes('this device is in'), false);
+});
 
-    const bare = drawHours({shifts: [...saved.shifts, {days: [], from: '09:00', to: '17:00'}]});
-    assert.match(bare, new RegExp(`<p id="sheet-days" class="vntv-hours-hint">${NEEDS_DAYS}</p>`));
-    assert.match(bare, /class="vntv-sheet-primary" disabled="" aria-describedby="sheet-days"/);
+await check('the way in: a line that says why over a button, for whoever is not counted', () => {
+    const add = draw(FreeAdd, {view, me: 'uid-erin', children: React.createElement(HoursButton, {set: false, busy: false, onPress: () => {}})});
+    assert.equal(textOf(add), 'You’re not counted yet. Add your free times');
+    assert.match(add, /class="vntv-sheet-primary vntv-free-hours"/);
+    assert.match(draw(HoursButton, {set: true, busy: false, onPress: () => {}}), /class="vntv-pill vntv-pill-muted vntv-free-hours"[^>]*>Your free times</);
+
+    const alone = {people: [], days: [{date: '2026-10-05'}]};
+    assert.equal(draw(FreeCalendar, {view: alone, me: 'uid-dave', asking: true}), '', 'the line over the button says it already');
+    assert.equal(textOf(draw(FreeCalendar, {view: alone, me: 'uid-dave'})), 'Nobody has added their free times yet.');
 });
 
 await check('the clock has no 60 for a time a phone set, and a holiday’s months are never disabled', () => {
@@ -561,7 +748,7 @@ await check('the zone chosen is marked under either of its names', () => {
         matchAll(/aria-selected="true"[^>]*><span class="vntv-zone-name">([^<]+)/g), ([, city]) => city);
     assert.deepEqual(marked('Asia/Kolkata'), ['Kolkata']);
     assert.deepEqual(marked('Asia/Calcutta'), ['Kolkata']);
-    assert.deepEqual(marked('', {same: true}), ['Same as your hours']);
+    assert.deepEqual(marked('', {same: true}), ['Same as your free times']);
 });
 
 await check('a day says who is missing to whoever points at it, as to a screen reader', () => {
@@ -569,6 +756,10 @@ await check('a day says who is missing to whoever points at it, as to a screen r
     const days = Array.from(html.matchAll(/class="vntv-free-day"[^>]*aria-label="([^"]+)" title="([^"]+)"/g));
     assert.equal(days.length, 14);
     days.forEach(([, label, title]) => assert.equal(title, label));
+    assert.deepEqual(Array.from(html.matchAll(/class="vntv-free-name"[^>]*>([^<]+)</g), ([, name]) => name), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    assert.match(textOf(html), /Everyone’s free Some can’t/);
+    assert.equal(html.includes('Pick a day'), false, 'with no form there is nothing for a day to go into');
+    assert.ok(draw(FreeCalendar, {view, me: 'uid-dave', at: 0, onTake: () => {}}).includes('Pick a day to use its time'));
 });
 
 // ---- The rest of the panel ----

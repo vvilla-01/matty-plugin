@@ -35,7 +35,7 @@ use the default; on a server with a name of its own, that name stands where they
   in the reader's own timezone and carrying the streamer's face. The row is there only while
   something is planned. Everybody who can open the panel sees it. For anybody with their stream
   linked, the calendar in the bar at the bottom of the panel is the way to plan one. It also
-  shows [when everyone's free](up-next.md#when-everyones-free), from the work hours people enter. Arrows move
+  shows [when everyone's free](up-next.md#when-everyones-free), from the free times people add. Arrows move
   the row one plan at a time. It shows on the streamer's profile too. Scheduling one is a calendar
   and a clock, with nothing to type.
 - **Who is in voice.** One row at the top of the panel listing whoever is on the Mumble server,
@@ -491,7 +491,7 @@ not mark `secret`.
 | **People › Airtime and awards** | | |
 | Track streamed hours and award medals | on | Streamed hours, the monthly and all-time boards, and the medals, by person. While **Show people live on Twitch** is on, time live on Twitch counts too, and a minute live on both counts once. See [Airtime and medals](awards.md#airtime-and-medals). |
 | Rank the Top Snoopers | on | Ranks people with a linked stream, and members while **Let everybody in** is on, by the hours they spend watching other people's streams, on the Trophies card's Snoopers tab. Watching a Twitch stream never counts. Off records nothing and hides the tab. See [Top Snoopers](awards.md#top-snoopers). |
-| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps, and one for each of Matty's official apps while **Check the Matty app** is not off. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
+| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps, one for adding free times to Plans, and one for each of Matty's official apps while **Check the Matty app** is not off. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
 | 24/7 channel achievements | *(blank)* | `key = name = hours, hours, …`, one per line, such as `radio = Lo-fi radio = 1, 10, 50, 100, 250`, up to 8 lines and 8 steps; the key must be one of the **24/7 stream keys**. Counted for the people Top Snoopers counts, watching in the panel, while **Rank the Top Snoopers** is on. The keys stay on the server. |
 | Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
 | Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |
@@ -520,7 +520,7 @@ not mark `secret`.
 | Hytale connections | — | The Redirect URI to register with Hytale, with Copy, whether the application is set up, who has connected, Disconnect, block and **Delete all Hytale data**. Works with the switch off too. |
 | **Access › Access** | | |
 | Let in without a token | *(nobody)* | The people who may watch streams and clips without a bearer token, and nothing more, everybody's streams, with **Take over** and **Reset token**, and the **Unlink** for anybody's stream. Acts at once, with no Save. See [Let in to watch](unlocking.md#let-in-to-watch). |
-| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans, entering their work hours and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
+| Let everybody in | **off** | Everybody signed in who is not a guest or a bot uses Matty without a token, as a member: watching, upvoting clips, joining plans, adding their free times and choosing their own awards, with their watching counted on Top Snoopers, biggest fans and the watching achievements. Guests still need a token or the list above. Off again locks members out at once, unless the list lets them in to watch. See [Let everybody in](unlocking.md#let-everybody-in). |
 | Show when people were last on | **off** | This server notes when each person was last connected to Mattermost, from any app, and Matty shows it on their profile as "Last online", also for people who set themselves to appear offline. Everybody signed in who is not a guest can see it. It counts from when it, or **Deactivate inactive accounts**, is turned on, or the plugin starts. With both off nothing is noted, and with this off nobody is shown it. See [Last online](security.md#last-online). |
 | **Access › App check** | | |
 | Check the Matty app | Check, and show the result | Whether a phone's Matty is the official signed build, on Android's own word: **Check, and show the result**, **Off**, or **Check, and refuse a Matty that fails**. Refusing turns away a Matty that has not passed everywhere but the lock screen; the web panel is not refused unless **Refuse browsers and other programs** is on. It proves the app's RSA signing certificate, not its post-quantum one, and cannot tell the web panel from a program that hides what it is. See [The app check](security.md#the-app-check). |
@@ -709,7 +709,7 @@ pressing **Save** on that stale form would put every one of them straight back.
   nothing for a day.
 - **What was done to inactive accounts.** The list lives in the plugin's store. A server set up from the
   backup resets and deactivates nobody for a day.
-- **Work hours and holidays**, which each person enters. They live in the plugin's store.
+- **Free times and holidays**, which each person enters. They live in the plugin's store.
 - **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
   the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.

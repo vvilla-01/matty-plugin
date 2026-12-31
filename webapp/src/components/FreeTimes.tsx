@@ -1,6 +1,7 @@
 import React from 'react';
 
-import {askedOf, askedQuiet, askedWords, betterWords, cellName, cellState, chosenDay, enoughPeople, freeWords, insteadWords, quietWords, startWords, stepCell, stretchWords} from '../freeTimesLogic';
+import {askedOf, askedQuiet, askedWords, betterWords, cellName, cellState, chosenDay, enoughPeople, freeWords, insteadWords, notCounted, quietWords, startWords, stepCell, stretchWords} from '../freeTimesLogic';
+import {shortDays} from '../hoursLogic';
 import {clockTime, noonOf, viewerZone} from '../time';
 import type {FreeTimes} from '../types';
 
@@ -18,8 +19,9 @@ import type {FreeTimes} from '../types';
 
 export const FREE_TITLE = 'When everyone’s free';
 
-// The way into the reader's own hours: quiet once they have some, and in the
-// accent until then, since the rest of it is worth little without them.
+// The way into the reader's own: quiet once they have said when they are free,
+// and until then the panel's main button under a line that says why, since
+// the rest of it is worth little without them (FreeAdd below).
 export const HoursButton: React.FC<{
     set: boolean;
     busy: boolean;
@@ -29,14 +31,24 @@ export const HoursButton: React.FC<{
     <button
         ref={buttonRef}
         type='button'
-        className={set ? 'vntv-pill vntv-pill-muted vntv-free-hours' : 'vntv-pill vntv-free-hours'}
+        className={set ? 'vntv-pill vntv-pill-muted vntv-free-hours' : 'vntv-sheet-primary vntv-free-hours'}
         aria-disabled={busy ? true : undefined}
         onClick={() => {
             if (!busy) {
                 onPress();
             }
         }}
-    >{set ? 'Your hours' : 'Add your hours'}</button>
+    >{set ? 'Your free times' : 'Add your free times'}</button>
+);
+
+// What stands in place of the days, or over them for a reader who is not
+// counted, with their way in under it. Nothing else says it, so nobody has to
+// find a small button to be asked.
+export const FreeAdd: React.FC<{view: FreeTimes; me: string; children: React.ReactNode}> = ({view, me, children}) => (
+    <div className='vntv-free-add'>
+        <p className='vntv-free-instead'>{notCounted(view, me)}</p>
+        {children}
+    </div>
 );
 
 // The holidays and the clocks: each one whole on its line, where it fits.
@@ -51,6 +63,15 @@ const Quiet: React.FC<{words: string}> = ({words}) => (
     </>
 );
 
+// What the days' colours mean, and, over a form, what a press does.
+const FreeKey: React.FC<{press: boolean}> = ({press}) => (
+    <p className='vntv-free-key'>
+        <span><i data-state='all'/>{'Everyone’s free'}</span>
+        <span><i data-state='some'/>{'Some can’t'}</span>
+        {press ? <span>{'Pick a day to use its time'}</span> : null}
+    </p>
+);
+
 type CardProps = {
     view: FreeTimes;
     me: string;
@@ -59,9 +80,13 @@ type CardProps = {
     // there is no form.
     at?: number;
     onTake?: (start: number) => void;
+
+    // Whether the reader is asked for theirs over it (FreeAdd), which says
+    // already that there is nobody yet.
+    asking?: boolean;
 };
 
-export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
+export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake, asking = false}) => {
     const zone = viewerZone();
     const crew = {people: view.people, me};
 
@@ -78,15 +103,15 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
     const chosenIndex = Math.max(0, view.days.findIndex((item) => item === (chosen || suggested)));
     const stop = focused >= 0 && focused < view.days.length ? focused : chosenIndex;
 
-    const letters = React.useMemo(() => {
-        const format = new Intl.DateTimeFormat(undefined, {weekday: 'narrow', timeZone: 'UTC'});
+    const names = React.useMemo(() => {
+        const short = shortDays();
 
-        return view.days.slice(0, 7).map(({date}) => format.format(noonOf(date)));
+        return view.days.slice(0, 7).map(({date}) => short[new Date(noonOf(date)).getUTCDay()]);
     }, [view.days]);
 
     const instead = insteadWords(view, me);
     if (instead !== '') {
-        return <p className='vntv-free-instead'>{instead}</p>;
+        return asking && !enoughPeople(view) ? null : <p className='vntv-free-instead'>{instead}</p>;
     }
 
     const said = onTake ? undefined : chosen?.best;
@@ -121,11 +146,11 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
                     className='vntv-free-week'
                     aria-hidden={true}
                 >
-                    {letters.map((letter, index) => (
+                    {names.map((name, index) => (
                         <span
                             key={index}
-                            className='vntv-cal-letter'
-                        >{letter}</span>
+                            className='vntv-free-name'
+                        >{name}</span>
                     ))}
                 </div>
                 {[0, 7].map((from) => (
@@ -168,6 +193,7 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake}) => {
                     </div>
                 ))}
             </div>
+            <FreeKey press={Boolean(onTake)}/>
             {said ? (
                 <div
                     className='vntv-free-said'

@@ -333,8 +333,8 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 		// Twitch time keeps being credited while Broadcast Box is
 		// unreachable, so the boards are rebuilt rather than carried:
 		// otherwise a Twitch card would keep a crown that no board explains
-		// once the carry-over ends. With Twitch off, only the achievements for
-		// Matty's apps are new here.
+		// once the carry-over ends. With Twitch off, only the achievements with
+		// one step are new here.
 		p.refreshAwardDocs(false)
 		if cfg.twitchLiveOn() {
 			people := p.newPollPeople()
@@ -346,8 +346,9 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 			}
 			p.refreshAchievementFigures(current, cfg, now, people)
 		} else {
-			// Nor does Broadcast Box say which of Matty's apps somebody uses.
-			p.noteAppHolders(cfg, p.newPollPeople())
+			// Nor does Broadcast Box say which of Matty's apps somebody uses,
+			// or who has added their free times.
+			p.noteOnceHolders(cfg, p.newPollPeople())
 		}
 
 		// The last known cards, but not the last known settings: see

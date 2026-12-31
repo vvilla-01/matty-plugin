@@ -18,12 +18,12 @@ type Props = {
     now: number;
     onPick: (zone: string) => void;
 
-    // For a holiday: the first of the list is the zone of the hours, which
+    // For a holiday: the first of the list is the zone of the free times, which
     // is picked as ''.
     same?: boolean;
 };
 
-export const SAME_ZONE = 'Same as your hours';
+export const SAME_ZONE = 'Same as your free times';
 
 let nextListId = 0;
 

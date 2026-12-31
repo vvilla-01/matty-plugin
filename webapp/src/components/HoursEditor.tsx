@@ -3,10 +3,9 @@ import React from 'react';
 import {removeMyHours, saveMyHours} from '../client';
 import {useFocusHome} from '../focusHome';
 import {
-    anotherShift,
+    anotherRow,
     bodyOf,
     changedFrom,
-    daysChosen,
     draftOf,
     elsewhere,
     endsNextDay,
@@ -15,11 +14,16 @@ import {
     maySave,
     MOST_HOLIDAYS,
     MOST_SHIFTS,
+    needs,
     newHoliday,
+    pressed,
     sameZone,
-    weekOrder,
+    weekIn,
     withDay,
+    withExact,
     withFirst,
+    withoutExact,
+    withRows,
     zoneList,
     zoneWords,
 } from '../hoursLogic';
@@ -28,13 +32,20 @@ import {clockTime, dateOf, dayMonth, noonOf, spokenDay, viewerZone} from '../tim
 import {useTwoClicks} from '../twoClicks';
 import type {DaysOff, WorkHours, WorkShift} from '../types';
 
+import {FreeWeek, weekdays} from './FreeWeek';
 import {ChevronIcon, CloseIcon} from './icons';
-import {firstWeekday, WhenPicker} from './WhenPicker';
+import {WhenPicker} from './WhenPicker';
 import {ZonePicker} from './ZonePicker';
 
-// The reader's own work hours: the time zone, the hours as days and a time of
-// day, and the holidays (contract/README.md, "Work hours and free times").
-// The sheet around it is PlanSheet.tsx's, with an arrow back.
+// When the reader is free: a week to press (FreeWeek.tsx), and under it, for
+// whoever wants more than that, the holidays and the time zone
+// (contract/README.md, "Work hours and free times"). The sheet around it is
+// PlanSheet.tsx's, with an arrow back.
+//
+// It asks when they are free, and nowhere when they are not: that is what
+// people took the hours it asked for until 4.15.0 to be. Exact times, which
+// few want, take the week's place while they are open, and are of when they
+// are free as well.
 //
 // Nothing here is typed: the days are toggles, the times are the planning
 // form's clock and the holidays its calendar, and one of those is open at a
@@ -42,8 +53,9 @@ import {ZonePicker} from './ZonePicker';
 // before it throws away what was changed. Nothing changes while a save is on
 // its way: it would be lost when the save lands and the editor goes.
 
-export const HOURS_TITLE = 'Your hours';
-export const HOURS_NOTE = 'Others see when you’re free or on holiday and your local time, never your hours.';
+export const HOURS_TITLE = 'Your free times';
+export const HOURS_ASK = 'Pick when you’re usually free. It repeats every week.';
+export const HOURS_NOTE = 'Others only see that you added these, whether you’re free or on holiday at a time, and your local time.';
 
 // What leaving would lose: changes, or the answer to a save on its way.
 export type Held = '' | 'changes' | 'save';
@@ -56,8 +68,8 @@ type Props = {
     // Kept up to date for the sheet, which has the ways out.
     held: React.MutableRefObject<Held>;
 
-    // Saved, true, or removed, false.
-    onSaved: (set: boolean) => void;
+    // Saved, true, or removed, false; and whether that made them counted.
+    onSaved: (set: boolean, first: boolean) => void;
 };
 
 // What is open: one of a block's two times, one of a holiday's two days, its
@@ -93,7 +105,7 @@ function knownZones(): string[] {
     }
 }
 
-const FREE_OR_AWAY = [{away: false, label: 'Free'}, {away: true, label: 'Away'}];
+const AWAY_OR_FREE = [{away: true, label: 'Away'}, {away: false, label: 'Free all day'}];
 
 export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
     const device = viewerZone() || 'UTC';
@@ -132,7 +144,7 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
     const shiftsRef = React.useRef<HTMLDivElement | null>(null);
     const holidaysRef = React.useRef<HTMLDivElement | null>(null);
     const home = React.useRef(shiftsRef);
-    const keepFocus = useFocusHome(() => home.current.current?.querySelector<HTMLElement>('.vntv-hours-add') ||
+    const keepFocus = useFocusHome(() => home.current.current?.querySelector<HTMLElement>('[data-more]') ||
         home.current.current?.querySelector<HTMLElement>('.vntv-hours-row:last-of-type button') || null);
 
     const toggle = (next: NonNullable<Open>, event: React.MouseEvent<HTMLButtonElement>) => {
@@ -146,8 +158,8 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
     const isOpen = (which: NonNullable<Open>) => Boolean(open && open.kind === which.kind &&
         ('index' in open ? open.index : -1) === ('index' in which ? which.index : -1));
 
-    const changeShift = (index: number, shift: WorkShift) =>
-        setDraft((was) => ({...was, shifts: was.shifts.map((other, at) => (at === index ? shift : other))}));
+    const changeRows = (change: (rows: WorkShift[]) => WorkShift[]) =>
+        setDraft((was) => withRows(was, change(was.exact || [])));
     const changeOff = (index: number, off: DaysOff) =>
         setDraft((was) => ({...was, off: was.off.map((other, at) => (at === index ? off : other))}));
 
@@ -160,15 +172,24 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
             held.current = '';
         };
     }, [held, busy, changed]);
-    const needsDays = !daysChosen(draft);
-    const needsDaysId = `${id}-days`;
+    const missing = needs(draft);
+    const missingId = `${id}-missing`;
+    const week = React.useMemo(() => weekIn(draft), [draft]);
+    const {exact} = draft;
+
+    // From the week to the exact times and back, with focus on the way back
+    // again: the button is the same one.
+    const swap = () => {
+        setOpen(null);
+        setDraft(exact ? withoutExact : withExact);
+    };
     const send = (kind: 'save' | 'remove') => {
         setBusy(kind);
         setError('');
         const sending: Promise<unknown> = kind === 'save' ? saveMyHours(bodyOf(draft)) : removeMyHours();
         sending.then(() => {
             if (alive.current) {
-                onSaved(kind === 'save');
+                onSaved(kind === 'save', kind === 'save' && !saved.set);
             }
         }, (reason: unknown) => {
             if (alive.current) {
@@ -187,8 +208,8 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
         }
     }, [opened]);
 
-    const {city, region} = zoneWords(draft.zone);
-    const removeWords = twice.armed === 'remove' ? 'Remove your hours?' : (busy === 'remove' ? 'Removing…' : 'Remove my hours');
+    const {city} = zoneWords(draft.zone);
+    const removeWords = twice.armed === 'remove' ? 'Remove your free times?' : (busy === 'remove' ? 'Removing…' : 'Remove my free times');
 
     return (
         <div
@@ -207,88 +228,70 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
                 }
             }}
         >
-            <div
-                className='vntv-hours-part'
-                inert={busy !== ''}
-            >
-                <button
-                    ref={zoneRef}
-                    type='button'
-                    className='vntv-when-button vntv-hours-zone'
-                    aria-expanded={isOpen({kind: 'zone'})}
-                    onClick={(event) => toggle({kind: 'zone'}, event)}
+            {sameZone(draft.zone, device) ? null : (
+                <p
+                    className='vntv-hours-device'
+                    inert={busy !== ''}
                 >
-                    <span className='vntv-hours-zone-label'>{'Time zone'}</span>
-                    <span className='vntv-zone-name'>
-                        {city}
-                        {region === '' ? null : <span className='vntv-zone-region'>{` ${region}`}</span>}
-                    </span>
-                    <span className='vntv-zone-time'>{clockTime(now, draft.zone)}</span>
-                    <span
-                        className='vntv-hours-chevron'
-                        aria-hidden={true}
-                    ><ChevronIcon size={12}/></span>
-                </button>
-                {isOpen({kind: 'zone'}) ? (
-                    <ZonePicker
-                        zones={zones}
-                        chosen={draft.zone}
-                        now={now}
-                        onPick={(zone) => {
-                            setDraft((was) => ({...was, zone}));
-                            close();
+                    {`These are ${zoneWords(draft.zone).city} times, and this device is in ${zoneWords(device).city}.`}
+                    <button
+                        type='button'
+                        className='vntv-pill'
+                        aria-label={`Use ${zoneWords(device).city} times`}
+                        onClick={() => {
+                            setDraft((was) => ({...was, zone: device}));
+                            setOpen(null);
+                            zoneRef.current?.focus({preventScroll: true});
                         }}
-                    />
-                ) : null}
-                {sameZone(draft.zone, device) ? null : (
-                    <p className='vntv-hours-device'>
-                        {`This device is in ${zoneWords(device).city}`}
-                        <button
-                            type='button'
-                            className='vntv-pill'
-                            aria-label={`Use ${zoneWords(device).city}`}
-                            onClick={() => {
-                                setDraft((was) => ({...was, zone: device}));
-                                setOpen(null);
-                                zoneRef.current?.focus();
-                            }}
-                        >{'Use'}</button>
-                    </p>
-                )}
-            </div>
+                    >{`Use ${zoneWords(device).city}`}</button>
+                </p>
+            )}
 
             <div
                 ref={shiftsRef}
                 className='vntv-hours-part'
                 inert={busy !== ''}
             >
-                {draft.shifts.length === 0 ? <p className='vntv-hours-none'>{'No fixed hours. You count as free all day.'}</p> : null}
-                {draft.shifts.map((shift, index) => (
-                    <ShiftRow
+                {exact ? exact.map((row, index) => (
+                    <TimesRow
                         key={index}
-                        shift={shift}
+                        row={row}
                         openEnd={(['from', 'to'] as const).find((end) => isOpen({kind: end, index})) || ''}
                         onToggle={(end, event) => toggle({kind: end, index}, event)}
-                        onChange={(next) => changeShift(index, next)}
+                        onChange={(next) => changeRows((rows) => rows.map((other, at) => (at === index ? next : other)))}
                         onClose={close}
-                        onRemove={() => {
+                        onRemove={exact.length > 1 ? () => {
                             home.current = shiftsRef;
                             setOpen(null);
-                            setDraft((was) => ({...was, shifts: was.shifts.filter((_, at) => at !== index)}));
-                        }}
+                            changeRows((rows) => rows.filter((_, at) => at !== index));
+                        } : undefined}
                     />
-                ))}
-                {draft.shifts.length < MOST_SHIFTS ? (
+                )) : (
+                    <FreeWeek
+                        label={HOURS_ASK}
+                        week={week}
+                        onPress={(cells) => setDraft((was) => pressed(was, cells))}
+                    />
+                )}
+                <div className='vntv-hours-ways'>
+                    {exact && exact.length < MOST_SHIFTS ? (
+                        <button
+                            type='button'
+                            className='vntv-hours-add'
+                            data-more={true}
+                            onClick={() => {
+                                home.current = shiftsRef;
+                                setOpen(null);
+                                changeRows((rows) => rows.concat(anotherRow()));
+                            }}
+                        >{'Add other times'}</button>
+                    ) : null}
                     <button
                         type='button'
-                        className='vntv-hours-add'
-                        onClick={() => {
-                            home.current = shiftsRef;
-                            setOpen(null);
-                            setDraft((was) => ({...was, shifts: was.shifts.concat(anotherShift(was.shifts))}));
-                        }}
-                    >{draft.shifts.length === 0 ? 'Add hours' : 'Add other hours'}</button>
-                ) : null}
+                        className='vntv-hours-swap'
+                        onClick={swap}
+                    >{exact ? 'Back to the week' : 'Set exact times'}</button>
+                </div>
             </div>
 
             <div
@@ -296,7 +299,7 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
                 className='vntv-hours-part vntv-hours-under'
                 inert={busy !== ''}
             >
-                <p className='vntv-accounts-heading'>{'Holidays'}</p>
+                {draft.off.length > 0 ? <p className='vntv-accounts-heading'>{'Holidays'}</p> : null}
                 {draft.off.map((off, index) => (
                     <HolidayRow
                         key={index}
@@ -327,46 +330,70 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
                     />
                 ))}
                 {draft.off.length < MOST_HOLIDAYS ? (
+                    <p className='vntv-hours-line'>
+                        {draft.off.length === 0 ? <span>{'Going away?'}</span> : null}
+                        <button
+                            type='button'
+                            className='vntv-hours-add'
+                            data-more={true}
+                            onClick={() => {
+                                home.current = holidaysRef;
+                                setOpen(null);
+                                setDraft((was) => ({...was, off: was.off.concat(newHoliday(Date.now(), was.zone))}));
+                            }}
+                        >{'Add a holiday'}</button>
+                    </p>
+                ) : null}
+                <p className='vntv-hours-line'>
+                    <span>{`In ${city} time, ${clockTime(now, draft.zone)} now`}</span>
                     <button
+                        ref={zoneRef}
                         type='button'
                         className='vntv-hours-add'
-                        onClick={() => {
-                            home.current = holidaysRef;
-                            setOpen(null);
-                            setDraft((was) => ({...was, off: was.off.concat(newHoliday(Date.now(), was.zone))}));
+                        aria-label='Change the time zone'
+                        aria-expanded={isOpen({kind: 'zone'})}
+                        onClick={(event) => toggle({kind: 'zone'}, event)}
+                    >{'Change'}</button>
+                </p>
+                {isOpen({kind: 'zone'}) ? (
+                    <ZonePicker
+                        zones={zones}
+                        chosen={draft.zone}
+                        now={now}
+                        onPick={(zone) => {
+                            setDraft((was) => ({...was, zone}));
+                            close();
                         }}
-                    >{'Add a holiday'}</button>
+                    />
                 ) : null}
-                {draft.off.length > 0 ? <p className='vntv-hours-hint'>{'Free: off work, up for plans. Away: not free at all.'}</p> : null}
+                <p className='vntv-hours-hint'>{HOURS_NOTE}</p>
             </div>
 
-            {error === '' ? null : (
-                <span
-                    className='vntv-hint vntv-notice-error'
-                    role='alert'
-                >{error}</span>
-            )}
-
-            {needsDays ? (
-                <p
-                    id={needsDaysId}
-                    className='vntv-hours-hint'
-                >{'Choose at least one day of the week for each of your hours.'}</p>
-            ) : null}
-
             <div className='vntv-hours-foot'>
+                {error === '' ? null : (
+                    <span
+                        className='vntv-hint vntv-notice-error vntv-hours-failed'
+                        role='alert'
+                    >{error}</span>
+                )}
                 <button
                     type='button'
                     className='vntv-sheet-primary'
                     disabled={!ready && busy === ''}
                     aria-disabled={busy === '' ? undefined : true}
-                    aria-describedby={needsDays ? needsDaysId : undefined}
+                    aria-describedby={missing === '' ? undefined : missingId}
                     onClick={() => {
                         if (ready) {
                             send('save');
                         }
                     }}
                 >{busy === 'save' ? 'Saving…' : 'Save'}</button>
+                {missing === '' ? null : (
+                    <p
+                        id={missingId}
+                        className='vntv-hours-hint'
+                    >{missing}</p>
+                )}
                 {saved.set ? (
                     <button
                         type='button'
@@ -395,81 +422,73 @@ const RemoveButton: React.FC<{label: string; onPress: () => void}> = ({label, on
     ><CloseIcon size={12}/></button>
 );
 
-// One block of hours: the days, a circle each, in the reader's own week, and
-// the two times.
-const ShiftRow: React.FC<{
-    shift: WorkShift;
+// One row of exact times: the days, by name, in the reader's own week, and
+// from when until when they are free on them.
+const TimesRow: React.FC<{
+    row: WorkShift;
     openEnd: 'from' | 'to' | '';
     onToggle: (end: 'from' | 'to', event: React.MouseEvent<HTMLButtonElement>) => void;
     onChange: (next: WorkShift) => void;
     onClose: () => void;
-    onRemove: () => void;
-}> = ({shift, openEnd, onToggle, onChange, onClose, onRemove}) => {
-    const days = React.useMemo(() => {
-        const letter = new Intl.DateTimeFormat(undefined, {weekday: 'narrow', timeZone: 'UTC'});
-        const name = new Intl.DateTimeFormat(undefined, {weekday: 'long', timeZone: 'UTC'});
 
-        // 7 January 2024 was a Sunday.
-        return weekOrder(firstWeekday()).map((day) => {
-            const on = Date.UTC(2024, 0, 7 + day, 12);
-
-            return {day, letter: letter.format(on), name: name.format(on)};
-        });
-    }, []);
+    // None for the only one there is.
+    onRemove?: () => void;
+}> = ({row, openEnd, onToggle, onChange, onClose, onRemove}) => {
+    const days = React.useMemo(weekdays, []);
 
     const time = (end: 'from' | 'to', words: string) => (
         <button
             type='button'
             className='vntv-when-button vntv-hours-time'
-            aria-label={`${words} ${shift[end]}`}
+            aria-label={`Free ${words} ${row[end]}`}
             aria-expanded={openEnd === end}
             onClick={(event) => onToggle(end, event)}
-        >{shift[end]}</button>
+        >{row[end]}</button>
     );
 
     return (
         <div
-            className='vntv-hours-row'
+            className='vntv-hours-row vntv-hours-exact'
             role='group'
-            aria-label='Hours'
+            aria-label='Free times'
         >
-            <div className='vntv-hours-main'>
-                <div
-                    className='vntv-hours-days'
-                    role='group'
-                    aria-label='Days'
-                >
-                    {days.map(({day, letter, name}) => (
-                        <button
-                            key={day}
-                            type='button'
-                            className='vntv-hours-day'
-                            aria-label={name}
-                            aria-pressed={shift.days.includes(day)}
-                            onClick={() => onChange(withDay(shift, day))}
-                        >{letter}</button>
-                    ))}
-                </div>
-                <div className='vntv-hours-times'>
-                    {time('from', 'From')}
-                    <span aria-hidden={true}>{'–'}</span>
-                    {time('to', 'To')}
-                    {endsNextDay(shift) ? <span className='vntv-hours-next'>{'next day'}</span> : null}
-                </div>
+            <div
+                className='vntv-hours-days'
+                role='group'
+                aria-label='Days'
+            >
+                {days.map(({day, short, name}) => (
+                    <button
+                        key={day}
+                        type='button'
+                        className='vntv-hours-day'
+                        aria-label={name}
+                        aria-pressed={row.days.includes(day)}
+                        onClick={() => onChange(withDay(row, day))}
+                    >{short}</button>
+                ))}
             </div>
-            <RemoveButton
-                label='Remove these hours'
-                onPress={onRemove}
-            />
+            <div className='vntv-hours-times'>
+                {time('from', 'from')}
+                <span aria-hidden={true}>{'to'}</span>
+                {time('to', 'to')}
+                {endsNextDay(row) ? <span className='vntv-hours-next'>{'next day'}</span> : null}
+            </div>
+            {onRemove ? (
+                <RemoveButton
+                    label='Remove these times'
+                    onPress={onRemove}
+                />
+            ) : null}
             {openEnd === '' ? null : (
                 <WhenPicker
                     key={openEnd}
                     only='time'
-                    head={<span className='vntv-hours-end'>{openEnd === 'from' ? 'Start' : 'End'}</span>}
-                    value={clockAt(shift[openEnd])}
+                    head={<span className='vntv-hours-end'>{openEnd === 'from' ? 'Free from' : 'Free to'}</span>}
+                    value={clockAt(row[openEnd])}
                     earliest={clockAt('00:00')}
                     latest={clockAt('23:59')}
-                    onChange={(at) => onChange({...shift, [openEnd]: timeAt(at)})}
+                    onChange={(at) => onChange({...row, [openEnd]: timeAt(at)})}
                     onClose={onClose}
                 />
             )}
@@ -525,17 +544,17 @@ const HolidayRow: React.FC<{
                     <div
                         className='vntv-segments vntv-hours-segments'
                         role='radiogroup'
-                        aria-label='Up for plans'
+                        aria-label='Free or away'
                         onKeyDown={(event) => {
                             if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
                                 return;
                             }
                             event.preventDefault();
                             onChange({...off, away: !off.away});
-                            segments.current[off.away ? 0 : 1]?.focus();
+                            segments.current[off.away ? 1 : 0]?.focus();
                         }}
                     >
-                        {FREE_OR_AWAY.map(({away, label}, index) => (
+                        {AWAY_OR_FREE.map(({away, label}, index) => (
                             <button
                                 key={label}
                                 ref={(element) => {

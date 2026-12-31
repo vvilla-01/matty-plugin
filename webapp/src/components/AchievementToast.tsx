@@ -7,9 +7,10 @@ import {useBoards} from '../useBoards';
 
 import {AchievementBadge, glyphOf} from './badges';
 
-// A new achievement step, said quietly in the earner's own unlocked panel and
-// nowhere else (design/3.2.0.md 5.4): over the footer's bar for six seconds,
-// on the bar's own glass, with the step's coin. Nothing is posted or sent.
+// A new achievement step, said quietly in the earner's own panel, a linked
+// person's or a member's, and nowhere else (design/3.2.0.md 5.4): over the
+// footer's bar for six seconds, on the bar's own glass, with the step's coin.
+// Nothing is posted or sent.
 //
 // The browser remembers the steps it has already said, per person. The first
 // time it sees somebody's achievements it records them without a word, so the
@@ -95,10 +96,29 @@ export const AchievementToast: React.FC<{userId: string}> = ({userId}) => {
         };
     }, [showing]);
 
+    // Over a tall sheet in a short window it would reach out of the panel, and
+    // be cut off there: the sheet the free times are added in is one. It comes
+    // down over the sheet's head then, for as long as it is there.
+    const host = React.useRef<HTMLDivElement | null>(null);
+    React.useLayoutEffect(() => {
+        const place = host.current;
+        if (!place) {
+            return;
+        }
+
+        place.style.transform = '';
+        const panel = showing === 0 ? null : place.closest('.vntv-panel');
+        const over = panel ? panel.getBoundingClientRect().top + 8 - place.getBoundingClientRect().top : 0;
+        if (over > 0) {
+            place.style.transform = `translateY(${over}px)`;
+        }
+    }, [showing]);
+
     const kind = toast ? kinds.find((entry) => entry.id === toast.family) : undefined;
 
     return (
         <div
+            ref={host}
             className='vntv-achtoast-host'
             role='status'
         >

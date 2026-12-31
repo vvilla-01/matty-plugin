@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,8 +26,9 @@ import (
 // reach — and they go back down when the figure does, as the boards do, which
 // is also what keeps "Twitch hours are deletable" true. The fifth family is
 // the admin's: hours on a 24/7 channel (chanwatch.go), counted from 3.2.0 on.
-// The last two are not milestones: one for each of Matty's official apps, for
-// whoever has proved they use it (app_achievements.go).
+// The rest are not milestones, and have one step: one for whoever has added
+// their free times to Plans (4.16.0), and one for each of Matty's official
+// apps, for whoever has proved they use it (app_achievements.go).
 //
 // Only people linked now appear, as on every board. Nothing is posted or sent
 // to anybody: the earner's own panel says so with a quiet toast, and the rest
@@ -37,6 +40,9 @@ const (
 	achPodium   = "podium"
 	achThumbs   = "thumbs"
 
+	// Having added one's free times to Plans: hours.go.
+	achFreeTimes = "freetimes"
+
 	// Matty's own apps, proved by the app check: app_achievements.go.
 	achAndroid = "android"
 	achPlasma  = "plasma"
@@ -47,7 +53,10 @@ const (
 	unitMonths = "months"
 	unitThumbs = "thumbs"
 
-	// An app somebody has used, or not: one step, held or not.
+	// Something somebody has done, or not: one step, held or not.
+	unitOnce = "once"
+
+	// The same for an app somebody has used.
 	unitApp = "app"
 
 	// The 24/7 channel setting's bounds (§5.5).
@@ -57,7 +66,8 @@ const (
 	maxChannelAchievementHours = 100000
 
 	// A bound on the boards, which every client reads. People who hold nothing
-	// but an app's achievement take what the others leave (addAppHolders).
+	// but the free times' achievement or an app's take what the others leave
+	// (addOnceHolders).
 	maxAchievementHolders = 500
 )
 
@@ -94,6 +104,13 @@ var builtInAchievements = []achievementKind{
 	{ID: achPodium, Name: "Podium", Unit: unitMonths, Tiers: []int64{1, 3, 6, 12}},
 	{ID: achThumbs, Name: "Thumbs up", Unit: unitThumbs, Tiers: []int64{10, 50, 100, 250}},
 }
+
+// freeTimesAchievement is the one for adding one's free times, or, from an
+// older app, one's work hours. It is held while they are saved and is gone
+// with them, so nothing is kept for it. That they are there is all it says:
+// what somebody entered is theirs alone (hours.go), and neither their step nor
+// when they got it says any of it.
+var freeTimesAchievement = achievementKind{ID: achFreeTimes, Name: "Free times", Unit: unitOnce, Tiers: []int64{1}}
 
 // channelAchievement is one good line of 24/7 channel achievements. key is
 // the normalised stream key, which never leaves the server.
@@ -218,8 +235,8 @@ func (p *Plugin) channelAchievements(cfg *configuration) ([]channelAchievement, 
 }
 
 // achievementCatalogue is the families that are on, in the catalogue's order:
-// the built-in ones whose own switch is on, then the channels, while
-// achievements are on at all.
+// the built-in ones whose own switch is on, then the channels, then those with
+// one step, while achievements are on at all.
 func (p *Plugin) achievementCatalogue(cfg *configuration) []achievementKind {
 	if !cfg.EnableAchievements {
 		return nil
@@ -246,15 +263,17 @@ func (p *Plugin) achievementCatalogue(cfg *configuration) []achievementKind {
 		}
 	}
 
+	kinds = append(kinds, freeTimesAchievement)
+
 	return append(kinds, cfg.appFamilies()...)
 }
 
 // achievementFamilyIDs is every family an award choice may name: the four
-// built in and the apps', whatever their switches say, and every channel with
-// a good line now. A choice may be made ahead; one not held is skipped until
+// built in, the free times' and the apps', whatever their switches say, and
+// every channel with a good line now. A choice may be made ahead; one not held is skipped until
 // it is.
 func (p *Plugin) achievementFamilyIDs(cfg *configuration) map[string]bool {
-	ids := map[string]bool{}
+	ids := map[string]bool{achFreeTimes: true}
 	for _, kind := range builtInAchievements {
 		ids[kind.ID] = true
 	}
@@ -284,15 +303,16 @@ func (p *Plugin) achievementsAlertFor(cfg *configuration) string {
 
 // achievementFigures is what achievements are worked out from, kept in memory
 // only and swapped whole at each refresh: seconds streamed and watched, months
-// on a podium and hours on each channel family, by user id; who has proved
-// which app, and when; who of the people holding a step is linked now; and
-// their names.
+// on a podium and hours on each channel family, by user id; who has their free
+// times in Plans; who has proved which app, and when; who of the people
+// holding a step is linked now; and their names.
 type achievementFigures struct {
 	streamed map[string]int64
 	snooped  map[string]int64
 	podium   map[string]int64
 	channels map[string]map[string]int64
 	thumbs   map[string]int64
+	planned  map[string]bool
 	apps     map[string]map[string]int64
 	linked   map[string]bool
 	names    map[string]achievementName
@@ -365,6 +385,12 @@ func (f *achievementFigures) valueOf(kind achievementKind, userID string) int64 
 		return f.podium[userID]
 	case achThumbs:
 		return f.thumbs[userID]
+	case achFreeTimes:
+		if f.planned[userID] {
+			return 1
+		}
+
+		return 0
 	case achAndroid, achPlasma:
 		if _, proved := f.apps[kind.ID][userID]; proved {
 			return 1
@@ -488,7 +514,58 @@ func (p *Plugin) refreshAchievementFigures(current *snapshot, cfg *configuration
 			facts.addPerson(userID, people)
 		}
 	}
-	p.addAppHolders(&facts, cfg, people)
+	p.addOnceHolders(&facts, cfg, people)
+
+	p.achievementsLock.Lock()
+	p.achievementFacts = facts
+	p.achievementsLock.Unlock()
+}
+
+// addOnceHolders puts on the figures whoever holds a family with one step and
+// is not there for anything else: the people with their free times in Plans,
+// who are never many (maxHoursPeople), and then those with an app. Nobody ever
+// leaves app_achievements, so it stops at the most people the boards take
+// (maxAchievementHolders), the ones who hold other steps first.
+func (p *Plugin) addOnceHolders(facts *achievementFigures, cfg *configuration, people *pollPeople) {
+	facts.planned, facts.apps = p.plannedPeople(facts.planned), p.provenApps()
+
+	proved := map[string]bool{}
+	for _, kind := range cfg.appFamilies() {
+		for userID := range facts.apps[kind.ID] {
+			proved[userID] = true
+		}
+	}
+
+	for _, holders := range []map[string]bool{facts.planned, proved} {
+		for _, userID := range slices.Sorted(maps.Keys(holders)) {
+			if len(facts.linked) >= maxAchievementHolders {
+				return
+			}
+			if !facts.linked[userID] {
+				facts.addPerson(userID, people)
+			}
+		}
+	}
+}
+
+// noteOnceHolders is addOnceHolders for a poll that reached no Broadcast Box
+// and so gathered no figures: the last ones stand, and whoever has added their
+// free times or proved an app since is put on them.
+func (p *Plugin) noteOnceHolders(cfg *configuration, people *pollPeople) {
+	if !cfg.EnableAchievements {
+		return
+	}
+
+	p.achievementsLock.Lock()
+	facts := p.achievementFacts
+	p.achievementsLock.Unlock()
+
+	// Copies: a reader may hold the maps there are.
+	facts.linked, facts.names = maps.Clone(facts.linked), maps.Clone(facts.names)
+	if facts.linked == nil {
+		facts.linked, facts.names = map[string]bool{}, map[string]achievementName{}
+	}
+	p.addOnceHolders(&facts, cfg, people)
 
 	p.achievementsLock.Lock()
 	p.achievementFacts = facts
@@ -574,7 +651,8 @@ type achievementsMineResponse struct {
 
 // handleAchievementsMine is GET /api/v1/achievements/mine, for linked people
 // and members: their own progress along every family that is on, from
-// memory. Per reader, so never cached.
+// memory, but for whether their free times are saved, which is as new as the
+// free times' own answers. Per reader, so never cached.
 func (p *Plugin) handleAchievementsMine(w http.ResponseWriter, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -588,7 +666,7 @@ func (p *Plugin) handleAchievementsMine(w http.ResponseWriter, userID string) {
 	if cfg.EnableClips {
 		facts.thumbs = p.thumbsFigures()
 	}
-	facts.apps = p.provenApps()
+	facts.planned, facts.apps = p.plannedPeople(facts.planned), p.provenApps()
 
 	progress := make([]achievementProgress, 0, len(kinds))
 	for _, kind := range kinds {

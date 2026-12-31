@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -243,52 +241,4 @@ func (p *Plugin) earnAppAchievement(family, userID string, cfg *configuration) (
 	p.installAppAchievements(written)
 
 	return true
-}
-
-// addAppHolders puts on the figures whoever holds an app's achievement and is
-// not there for anything else. Nobody ever leaves app_achievements, so it
-// stops at the most people the boards take (maxAchievementHolders), the ones
-// who hold other steps first.
-func (p *Plugin) addAppHolders(facts *achievementFigures, cfg *configuration, people *pollPeople) {
-	facts.apps = p.provenApps()
-
-	holders := map[string]bool{}
-	for _, kind := range cfg.appFamilies() {
-		for userID := range facts.apps[kind.ID] {
-			holders[userID] = true
-		}
-	}
-
-	for _, userID := range slices.Sorted(maps.Keys(holders)) {
-		if len(facts.linked) >= maxAchievementHolders {
-			return
-		}
-		if !facts.linked[userID] {
-			facts.addPerson(userID, people)
-		}
-	}
-}
-
-// noteAppHolders is addAppHolders for a poll that reached no Broadcast Box and
-// so gathered no figures: the last ones stand, and whoever has proved an app
-// since is put on them.
-func (p *Plugin) noteAppHolders(cfg *configuration, people *pollPeople) {
-	if !cfg.appAchievementsOn() {
-		return
-	}
-
-	p.achievementsLock.Lock()
-	facts := p.achievementFacts
-	p.achievementsLock.Unlock()
-
-	// Copies: a reader may hold the maps there are.
-	facts.linked, facts.names = maps.Clone(facts.linked), maps.Clone(facts.names)
-	if facts.linked == nil {
-		facts.linked, facts.names = map[string]bool{}, map[string]achievementName{}
-	}
-	p.addAppHolders(&facts, cfg, people)
-
-	p.achievementsLock.Lock()
-	p.achievementFacts = facts
-	p.achievementsLock.Unlock()
 }

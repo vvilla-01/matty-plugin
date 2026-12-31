@@ -71,6 +71,7 @@ const KINDS = [
     {id: 'podium', name: 'Podium', unit: 'months', tiers: [1, 3, 6, 12]},
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
+    {id: 'freetimes', name: 'Free times', unit: 'once', tiers: [1]},
     {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
     {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ].map(lab.namedKind);
@@ -244,13 +245,24 @@ check('Matty’s official apps are held or not: one step, no hours, and what to 
     assert.equal(awards.progressWords(kind('ch-1a2b3c4d5e6f'), 0, 1), '0 of 1 hour');
     assert.equal(awards.progressWords(kind('podium'), 1, 3), '1 of 3 months');
     assert.equal(awards.progressWords(kind('thumbs'), 12, 50), '12 of 50 thumbs up');
-    assert.match(awards.nobodyYet(KINDS), /The quickest is opening the official Matty app\.$/);
+    assert.match(awards.nobodyYet(KINDS.filter((entry) => entry.unit !== 'once')), /The quickest is opening the official Matty app\.$/, 'a server from before 4.16.0');
     assert.match(awards.nobodyYet(KINDS.slice(0, 5)), /at 10 hours streamed or watched\.$/, 'without the app check there is none to open');
 });
 
-check('each app’s coin is drawn as its artwork is', () => {
+check('free times are added or not: one step, no hours, and nothing of what they are', () => {
+    const kind = KINDS.find((entry) => entry.id === 'freetimes');
+    assert.equal(awards.stepName(kind, 1), 'Added free times');
+    assert.equal(awards.stepShort(kind, 1), 'Added');
+    assert.equal(awards.familyHead(kind), 'Free times');
+    assert.equal(awards.familyCounts(kind), 'Added their free times');
+    assert.equal(awards.progressWords(kind, 0, 1), 'Add your free times to get it.');
+    assert.equal(awards.progressWords(kind, 1, 0), 'All done.');
+    assert.equal(awards.nobodyYet(KINDS), 'Nobody has an achievement yet. The quickest is adding your free times.');
+});
+
+check('the coins with one step are drawn as their artwork is', () => {
     const drawn = readFileSync(new URL('../webapp/src/components/badges.tsx', import.meta.url), 'utf8');
-    for (const name of ['ach_android_1', 'ach_plasma_1']) {
+    for (const name of ['ach_freetimes_1', 'ach_android_1', 'ach_plasma_1']) {
         const art = readFileSync(new URL(`../artwork/badges/${name}.svg`, import.meta.url), 'utf8');
         const paths = [...art.matchAll(/ d="([^"]+)"/g)].map((found) => found[1]);
         assert.ok(paths.length > 0, name);

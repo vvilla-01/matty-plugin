@@ -34,23 +34,25 @@ function plural(count: number, one: string, many: string): string {
 }
 
 // A step's name, as everybody reads it: "Streamed 100 hours", "On the podium
-// 1 month", "50 thumbs up", "Lo-fi radio: 10 hours", "Official Matty for
-// Android". The server's words, sent with the family; a step past the last is
-// the last.
+// 1 month", "50 thumbs up", "Lo-fi radio: 10 hours", "Added free times",
+// "Official Matty for Android". The server's words, sent with the family; a
+// step past the last is the last.
 export function stepName(kind: AchievementKind, tier: number): string {
     const names = kind.names || [];
 
     return names[Math.max(0, Math.min(names.length, tier) - 1)] || kind.name;
 }
 
-// A step's value in a word, for a ladder: "250 h", "6 months", "100", and
-// "Official" for an app, which has the one.
+// A step's value in a word, for a ladder: "250 h", "6 months", "100", and for
+// a family with the one step "Added", or "Official" for an app.
 export function stepShort(kind: AchievementKind, step: number): string {
     switch (kind.unit) {
     case 'months':
         return plural(step, 'month', 'months');
     case 'thumbs':
         return `${step}`;
+    case 'once':
+        return 'Added';
     case 'app':
         return 'Official';
     default:
@@ -71,11 +73,14 @@ function unitOf(kind: AchievementKind, count: number): string {
 }
 
 // How far along the reader is, as GET /achievements/mine tells it: "62 of 100
-// hours", or "All done." with no step left. An app is opened or it is not, so
-// there it is what to do.
+// hours", or "All done." with no step left. Free times are added and an app is
+// opened, or they are not, so there it is what to do.
 export function progressWords(kind: AchievementKind, value: number, next: number): string {
     if (next <= 0) {
         return 'All done.';
+    }
+    if (kind.unit === 'once') {
+        return 'Add your free times to get it.';
     }
     if (kind.unit === 'app') {
         return `Open the official app on your ${kind.id === 'android' ? 'phone' : 'computer'} to get it.`;
@@ -86,6 +91,10 @@ export function progressWords(kind: AchievementKind, value: number, next: number
 
 // What the Achievements tab says while nobody has one: the quickest there is.
 export function nobodyYet(kinds: AchievementKind[]): string {
+    if (kinds.some((kind) => kind.unit === 'once')) {
+        return 'Nobody has an achievement yet. The quickest is adding your free times.';
+    }
+
     return kinds.some((kind) => kind.unit === 'app') ?
         'Nobody has an achievement yet. The quickest is opening the official Matty app.' :
         'Nobody has an achievement yet. The first comes at 10 hours streamed or watched.';
@@ -119,6 +128,8 @@ export function familyCounts(kind: AchievementKind): string {
         return 'Months ended on a podium';
     case 'thumbs':
         return 'Thumbs up on their clips';
+    case 'freetimes':
+        return 'Added their free times';
     case 'android':
     case 'plasma':
         return 'Opened the official app';
