@@ -215,6 +215,115 @@ func TestArrivalMapGivesEachSampleItsFirstPacket(t *testing.T) {
 	require.Equal(t, mediaTestStart+int64(33*time.Millisecond)+ticksToNs(3000, videoClockRate), r.pending[ringTrackVideo].wall)
 }
 
+// mediaRTP sends samples through the readers as the RTP packets they travel
+// in, 1/30 s apart. The ops they become stay in the pipeline's queue, for
+// sent to list.
+type mediaRTP struct {
+	t         *testing.T
+	tp        *mediaTestPipe
+	payloader codecs.H264Payloader
+	seq       uint16 // the next packet's number
+	ts        uint32 // the next sample's timestamp
+	arrival   int64
+}
+
+func newMediaRTP(t *testing.T) *mediaRTP {
+	return &mediaRTP{t: t, tp: newMediaTestPipe(t, 30*time.Second), seq: 65500, arrival: mediaTestStart}
+}
+
+// frame sends one frame in packets of at most 100 bytes. An unfinished one
+// comes without the mark on its last fragment that says so.
+func (m *mediaRTP) frame(data []byte, unfinished bool) {
+	m.t.Helper()
+	payloads := m.payloader.Payload(100, data)
+	for i, payload := range payloads {
+		if unfinished && payload[0]&0x1f == 28 { // FU-A
+			payload[1] &^= 0x40
+		}
+		m.packet(m.seq, m.ts, i == len(payloads)-1, payload)
+		m.seq++
+	}
+	m.next()
+}
+
+func (m *mediaRTP) packet(seq uint16, ts uint32, last bool, payload []byte) {
+	m.t.Helper()
+	header := rtp.Header{Version: 2, PayloadType: 96, SequenceNumber: seq, Timestamp: ts, Marker: last}
+	require.NoError(m.t, m.tp.video.push(&rtp.Packet{Header: header, Payload: payload}, m.arrival))
+}
+
+func (m *mediaRTP) next() {
+	m.ts += 3000
+	m.arrival += ticksToNs(3000, videoClockRate)
+}
+
+// sent takes the ops the readers have made since it was last asked, and lists
+// the payloads of one track's.
+func (m *mediaRTP) sent(track ringTrack) [][]byte {
+	var payloads [][]byte
+	for range len(m.tp.queue) {
+		op := <-m.tp.queue
+		m.tp.queued.Add(-int64(len(op.payload)))
+		if op.kind == ringOpSample && op.track == track {
+			payloads = append(payloads, op.payload)
+		}
+	}
+	return payloads
+}
+
+// mediaAVCC is a frame of one NAL unit as the ring keeps it.
+func mediaAVCC(t *testing.T, nalu []byte) []byte {
+	t.Helper()
+	payload, err := h264.AVCC{nalu}.Marshal()
+	require.NoError(t, err)
+	return payload
+}
+
+func TestAFrameIsMadeOfItsOwnPacketsAlone(t *testing.T) {
+	fix := loadMediaFixture(t)
+	m := newMediaRTP(t)
+
+	// Whole frames, each a different length so that it can only be itself,
+	// with unfinished ones in front of every one of them: whole keyframes and
+	// whole frames in fragments, and frames that need no fragments at all.
+	var want [][]byte
+	whole := func(nalu []byte, sets ...[]byte) {
+		m.frame(mediaAnnexB(append(sets, nalu)...), false)
+		want = append(want, mediaAVCC(t, nalu))
+	}
+	whole(mediaSlice(0x65, 1000), fix.sps, fix.pps)
+	for round := range 5 {
+		for range 3 {
+			m.frame(mediaFrame(700), true)
+		}
+		whole(mediaSlice(0x41, 50+round))
+		m.frame(mediaFrame(700), true)
+		whole(mediaSlice(0x41, 1100+round))
+		m.frame(mediaKeyFrame(fix.sps, fix.pps, 700), true)
+		whole(mediaSlice(0x65, 1200+round), fix.sps, fix.pps)
+	}
+
+	// The same with frames that are unpacked in one go: they wait for the one
+	// packet of the frame in front of them, which comes last.
+	late := mediaSlice(0x41, 60)
+	want = append(want, mediaAVCC(t, late))
+	seq, ts := m.seq, m.ts
+	m.seq++
+	m.next()
+	for round := range 2 {
+		m.frame(mediaFrame(700), true)
+		whole(mediaSlice(0x41, 1300+round))
+	}
+	m.frame(mediaFrame(50), false) // a frame comes out once the next one's packet is there
+	m.packet(seq, ts, true, late)
+
+	got := m.sent(ringTrackVideo)
+	require.Len(t, got, len(want), "the unfinished frames are left out")
+	for i := range want {
+		require.Equal(t, want[i], got[i], "frame %d", i)
+	}
+}
+
 func TestTimestampRewriteIsACut(t *testing.T) {
 	// Broadcast Box kept the session across an OBS reconnect: the next frame
 	// is one frame on in RTP but 5.6 s on in arrival, and then the stream

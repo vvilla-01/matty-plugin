@@ -295,6 +295,23 @@ func splitAccessUnit(annexB []byte) (h264AccessUnit, error) {
 	return au, nil
 }
 
+// h264Unpacker is pion's H.264 depacketizer, begun afresh for every frame: a
+// frame is made of its own packets alone, and starts with nothing left of the
+// one before it.
+//
+// The samplebuilder asks IsPartitionHead once for each frame, just before it
+// unpacks the first of the frame's packets, so that is where this begins
+// again. The order is pion's own; TestAFrameIsMadeOfItsOwnPacketsAlone fails
+// should another version of it ask at another time.
+type h264Unpacker struct {
+	codecs.H264Packet
+}
+
+func (u *h264Unpacker) IsPartitionHead(payload []byte) bool {
+	u.H264Packet = codecs.H264Packet{}
+	return u.H264Packet.IsPartitionHead(payload)
+}
+
 // spsSize reads the picture size from a sequence parameter set, and says
 // whether it can be read at all: a frame that decodes with an unreadable one
 // could not be put in an MP4's avcC.
@@ -400,7 +417,7 @@ func newVideoReader(pipe *clipPipeline, isH264 func(pt uint8) bool) *videoReader
 	return &videoReader{
 		pipe:   pipe,
 		out:    queueSender{pipe: pipe},
-		sb:     samplebuilder.New(1024, &codecs.H264Packet{}, videoClockRate, samplebuilder.WithMaxTimeDelay(time.Second)),
+		sb:     samplebuilder.New(1024, &h264Unpacker{}, videoClockRate, samplebuilder.WithMaxTimeDelay(time.Second)),
 		isH264: isH264,
 	}
 }
