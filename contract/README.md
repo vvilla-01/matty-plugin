@@ -83,6 +83,8 @@ From 4.15.0, bearer tokens this server makes: `publishKey` in `GET /access` and 
 `/me/publish-key` routes, `not_yours` from `POST /me/link`, more in the answer of
 `POST /admin/unlink`, and `/admin/publish-keys`, in [setting up streaming](#setting-up-streaming).
 And `POST /whep` refuses an offer with a data channel in it.
+From 4.16.0, everybody's streams for the admins: `people` in `GET /admin/publish-keys`, and
+`POST /admin/publish-keys/take-over` and `/reset`, in [who may watch](#who-may-watch).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -613,7 +615,8 @@ client shows a sentence as it is sent.
 From 4.15.0. While an admin has entered Broadcast Box's admin token, the plugin makes people's
 bearer tokens itself: one press gives somebody a stream of their own on Broadcast Box and links it
 to their account. It is a link like any other, so it makes them `linked` and opens the whole panel.
-A token somebody was given by hand is linked with `POST /me/link` as ever.
+A token somebody was given by hand is linked with `POST /me/link` as ever. From 4.16.0 an admin can
+have such a stream taken over, and it counts as made here from then on, with the name and the token it had.
 
 `publishKey` on `GET /access` and `GET /me` says what there is to offer. It is absent when there is
 nothing, and always on a server that makes no tokens:
@@ -644,8 +647,8 @@ marked as sensitive where the system has such a mark. It is in no other answer, 
 
 **It is replaced without being asked** when the reader's Mattermost password changes, whoever changed it
 and however, within a minute (a password kept elsewhere, with LDAP, SAML or GitLab, is not seen to
-change); and when their account is deactivated, becomes a guest's or is unlinked by
-an admin. Each time the old one stops working, and `replaced` says so to a reader who is still
+change); when their account is deactivated, becomes a guest's or is unlinked by
+an admin; and, from 4.16.0, when an admin resets it. Each time the old one stops working, and `replaced` says so to a reader who is still
 linked, or is again.
 
 | Refusal | Means |
@@ -1753,8 +1756,20 @@ Mattermost user id.
 | `POST /admin/let-in` `{"username"}` | Lets somebody in to watch; an `@` in front is fine. `{ok, added, linked}`: `added` is `false` when they were on the list already, and `linked` says that they have linked a stream and need no letting in. `400` `bad_request`, `bot` or `deactivated`, `404 no_user`, `409 list_full`, `503` `newer`, `busy` or `store`. |
 | `DELETE /admin/let-in?userId=` | Takes somebody off the list. `{ok, removed}`. |
 | `POST /admin/unlink` `{"username"}` | Unlinks somebody's stream for them. `{ok, wasLinked, letIn, member}`, where the last two say whether they can still watch, and whether as a member. From 4.15.0, on a server that [makes bearer tokens](#setting-up-streaming), also `blocked: true`: they can't set up streaming again until an admin allows it; `made`, whether the token of their stream was made here, and the admin token is still entered; and `replaced`, whether that token is worth nothing already. With `made` and not `replaced`, Broadcast Box did not answer, and it is tried again every minute. Without `made`, a token they had linked still works on Broadcast Box, so it has to be removed there. `400 bad_request`, `404 no_user`, `503 store`. |
-| `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked}`: whether this server makes bearer tokens, for how many people it has, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. |
+| `GET /admin/publish-keys` | From 4.15.0. `{on, made, blocked, people}` (`fixtures/admin-publish-keys.json`): whether this server makes bearer tokens, how many it looks after, and whom an admin unlinked and has not allowed again, each `{userId, username, name, at, byUsername, state}` as in the let-in list. From 4.16.0 also `people`, everybody who has a stream, by username, and nobody while `on` is `false`: see below. |
 | `DELETE /admin/publish-keys?userId=` | Allows somebody to set up streaming again. `{ok, allowed}`. |
+| `POST /admin/publish-keys/take-over` `{"userId"}` or `{"all": true}` | From 4.16.0. Takes over somebody's stream that was set up by hand, or every one whose `canTake` is `true`. `{ok, taken, failed}` (`fixtures/admin-publish-keys-taken.json`): how many are looked after here now, and who is not, each `{userId, username, error}` with a sentence to show. One that was taken over already counts as taken. |
+| `POST /admin/publish-keys/reset` `{"userId"}` | From 4.16.0. Another bearer token for somebody whose token is looked after here. The old one stops working, and `publishKey` tells them `replaced`. `{ok}`, never with a token. `409` `not_made` when it was set up by hand (`fixtures/refusal-publish-key-reset.json`), `blocked` or `guest`. `409 gone`, and most often `502 unreachable`, when Broadcast Box did not do it: it is tried again every minute then, and the sentence says so. |
+
+Each of `people` in `GET /admin/publish-keys` is `{userId, username, name, state, streamKey, made, canTake,
+canReset, why}`. `streamKey` is the stream's name on Broadcast Box. `made` says that its bearer token is
+looked after here: its owner can look at it, and it is replaced when their password changes. `canTake` and
+`canReset` say which of the two buttons to offer, and a client offers by these alone. `why` is `""`, or a
+sentence on why a stream set up by hand can't be taken over: a 24/7 stream key, a name with an
+underscore, a guest's. No answer here holds a token. Both routes answer `503 off` while no admin token is
+entered, `503` `busy` or `store`, `502 unreachable`, and `400 bad_request`. A client asks before either: a take-over
+can't be undone from here, though nothing changes for what the person streams with, and a reset ends
+the token in it.
 
 ### Chat levels
 

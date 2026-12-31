@@ -37,8 +37,8 @@ export const NEW_TOKEN_QUESTION = 'Make a new token? The old one stops working, 
 export const TOKEN_MADE = 'You have a new bearer token. The old one no longer works, so put the new one into OBS.';
 
 // Why it was, the server doesn't say: a new password, an account that was
-// switched off for a while, or an admin's Unlink.
-export const TOKEN_REPLACED = `${TOKEN_MADE} This happens when your password or your account changes.`;
+// switched off for a while, an admin's Unlink, or an admin's Reset token.
+export const TOKEN_REPLACED = `${TOKEN_MADE} This happens when your password or your account changes, or when an admin resets it.`;
 
 // They asked for a new one, and no answer came: the server may have made it.
 export const TOKEN_UNSURE = 'Your bearer token may have been replaced. Check that OBS has the one you have now.';

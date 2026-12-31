@@ -1212,9 +1212,12 @@ What remains:
   and delete every stream, so it is a secret setting: never in a log, a browser or a settings backup without
   passwords, sent to the **Broadcast Box URL** alone, and never along a redirect. With it the plugin
   reads the list of all profiles, everybody's bearer token included, and keeps none but those of the streams it
-  made. It makes and replaces only its own, hides those with their own token, and removes none. Somebody's own token goes to that person
-  alone, in answer to a `POST` from a session of their own, never to an integration or a personal access token,
-  and never in `/me`. It is worth as much as a password for their stream. So it is replaced within a minute of
+  made, and of the ones an admin had it take over. It makes and replaces only those, hides them with their own
+  token, and removes none. A stream set up by hand is taken over only with the token its owner linked, so one that
+  has gone to somebody else since is not handed back. Somebody's own token goes to that person alone, in answer to a
+  `POST` from a session of their own, never to an integration or a personal access token, and never in `/me`. An
+  admin can replace one from here, and is not shown it. It is worth as much as a password for their stream. So it is
+  replaced within a minute of
   their Mattermost password being reset or changed, however that was done, and when their account is deactivated,
   made a guest or unlinked by an admin: somebody who got into an account can't go on streaming as its owner. A
   password that is kept elsewhere (LDAP, SAML, GitLab or the like) is not seen to change. Where Mattermost does not

@@ -45,6 +45,10 @@ import (
 // and a look every minute does what was missed, and opens it again for whoever
 // is back. The profile is never removed: its name would be free for anybody.
 //
+// A stream an admin made by hand on Broadcast Box and somebody linked can be
+// taken over (publishkeys_admin.go). From then on the record names it, and
+// everything here goes for it too.
+//
 // Whose password changed gets another token as well, whoever changed it and
 // however: by a link in an email, in the System Console, in their own settings,
 // or erased for want of use (inactive_run.go). Mattermost tells a plugin
@@ -123,7 +127,7 @@ type publishKeyRecord struct {
 	Unseen bool `json:"unseen,omitempty"`
 
 	// Password is when the password had last changed, as Mattermost says it, by
-	// the time this token was made, or publishKeyOwed.
+	// the time this token was made or taken over, or publishKeyOwed.
 	Password int64 `json:"password,omitempty"`
 
 	BlockedAt int64  `json:"blockedAt,omitempty"`
@@ -751,7 +755,7 @@ func (p *Plugin) replaceAfterPassword(ctx context.Context, cfg *configuration, r
 	}); err != nil {
 		return err
 	}
-	p.API.LogInfo("Replaced somebody's bearer token, as their password or their account changed", "user_id", user.Id)
+	p.API.LogInfo("Replaced somebody's bearer token, as their password or their account changed or an admin asked", "user_id", user.Id)
 	p.tellMe(user.Id)
 
 	return nil
@@ -1159,13 +1163,14 @@ type publishKeyBlocked struct {
 
 type publishKeysResponse struct {
 	On      bool                `json:"on"`      // an admin token is entered
-	Made    int                 `json:"made"`    // how many streams were made here
+	Made    int                 `json:"made"`    // how many streams are looked after here
 	Blocked []publishKeyBlocked `json:"blocked"` // whom an admin has unlinked, and not allowed again
+	People  []publishKeyPerson  `json:"people"`  // who has a stream, while an admin token is entered
 }
 
 // handleAdminPublishKeys answers /api/v1/admin/publish-keys for the Access
-// card: GET says how many streams were made here and who is kept from setting
-// one up, DELETE ?userId=… allows it again.
+// card: GET says who has a stream and who is kept from setting one up, DELETE
+// ?userId=… allows it again. The rest is in publishkeys_admin.go.
 func (p *Plugin) handleAdminPublishKeys(w http.ResponseWriter, r *http.Request, adminID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -1204,7 +1209,11 @@ func (p *Plugin) handleAdminPublishKeys(w http.ResponseWriter, r *http.Request, 
 }
 
 func (p *Plugin) listPublishKeys() publishKeysResponse {
-	response := publishKeysResponse{On: p.getConfiguration().makesPublishKeys(), Blocked: []publishKeyBlocked{}}
+	cfg := p.getConfiguration()
+	response := publishKeysResponse{On: cfg.makesPublishKeys(), Blocked: []publishKeyBlocked{}, People: []publishKeyPerson{}}
+	if response.On {
+		response.People = p.listStreams(cfg)
+	}
 	blockedBy := map[string]string{}
 	var people []string
 	for _, entry := range p.kvKeysWithPrefix(kvPublishKeyUser) {
@@ -1312,12 +1321,8 @@ func (p *Plugin) handlePublishKeysTest(w http.ResponseWriter, r *http.Request, a
 		if len(listed) == 1 {
 			answer.Done = "Broadcast Box took the admin token. It has 1 reserved stream now."
 		}
-	case errors.Is(err, errAdminToken):
-		answer.Failed = "Broadcast Box did not take the admin token. It is the value of FRONTEND_ADMIN_TOKEN there, and Broadcast Box reads it only as it starts."
-	case errors.Is(err, errAdminClosed):
-		answer.Failed = "Something in front of Broadcast Box keeps its admin address closed, as a proxy should. Enter Broadcast Box’s own address on your network as the Broadcast Box URL."
-	case errors.Is(err, errProfilesUnread):
-		answer.Failed = "Broadcast Box took the admin token but could not list its reserved streams. Look at the folder it keeps its stream profiles in: it holds only their files, and has to be writable."
+	case boxFault(err) != "":
+		answer.Failed = boxFault(err)
 	default:
 		answer.Failed = "Broadcast Box did not answer at that address."
 		p.API.LogWarn("Broadcast Box did not answer a test of its admin token", "error", err.Error())
