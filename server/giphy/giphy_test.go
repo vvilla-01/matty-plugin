@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -203,6 +204,32 @@ func TestAnEmptyPageIsAListToo(t *testing.T) {
 	encoded, err := json.Marshal(page)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"data":[],"pagination":{"count":0,"offset":0},"meta":{"status":200,"msg":"OK","response_id":"none"}}`, string(encoded))
+}
+
+// However many GIFs come, a page is what can be asked for at the most, each in
+// its place. The answer is still read to its end, where its total is.
+func TestAPageHasNoMoreThanAPageCan(t *testing.T) {
+	for _, came := range []int{0, 1, MaxPage - 1, MaxPage, MaxPage + 1, 4 * MaxPage} {
+		entries := make([]string, came)
+		for i := range entries {
+			entries[i] = "null"
+			if i%10 != 0 {
+				entries[i] = fmt.Sprintf(`{"id":"gif%d","images":{"fixed_height":{"url":"https://media0.giphy.com/media/a/200.gif","webp":"https://media0.giphy.com/media/a/200.webp"}}}`, i)
+			}
+		}
+		page, err := newClient(always(http.StatusOK, `{"data":[`+strings.Join(entries, ",")+`],"pagination":{"total_count":500}}`)).
+			Page(context.Background(), queryOf(t, false, "api_key=Key1&q=cat&limit=50"))
+		require.NoError(t, err)
+		require.Len(t, page.Data, min(came, MaxPage))
+		require.Equal(t, 500, *page.Pagination.Total)
+		for i, gif := range page.Data {
+			want := ""
+			if i%10 != 0 {
+				want = fmt.Sprint("gif", i)
+			}
+			require.Equal(t, want, gif.ID)
+		}
+	}
 }
 
 func addressOf(t *testing.T, text string) Address {

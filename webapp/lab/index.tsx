@@ -3798,6 +3798,7 @@ followSignIn(labStore, () => {
     identityUnknown = false;
     knownAs = '';
     setSnapshot(snapshotOf());
+    setIdentity(null);
     refreshIdentity().then((me) => {
         setSwitch('signingIn', false);
         const asked = labCounters().clips;

@@ -400,7 +400,7 @@ func (m *voiceMumble) read(synced chan<- error) {
 				reject.Reset()
 			}
 			if !in {
-				synced <- &voiceMumbleRejected{Type: reject.GetType(), Reason: reject.GetReason()}
+				synced <- &voiceMumbleRejected{Type: reject.GetType(), Reason: clampRunes(reject.GetReason(), voiceMaxNameRunes)}
 				return
 			}
 
@@ -928,15 +928,16 @@ func voiceRemovedEnding(ban bool, reason string) voiceEnding {
 }
 
 // withVoiceReason is a sentence with the voice server's own reason after
-// it, when it gave one: "You were removed from the voice server: spam."
+// it, when it gave one: "You were removed from the voice server: spam." A
+// reason longer than a name may be is cut as one is.
 func withVoiceReason(sentence, reason string) string {
-	reason = strings.TrimSpace(reason)
+	reason = clampRunes(reason, voiceMaxNameRunes)
 	if reason == "" {
 		return sentence
 	}
 
 	sentence = strings.TrimSuffix(sentence, ".") + ": " + reason
-	if !strings.HasSuffix(sentence, ".") && !strings.HasSuffix(sentence, "!") && !strings.HasSuffix(sentence, "?") {
+	if !strings.HasSuffix(sentence, ".") && !strings.HasSuffix(sentence, "!") && !strings.HasSuffix(sentence, "?") && !strings.HasSuffix(sentence, "…") {
 		sentence += "."
 	}
 

@@ -1331,7 +1331,7 @@ redaction below.
 | `TwitchLogin`, `TwitchID` | **From the `twitchLive` entry of the same good read** (`Login`, `TwitchID`), already checked by `cleanTwitchUser`; `TwitchLogin` is checked against `^[a-z0-9_]{1,25}$` once more here, and an entry that fails is skipped this poll. Never from the link document (§4.7). |
 | `AlwaysOn` | `true` when the link is marked 24/7 (§4.5): tagged 24/7, sorted last, no badge, no ranks, no airtime. |
 | `Viewers` | `viewer_count`, clamped to 0 or more. **It is Twitch's whole audience**, and the webapp always says so (§5.8). |
-| `StreamStart` | `started_at` if it parses with `time.RFC3339Nano`; otherwise empty |
+| `StreamStart` | `started_at` if it parses with `time.RFC3339Nano` and is at most 64 bytes long; otherwise empty |
 | `PreviewVersion` | When `cfg.LivePreviews` and a template is held: `"<started_at unix seconds>-<now.Unix()/300>"` |
 | `Paused`, `Bitrate`, tracks, `WatchURL`, stills, `Watchers`, `Others`, clip fields | Zero or absent |
 | `CoveredBy` | Set by `mergeStreams` (§5.4), never here |

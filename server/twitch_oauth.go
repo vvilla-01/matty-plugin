@@ -524,7 +524,7 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 	now := p.twitchLive().now()
 
 	// Matty Plasma's, from the person's own browser: handed over, not spent.
-	if address := p.twitchReturn(query, r.URL.RawQuery, now.UnixMilli()); address != "" {
+	if address := p.twitchReturn(query, r, now.UnixMilli()); address != "" {
 		p.writeReturnPage(w, twitchWords.name, address)
 		return
 	}

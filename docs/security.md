@@ -44,7 +44,12 @@ What that produced, beyond the fixes themselves:
     server the admin did not list must be at an address that is globally reachable by IANA's IPv4
     and IPv6 special-purpose registries (loopback, private, shared, link-local, documentation,
     benchmarking, translation, 6to4, Teredo and the rest refused, an IPv4-mapped address as the
-    IPv4 address it maps); a listed one is still never reached at a link-local, unspecified,
+    IPv4 address it maps), and at port 443 where this server itself is reached: the networks this
+    machine is on, and where the names of this server and what stands beside it lead, as for
+    [pictures from other sites](#pictures-from-other-sites). That is checked here and not at
+    registration, and a name that cannot be looked up stops no push: where it led in the last day
+    counts meanwhile, as far as this server has seen since the plugin started or one of the names was
+    changed. A listed one is still never reached at a link-local, unspecified,
     multicast or broadcast address (link-local through NAT64 included), `0.0.0.0/8`, or a cloud's
     metadata or platform service (`fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, and the last two
     through NAT64), nor
@@ -52,7 +57,10 @@ What that produced, beyond the fixes themselves:
     `64:ff9b:1::/48`) are known to be translation: on an IPv6-only network whose NAT64 uses a prefix
     of its own, an address under that prefix looks globally reachable and leads to whatever IPv4
     address it embeds, your LAN's included, so there the firewall in front of the Mattermost server
-    must refuse that prefix.
+    must refuse that prefix. Port 443 at your own public address and at machines of yours with a public
+    IPv6 address is reached like any push server's, since a push server of your own is often there, and
+    a public address of yours that none of the names lead to as seen from this server counts as
+    anybody's; a firewall rule or **Only the push servers listed above** keeps the push client from them.
   - **The client** uses no proxy from the environment (a proxy would connect for it), follows no
     redirect, gives up after 5 seconds to connect, 5 for TLS and 10 in all, takes at most 16 KiB of
     headers and no answer below `200` (one that switches protocols is refused and its connection
@@ -92,7 +100,9 @@ What that produced, beyond the fixes themselves:
   nothing left waiting on it, the admins' card says that it stopped, and the plugin dials again
   after its ordinary wait: five seconds at first, and up to five minutes for a server that does so
   each time. What is kept of the server's channels and people is bounded (32 MB; channels more than
-  100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go. The
+  100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go.
+  A name is passed on up to 200 characters, and so is a reason the server gives somebody; why the plugin
+  could not connect is logged and told the admins up to 1000. The
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on, but
   for GIPHY, which is on until an admin switches it off:
@@ -131,9 +141,10 @@ What that produced, beyond the fixes themselves:
   From 4.16.0 Matty Plasma does the same with the person's own browser in place of that window. The
   browser then connects nothing: its page hands the answer to the Matty on that computer, which drops
   it unless it started that very sign-in at this very server, and this server takes it from no other
-  session. So a sign-in address that somebody posts connects nobody's account to theirs. Other
-  accounts on the same computer can read the answer while it is handed over, so nobody should approve
-  a sign-in they did not begin.
+  session. So a sign-in address that somebody posts connects nobody's account to theirs. A browser
+  that says it is on a phone or a tablet, where Matty Plasma does not run, is handed nothing, and the
+  sign-in is spent there. Where an answer is handed over, another program on that device and other
+  accounts on the same computer can read it, so nobody should approve a sign-in they did not begin.
   Only people who have unlocked the panel with their bearer token can connect, checked again when
   Twitch sends them back, and a Twitch connection unlocks nothing.
 - **Connecting Steam or Hytale cannot be started by a link, an image in a post or another site, and
@@ -499,7 +510,8 @@ What that produced, beyond the fixes themselves:
   client's WebSocket.
 - **Origin input is bounded**: stream count, MOTD length and every stream key are checked before
   anything is stored, signed or broadcast. A stream is left out when its key is over 256 characters,
-  has a control character in it, or begins or ends in an unusual kind of space: it is not shown and
+  has a control character in it, begins or ends in a space of any kind, or begins with `Bearer` and a
+  space, since a key is one stream's exactly as Broadcast Box lists it. It is not shown and
   earns no airtime, and the server log says so, once a day at the most and without the key. A key is
   linked only if it is up to 100 characters, letters, digits, `_`, `-` and `.` alone. Airtime an
   earlier version kept under a key of over 4096 bytes is left out whenever its table is read, and
@@ -1084,8 +1096,9 @@ hidden data out of a picture, and it knows nothing of **Sites to leave alone**.
   and whether a port is open. The lines in
   [`examples/npm-picture-copies.conf`](../examples/npm-picture-copies.conf) keep that answer from
   browsers.
-- Link previews, which are on in Mattermost by default, already ask in the same way. Only a firewall
-  rule for the Mattermost server keeps an address safe from all three.
+- Link previews, which are on in Mattermost by default, already ask in the same way, and with
+  **Send push notifications to Matty** on, a push server at your public address is reached at port 443.
+  Only a firewall rule for the Mattermost server keeps an address safe from all four.
 
 ## The GIF picker
 
@@ -1111,6 +1124,9 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
   are left out. A preview has to be a GIF or a WebP by its first bytes, of at most 6 MB, and goes out with
   that type, `nosniff`, a `Content-Security-Policy` that lets nothing run and
   `Cross-Origin-Resource-Policy: same-origin`. A request made by another site's page gets nothing.
+- **In a browser, only a picker searches.** A search counts as the reader's own, so a browser's is answered when a
+  script asks for it, as the picker does. There, a picture in a message or an address that is opened gets a 404, and
+  GIPHY is not asked. An app's request does not say what it is for, and is answered as a search.
 - **How much.** On average, one person can search 120 times a minute, and load 900 previews a minute and 1 GB an
   hour, 200 unanswered at a time and eight being fetched. Somebody who asked for nothing before can have twice
   that in the first minute or hour. The server fetches 48 at a time, and once half of that is
@@ -1129,6 +1145,8 @@ in can have this server ask GIPHY for a search, for what is trending, and for th
 What remains:
 
 - Somebody signed in can use up the key's searches for everybody, yours as well as Mattermost's.
+- A preview is a picture, so its address is answered wherever a picture is shown, in a message too, and counts
+  towards what whoever looks at it can load in an hour.
 - While results are kept, an answer that comes at once tells whoever searches that somebody here has searched for
   the same within hours, though not who. Switch keeping off if that is too much.
 - Whoever can read the reverse proxy's access log can read what people searched for

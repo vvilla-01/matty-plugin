@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -297,6 +299,43 @@ func TestThePushRoutesRefuse(t *testing.T) {
 		require.Equal(t, pushKindTest, erin.next(t)["type"])
 	}
 	requireRefused(t, s.call(http.MethodPost, mePushTestPath, sceneLetIn, "sess-erin", nil), http.StatusTooManyRequests, codeRateLimited, "the fourth test")
+}
+
+// Pushes are sent under rules that know where this server is reached, from its
+// Site URL and the plugin's own settings, as each load of the settings has them.
+func TestPushRulesKnowThisServersOwnPlaces(t *testing.T) {
+	s := newPushScene(t)
+	// Addresses for names, so that nothing is looked up.
+	names := func(siteURL, publicSiteURL string) {
+		config := mattermostPushing(true, model.GenericNotificationServer)
+		config.ServiceSettings.SiteURL = model.NewPointer(siteURL)
+		s.lock.Lock()
+		s.config = config
+		s.lock.Unlock()
+		s.configure(func(cfg *configuration) { cfg.PublicSiteURL = publicSiteURL })
+	}
+	own := func(addr string) bool {
+		rules := s.p.pushes().sendClient().Rules()
+		require.NotNil(t, rules.Own)
+
+		return rules.Own(context.Background())(netip.MustParseAddr(addr))
+	}
+
+	names("https://81.2.69.142", "https://81.2.69.143:8443")
+	require.True(t, own("81.2.69.142"))
+	require.True(t, own("81.2.69.143"))
+	require.False(t, own("81.2.69.144"))
+	places := s.p.pushes().own
+
+	// The same names keep what is known of them, a start too.
+	s.configure(nil)
+	s.start()
+	require.Same(t, places, s.p.pushes().own)
+	require.True(t, own("81.2.69.142"))
+
+	names("https://81.2.69.144", "https://81.2.69.143:8443")
+	require.True(t, own("81.2.69.144"))
+	require.False(t, own("81.2.69.142"))
 }
 
 // A ninth session's device replaces the one least recently seen.

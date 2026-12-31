@@ -1490,7 +1490,7 @@
                         "display_name": "Push servers on your own network",
                         "type": "longtext",
                         "placeholder": "ntfy.home.lan\n192.168.1.30:8080",
-                        "help_text": "Push servers with a private or local address that this server may reach. One host or host:port a line.\nNo https:// and no path. A push server that is not listed must be at a public internet address. A listed one may also be reached with plain http://. A line without a port means the usual one (443, or 80 for http://). A line that is not a host or host:port is left out, and the server log and **Status** say which.",
+                        "help_text": "Push servers with a private or local address that this server may reach. One host or host:port a line.\nNo https:// and no path. A push server that is not listed must be at a public internet address, and at port 443 if that address is this server's own or in its network. A listed one may also be reached with plain http://. A line without a port means the usual one (443, or 80 for http://). A line that is not a host or host:port is left out, and the server log and **Status** say which.",
                         "default": ""
                     },
                     {

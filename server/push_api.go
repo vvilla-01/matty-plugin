@@ -232,7 +232,9 @@ func (p *Plugin) handlePushRegister(w http.ResponseWriter, r *http.Request, user
 	}
 
 	var pending pushPending
+	replaced := ""
 	written, err := p.updatePushDoc(userID, func(doc *pushDoc, now time.Time) bool {
+		replaced = ""
 		pending = pushPending{
 			Endpoint: request.Endpoint, P256dh: request.P256dh, Auth: request.Auth, Key: request.Key,
 			Host: endpoint.Host, Nonce: nonce, At: now.UnixMilli(),
@@ -247,6 +249,7 @@ func (p *Plugin) handlePushRegister(w http.ResponseWriter, r *http.Request, user
 						oldest = j
 					}
 				}
+				replaced = doc.Devices[oldest].Session
 				doc.remove(oldest)
 			}
 			doc.Devices = append(doc.Devices, pushDevice{
@@ -267,6 +270,12 @@ func (p *Plugin) handlePushRegister(w http.ResponseWriter, r *http.Request, user
 	if err != nil {
 		writePushStoreError(w)
 		return
+	}
+
+	// Nothing more goes to the device whose place this one took.
+	if replaced != "" {
+		pushes.forget(replaced)
+		pushes.confirmedAs(replaced, "")
 	}
 
 	// In the index from the first registration, so that the sweep clears
@@ -343,7 +352,7 @@ func (p *Plugin) handlePushState(w http.ResponseWriter, userID, session string) 
 	writeJSON(w, http.StatusOK, view)
 }
 
-// handlePushRemove is DELETE /me/push.
+// handlePushRemove is DELETE /me/push. What waits for the device goes with it.
 func (p *Plugin) handlePushRemove(w http.ResponseWriter, userID, session string) {
 	_, err := p.updatePushDoc(userID, func(doc *pushDoc, _ time.Time) bool {
 		i := doc.find(session)
@@ -357,7 +366,9 @@ func (p *Plugin) handlePushRemove(w http.ResponseWriter, userID, session string)
 		writePushStoreError(w)
 		return
 	}
-	p.pushes().forget(session)
+	pushes := p.pushes()
+	pushes.forget(session)
+	pushes.confirmedAs(session, "")
 
 	writeJSON(w, http.StatusOK, pushStateView{State: pushStateNone})
 }

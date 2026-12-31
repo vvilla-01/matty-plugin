@@ -87,10 +87,14 @@ from the registration, and the registration waits meanwhile, so that it works by
 phone's UnifiedPush app connects. The server log says so once for each check message, as "A push
 server has no subscriber for a phone's push address yet, so its check message is tried again until
 the phone's UnifiedPush app connects, for ten minutes at most", with the push server's host. A
-check message is not tried again once its registration is confirmed, replaced by a later one, taken
-back or more than ten minutes old. Matty sending the same registration twice within
+check message is not sent, nor tried again, once its registration is confirmed, replaced by a later
+one, taken back or more than ten minutes old. Matty sending the same registration twice within
 ten seconds makes one check message. A person can have eight phones registered at once; a ninth
 takes the place of the one heard from least recently.
+
+**When a registration goes**, what still waits for that phone goes with it: once it is taken back,
+gives its place to a ninth, or is dropped because its push server says the address is no more, only a
+push already on its way still arrives.
 
 **Whenever Mattermost decides to push** to somebody with a registered phone, the server encrypts
 what Mattermost's own push carries and sends it to each of that person's phones. When they read
@@ -168,23 +172,32 @@ server on the internet with nothing to set. It refuses a push address that is no
 user name or a fragment in it, or is longer than 1000 bytes; when it registers, one at `localhost`,
 a name under `.localhost` or an address written out that it does not send to, unless that push
 server is listed; and, at every connection, after the name is looked up, an address that is not on
-the internet: nothing on the Mattermost machine, your LAN or any other private or special range. See
-[the outbound rule](../LOCKDOWN.md#what-the-plugin-touches) for the whole of it.
+the internet: loopback, and every private or special range.
 
-**Push servers on your own network** is for a push server that runs on your LAN, or on the
-Mattermost machine itself: one `host` or `host:port` a line, with no `https://` and no path, such as
-`ntfy.home.lan` or `192.168.1.30:8080`. A listed push server may be at a private address, and may be
-reached over plain `http://`. A line without a port means the usual one, 443 (or 80 for `http://`),
-so list the port when it is another. The Mattermost machine itself is reached only when its line
-says so: `localhost` (or a name under `.localhost`) or a loopback address. Even a listed push server
-is never reached at a link-local address (`169.254.0.0/16`, where a cloud's metadata service usually
-is, or `fe80::/10`, and `169.254.0.0/16` through NAT64, `64:ff9b::a9fe:0/112`), an unspecified,
-multicast or broadcast one, `0.0.0.0/8`, or a cloud's metadata or platform service elsewhere:
-`fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, or the last two through NAT64
-(`64:ff9b::6464:64c8`, `64:ff9b::a83f:8110`). Names are compared as
-the server writes them: lower case, with no trailing dot, a name that is not ASCII in its `xn--`
-form, and an IPv6 address in brackets in its shortest form. Up to 100 lines are kept. A line that is
-not a host or host:port is left out, and the server log and the card say which line.
+At this server's own public address, at any other public address in a network this server is on, and
+at machines of yours with a public IPv6 address, a push server works at port 443 with nothing to set,
+as one behind the same router or reverse proxy does. At any other port there
+(`https://ntfy.example.com:8443`, say, with `ntfy.example.com` leading to the same address as your
+Mattermost, or to another machine of the house over IPv6) it has to be listed, with its port; until
+then its phones read as failing, as if it could not be reached. See
+[the outbound rule](../LOCKDOWN.md#what-the-plugin-touches) for the whole of it, and for what is left
+to your firewall.
+
+**Push servers on your own network** is for a push server that runs on your LAN, on the Mattermost
+machine itself, or at one of the public addresses above on another port than 443: one `host` or
+`host:port` a line, with no `https://` and no path, such as `ntfy.home.lan` or `192.168.1.30:8080`.
+A listed push server may be at a private address, and may be reached over plain `http://`. A line
+without a port means the usual one, 443 (or 80 for `http://`), so list the port when it is another.
+The Mattermost machine itself is reached only when its line says so: `localhost` (or a name under
+`.localhost`) or a loopback address. Even a listed push server is never reached at a link-local
+address (`169.254.0.0/16`, where a cloud's metadata service usually is, or `fe80::/10`, and
+`169.254.0.0/16` through NAT64, `64:ff9b::a9fe:0/112`), an unspecified, multicast or broadcast one,
+`0.0.0.0/8`, or a cloud's metadata or platform service elsewhere: `fd00:ec2::254`,
+`100.100.100.200`, `168.63.129.16`, or the last two through NAT64 (`64:ff9b::6464:64c8`,
+`64:ff9b::a83f:8110`). Names are compared as the server writes them: lower case, with no trailing
+dot, a name that is not ASCII in its `xn--` form, and an IPv6 address in brackets in its shortest
+form. Up to 100 lines are kept. A line that is not a host or host:port is left out, and the server
+log and the card say which line.
 
 **Only the push servers listed above** refuses every push address anywhere else, public push servers
 included, so that pushes go only where you chose. People whose UnifiedPush app uses another push
@@ -321,15 +334,18 @@ allowed; a generic description keeps message text off it.
   days it answers `410`: the registration is dropped, and Matty registers again at its next start.
 - **Matty says this server cannot reach the push server** (the card counts it as **Failing**). The
   push server did not answer, its certificate did not verify, or it is at an address this server
-  does not send to: a private one, not listed under **Push servers on your own network**, or one a
-  firewall in front of the Mattermost server does not let it reach. Once it can be reached, each
-  phone works again by itself (a failing phone is tried with one of its pushes at most every ten
-  minutes), or sooner with **Try again** in Matty.
+  does not send to: one not listed under **Push servers on your own network** that is private, or on
+  another port than 443 at this server's own public address or another in its network (over IPv6, at
+  any machine of yours), or one a firewall in front of the Mattermost server does not let it reach.
+  Once it can be reached, each phone works again by itself (a failing phone is tried with one of its
+  pushes at most every ten minutes), or sooner with **Try again** in Matty.
 
 ## In a cluster
 
 Each node sends the pushes Mattermost decides on there, under its own limits, and knows who has a
 registered phone from a list every node reads every 30 seconds; a node learns of a new phone at
-once only when it is the one the phone registered with. The daily sweep runs on one node. The
+once only when it is the one the phone registered with. What waits for a phone is each node's own:
+when its registration goes, another node still sends what it has waiting for that phone, within about
+five minutes. The daily sweep runs on one node. The
 card's **Not sent since the plugin last started on this server** are the counts of whichever node
 answered.

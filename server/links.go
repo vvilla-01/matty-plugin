@@ -209,6 +209,7 @@ func (p *Plugin) setLink(userID, streamKey, token string) error {
 
 	p.linkWriteLock.Lock()
 	defer p.linkWriteLock.Unlock()
+	defer p.nobodys.forget()
 
 	normalized := normalizeKey(streamKey)
 
@@ -313,6 +314,7 @@ func (p *Plugin) holdsLinkEntries(userID string) (bool, error) {
 func (p *Plugin) clearLink(userID string) error {
 	p.linkWriteLock.Lock()
 	defer p.linkWriteLock.Unlock()
+	defer p.nobodys.forget()
 
 	previous, err := p.linkedKey(userID)
 	if err != nil {

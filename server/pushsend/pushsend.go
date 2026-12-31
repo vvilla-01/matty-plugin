@@ -15,6 +15,9 @@
 //     admin's own network, but never link-local, multicast, unspecified or
 //     at a cloud's metadata address, and on this machine only when the
 //     entry itself names it;
+//   - where this server and what stands beside it are reached (Rules.Own), a
+//     push server that is not listed must be at port 443, as one behind the
+//     same router or reverse proxy is;
 //   - the client follows no redirect, uses no proxy from the environment,
 //     waits 5 seconds to connect, 5 for TLS and 10 for the whole request,
 //     of which at most 1 for the answer's body once its status has come;
@@ -260,12 +263,33 @@ func (c *Client) Close() {
 
 type schemeKey struct{}
 
+// dialPermit is what a connection is held to, address by address.
 type dialPermit struct {
 	listed     bool
 	loopbackOK bool
+
+	// own is the addresses the push server may not be at beside those of
+	// addressAllowed; nil for none.
+	own func(addr netip.Addr) bool
 }
 
 type dialPermitKey struct{}
+
+// permit is what a connection to host:port, for an address of that scheme, is
+// held to.
+func (r Rules) permit(ctx context.Context, scheme, host, port string) dialPermit {
+	entry, listed := r.Listed.match(scheme, host, port)
+	permit := dialPermit{listed: listed, loopbackOK: listed && entry.loopback}
+	if usual, err := canonicalPort(port); !listed && r.Own != nil && (err != nil || usual != "443") {
+		permit.own = r.Own(ctx)
+	}
+
+	return permit
+}
+
+func (d dialPermit) allows(addr netip.Addr) bool {
+	return addressAllowed(addr, d.listed, d.loopbackOK) && (d.own == nil || !d.own(addr.WithZone("").Unmap()))
+}
 
 // errAddressRefused is a resolved address the rules do not allow.
 var errAddressRefused = errors.New("the address rules refuse this address")
@@ -282,7 +306,7 @@ func (c *Client) newState(rules Rules) *clientState {
 			}
 
 			addrPort, err := netip.ParseAddrPort(address)
-			if err != nil || !addressAllowed(addrPort.Addr(), permit.listed, permit.loopbackOK) {
+			if err != nil || !permit.allows(addrPort.Addr()) {
 				return errAddressRefused
 			}
 
@@ -303,8 +327,7 @@ func (c *Client) newState(rules Rules) *clientState {
 			}
 
 			scheme, _ := ctx.Value(schemeKey{}).(string)
-			entry, listed := rules.Listed.match(scheme, host, port)
-			permit := dialPermit{listed: listed, loopbackOK: listed && entry.loopback}
+			permit := rules.permit(ctx, scheme, host, port)
 
 			return dialer.DialContext(context.WithValue(ctx, dialPermitKey{}, permit), network, address)
 		},

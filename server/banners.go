@@ -1452,25 +1452,34 @@ func (p *Plugin) servePicture(store *pictureStore, w http.ResponseWriter, r *htt
 	// on the disk, and is not theirs any more.
 	entry, current := store.currentEntry(dir, userID, version)
 	if current {
-		data, err := os.ReadFile(filepath.Join(dir, bannerName(userID, entry)))
+		file, err := os.Open(filepath.Join(dir, bannerName(userID, entry)))
 		if errors.Is(err, fs.ErrNotExist) {
 			// Its crop was changed a moment ago, here or on another node
 			// whose change this node's list has not caught up with: the
 			// same picture, under its new name.
 			if fresh, found := freshBannerEntry(dir, userID, version); found {
 				entry = fresh
-				data, err = os.ReadFile(filepath.Join(dir, bannerName(userID, entry)))
+				file, err = os.Open(filepath.Join(dir, bannerName(userID, entry)))
 			}
 		}
-		if err == nil && len(data) <= store.kind.limit(entry.Type) {
-			w.Header().Set("Content-Type", entry.Type)
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data)
+		if err == nil {
+			defer file.Close()
 
-			return
+			if info, err := file.Stat(); err == nil && info.Mode().IsRegular() && info.Size() <= int64(store.kind.limit(entry.Type)) {
+				w.Header().Set("Content-Type", entry.Type)
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+				w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+				// So that a client can tell an answer that broke off from a
+				// whole one, which it keeps.
+				w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+				w.WriteHeader(http.StatusOK)
+
+				// In pieces, so that an answer under way holds a piece and not all of it.
+				_, _ = io.CopyBuffer(struct{ io.Writer }{w}, io.LimitReader(struct{ io.Reader }{file}, info.Size()), make([]byte, imageWriteBytes))
+
+				return
+			}
 		}
 	}
 

@@ -302,8 +302,9 @@ export default class Plugin {
         // awards beside names, no clapper, no shared clip a
         // linked reader could watch. So "me" and the snapshot are asked for
         // again the moment the store says who has signed in (identity.ts).
-        // The panel is not opened for them: that was decided as the page
-        // loaded.
+        // "me" is unknown first, so that this read is theirs and not one made
+        // on the sign-in page that is still on its way. The panel is not
+        // opened for them: that was decided as the page loaded.
         //
         // Signing out, which does not reload the page either, forgets the
         // person: the Clips dialog closed, their clips and drafts dropped,
@@ -312,6 +313,7 @@ export default class Plugin {
         // sees nothing of theirs and nothing is asked for in their name
         // until their own "me" has come.
         this.unfollowSignIn = followSignIn(store, () => {
+            setIdentity(null);
             refreshIdentity().then((me) => {
                 if (me && !this.unloaded && me.styleCodeBlocks) {
                     injectCodeStyles();

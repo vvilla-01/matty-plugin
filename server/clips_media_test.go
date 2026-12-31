@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"fmt"
 	"testing"
 	"time"
 
@@ -213,6 +214,247 @@ func TestArrivalMapGivesEachSampleItsFirstPacket(t *testing.T) {
 	require.Equal(t, moved, r.video[0].wall)
 	require.Equal(t, mediaTestStart+int64(33*time.Millisecond), r.video[1].wall)
 	require.Equal(t, mediaTestStart+int64(33*time.Millisecond)+ticksToNs(3000, videoClockRate), r.pending[ringTrackVideo].wall)
+}
+
+// mediaRTP sends samples through the readers as the RTP packets they travel
+// in, 1/30 s apart. The ops they become stay in the pipeline's queue, for
+// sent to list.
+type mediaRTP struct {
+	t         *testing.T
+	tp        *mediaTestPipe
+	payloader codecs.H264Payloader
+	seq       uint16 // the next packet's number
+	ts        uint32 // the next sample's timestamp
+	arrival   int64
+}
+
+func newMediaRTP(t *testing.T) *mediaRTP {
+	return &mediaRTP{t: t, tp: newMediaTestPipe(t, 30*time.Second), seq: 65500, arrival: mediaTestStart}
+}
+
+// frame sends one frame in packets of at most 100 bytes. An unfinished one
+// comes without the mark on its last fragment that says so.
+func (m *mediaRTP) frame(data []byte, unfinished bool) {
+	m.t.Helper()
+	payloads := m.payloader.Payload(100, data)
+	for i, payload := range payloads {
+		if unfinished && payload[0]&0x1f == 28 { // FU-A
+			payload[1] &^= 0x40
+		}
+		m.packet(m.seq, m.ts, i == len(payloads)-1, payload)
+		m.seq++
+	}
+	m.next()
+}
+
+func (m *mediaRTP) packet(seq uint16, ts uint32, last bool, payload []byte) {
+	m.t.Helper()
+	header := rtp.Header{Version: 2, PayloadType: 96, SequenceNumber: seq, Timestamp: ts, Marker: last}
+	require.NoError(m.t, m.tp.video.push(&rtp.Packet{Header: header, Payload: payload}, m.arrival))
+}
+
+// sound sends one Opus packet, of one byte: enough to know it by.
+func (m *mediaRTP) sound(data byte) {
+	header := rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: m.seq, Timestamp: m.ts, Marker: true}
+	m.tp.audio.push(&rtp.Packet{Header: header, Payload: []byte{data}}, m.arrival)
+	m.seq++
+	m.ts += opusFrameTicks
+	m.arrival += ticksToNs(opusFrameTicks, audioClockRate)
+}
+
+func (m *mediaRTP) next() {
+	m.ts += 3000
+	m.arrival += ticksToNs(3000, videoClockRate)
+}
+
+// sent takes the ops the readers have made since it was last asked, and lists
+// the payloads of one track's.
+func (m *mediaRTP) sent(track ringTrack) [][]byte {
+	var payloads [][]byte
+	for range len(m.tp.queue) {
+		op := <-m.tp.queue
+		m.tp.queued.Add(-int64(len(op.payload)))
+		if op.kind == ringOpSample && op.track == track {
+			payloads = append(payloads, op.payload)
+		}
+	}
+	return payloads
+}
+
+// mediaAVCC is a frame of one NAL unit as the ring keeps it.
+func mediaAVCC(t *testing.T, nalu []byte) []byte {
+	t.Helper()
+	payload, err := h264.AVCC{nalu}.Marshal()
+	require.NoError(t, err)
+	return payload
+}
+
+func TestAFrameIsMadeOfItsOwnPacketsAlone(t *testing.T) {
+	fix := loadMediaFixture(t)
+	m := newMediaRTP(t)
+
+	// Whole frames, each a different length so that it can only be itself,
+	// with unfinished ones in front of every one of them: whole keyframes and
+	// whole frames in fragments, and frames that need no fragments at all.
+	var want [][]byte
+	whole := func(nalu []byte, sets ...[]byte) {
+		m.frame(mediaAnnexB(append(sets, nalu)...), false)
+		want = append(want, mediaAVCC(t, nalu))
+	}
+	whole(mediaSlice(0x65, 1000), fix.sps, fix.pps)
+	for round := range 5 {
+		for range 3 {
+			m.frame(mediaFrame(700), true)
+		}
+		whole(mediaSlice(0x41, 50+round))
+		m.frame(mediaFrame(700), true)
+		whole(mediaSlice(0x41, 1100+round))
+		m.frame(mediaKeyFrame(fix.sps, fix.pps, 700), true)
+		whole(mediaSlice(0x65, 1200+round), fix.sps, fix.pps)
+	}
+
+	// The same with frames that are unpacked in one go: they wait for the one
+	// packet of the frame in front of them, which comes last.
+	late := mediaSlice(0x41, 60)
+	want = append(want, mediaAVCC(t, late))
+	seq, ts := m.seq, m.ts
+	m.seq++
+	m.next()
+	for round := range 2 {
+		m.frame(mediaFrame(700), true)
+		whole(mediaSlice(0x41, 1300+round))
+	}
+	m.frame(mediaFrame(50), false) // a frame comes out once the next one's packet is there
+	m.packet(seq, ts, true, late)
+
+	got := m.sent(ringTrackVideo)
+	require.Len(t, got, len(want), "the unfinished frames are left out")
+	for i := range want {
+		require.Equal(t, want[i], got[i], "frame %d", i)
+	}
+}
+
+func TestALeapInThePacketNumbersIsNotWaitedFor(t *testing.T) {
+	fix := loadMediaFixture(t)
+	key := mediaKeyFrame(fix.sps, fix.pps, 50)
+
+	for _, leap := range []uint16{videoPacketLeap + 1, 1000, 5000, 1 << 15} {
+		t.Run(fmt.Sprintf("video, %d ahead", leap), func(t *testing.T) {
+			m := newMediaRTP(t)
+			m.frame(key, false)
+			m.frame(mediaFrame(50), false)
+			m.frame(mediaFrame(51), false)
+			require.Len(t, m.sent(ringTrackVideo), 2, "the newest waits for the packet after it")
+
+			m.seq += leap - 1
+			m.frame(mediaFrame(52), false)
+			require.Equal(t, [][]byte{mediaAVCC(t, mediaSlice(0x41, 51))}, m.sent(ringTrackVideo), "the frame before the leap")
+			m.packet(m.seq-2, m.ts-2*3000, true, mediaSlice(0x41, 40)) // one of the gap
+			m.frame(mediaFrame(53), false)
+			require.Equal(t, [][]byte{mediaAVCC(t, mediaSlice(0x41, 52))}, m.sent(ringTrackVideo), "and the one after it")
+			require.Empty(t, m.tp.eventsOf(pipeEventCut))
+		})
+	}
+
+	for _, leap := range []uint16{audioPacketLeap + 1, 1000, 5000, 1 << 15} {
+		t.Run(fmt.Sprintf("sound, %d ahead", leap), func(t *testing.T) {
+			m := newMediaRTP(t)
+			m.sound(1)
+			m.sound(2)
+			m.sound(3)
+			require.Equal(t, [][]byte{{1}, {2}}, m.sent(ringTrackAudio), "the newest waits for the packet after it")
+
+			m.seq += leap - 1
+			m.sound(4)
+			require.Equal(t, [][]byte{{3}}, m.sent(ringTrackAudio), "the packet before the leap")
+			m.sound(5)
+			require.Equal(t, [][]byte{{4}}, m.sent(ringTrackAudio), "and the one after it")
+		})
+	}
+}
+
+func TestAGapThatCanStillBeFilledIsWaitedFor(t *testing.T) {
+	// The numbers are written out here, so that a limit set below them shows.
+	t.Run("video", func(t *testing.T) {
+		const missing = 511 // the most packets pion asks for again
+
+		fix := loadMediaFixture(t)
+		m := newMediaRTP(t)
+		m.frame(mediaKeyFrame(fix.sps, fix.pps, 50), false)
+		m.frame(mediaFrame(50), false)
+		m.sent(ringTrackVideo)
+
+		// One frame of that many packets comes after the two frames that
+		// follow it.
+		late := mediaSlice(0x41, 98*missing+1)
+		seq, ts := m.seq, m.ts
+		m.seq += missing
+		m.next()
+		m.frame(mediaFrame(51), false)
+		m.frame(mediaFrame(52), false)
+		require.Empty(t, m.sent(ringTrackVideo))
+
+		payloads := m.payloader.Payload(100, mediaAnnexB(late))
+		require.Len(t, payloads, missing)
+		for i, payload := range payloads {
+			m.packet(seq+uint16(i), ts, i == len(payloads)-1, payload)
+		}
+		require.Equal(t, [][]byte{
+			mediaAVCC(t, mediaSlice(0x41, 50)),
+			mediaAVCC(t, late),
+			mediaAVCC(t, mediaSlice(0x41, 51)),
+		}, m.sent(ringTrackVideo), "every frame, in its place")
+		require.Empty(t, m.tp.eventsOf(pipeEventCut))
+	})
+
+	t.Run("sound", func(t *testing.T) {
+		const missing = 20 // 400 ms, and the samplebuilder waits for 500
+
+		m := newMediaRTP(t)
+		m.sound(1)
+		m.sound(2)
+		require.Equal(t, [][]byte{{1}}, m.sent(ringTrackAudio))
+
+		// They come after the two packets that follow them.
+		seq, ts := m.seq, m.ts
+		m.seq += missing
+		m.ts += missing * opusFrameTicks
+		m.arrival += ticksToNs(missing*opusFrameTicks, audioClockRate)
+		m.sound(3 + missing)
+		m.sound(4 + missing)
+		require.Empty(t, m.sent(ringTrackAudio))
+
+		m.seq, m.ts = seq, ts
+		want := [][]byte{{2}}
+		for i := range byte(missing) {
+			m.sound(3 + i)
+			want = append(want, []byte{3 + i})
+		}
+		want = append(want, []byte{3 + missing})
+		require.Equal(t, want, m.sent(ringTrackAudio), "every packet, in its place")
+	})
+}
+
+func TestAPacketFromFarBehindIsLeftOut(t *testing.T) {
+	fix := loadMediaFixture(t)
+	m := newMediaRTP(t)
+	m.frame(mediaKeyFrame(fix.sps, fix.pps, 50), false)
+	for size := range 20 {
+		m.frame(mediaFrame(60+size), false)
+	}
+	require.Len(t, m.sent(ringTrackVideo), 20)
+
+	// It belongs to a frame of a third of a second ago. Nothing comes of it,
+	// and the frames around it are all there.
+	epoch := m.tp.epoch.Load()
+	for _, behind := range []uint16{1, 100, videoPacketLeap + 1, 1100, 5000, 1<<15 - 1} {
+		newest := m.seq - 1
+		m.packet(newest-behind, m.ts-11*3000, true, mediaSlice(0x41, 40))
+		require.Empty(t, m.sent(ringTrackVideo), "%d behind", behind)
+		m.frame(mediaFrame(50), false)
+		require.Len(t, m.sent(ringTrackVideo), 1, "%d behind", behind)
+	}
+	require.Equal(t, epoch, m.tp.epoch.Load(), "and no cut")
 }
 
 func TestTimestampRewriteIsACut(t *testing.T) {

@@ -718,6 +718,8 @@ anything here: it opens `ceo.villa.mattyplasma:/twitch?from=<finishAt>&<the raw 
 `finishAt` of the server it asked (compared as above) and `state` is the one in the `url` it opened.
 Both are needed: a hostile server can answer with a state that is live on another, and the reader's
 answer there must never reach it. The client takes `from` off and finishes with step 3.
+A browser whose `User-Agent` names Android, an iPhone, an iPad or an iPod does not get that page: it
+connects nothing there, and the sign-in is spent.
 `/steam/app-connect` and `/hytale/app-connect` do the same, with `/steam` and `/hytale` in the
 address. For Steam, the state is in the `openid.return_to` of `url`, and comes back as `state`.
 
@@ -1523,7 +1525,11 @@ a stream, and this one never says here. It then asks GIPHY itself, until `gifSea
 `/access` again on Mattermost's `plugin_enabled` event for this plugin, which comes after every restart. An app that
 has not had an answer from `/access` yet can send its search here all the same, since the answer tells it.
 
-A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`.
+A browser's request that another site's page makes (`Sec-Fetch-Site`) is a `404`. `GET /gifs/trending` and
+`GET /gifs/search` are for a picker that asks, so in a browser they answer a script's `fetch`, and not a picture, a
+frame or an address that is opened: a `Sec-Fetch-Dest` other than `empty` is a `404`, and without that header, as
+over plain http, so is an `Accept` that names a kind of picture or `text/html`. An app sends neither header with them,
+and is answered.
 
 ## Clips
 
@@ -1980,7 +1986,7 @@ nobody.
 | Read | Does |
 | --- | --- |
 | `POST /admin/history/count` | Starts a count. `202` with the state; read it again until `count.state` is no longer `counting`. `409` while it is off, cannot work here, or is counting already. |
-| `POST /admin/history/confirm` `{"startedAt"}` | Confirms the count that started then, which lets the nightly run delete. Show the admin the count first, and ask. `409` when that is not the last count, it is not done, it is over a day old, or the settings changed since. |
+| `POST /admin/history/confirm` `{"startedAt"}` | Confirms the count that started then, which lets the nightly run delete. Show the admin the count first, and ask. `409` when that is not the last count, it is not done, it is more than a day old or dated more than a day ahead of the server's clock, or the settings changed since. |
 | `POST /admin/history/pause` `{"paused"}` | Pauses it or lets it go on. |
 | `GET /admin/history/runs` | Every run on record, as a file, `matty-history-runs.json`. |
 
@@ -2212,10 +2218,10 @@ answers `none`.
 
 | Route | For | Notes |
 | --- | --- | --- |
-| `PUT /me/push` `{endpoint, p256dh, auth, key}` | anybody signed in; 6 in 10 minutes a person for a registration the server does not hold already | `endpoint` the UnifiedPush address (at most 1000 bytes; `https`, or `http` only to a push server the admin listed; no user name, no fragment); `p256dh` the client's P-256 public key and `auth` its 16-byte secret, both base64url without padding; `key` the `push.key` it registered with. The same four as the session's confirmed registration: `{"state":"confirmed",...}` and nothing sent. Anything else: `{"state":"pending",...}` (`fixtures/push-pending.json`), and a `hello` goes to the new address about 3 seconds later; a confirmed registration stays in use until the new one is confirmed. The same four as the pending registration made less than 10 seconds before: answered as it stands, with no new `hello`, and not counted against the 6. `400 bad_request` with a sentence that quotes nothing it was sent (an address at `localhost`, a name under `.localhost` or a refused address written out is refused unless the admin listed its push server); `400 push_key` when `key` is not the server's (`fixtures/refusal-push-key.json`): read `GET /access` and register with the current key; `503 unavailable` with `push.reason` while push is off (`fixtures/refusal-push-off.json`); `503 store` with `push.reason` while push is switched on but the server's push key is not ready yet. |
+| `PUT /me/push` `{endpoint, p256dh, auth, key}` | anybody signed in; 6 in 10 minutes a person for a registration the server does not hold already | `endpoint` the UnifiedPush address (at most 1000 bytes; `https`, or `http` only to a push server the admin listed; no user name, no fragment); `p256dh` the client's P-256 public key and `auth` its 16-byte secret, both base64url without padding; `key` the `push.key` it registered with. The same four as the session's confirmed registration: `{"state":"confirmed",...}` and nothing sent. Anything else: `{"state":"pending",...}` (`fixtures/push-pending.json`), and a `hello` goes to the new address about 3 seconds later; a confirmed registration stays in use until the new one is confirmed. The same four as the pending registration made less than 10 seconds before: answered as it stands, with no new `hello`, and not counted against the 6. `400 bad_request` with a sentence that quotes nothing it was sent (an address at `localhost`, a name under `.localhost` or a refused address written out is refused unless the admin listed its push server; one on another port than 443 at the server's own public address or another in its network reads as `failing` after its `hello` instead); `400 push_key` when `key` is not the server's (`fixtures/refusal-push-key.json`): read `GET /access` and register with the current key; `503 unavailable` with `push.reason` while push is off (`fixtures/refusal-push-off.json`); `503 store` with `push.reason` while push is switched on but the server's push key is not ready yet. |
 | `POST /me/push/confirm` `{nonce}` | anybody signed in | The `hello`'s `nonce`: the pending registration becomes the session's. `{"state":"confirmed",...}` (`fixtures/push-confirmed.json`). `409 conflict` for a nonce that is not the latest one, or older than 10 minutes (`fixtures/refusal-push-conflict.json`): a superseded hello, to be ignored. `503` while off. |
 | `GET /me/push` | anybody signed in | How the session's registration stands (`fixtures/push-state-*.json`), below. Works while off. |
-| `DELETE /me/push` | anybody signed in, never metered | Takes the session's registration (and one waiting) away: `{"state":"none"}`. Works while off, and is not refused by the app check (see "The app check"). |
+| `DELETE /me/push` | anybody signed in, never metered | Takes the session's registration (and one waiting) away: `{"state":"none"}`. What was waiting to go to it is not sent any more; a push already on its way still arrives. Works while off, and is not refused by the app check (see "The app check"). |
 | `POST /me/push/test` | anybody signed in, 3 a minute | Sends a `test` push to the session's confirmed registration: `202` (`fixtures/push-test.json`). `409 conflict` with none; `503` while off. |
 | `GET /admin/push` | a system admin, whatever the lock | The System Console's card (`fixtures/admin-push.json`): `{on, ready, mattermost, mattermostProblem?, people, devices, hosts: [{host, devices, working, waiting, failing, failingSince?, refused}], full?, problem?, dropped?}`. Never anything by person. |
 
@@ -2402,11 +2408,16 @@ the `urn:ietf:params:rtp-hdrext:ssrc-audio-level` header extension: without it t
 heard), one to eight audio sections with `a=recvonly`, one data channel section, and at most 16
 candidates in any one section (from 4.8.0, 16 TCP candidates and 16 others, counted apart);
 anything else, or a section with port 0, is `400 bad_request`. The server sends
-nothing to a candidate whose address is unspecified, multicast or broadcast. It never opens a TCP
+nothing to a candidate whose address is unspecified, multicast or broadcast. For one connection it
+takes at most 512 of the phone's addresses, the offer's candidates (each repeat counted) and any that
+a connection check comes from later; it answers no check from one more, and the connection goes on over
+those it took. It never opens a TCP
 connection: the offer's passive TCP candidates are left out line by line, and an offer still
 holding one after that is `400 bad_request`. The phone opens the
 data channel `voice` itself, and no other: a second data channel, or one by another name, ends the
-connection at once. The
+connection at once. A connection has at most 32 streams of RTP and RTCP, and one more ends it too: a
+stream number (SSRC) counts once for the RTP sent under it and once for the RTCP that names it, and a
+phone with four `recvonly` sections needs about six. The
 server answers the first `min(4, recvonly sections)` with a track each, Opus at payload type 111,
 and the rest inactive. The server's candidates are host candidates on one UDP port, IPv4 only.
 From 4.8.0, while `voice.tcp`, also passive TCP host candidates on the same port number.
@@ -2431,7 +2442,9 @@ phone whose session another join has taken over ends nothing. Anything else the 
 ignored. A client sends it only to a plugin of 4.8.0 or later.
 
 ```jsonc
-{"talking": [12, 15]}        // the sessions heard on this phone now, and its own while its voice goes up; on every change
+{"talking": [12, 15]}        // the sessions heard on this phone now, and its own while its voice goes up;
+                             // when it changes, at most ten times a second: changes closer together
+                             // come as one, and the last message is always the set as it is
 {"self": {"channel": 2, "muted": false, "suppressed": false, "selfMuted": true, "selfDeafened": false}}
                              // the reader's channel, muted by the voice server, not allowed to speak there,
                              // and the reader's own mute and deafen as the voice server holds them;
@@ -2455,9 +2468,10 @@ into force, with the refusal's sentence; see "A minimum Matty") and `session` (t
 session that joined has ended). `reason` is a sentence to show. A leave, or a phone that never came
 back, gets no `end`.
 
-**A phone that loses its connection** (closed, failed, or disconnected for 5 seconds) leaves its
-session in place for 45 seconds, deafened on the voice server; a join in that time takes it over
-without a new connection to the voice server. After that the session ends. From 4.8.0 a phone whose
+**A phone that loses its connection** (closed, failed, or disconnected for 5 seconds, or with more
+than 64 KiB of the data channel's messages not taken) leaves its session in place for 45 seconds,
+deafened on the voice server; a join in that time takes it over without a new connection to the voice
+server. After that the session ends. From 4.8.0 a phone whose
 connection has not come up 10 seconds after its join was answered has lost it too; and the 45
 seconds run on through joins that take the session over until one of their phones connects, so
 each session of a phone that cannot reach the voice port ends 45 seconds after its first connection
@@ -2473,7 +2487,7 @@ channel may still say deafened, and a later one follows once the voice server ta
 | --- | --- |
 | `503 unavailable` | `talk` is off (the sentence is `voice.reason`, `fixtures/refusal-voice-off.json`); the voice server could not be reached or did not answer (from 4.8.0 also when it does not let a join in within 15 seconds, the other name included, or does not answer a join's move: "The voice server did not answer.", the latter with `retryAfterMs` 2000, and the session that join made then waits, deafened, as for a phone that lost its connection, for the next join to take it over); the connection to it was lost; 50 people already talk from Matty on this server; or the plugin's own limit of connections to the voice server is used up for now, with `retryAfterMs` (`fixtures/refusal-voice-budget.json`). Worth trying again, after `retryAfterMs` when there is one. |
 | `404 not_found` | No such channel on the voice server, or, from 4.4.0, one that **Channels to show** leaves out and the reader's session is not in (`fixtures/refusal-voice-not-found.json`). |
-| `403 voice_denied` | The voice server did not let the reader into that channel: "The voice server did not let you into that channel." (with its reason after a colon when it gave one), or "That channel is full." (`fixtures/refusal-voice-denied.json`); or a Mumble admin kicked or banned the reader while the join was under way, with the sentence the `end` of a kick or a ban has. A move (`POST /voice/move`) the voice server does not answer is answered with the first sentence too; from 4.8.0 a join's is a `503` (above). |
+| `403 voice_denied` | The voice server did not let the reader into that channel: "The voice server did not let you into that channel." (with its reason after a colon when it gave one, up to 200 characters of it and then `…`), or "That channel is full." (`fixtures/refusal-voice-denied.json`); or a Mumble admin kicked or banned the reader while the join was under way, with the sentence the `end` of a kick or a ban has. A move (`POST /voice/move`) the voice server does not answer is answered with the first sentence too; from 4.8.0 a join's is a `503` (above). |
 | `409 voice_refused` | The voice server refused the reader's connection: the server password, the server full, its Mumble version, a certificate needed, or the name (one it does not take, one in use, or one registered to somebody else) (`fixtures/refusal-voice-refused.json`). Asking again does not help until an admin changes something. |
 | `409 conflict` | A move or a change with no voice session. |
 | `400 bad_request` | No `channel`, an offer of another shape, a body that is not JSON, or an account with no username. |
@@ -2488,8 +2502,9 @@ channel may still say deafened, and a later one follows once the voice server ta
    [for system admins](#for-system-admins)), because in a browser a picture in a post
    cannot carry it. A native client chooses its own headers, so it keeps the rule itself: nothing
    it loads as a picture, as video or as a download sends that header. Such loads send the session
-   token only, and only to the signed-in server's exact origin. (Whatever reaches a provider
-   outside, the title search, is a `POST` and does not rest on this.)
+   token only, and only to the signed-in server's exact origin. (The title search, which asks a
+   provider outside, is a `POST` and does not rest on this. The GIF picker's searches ask one too and
+   are `GET`s, as GIPHY's own library makes them: [the GIF picker](#the-gif-picker) says what they answer.)
 2. **Ask while playing.** Nothing can end a playing stream from outside: the relay only carries
    its start. While a stream plays, on screen or not, the player asks `GET /access` at least once a
    minute and stops when the answer is `locked` or `configured` is false. `unknown` takes nothing

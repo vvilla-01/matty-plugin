@@ -124,7 +124,7 @@ type twitchLive struct {
 	TwitchID, Login, Name string
 	Title, Category       string // cleaned
 	Viewers               int
-	StartedAt             string // RFC 3339, as Twitch sent it
+	StartedAt             string // RFC 3339, as Twitch sent it, or "" (cleanStreamStart)
 	Thumb                 string // the thumbnail_url template, host-checked
 	Missed                int    // good reads in a row that did not list it
 }
@@ -535,7 +535,7 @@ func (s *twitchStore) read(outer context.Context, creds twitchCredentials, conne
 			Title:     cleanText(entry.Title, maxMOTDLength),
 			Category:  cleanText(entry.GameName, maxTwitchCategory),
 			Viewers:   max(entry.ViewerCount, 0),
-			StartedAt: entry.StartedAt,
+			StartedAt: cleanStreamStart(entry.StartedAt),
 			Thumb:     thumb,
 		})
 	}

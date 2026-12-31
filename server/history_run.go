@@ -25,19 +25,21 @@ import (
 // the day of the confirmation, every listed line still names the channel it
 // named at the confirmation, neither the server's clock nor the night is
 // earlier than at the last run (historyClockBehind; a night is earlier when
-// the clock was set back, and also when the hour or zone changed), somebody
-// other than the plugin's bot has posted since the cutoff, and this node wins
-// the night with a compare-and-set (as the birthdays do), so one node runs it.
+// the clock was set back, and also when the hour or zone changed), the plugin
+// has been running for a while (historySettle), the job's looks have come
+// without a long gap for a day (historyLooks), somebody other than the
+// plugin's bot has posted since the cutoff, and this node wins the night with
+// a compare-and-set (as the birthdays do), so one node runs it.
 //
 // The run goes through the channels in the order of their ids, and through
 // each channel's old posts oldest first, 200 at a time; it re-reads each post
 // on the master right before deleting it (historyRecheckPasses), deletes it
 // with the plugin API's DeletePost, removes its files from disk when the
 // settings say so, and waits a fifth of a second. It stops at the end of the
-// two hours, when paused, when the settings it started with change or the
-// confirmation it started with is gone or replaced, or when the plugin
-// stops, and keeps where it was in the store, so the next night carries on
-// from there.
+// two hours, when the clock is set back to before them, when paused, when the
+// settings it started with change or the confirmation it started with is gone
+// or replaced, or when the plugin stops, and keeps where it was in the store,
+// so the next night carries on from there.
 
 const (
 	historyJob = "history_cleanup"
@@ -54,13 +56,23 @@ const (
 	// stops, and how many of their reasons are kept.
 	historyMostErrors = 20
 
+	// historySetBack is how far before its two hours the clock may read
+	// while a run goes on: a clock is put right by a little now and again.
+	historySetBack = time.Minute
+
+	// historySettle is how long after its start a plugin starts no run: a
+	// server that has just started may have its clock ahead.
+	historySettle = 15 * time.Minute
+
 	// historyKeptRuns is how many runs the audit keeps.
 	historyKeptRuns = 100
 
 	// historyMostChannels is how many channels a run's record names.
 	historyMostChannels = 50
 
-	// historyCountFresh is how old a count may be and still be confirmed.
+	// historyCountFresh is how old a count may be and still be confirmed, and
+	// how far ahead: one from further ahead was made before the clock was put
+	// right.
 	historyCountFresh = 24 * time.Hour
 
 	kvHistoryConfirm = "history_confirm"
@@ -71,6 +83,7 @@ const (
 	kvHistoryRuns    = "history_runs"
 	kvHistoryRunning = "history_running"
 	kvHistoryVoided  = "history_voided"
+	kvHistoryLooks   = "history_looks"
 
 	// kvHistoryClock is the last word on the server's clock that was
 	// recorded, so that it is recorded once.
@@ -90,6 +103,7 @@ const (
 	historyStopErrors   = "too many deletes failed"
 	historyStopDatabase = "the database could not be read"
 	historyStopSettings = "the settings changed"
+	historyStopClock    = "the server's clock was set back to before the run"
 )
 
 // Why a run does not start when the server's clock looks wrong, or when the
@@ -97,11 +111,15 @@ const (
 const (
 	historyClockBehindNight = "The night of %s already had its run, and this night is earlier: the server's clock, or the cleanup's hour or zone, changed. No run starts until that night is over."
 	historyClockBehindRun   = "The server's clock reads earlier than the start of the last run, on the night of %s. No run starts until the clock is past it. Check the server's clock."
+	historyClockGap         = "The server or the plugin was off for more than a day, or the server's clock was changed by as much. No run starts until a day later. Check the server's clock."
 	historyClockAhead       = "Nobody has posted for longer than the cleanup keeps, so the server's clock is taken to be ahead. Check the server's clock."
 )
 
 // Why a confirmation is voided without a widening change.
-const historyVoidOff = "history cleanup was switched off"
+const (
+	historyVoidOff = "history cleanup was switched off"
+	historyVoidGap = "the server or the plugin was off for more than a week, or the server's clock was changed by as much"
+)
 
 // The cleanup's refusal on a database it does not read.
 const historyNotPostgres = "History cleanup works only with PostgreSQL, and this server's database is %s."
@@ -593,6 +611,9 @@ type historyRuntime struct {
 	running  bool
 	counting bool
 
+	// startedAt is when this node's part started.
+	startedAt time.Time
+
 	// switchedOn is when a save on this node switched the cleanup on, while
 	// a confirmation from before it may stand, or 0.
 	switchedOn int64
@@ -600,15 +621,16 @@ type historyRuntime struct {
 	// What tests replace.
 	schedule func(api cluster.JobPluginAPI, run func()) (clipsJob, error)
 	now      func() time.Time
+	up       func() time.Duration
 	wait     func(ctx context.Context, d time.Duration) bool
 	store    func(p *Plugin) (historyStore, error)
 	root     func(p *Plugin) (string, error)
 }
 
 func newHistoryRuntime() *historyRuntime {
-	return &historyRuntime{
+	h := &historyRuntime{
 		schedule: func(api cluster.JobPluginAPI, run func()) (clipsJob, error) {
-			job, err := cluster.Schedule(api, historyJob, cluster.MakeWaitForInterval(historyJobEvery), run)
+			job, err := cluster.Schedule(api, historyJob, historyNextLook, run)
 			if err != nil {
 				return nil, err
 			}
@@ -629,12 +651,32 @@ func newHistoryRuntime() *historyRuntime {
 		store: func(p *Plugin) (historyStore, error) { return p.historySQLStore() },
 		root:  func(p *Plugin) (string, error) { return p.historyFilesRoot() },
 	}
+	// By a clock that nobody sets.
+	h.up = func() time.Duration {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		return time.Since(h.startedAt)
+	}
+
+	return h
 }
 
 func (p *Plugin) historyState() *historyRuntime {
 	p.historyOnce.Do(func() { p.historyRuntimeState = newHistoryRuntime() })
 
 	return p.historyRuntimeState
+}
+
+// historyNextLook is how long the job waits. A last look further ahead than
+// the next one should be was noted by a clock that has been set right since,
+// and would hold up every look until then.
+func historyNextLook(now time.Time, metadata cluster.JobMetadata) time.Duration {
+	if metadata.LastFinished.Sub(now) > historyJobEvery {
+		return 0
+	}
+
+	return cluster.MakeWaitForInterval(historyJobEvery)(now, metadata)
 }
 
 // startHistory schedules the job, from OnActivate. It deletes nothing by
@@ -646,6 +688,7 @@ func (p *Plugin) startHistory() {
 	ctx, cancel := context.WithCancel(duringJob(context.Background()))
 	h.mu.Lock()
 	h.started, h.ctx, h.cancel = true, ctx, cancel
+	h.startedAt = time.Now()
 	h.mu.Unlock()
 
 	job, err := h.schedule(p.API, func() { p.safely("looking for a history cleanup run", p.historyTick) })
@@ -835,6 +878,12 @@ func (p *Plugin) historyPaused() bool {
 // confirmation stays and the next save, look or tick voids it again. It is
 // whether the confirmation is gone.
 func (p *Plugin) voidHistory(reason string) bool {
+	return p.voidHistoryAt(reason, p.historyState().now().UnixMilli())
+}
+
+// voidHistoryAt is voidHistory for a void that counts from another time than
+// now.
+func (p *Plugin) voidHistoryAt(reason string, at int64) bool {
 	confirmation, err := p.historyConfirmationNow()
 	if err != nil {
 		return false
@@ -843,7 +892,7 @@ func (p *Plugin) voidHistory(reason string) bool {
 		return true
 	}
 
-	if err := p.writeHistoryJSON(kvHistoryVoided, historyVoided{Reason: reason, At: p.historyState().now().UnixMilli()}); err != nil {
+	if err := p.writeHistoryJSON(kvHistoryVoided, historyVoided{Reason: reason, At: at}); err != nil {
 		p.API.LogWarn("Could not void history cleanup's confirmation", "error", err.Error())
 		return false
 	}
@@ -1074,6 +1123,69 @@ func (p *Plugin) clearStaleHistoryRun(now time.Time) {
 	_, _ = p.API.KVCompareAndDelete(kvHistoryRunning, raw)
 }
 
+// voidHistoryGap voids the confirmation after more than historyAwayLong since
+// the last look, and tells the admin who made it: nothing else would. One made
+// within historyAway of now is taken as made since, because the job looks
+// within minutes after a gap. It is whether none from before is left.
+func (p *Plugin) voidHistoryGap(now time.Time, looked int64) bool {
+	confirmation, err := p.historyConfirmationNow()
+	if err != nil {
+		return false
+	}
+	if confirmation == nil || now.Sub(time.UnixMilli(confirmation.At)).Abs() <= historyAway {
+		return true
+	}
+	// It counts as voided at the last sign of life before the gap. The clock
+	// may be ahead just now, and once it is put right, a count made then has
+	// to be later than the void.
+	if !p.voidHistoryAt(historyVoidGap, min(now.UnixMilli(), max(looked, confirmation.CountAt))) {
+		return false
+	}
+	p.tellHistory(confirmation.By, "History cleanup's confirmation was voided because "+historyVoidGap+". Check the server's clock. Nothing is deleted until you count and confirm again.")
+
+	return true
+}
+
+var errHistoryVoid = errors.New("the confirmation from before a long gap could not be voided")
+
+// historyLooked keeps a look of the job, and is the looks with it. One after a
+// long gap is kept once the confirmation is voided, so that a void that cannot
+// be written is tried again at the next.
+func (p *Plugin) historyLooked(now time.Time) (historyLooks, error) {
+	var looks historyLooks
+	if _, err := p.readHistoryJSON(kvHistoryLooks, &looks); err != nil {
+		return looks, err
+	}
+
+	if looks.apart(now.UnixMilli()) > historyAwayLong && !p.voidHistoryGap(now, looks.Looked) {
+		return looks, errHistoryVoid
+	}
+
+	before := looks
+	looks.look(now.UnixMilli())
+	if looks == before {
+		return looks, nil
+	}
+
+	return looks, p.writeHistoryJSON(kvHistoryLooks, looks)
+}
+
+// historyRunsFrom is from when a run may start by the clock, for the card, or
+// now: with the looks as the next one will find them.
+func (p *Plugin) historyRunsFrom(now time.Time) time.Time {
+	from := now.Add(max(0, historySettle-p.historyState().up()))
+
+	var looks historyLooks
+	if _, err := p.readHistoryJSON(kvHistoryLooks, &looks); err == nil {
+		looks.look(from.UnixMilli())
+		if wait := looks.runsFrom(); wait.After(from) {
+			from = wait
+		}
+	}
+
+	return from
+}
+
 // historyTick is the job's look: whether a run starts now, on this node.
 func (p *Plugin) historyTick() {
 	h := p.historyState()
@@ -1081,6 +1193,19 @@ func (p *Plugin) historyTick() {
 	now := h.now()
 
 	p.clearStaleHistoryRun(now)
+
+	// Looks are kept whatever the settings say, or the cleanup being off would
+	// be taken for the server being off. The first ones after the start are
+	// not: the clock may still be put right.
+	settled := h.up() >= historySettle
+	var looks historyLooks
+	if settled {
+		var err error
+		if looks, err = p.historyLooked(now); err != nil {
+			p.API.LogWarn("Could not keep when History cleanup looked, so no run starts; the next look tries again", "error", err.Error())
+			settled = false
+		}
+	}
 
 	if !cfg.EnableHistoryCleanup {
 		p.voidHistory(historyVoidOff)
@@ -1109,6 +1234,10 @@ func (p *Plugin) historyTick() {
 		return
 	}
 
+	if !settled {
+		return
+	}
+
 	loc, _ := cfg.historyZone()
 	window := historyWindowAt(now, loc, cfg.historyHour())
 	if !window.Inside {
@@ -1124,6 +1253,18 @@ func (p *Plugin) historyTick() {
 		return
 	}
 	if window.Day <= historyDayOf(confirmation.At, loc) {
+		return
+	}
+	if from := looks.runsFrom(); now.Before(from) {
+		// A wait that ends inside the two hours leaves some of the night.
+		if !from.Before(window.End) {
+			p.noteHistoryClock(window.Day+" "+historyClockGap, historyRunRecord{
+				Night: window.Day, Start: now.UnixMilli(), End: now.UnixMilli(),
+				ConfirmedBy: confirmation.By, ConfirmedAt: confirmation.At, Values: confirmation.Values, NotStarted: historyClockGap,
+				Tally: historyTally{Channels: []historyChannelTally{}},
+			})
+		}
+
 		return
 	}
 
@@ -1162,8 +1303,9 @@ func (p *Plugin) historyTick() {
 
 	// Nobody but the plugin's bot has posted since the cutoff: the clock is
 	// taken to be ahead, and a run would take recent messages for old ones.
+	// A post dated later than now says nothing of the clock as it is.
 	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
-	newest, err := store.newestPost(ctx, p.getBotUserID())
+	newest, err := store.newestPost(ctx, p.getBotUserID(), now.UnixMilli())
 	cancel()
 	if err != nil {
 		p.API.LogWarn("History cleanup could not read the newest message", "error", err.Error())
@@ -1262,6 +1404,8 @@ func (p *Plugin) runHistory(ctx context.Context, store historyStore, cfg *config
 				return historyStopPlugin
 			case !h.now().Before(window.End):
 				return historyStopWindow
+			case h.now().Before(window.Start.Add(-historySetBack)):
+				return historyStopClock
 			case p.historyPaused():
 				return historyStopPaused
 			case p.historyRunMoved(settings, confirmation.At):
@@ -1420,20 +1564,25 @@ func historyRunMessage(record historyRunRecord) string {
 	return strings.Join(lines, " ")
 }
 
-// tellHistoryAdmin sends the run's totals from the bot to the admin who
-// confirmed, in their direct messages with the bot.
+// tellHistoryAdmin sends the run's totals to the admin who confirmed.
 func (p *Plugin) tellHistoryAdmin(record historyRunRecord) {
+	p.tellHistory(record.ConfirmedBy, historyRunMessage(record))
+}
+
+// tellHistory sends a message from the bot to the admin who confirmed, in
+// their direct messages with the bot.
+func (p *Plugin) tellHistory(admin, message string) {
 	botID := p.getBotUserID()
-	if botID == "" || record.ConfirmedBy == "" {
+	if botID == "" || admin == "" {
 		return
 	}
 
-	channel, appErr := p.API.GetDirectChannel(botID, record.ConfirmedBy)
+	channel, appErr := p.API.GetDirectChannel(botID, admin)
 	if appErr != nil || channel == nil {
-		p.API.LogWarn("Could not open a direct message to tell an admin about history cleanup", "user_id", record.ConfirmedBy)
+		p.API.LogWarn("Could not open a direct message to tell an admin about history cleanup", "user_id", admin)
 		return
 	}
-	if _, appErr := p.API.CreatePost(&model.Post{UserId: botID, ChannelId: channel.Id, Message: historyRunMessage(record)}); appErr != nil {
-		p.API.LogWarn("Could not tell an admin about history cleanup", "user_id", record.ConfirmedBy, "error", appErr.Error())
+	if _, appErr := p.API.CreatePost(&model.Post{UserId: botID, ChannelId: channel.Id, Message: message}); appErr != nil {
+		p.API.LogWarn("Could not tell an admin about history cleanup", "user_id", admin, "error", appErr.Error())
 	}
 }

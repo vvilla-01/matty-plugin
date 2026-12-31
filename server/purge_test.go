@@ -1313,6 +1313,9 @@ func TestWhatTheReportSaysOfARunThatStopped(t *testing.T) {
 		says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, nil))
 	require.Equal(t, "The message cleanup did not finish\n- **Deleted messages removed from the database:** 0\n\nThe removal from the database stopped because the settings changed.",
 		says(purgeRecord{purgeEnd: purgeEnd{Stopped: historyStopSettings}}, nil))
+	require.Contains(t, says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, &historyRunRecord{Stopped: historyStopClock}),
+		"\n\nThe nightly delete of old messages stopped because the server's clock was set back to before the run.")
+	require.NotContains(t, says(purgeRecord{purgeEnd: purgeEnd{Finished: true}}, &historyRunRecord{Stopped: historyStopClock}), "carries on")
 	busy := cleanupNotice([]purgeRecord{{purgeEnd: purgeEnd{Stopped: purgeStopBusy}}}, []historyRunRecord{{Finished: true}}, keptPicturesDropped{}, nil)
 	require.Equal(t, "The message cleanup did not finish", busy.Title)
 	require.Equal(t, 3, busy.Priority)
@@ -1344,6 +1347,7 @@ func TestTheReportWaitsForHistoryCleanup(t *testing.T) {
 
 	// One that never starts holds the report up until the two hours are over.
 	s.look(night(3))
+	s.looked(night(3))
 	require.Len(t, s.sent, 1)
 	s.look(night(3).Add(historyWindowLength))
 	require.Len(t, s.sent, 2)

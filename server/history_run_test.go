@@ -130,6 +130,7 @@ func newHistorySceneShared(t *testing.T, table *fakeHistoryTable, kv map[string]
 
 	h := p.historyState()
 	h.now = s.now
+	h.up = func() time.Duration { return time.Hour }
 	h.wait = func(ctx context.Context, _ time.Duration) bool { return ctx.Err() == nil }
 	h.store = func(*Plugin) (historyStore, error) { return table, nil }
 	h.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
@@ -912,6 +913,37 @@ func TestARunStopsAtTheEndOfTheTwoHours(t *testing.T) {
 	require.Equal(t, historyStopWindow, s.runs()[0].Stopped)
 }
 
+// What is old, and when the two hours end, is by the clock at the start.
+func TestARunStopsWhenTheClockIsSetBackToBeforeIt(t *testing.T) {
+	night := time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC)
+	setBack := func(start, to time.Time) *historyScene {
+		s := newHistoryScene(t, twoChannelsOfOldPosts())
+		s.countAndConfirm()
+		s.table.beforeRecheck = func(historyStep) {
+			if len(s.table.deletes) == 2 {
+				s.at(to)
+			}
+		}
+		s.runNight(start)
+
+		return s
+	}
+
+	s := setBack(night.Add(5*time.Minute), night.AddDate(0, 0, -20))
+	require.Len(t, s.table.deletes, 3, "the delete under way finishes; none starts after it")
+	require.Equal(t, historyStopClock, s.runs()[0].Stopped)
+	require.Contains(t, s.told[0], "It stopped because the server's clock was set back to before the run. The next run carries on from there.")
+	var cursor historyCursor
+	found, err := s.p.readHistoryJSON(kvHistoryCursor, &cursor)
+	require.NoError(t, err)
+	require.True(t, found, "it keeps its place")
+
+	// Not for the little that a clock is put right by now and again, nor for
+	// a time that is still in the two hours.
+	require.True(t, setBack(night.Add(time.Second), night.Add(-50*time.Second)).runs()[0].Finished)
+	require.True(t, setBack(night.Add(time.Hour), night).runs()[0].Finished)
+}
+
 func TestARunCutOffByACrashStopsShowingAsRunningAfterItsTwoHours(t *testing.T) {
 	s := newHistoryScene(t, townTable())
 	s.countAndConfirm()
@@ -1286,6 +1318,32 @@ func TestARunStopsWhenTheConfirmationIsGoneOrNewer(t *testing.T) {
 	}
 }
 
+func TestNoRunStartsRightAfterThePluginDoes(t *testing.T) {
+	s := newHistoryScene(t, townTable())
+	s.countAndConfirm()
+	h := s.p.historyState()
+
+	night := time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC)
+	h.up = func() time.Duration { return time.Minute }
+	s.runNight(night)
+	require.Empty(t, s.table.deletes)
+	require.Empty(t, s.runs(), "nothing is refused either")
+	require.Equal(t, night.Add(14*time.Minute).UnixMilli(), s.p.historyStatusNow().NextRun, "the card knows")
+
+	h.up = func() time.Duration { return historySettle }
+	s.runNight(night.Add(14 * time.Minute))
+	require.NotEmpty(t, s.table.deletes)
+
+	// The time since the start is by a clock that nobody sets.
+	p := &Plugin{}
+	h = p.historyState()
+	h.schedule = func(cluster.JobPluginAPI, func()) (clipsJob, error) { return nil, nil }
+	h.now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
+	p.startHistory()
+	defer p.stopHistory()
+	require.Less(t, h.up(), historySettle)
+}
+
 func TestAClockAheadDeletesNothing(t *testing.T) {
 	table := &fakeHistoryTable{}
 	table.channel("ch-a", "team-a", "alpha", "O")
@@ -1309,11 +1367,294 @@ func TestAClockAheadDeletesNothing(t *testing.T) {
 	require.Equal(t, "History cleanup did not start on the night of 2027-12-22. Nobody has posted for longer than the cleanup keeps, so the server's clock is taken to be ahead. Check the server's clock.", s.told[0])
 	require.Empty(t, s.kv[kvHistoryNight], "the night a year ahead is not taken")
 
-	// The clock is put right: the next night runs.
+	// The clock is put right: a day after that a night runs.
 	table.post(historyPost{ID: "old-later", ChannelID: "ch-a", CreateAt: daysBefore(40)})
 	s.runNight(time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC))
+	require.Empty(t, table.deletes)
+	require.Equal(t, historyClockGap, s.runs()[0].NotStarted)
+	s.runNight(time.Date(2026, 12, 23, 3, 5, 0, 0, time.UTC))
 	require.Equal(t, []string{"old-later"}, table.deletes)
 	require.True(t, s.runs()[0].Finished)
+}
+
+// A message that carries a later time than the clock, from a day the clock was
+// ahead, is no sign that the clock is right.
+func TestAMessageDatedLaterIsNotTheNewest(t *testing.T) {
+	table := townTable()
+	table.post(historyPost{ID: "dated-later", ChannelID: "ch-elsewhere", CreateAt: daysBefore(-300)})
+	s := newHistoryScene(t, table)
+	s.countAndConfirm()
+
+	s.runNight(time.Date(2027, 2, 10, 3, 5, 0, 0, time.UTC))
+	require.Empty(t, table.deletes)
+	require.Len(t, s.runs(), 1)
+	require.Equal(t, historyClockAhead, s.runs()[0].NotStarted)
+}
+
+// looked lets the job look at a moment, and is the looks kept.
+func (s *historyScene) looked(at time.Time) historyLooks {
+	s.t.Helper()
+
+	s.at(at)
+	looks, err := s.p.historyLooked(at)
+	require.NoError(s.t, err)
+
+	return looks
+}
+
+// Nobody saw the time pass, so it may not have: the server was off, or its
+// clock was changed. Then there is a day to notice.
+func TestAGapBetweenLooksHoldsUpRunsForADay(t *testing.T) {
+	const told = "The server or the plugin was off for more than a day, or the server's clock was changed by as much. No run starts until a day later. Check the server's clock."
+	night := time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC)
+
+	t.Run("a clock ahead by less than the days kept", func(t *testing.T) {
+		table := townTable()
+		s := newHistoryScene(t, table)
+		s.configure(func(c *configuration) { c.HistoryDays = historyMinDays })
+		s.countAndConfirm()
+		s.looked(historyStart.Add(time.Hour))
+
+		// Six days ahead, a message of two days ago looks eight days old,
+		// and somebody has posted since.
+		ahead := night.AddDate(0, 0, 6)
+		table.post(historyPost{ID: "since", ChannelID: "ch-elsewhere", CreateAt: ahead.Add(-time.Minute).UnixMilli()})
+		s.runNight(ahead)
+		s.runNight(ahead.Add(10 * time.Minute))
+		require.Empty(t, table.deletes)
+		require.Len(t, s.runs(), 1, "said once a night")
+		require.Equal(t, told, s.runs()[0].NotStarted)
+		require.Equal(t, []string{"History cleanup did not start on the night of 2026-12-28. " + told}, s.told)
+		require.Empty(t, s.kv[kvHistoryNight], "the night ahead is not taken")
+
+		// Put right, it is another gap, and a day after it all goes on.
+		s.runNight(night)
+		require.Empty(t, table.deletes)
+		require.Equal(t, time.Date(2026, 12, 23, 3, 5, 0, 0, time.UTC).UnixMilli(), s.p.historyStatusNow().NextRun, "the card knows")
+		s.runNight(night.AddDate(0, 0, 1))
+		require.Equal(t, []string{"p-old", "t1", "t3-r1"}, table.deletes)
+		require.True(t, table.live("p-new"))
+	})
+
+	t.Run("a server that was off", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		s.looked(historyStart)
+
+		// The first look comes in the middle of the night's two hours: what
+		// is left of the next night's is enough for a run.
+		s.runNight(night.AddDate(0, 0, 2).Add(time.Hour))
+		require.Len(t, s.runs(), 1)
+		s.runNight(night.AddDate(0, 0, 3))
+		require.Empty(t, s.table.deletes)
+		require.Len(t, s.runs(), 1, "a night that may still have its run is not refused")
+		require.Equal(t, night.AddDate(0, 0, 3).Add(time.Hour).UnixMilli(), s.p.historyStatusNow().NextRun, "the card knows")
+		s.runNight(night.AddDate(0, 0, 3).Add(time.Hour))
+		require.NotEmpty(t, s.table.deletes)
+	})
+
+	t.Run("the card before the first look after a gap", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		s.looked(historyStart)
+		s.at(night.AddDate(0, 0, 2))
+		require.Equal(t, night.AddDate(0, 0, 3).UnixMilli(), s.p.historyStatusNow().NextRun)
+	})
+
+	t.Run("a clock set back during the wait", func(t *testing.T) {
+		at := func(hours int) int64 { return historyStart.Add(time.Duration(hours) * time.Hour).UnixMilli() }
+		looks := historyLooks{Looked: at(0)}
+		looks.look(at(72))
+		require.Equal(t, historyLooks{Looked: at(72), Since: at(72)}, looks)
+		looks.look(at(60))
+		require.Equal(t, historyLooks{Looked: at(60), Since: at(60)}, looks, "the wait never begins ahead of the clock")
+	})
+
+	t.Run("a server that is off no longer than a day", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		s.looked(night.Add(-24 * time.Hour))
+		s.runNight(night)
+		require.NotEmpty(t, s.table.deletes)
+	})
+
+	t.Run("a clock put right by a few hours", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		s.looked(night.Add(9 * time.Hour))
+		s.runNight(night)
+		require.NotEmpty(t, s.table.deletes)
+		require.Equal(t, night.UnixMilli(), s.looked(night).Looked, "the look ahead is not kept")
+	})
+
+	t.Run("a clock put right soon after the start", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		s.looked(night.Add(-time.Hour))
+		s.p.historyState().up = func() time.Duration { return time.Minute }
+		s.runNight(night.AddDate(-1, 0, 0))
+		s.p.historyState().up = func() time.Duration { return historySettle }
+		s.runNight(night)
+		require.NotEmpty(t, s.table.deletes)
+	})
+
+	t.Run("looks while the cleanup is off", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.configure(func(c *configuration) { c.EnableHistoryCleanup = false })
+		for day := range 3 {
+			s.runNight(night.AddDate(0, 0, day))
+		}
+		s.at(night.AddDate(0, 0, 2).Add(time.Hour))
+		s.configure(func(c *configuration) { c.EnableHistoryCleanup = true })
+		s.countAndConfirm()
+		s.runNight(night.AddDate(0, 0, 3))
+		require.NotEmpty(t, s.table.deletes, "being switched off is no gap")
+	})
+
+	t.Run("a look is written once an hour", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		for minutes := range 7 {
+			s.looked(historyStart.Add(time.Duration(minutes) * 10 * time.Minute))
+		}
+		require.Equal(t, 2, s.faults.writes[kvHistoryLooks])
+	})
+
+	t.Run("a store that does not answer", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.countAndConfirm()
+		for _, fails := range []map[string]bool{s.faults.readFails, s.faults.writeFails} {
+			fails[kvHistoryLooks] = true
+			s.runNight(night)
+			require.Empty(t, s.table.deletes)
+			require.Empty(t, s.runs())
+			delete(fails, kvHistoryLooks)
+		}
+		s.runNight(night)
+		require.NotEmpty(t, s.table.deletes)
+	})
+}
+
+// A day is not enough for a gap of more than a week: a clock that far ahead
+// may stay so for days, and then every message looks old.
+func TestALongGapBetweenLooksVoidsTheConfirmation(t *testing.T) {
+	const reason = "the server or the plugin was off for more than a week, or the server's clock was changed by as much"
+	night := time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC)
+	confirmed := func(t *testing.T) (*historyScene, historyStatus) {
+		s := newHistoryScene(t, townTable())
+		status := s.countAndConfirm()
+		s.looked(historyStart.Add(time.Hour))
+
+		return s, status
+	}
+
+	t.Run("a clock a year ahead for days", func(t *testing.T) {
+		s, first := confirmed(t)
+		for day := range 4 {
+			ahead := night.AddDate(1, 0, day)
+			s.table.post(historyPost{ID: fmt.Sprintf("since-%d", day), ChannelID: "ch-elsewhere", CreateAt: ahead.Add(-time.Minute).UnixMilli()})
+			s.runNight(ahead)
+		}
+		require.Empty(t, s.table.deletes)
+		require.Empty(t, s.runs())
+		require.Equal(t, []string{"History cleanup's confirmation was voided because " + reason + ". Check the server's clock. Nothing is deleted until you count and confirm again."}, s.told)
+
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+		require.Zero(t, status.NextRun)
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: first.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+
+		// Put right and confirmed anew, it goes on after a day.
+		s.runNight(night)
+		s.at(night.Add(time.Hour))
+		s.countAndConfirm()
+		s.runNight(night.AddDate(0, 0, 1))
+		require.Equal(t, []string{"p-old", "t1", "t3-r1"}, s.table.deletes)
+	})
+
+	t.Run("a confirmation made while the clock was ahead", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.looked(night.AddDate(1, 0, 0))
+		s.countAndConfirm()
+		s.runNight(night)
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: status.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, "its count goes with it")
+		require.Contains(t, recorder.Body.String(), historyRefuseOldCount)
+		s.at(night.Add(time.Hour))
+		s.countAndConfirm()
+	})
+
+	t.Run("a week is not more than a week", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.runNight(historyStart.Add(time.Hour).AddDate(0, 0, historyMinDays))
+		require.NotNil(t, s.p.historyStatusNow().Confirmation)
+	})
+
+	// The confirmation is dated within a week of the clock then.
+	t.Run("a clock put right after more than a week ahead", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		ahead := night.AddDate(0, 0, 8)
+		s.looked(ahead)
+		s.countAndConfirm()
+		for day := range 6 {
+			s.looked(ahead.AddDate(0, 0, day+1))
+		}
+		s.runNight(ahead.AddDate(0, 0, 6-12))
+		status := s.p.historyStatusNow()
+		require.Nil(t, status.Confirmation)
+		require.Equal(t, reason, status.Voided.Reason)
+		require.Len(t, s.told, 1)
+	})
+
+	t.Run("a confirmation made after the last look that was written", func(t *testing.T) {
+		s := newHistoryScene(t, townTable())
+		s.looked(historyStart)
+		s.at(historyStart.Add(30 * time.Minute))
+		first := s.countAndConfirm()
+		s.runNight(historyStart.AddDate(0, 0, historyMinDays).Add(10 * time.Minute))
+		require.Nil(t, s.p.historyStatusNow().Confirmation)
+
+		s.at(historyStart.Add(2 * time.Hour))
+		body, _ := json.Marshal(historyConfirmRequest{StartedAt: first.Count.StartedAt})
+		recorder, _ := s.call(s.p.handleHistoryConfirm, http.MethodPost, string(body), historyAdmin)
+		require.Equal(t, http.StatusConflict, recorder.Code, "its count goes with it")
+	})
+
+	t.Run("a confirmation made since stands", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.at(night.AddDate(0, 0, 10).Add(-time.Hour))
+		again := s.countAndConfirm()
+		s.runNight(night.AddDate(0, 0, 10))
+		status := s.p.historyStatusNow()
+		require.NotNil(t, status.Confirmation)
+		require.Equal(t, again.Confirmation.At, status.Confirmation.At)
+		require.Empty(t, s.table.deletes)
+		s.runNight(night.AddDate(0, 0, 11))
+		require.NotEmpty(t, s.table.deletes)
+	})
+
+	t.Run("a void that cannot be written", func(t *testing.T) {
+		s, _ := confirmed(t)
+		s.faults.writeFails[kvHistoryVoided] = true
+		for day := range 3 {
+			s.runNight(night.AddDate(1, 0, day))
+		}
+		require.Empty(t, s.table.deletes)
+		require.Empty(t, s.told)
+		require.NotNil(t, s.p.historyStatusNow().Confirmation)
+
+		delete(s.faults.writeFails, kvHistoryVoided)
+		s.runNight(night.AddDate(1, 0, 3))
+		require.Nil(t, s.p.historyStatusNow().Confirmation)
+		require.Len(t, s.told, 1)
+	})
 }
 
 func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
@@ -1337,14 +1678,17 @@ func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
 	require.Len(t, s.told, 1, "the admin is told on the first")
 	require.Contains(t, s.told[0], "the night of 2027-12-22")
 
-	// A night that runs ends the stretch; the next quiet night is told.
-	s.runNight(time.Date(2026, 12, 22, 3, 5, 0, 0, time.UTC))
+	// A night that runs, because somebody has posted, ends the stretch; the
+	// next quiet night, with that message gone again, is told.
+	table.post(historyPost{ID: "awake", ChannelID: "ch-elsewhere", CreateAt: quiet.AddDate(0, 0, 2).UnixMilli()})
+	s.runNight(quiet.AddDate(0, 0, 3))
 	require.True(t, s.runs()[0].Finished)
 	require.Len(t, s.told, 2)
-	s.runNight(quiet.AddDate(0, 0, 3))
+	require.NoError(t, table.deletePost("awake", s.now().UnixMilli()))
+	s.runNight(quiet.AddDate(0, 0, 4))
 	require.Len(t, s.runs(), 5)
 	require.Len(t, s.told, 3)
-	require.Equal(t, "History cleanup did not start on the night of 2027-12-25. "+historyClockAhead, s.told[2])
+	require.Equal(t, "History cleanup did not start on the night of 2027-12-26. "+historyClockAhead, s.told[2])
 
 	// A new confirmation, by Bob and then by Bob again, starts a new
 	// stretch: its first quiet night is told to the admin who confirmed.
@@ -1355,19 +1699,19 @@ func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
 		confirmation.By, confirmation.At = by, at.UnixMilli()
 		require.NoError(t, s.p.writeHistoryJSON(kvHistoryConfirm, confirmation))
 	}
-	confirmAgain("uid-bob", quiet.AddDate(0, 0, 3).Add(time.Hour))
-	s.runNight(quiet.AddDate(0, 0, 4))
+	confirmAgain("uid-bob", quiet.AddDate(0, 0, 4).Add(time.Hour))
 	s.runNight(quiet.AddDate(0, 0, 5))
+	s.runNight(quiet.AddDate(0, 0, 6))
 	require.Len(t, s.told, 4, "Bob is told once")
 	require.Equal(t, "uid-bob", s.runs()[1].ConfirmedBy)
-	require.Equal(t, "History cleanup did not start on the night of 2027-12-26. "+historyClockAhead, s.told[3])
-	again := quiet.AddDate(0, 0, 5).Add(time.Hour)
+	require.Equal(t, "History cleanup did not start on the night of 2027-12-27. "+historyClockAhead, s.told[3])
+	again := quiet.AddDate(0, 0, 6).Add(time.Hour)
 	confirmAgain("uid-bob", again)
-	s.runNight(quiet.AddDate(0, 0, 6))
 	s.runNight(quiet.AddDate(0, 0, 7))
+	s.runNight(quiet.AddDate(0, 0, 8))
 	require.Len(t, s.told, 5, "Bob's second confirmation is told once")
 	require.Equal(t, "uid-bob", s.runs()[1].ConfirmedBy)
-	require.Equal(t, "History cleanup did not start on the night of 2027-12-28. "+historyClockAhead, s.told[4])
+	require.Equal(t, "History cleanup did not start on the night of 2027-12-29. "+historyClockAhead, s.told[4])
 
 	// A night refused for another reason ends the stretch too.
 	rename := func(name string) {
@@ -1380,16 +1724,16 @@ func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
 		}
 	}
 	rename("games-archive")
-	s.runNight(quiet.AddDate(0, 0, 8))
+	s.runNight(quiet.AddDate(0, 0, 9))
 	require.Len(t, s.told, 6)
 	require.NotEqual(t, historyClockAhead, s.runs()[0].NotStarted)
 	require.Equal(t, again.UnixMilli(), s.runs()[0].ConfirmedAt, "every night's record keeps when its confirmation was made")
 	require.Contains(t, s.told[5], `The line "team-a/games"`)
 	rename("games")
-	s.runNight(quiet.AddDate(0, 0, 9))
+	s.runNight(quiet.AddDate(0, 0, 10))
 	require.Len(t, s.runs(), 11)
 	require.Len(t, s.told, 7, "the quiet night after it is told")
-	require.Equal(t, "History cleanup did not start on the night of 2027-12-31. "+historyClockAhead, s.told[6])
+	require.Equal(t, "History cleanup did not start on the night of 2028-01-01. "+historyClockAhead, s.told[6])
 }
 
 func TestAClockSetBackStartsNoRunAndSaysSo(t *testing.T) {
@@ -1429,6 +1773,28 @@ func TestAClockSetBackBeforeTheLastRunStartsNoRun(t *testing.T) {
 	runs := s.runs()
 	require.Len(t, runs, 2)
 	require.Equal(t, "The server's clock reads earlier than the start of the last run, on the night of 2026-12-23. No run starts until the clock is past it. Check the server's clock.", runs[0].NotStarted)
+}
+
+func TestALookNotedAheadOfTheClockHoldsUpNoLook(t *testing.T) {
+	now := historyStart
+	require.Zero(t, historyNextLook(now, cluster.JobMetadata{LastFinished: now.AddDate(1, 0, 0)}))
+	require.Equal(t, 9*time.Minute, historyNextLook(now, cluster.JobMetadata{LastFinished: now.Add(-time.Minute)}))
+	require.Equal(t, 11*time.Minute, historyNextLook(now, cluster.JobMetadata{LastFinished: now.Add(time.Minute)}))
+
+	// The job itself goes by it.
+	p, kv := kvBackedPlugin()
+	last, err := json.Marshal(cluster.JobMetadata{LastFinished: time.Now().AddDate(1, 0, 0)})
+	require.NoError(t, err)
+	kv["cron_"+historyJob] = last
+	looked := make(chan struct{}, 1)
+	job, err := newHistoryRuntime().schedule(p.API, func() { looked <- struct{}{} })
+	require.NoError(t, err)
+	select {
+	case <-looked:
+	case <-time.After(5 * time.Second):
+		t.Error("the job does not look")
+	}
+	require.NoError(t, job.Close())
 }
 
 func TestTheCountSaysHowManyChannelsLoseMessages(t *testing.T) {

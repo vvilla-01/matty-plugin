@@ -17,25 +17,27 @@ import (
 // plugin contacts nobody for it. data/README.md says where each file came
 // from and when; a release made later can carry newer copies.
 //
-//go:embed data/google-rsa-root-2022-2042.pem data/google-ecdsa-p384-key-attestation-ca1-2025-2035.pem data/revocation-status.json data/grapheneos-attestation.json
+//go:embed data/google-rsa-root-2022-2042.pem data/google-ecdsa-p384-key-attestation-ca1-2025-2035.pem data/google-mldsa87-pqc-key-attestation-ca1-2026-2036.pem data/revocation-status.json data/grapheneos-attestation.json
 var data embed.FS
 
-// The SubjectPublicKeyInfo SHA-256 of Google's two hardware attestation
+// The SubjectPublicKeyInfo SHA-256 of Google's three hardware attestation
 // roots: the RSA 4096 key, under which Google has issued its root four times
-// (2016, 2019, 2021, 2022) and every one of them is this key, and the ECDSA
-// P-384 "Key Attestation CA1" that signs chains since February 2026. A test
-// holds the embedded certificates to these.
+// (2016, 2019, 2021, 2022) and every one of them is this key, the ECDSA
+// P-384 "Key Attestation CA1" that signs chains since February 2026, and the
+// ML-DSA-87 "PQC Key Attestation CA1" of October 2026. A test holds the
+// embedded certificates to these.
 const (
 	GoogleRSARootKey   = "feb2ea7551ee316ed4bb443c8293b884dbfdea40b603ee3e4f4a897e4580fbae"
 	GoogleECDSARootKey = "3ee44512a1af2beb39c889490c60ea3f82e43f5d5a5532f5ab9419f676cd07ec"
+	GoogleMLDSARootKey = "448683040b314116a2de8d318812da1d14ee2102a661859d8a8750ab1e4234c1"
 )
 
 // The copies built in, as of when they were taken.
 const (
 	// RevocationListDate is when Google last changed the list built in
 	// (its Last-Modified), and RevocationListCount how many entries it has.
-	RevocationListDate  = "2026-11-16"
-	RevocationListCount = 1785
+	RevocationListDate  = "2026-12-28"
+	RevocationListCount = 1827
 
 	// GrapheneOSListDate is the timestamp inside GrapheneOS's signed list of
 	// its verified-boot keys.
@@ -96,8 +98,9 @@ func load() (*builtIn, error) {
 	b := &builtIn{roots: map[string]bool{}, revoked: map[string]bool{}, bootKeys: map[string]bool{}}
 
 	for name, want := range map[string]string{
-		"data/google-rsa-root-2022-2042.pem":                       GoogleRSARootKey,
-		"data/google-ecdsa-p384-key-attestation-ca1-2025-2035.pem": GoogleECDSARootKey,
+		"data/google-rsa-root-2022-2042.pem":                        GoogleRSARootKey,
+		"data/google-ecdsa-p384-key-attestation-ca1-2025-2035.pem":  GoogleECDSARootKey,
+		"data/google-mldsa87-pqc-key-attestation-ca1-2026-2036.pem": GoogleMLDSARootKey,
 	} {
 		raw, err := data.ReadFile(name)
 		if err != nil {

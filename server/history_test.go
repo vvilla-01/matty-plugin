@@ -234,23 +234,30 @@ func TestNeverARunOnTheDayItIsConfirmed(t *testing.T) {
 
 	// Confirmed at 02:00, before the hour: still not tonight.
 	confirmed := at("2026-12-22 02:00").UnixMilli()
-	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-22 02:00"), zone, 3, confirmed, ""))
+	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-22 02:00"), zone, 3, confirmed, "", time.Time{}))
 
 	// Confirmed at 03:30, inside the window: not this window.
 	confirmed = at("2026-12-22 03:30").UnixMilli()
-	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-22 03:30"), zone, 3, confirmed, ""))
+	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-22 03:30"), zone, 3, confirmed, "", time.Time{}))
 
 	// The next day, inside the window that has not run yet: that window.
-	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-23 03:20"), zone, 3, confirmed, ""))
+	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-23 03:20"), zone, 3, confirmed, "", time.Time{}))
 
 	// That night already claimed: the one after.
-	require.Equal(t, at("2026-12-24 03:00"), historyNextRun(at("2026-12-23 03:20"), zone, 3, confirmed, "2026-12-23"))
+	require.Equal(t, at("2026-12-24 03:00"), historyNextRun(at("2026-12-23 03:20"), zone, 3, confirmed, "2026-12-23", time.Time{}))
 
 	// A night claimed ahead of the clock: none before it, the one after it.
-	require.Equal(t, at("2026-12-26 03:00"), historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "2026-12-25"))
+	require.Equal(t, at("2026-12-26 03:00"), historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "2026-12-25", time.Time{}))
 
 	// A year ahead: no run to show.
-	require.True(t, historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "2027-12-23").IsZero())
+	require.True(t, historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "2027-12-23", time.Time{}).IsZero())
+
+	// None before a time: that time when it is inside the night's window,
+	// and the night after when the window is over by then.
+	require.Equal(t, at("2026-12-23 04:10"), historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "", at("2026-12-23 04:10")))
+	require.Equal(t, at("2026-12-24 03:00"), historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "", at("2026-12-23 05:00")))
+	require.Equal(t, at("2026-12-25 03:00"), historyNextRun(at("2026-12-23 02:00"), zone, 3, confirmed, "", at("2026-12-24 05:00")))
+	require.Equal(t, at("2026-12-23 03:00"), historyNextRun(at("2026-12-23 04:20"), zone, 3, confirmed, "", at("2026-12-23 04:10")))
 }
 
 func TestAStoredFileIsOnlyEverRemovedUnderTheDirectory(t *testing.T) {

@@ -1,9 +1,10 @@
 // The panel's reads of the server, by the rule both clients keep (contract/README.md, "What a
 // client must do"): the small question about the reader on the hot paths (identity.ts
-// refreshAccess), re-reads that say which copy is in hand (store.ts refreshSnapshot), and the
-// requests themselves (client.ts), and the boards, which are read only when somebody looks or the
-// snapshot says they have changed (boards.ts). Each module is run here as it is written, with the
-// server, the clock and Mattermost played from here.
+// refreshAccess), when a page asks who is reading again by itself (access.ts), re-reads that say
+// which copy is in hand (store.ts refreshSnapshot), and the requests themselves (client.ts), and
+// the boards, which are read only when somebody looks or the snapshot says they have changed
+// (boards.ts). Each module is run here as it is written, with the server, the clock and Mattermost
+// played from here.
 //
 //   node build/check-reads.mjs
 
@@ -73,7 +74,7 @@ const client = `
     export const fetchBoardsIfChanged = (tag) => world.next('/boards', tag === '' ? '(no tag)' : tag);
 `;
 
-const identity = await load('identity.ts', {
+const identityModule = wired('identity.ts', {
     react,
     './client': client,
     './clock': 'export const now = () => globalThis.villanetReadsWorld.now;',
@@ -82,6 +83,7 @@ const identity = await load('identity.ts', {
     './mattermost': 'export const currentUserId = () => globalThis.villanetReadsWorld.signedIn; export const mattermostStore = () => ({});',
     './name': nameModule,
 });
+const identity = await import(dataURL(identityModule));
 
 const me = (access, more = {}) => ({userId: 'u-dave', username: 'dave', access, configured: true, streamKey: access === 'linked' ? 'live-dave' : '', ...more});
 
@@ -251,10 +253,64 @@ await check('a "me" event reads "me" with a request that starts after it, and a 
     assert.deepEqual(world.asked, ['/me', '/me', '/me', '/me']);
 });
 
+await check('a cleared identity shares no read asked for before it', async () => {
+    // Each of the three reads that callers share: "me", the one that waits for it, and the small
+    // question. Every answer is held, and let go by its place in the order they were asked for.
+    const held = [];
+    world.next = (path) => {
+        world.asked.push(path);
+
+        return new Promise((resolve) => held.push(resolve));
+    };
+    try {
+        identity.setIdentity(me('linked'));
+        world.asked.length = 0;
+        const theirs = [identity.refreshIdentity(), identity.refreshIdentityAfter()];
+        identity.setIdentity(null);
+        const own = identity.refreshIdentity();
+        const ownAfter = identity.refreshIdentityAfter();
+        assert.deepEqual(world.asked, ['/me', '/me'], 'asked again at once, and not when the first is answered');
+
+        // The one before it ends first, and leaves the new ones in their places.
+        held[0](me('locked'));
+        assert.deepEqual(await Promise.all(theirs), [null, null]);
+        assert.equal(identity.getIdentity(), null);
+        assert.equal(identity.refreshIdentity(), own);
+        assert.equal(identity.refreshIdentityAfter(), ownAfter);
+        assert.deepEqual(world.asked, ['/me', '/me']);
+        held[1](me('letIn'));
+        await own;
+        assert.equal(identity.accessNow(), 'letIn');
+        await settle();
+        assert.deepEqual(world.asked, ['/me', '/me', '/me'], 'and the one that waited is made');
+        held[2](me('linked'));
+        await ownAfter;
+        assert.equal(identity.accessNow(), 'linked');
+
+        // The small question.
+        world.asked.length = 0;
+        held.length = 0;
+        const small = identity.refreshAccess();
+        identity.setIdentity(null);
+        identity.setIdentity(me('linked'));
+        const ownSmall = identity.refreshAccess();
+        assert.deepEqual(world.asked, ['/access', '/access']);
+        held[0]({access: 'locked', configured: true});
+        await small;
+        assert.equal(identity.refreshAccess(), ownSmall);
+        held[1]({access: 'linked', configured: true});
+        await ownSmall;
+        assert.deepEqual(world.asked, ['/access', '/access']);
+        assert.equal(identity.accessNow(), 'linked');
+    } finally {
+        world.next = next;
+    }
+});
+
 // access.ts as written, with the rest of the page played from here: which reads it asks for and when.
 world.calls = [];
 world.sessions = 0;
-const access = await load('access.ts', {
+const accessStandIns = {
     react,
     './clips': 'export const closeClips = () => {}; export const closeEditor = () => {}; export const dropClipCaches = () => {}; export const getClipEditor = () => null; export const getClipsDialog = () => null; export const openWaitingClip = () => {};',
     './accounts': 'export const loadAccounts = () => Promise.resolve();',
@@ -280,13 +336,15 @@ const access = await load('access.ts', {
         export const accessNow = () => 'linked';
     `,
     './lockLogic': transpiled('lockLogic.ts'),
+    './mattermost': 'export const currentUserId = () => globalThis.villanetReadsWorld.signedIn;',
     './lockPending': 'export const clearPending = () => {}; export const takePending = () => null;',
     './motion': 'export const ACCESS_RECHECK_MS = 60000;',
     './name': nameModule,
     './sessions':'export const sessionCount = () => globalThis.villanetReadsWorld.sessions; export const stopAllSessions = () => {};',
     './store': 'export const getSnapshot = () => ({streams: []}); export const refreshSnapshot = () => Promise.resolve();',
     './watching': 'export const addWatching = () => {}; export const clearWatching = () => {};',
-});
+};
+const access = await load('access.ts', accessStandIns);
 
 await check('while something plays, the whole of "me" once a minute in a window that is looked at, and the small question in one that is not', () => {
     const realDocument = globalThis.document;
@@ -353,6 +411,232 @@ await check('a "me" event reads "me" after it at once, and asks about access aga
         globalThis.setTimeout = realSetTimeout;
         globalThis.clearTimeout = realClearTimeout;
         Math.random = realRandom;
+    }
+});
+
+// A page: identity.ts and access.ts together, both as written, installed and following who is
+// signed in as index.tsx has them, with the page's timers and Mattermost's store played from here.
+// Nobody but the page itself asks for anything: no panel is open and nothing plays.
+const pageAccess = await load('access.ts', {...accessStandIns, './identity': identityModule});
+async function onPage(signedIn, body) {
+    const real = {setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval};
+    let timers = [];
+    let last = 0;
+    let at = 0;
+    const later = (every) => (run, ms) => {
+        timers.push({id: ++last, run, due: at + ms, every: every ? ms : 0});
+
+        return last;
+    };
+    const forget = (id) => {
+        timers = timers.filter((timer) => timer.id !== id);
+    };
+    const wait = async (ms) => {
+        const until = at + ms;
+        for (;;) {
+            const due = timers.filter((timer) => timer.due <= until).sort((a, b) => a.due - b.due)[0];
+            if (!due) {
+                break;
+            }
+            at = due.due;
+            if (due.every > 0) {
+                due.due += due.every;
+            } else {
+                forget(due.id);
+            }
+            due.run();
+            await settle();
+        }
+        at = until;
+    };
+
+    const storeListeners = new Set();
+    const mattermost = {
+        getState: () => ({entities: {users: {currentUserId: world.signedIn}}}),
+        subscribe: (listener) => {
+            storeListeners.add(listener);
+
+            return () => storeListeners.delete(listener);
+        },
+    };
+    const signIn = (userId) => {
+        world.signedIn = userId;
+        storeListeners.forEach((listener) => listener());
+    };
+    const nothing = () => {};
+    const registry = {
+        registerWebSocketEventHandler: nothing,
+        unregisterWebSocketEventHandler: nothing,
+        registerReconnectHandler: nothing,
+        unregisterReconnectHandler: nothing,
+        registerMessageWillBePostedHook: nothing,
+    };
+
+    globalThis.window = globalThis;
+    Object.assign(globalThis, {setTimeout: later(false), clearTimeout: forget, setInterval: later(true), clearInterval: forget});
+    identity.setIdentity(null);
+    world.signedIn = signedIn;
+    world.asked.length = 0;
+    world.answers.length = 0;
+    const unfollow = identity.followSignIn(mattermost, () => {
+        identity.setIdentity(null);
+        identity.refreshIdentity();
+    }, () => {
+        pageAccess.signedOut();
+        identity.setIdentity(null);
+    });
+    const uninstall = pageAccess.installAccess(registry, 'me');
+    try {
+        await body({wait, signIn});
+    } finally {
+        unfollow();
+        uninstall();
+        identity.setIdentity(null);
+        Object.assign(globalThis, real);
+        world.signedIn = 'u-dave';
+        world.answers.length = 0;
+    }
+}
+
+// An answer that comes when the test says so.
+function heldAnswer() {
+    let give;
+    const answer = new Promise((resolve, reject) => {
+        give = {resolve, reject};
+    });
+    world.answers.push(answer);
+
+    return give;
+}
+
+await check('a page whose first read of "me" is not answered asks once more five seconds later', async () => {
+    for (const [what, first] of [['no answer', new Error('503')], ['the store did not answer', me('unknown')]]) {
+        await onPage('u-dave', async ({wait}) => {
+            world.answers.push(first, me('linked'));
+            await identity.refreshIdentity();
+            assert.equal(identity.accessNow(), 'unknown', what);
+            await wait(4999);
+            assert.deepEqual(world.asked, ['/me'], what);
+            await wait(1);
+            assert.deepEqual(world.asked, ['/me', '/me'], what);
+            assert.equal(identity.accessNow(), 'linked', what);
+            await wait(120000);
+            assert.deepEqual(world.asked, ['/me', '/me'], `${what}: answered, so nothing more is asked`);
+        });
+    }
+});
+
+await check('while nothing answers, a page asks once more and then leaves it', async () => {
+    // A plugin that is restarting answers 404 to everything; a store that is away, "unknown".
+    for (const [what, answer] of [['no answer', new Error('404')], ['the store did not answer', me('unknown')]]) {
+        await onPage('u-dave', async ({wait}) => {
+            world.answers.push(...Array.from({length: 20}, () => answer));
+            await identity.refreshIdentity();
+            await wait(120000);
+            assert.deepEqual(world.asked, ['/me', '/me'], what);
+        });
+
+        // A reader the page knew: the same, and they are not shut out for it.
+        await onPage('u-dave', async ({wait}) => {
+            world.answers.push(me('linked'), ...Array.from({length: 20}, () => answer));
+            await identity.refreshIdentity();
+            await identity.refreshIdentity();
+            await wait(120000);
+            assert.deepEqual(world.asked, ['/me', '/me', '/me'], what);
+            assert.equal(identity.accessNow(), 'linked', what);
+        });
+    }
+
+    // No answer first, and then "unknown" for as long as it is asked: the blank "me" is news to a
+    // page that had none, so it asks once more after that one too, and then leaves it as well.
+    await onPage('u-dave', async ({wait}) => {
+        world.answers.push(new Error('404'), ...Array.from({length: 20}, () => me('unknown')));
+        await identity.refreshIdentity();
+        await wait(5000);
+        assert.deepEqual(world.asked, ['/me', '/me']);
+        assert.equal(identity.getIdentity().access, 'unknown', 'taken, as there was no "me" before it');
+        await wait(115000);
+        assert.deepEqual(world.asked, ['/me', '/me', '/me']);
+        assert.equal(identity.accessNow(), 'unknown');
+    });
+});
+
+await check('a page with nobody signed in does not ask again by itself', async () => {
+    await onPage('', async ({wait}) => {
+        world.answers.push(new Error('401'));
+        await identity.refreshIdentity();
+        await wait(120000);
+        assert.deepEqual(world.asked, ['/me']);
+    });
+
+    // Signed out while the one more read was still to come: it is not made.
+    await onPage('u-dave', async ({wait, signIn}) => {
+        world.answers.push(me('linked'), new Error('503'));
+        await identity.refreshIdentity();
+        await identity.refreshIdentity();
+        signIn('');
+        await wait(120000);
+        assert.deepEqual(world.asked, ['/me', '/me']);
+    });
+});
+
+await check('somebody who signs in after the page loaded is asked about at once, whatever is still on its way', async () => {
+    // The sign-in page's own read, still unanswered.
+    await onPage('', async ({wait, signIn}) => {
+        const early = heldAnswer();
+        const read = identity.refreshIdentity();
+        world.answers.push(me('linked'));
+        signIn('u-dave');
+        await settle();
+        assert.deepEqual(world.asked, ['/me', '/me']);
+        assert.equal(identity.accessNow(), 'linked');
+        early.reject(new Error('401'));
+        assert.equal(await read, null);
+        assert.equal(identity.latestAccess(), 'linked', 'the late 401 is not about them');
+        await wait(120000);
+        assert.deepEqual(world.asked, ['/me', '/me']);
+    });
+
+    // A read for the person before them.
+    await onPage('u-dave', async ({wait, signIn}) => {
+        const theirs = heldAnswer();
+        const read = identity.refreshIdentity();
+        signIn('');
+        world.answers.push(me('letIn', {userId: 'u-erin'}));
+        signIn('u-erin');
+        await settle();
+        assert.deepEqual(world.asked, ['/me', '/me']);
+        theirs.resolve(me('linked'));
+        assert.equal(await read, null);
+        assert.equal(identity.getIdentity().userId, 'u-erin');
+        assert.equal(identity.accessNow(), 'letIn');
+        await wait(120000);
+        assert.deepEqual(world.asked, ['/me', '/me']);
+    });
+});
+
+await check('somebody who signs in and whose own read is not answered is asked about once more', async () => {
+    await onPage('', async ({wait, signIn}) => {
+        world.answers.push(new Error('401'), new Error('503'), me('linked'));
+        await identity.refreshIdentity();
+        signIn('u-dave');
+        await settle();
+        assert.deepEqual(world.asked, ['/me', '/me']);
+        assert.equal(identity.accessNow(), 'unknown');
+        await wait(5000);
+        assert.deepEqual(world.asked, ['/me', '/me', '/me']);
+        assert.equal(identity.accessNow(), 'linked');
+        await wait(120000);
+        assert.deepEqual(world.asked, ['/me', '/me', '/me']);
+    });
+});
+
+await check('index.tsx, and the lab, clear the identity as somebody signs in and then ask for "me"', () => {
+    for (const file of ['src/index.tsx', 'lab/index.tsx']) {
+        const source = readFileSync(new URL(`../webapp/${file}`, import.meta.url), 'utf8');
+        const signedIn = source.match(/followSignIn\(\w+, \(\) => \{([\s\S]*?)\}, \(\) => \{/);
+        assert.ok(signedIn, `${file}: the onSignedIn callback given to followSignIn`);
+        assert.match(signedIn[1], /^\s*setIdentity\(null\);\n\s*refreshIdentity\(\)/m, file);
     }
 });
 

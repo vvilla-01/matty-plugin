@@ -94,6 +94,11 @@ const (
 	arrivalAnchorWindow = 3 * time.Second
 	// The most RTP timestamps an arrival map remembers before it is cleared.
 	arrivalMapLimit = 4096
+	// The longest step from one packet's number to the next whose gap is still
+	// waited for (packetLeap). For video it is as far back as pion asks for
+	// missing packets again, and for sound as many as the samplebuilder holds.
+	videoPacketLeap = 512
+	audioPacketLeap = 64
 	// Frames in a row with an unchanged timestamp that mean the clock broke.
 	repeatedTimestampLimit = 3
 	// An epoch shorter than this is not kept as a tail.

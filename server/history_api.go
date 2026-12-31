@@ -167,7 +167,7 @@ func (p *Plugin) historyStatusNow() historyStatus {
 
 		var claimed []byte
 		claimed, _ = p.API.KVGet(kvHistoryNight)
-		if next := historyNextRun(now, loc, cfg.historyHour(), confirmation.At, string(claimed)); !next.IsZero() {
+		if next := historyNextRun(now, loc, cfg.historyHour(), confirmation.At, string(claimed), p.historyRunsFrom(now)); !next.IsZero() {
 			status.NextRun = next.UnixMilli()
 		}
 	} else if status.Voided == nil {
@@ -363,7 +363,7 @@ func (p *Plugin) handleHistoryConfirm(w http.ResponseWriter, r *http.Request, us
 	}
 
 	now := p.historyState().now()
-	if now.Sub(time.UnixMilli(count.EndedAt)) > historyCountFresh {
+	if now.Sub(time.UnixMilli(count.EndedAt)).Abs() > historyCountFresh {
 		writeError(w, http.StatusConflict, historyRefuseOldCount)
 		return
 	}

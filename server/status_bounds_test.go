@@ -281,11 +281,16 @@ func TestAListThatBreaksOffTakesNobodyDown(t *testing.T) {
 func listedNow(t *testing.T, key string) string {
 	t.Helper()
 
+	return listedSince(t, key, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano))
+}
+
+func listedSince(t *testing.T, key, start string) string {
+	t.Helper()
+
 	written, err := json.Marshal(key)
 	require.NoError(t, err)
 
-	return `{"streamKey":` + string(written) + `,"streamStart":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano) +
-		`","videoTracks":[{"rid":"Video","bitrate":1000}]}`
+	return `{"streamKey":` + string(written) + `,"streamStart":"` + start + `","videoTracks":[{"rid":"Video","bitrate":1000}]}`
 }
 
 // A stream whose key is over the limit is left out before anything is done with
@@ -339,19 +344,18 @@ func TestAStreamUnderALongKeyIsShownAsTheAdminSetIt(t *testing.T) {
 // Every key somebody can link, or streams under today without being linked, is
 // taken exactly as Broadcast Box wrote it, whatever its case, script or
 // punctuation. One over the limit is left out, and so is one with a control
-// character, or a space at either end that is not the ordinary one. The log
-// says so without naming the key, and not on every poll.
+// character, with a space of any kind at either end, or with a "Bearer " in
+// front. The log says so without naming the key, and not on every poll.
 func TestEveryStreamKeyIsHeldToOneRule(t *testing.T) {
 	taken := []string{
 		"videokey-bob", "Bob_1980", "bob.tv", "Bob Turner", "bob/evening", "bob's den", "B",
 		"Jürgen", "İstanbul", "配信 部屋", "नमस्ते", "🎮bob", "5d0c7e2a-41f6-4b8e-9a3c-7f1e2d9b6c40",
-		strings.Repeat("a", maxListedKeyRunes), strings.Repeat("界", maxListedKeyRunes),
-		// Older releases of Broadcast Box listed the header they were sent.
-		"Bearer videokey-erin", " bearer  videokey-dan ", "Bearer", "Bearer " + strings.Repeat("b", maxListedKeyRunes),
+		strings.Repeat("a", maxListedKeyRunes), strings.Repeat("界", maxListedKeyRunes), "Bearer", "Bearers of news",
 	}
 	refused := []string{
 		"", " ", "lo-fi\x00radio", "\x00", "lo-fi radio\n", "\tlo-fi radio", "lo-fi\x1bradio", "lo-fi radio\x7f", "lo-fi\u0085radio",
 		"lo-fi radio\u00a0", "\u2003lo-fi radio", "lo-fi radio\u3000", "Bearer \u00a0lo-fi radio", "Bearer lo-fi radio\u00a0",
+		"lo-fi radio ", " lo-fi radio", "Bearer lo-fi radio", " bearer  lo-fi radio ", "Bearer Bearer lo-fi radio",
 		strings.Repeat("a", maxListedKeyRunes+1), strings.Repeat("界", maxListedKeyRunes+1),
 	}
 
@@ -375,7 +379,7 @@ func TestEveryStreamKeyIsHeldToOneRule(t *testing.T) {
 
 	api, ok := p.API.(*plugintest.API)
 	require.True(t, ok)
-	said := logged(api, "LogWarn", "Leaving out a stream that Broadcast Box lists: its stream key is too long, or has a character in it that no stream key has")
+	said := logged(api, "LogWarn", "Leaving out a stream that Broadcast Box lists: its stream key is too long, has a character in it that no stream key has, begins or ends in a space, or begins with \"Bearer \"")
 	require.Len(t, said, 1)
 	require.NotContains(t, fmt.Sprint(said), "radio")
 	require.NotContains(t, fmt.Sprint(said), "aaaa")
@@ -384,6 +388,53 @@ func TestEveryStreamKeyIsHeldToOneRule(t *testing.T) {
 	for _, key := range append(append([]string{}, refused...), taken...) {
 		if validStreamKey(key) {
 			require.Contains(t, taken, key)
+		}
+	}
+}
+
+// A stream is listed, credited with airtime and shown as a 24/7 channel under
+// its exact name alone. One whose name is that but for a space at an end, or a
+// "Bearer " in front, is another stream: with it in the list, wherever it
+// stands there, the other's card and hours are what they are without it.
+func TestAStreamIsKnownByItsExactNameAlone(t *testing.T) {
+	const person, channel = "videokey-bob", "videokey-watts"
+	since := time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339Nano)
+
+	for _, name := range []string{"%s ", " %s", "Bearer %s", "bearer  %s"} {
+		others := []string{listedNow(t, fmt.Sprintf(name, person)), listedNow(t, fmt.Sprintf(name, channel))}
+		own := []string{listedSince(t, person, since), listedSince(t, channel, since)}
+
+		for order, entries := range map[string][]string{
+			"by themselves": others,
+			"first":         append(append([]string{}, others...), own...),
+			"last":          append(append([]string{}, own...), others...),
+		} {
+			about := fmt.Sprintf("%q, %s", name, order)
+			p := polledBroadcastBox(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "["+strings.Join(entries, ",")+"]")
+			})
+			cfg := p.getConfiguration().Clone()
+			cfg.EnableLeaderboard = true
+			cfg.AlwaysOnStreamKeys = channel
+			p.setConfiguration(cfg)
+			p.setSnapshot(&snapshot{Streams: []apiStream{}})
+			p.pollOnce(t.Context(), true)
+
+			totals, err := p.loadStats(kvStatsTotals)
+			require.NoError(t, err)
+			if order == "by themselves" {
+				require.Empty(t, listedKeys(p), about)
+				require.Empty(t, totals, about)
+
+				continue
+			}
+
+			require.Equal(t, []string{person, channel}, listedKeys(p), about)
+			for _, stream := range p.getSnapshot().Streams {
+				require.Equal(t, since, stream.StreamStart, about)
+			}
+			require.Len(t, totals, 1, about)
+			require.Less(t, totals[person].Seconds, int64(45*60), "the half hour it has been live: %s", about)
 		}
 	}
 }

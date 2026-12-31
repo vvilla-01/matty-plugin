@@ -1917,6 +1917,142 @@ func TestAConfirmedAddressWaitsForNothingOfTheOldOne(t *testing.T) {
 	require.NotContains(t, r.replaced, "sess-dave")
 }
 
+// Once a registration is taken back, replaced by a ninth phone's or dropped
+// because its push server says the address is no more, nothing that was made
+// for it is sent: not what waits in its lane, not a retry, not its hello. Only
+// a send already on its way ends.
+func TestARegistrationTakesWhatWaitsForItAlong(t *testing.T) {
+	notify := func(s *pushScene, n int) {
+		s.p.NotificationWillBePushed(message("post-"+strconv.Itoa(n), "chan-"+strconv.Itoa(n), "x"), sceneLinked)
+	}
+	// One push of Dave's sending, and three waiting for it.
+	waiting := func(t *testing.T, s *pushScene, server *fakePushServer) {
+		t.Helper()
+		server.hold()
+		for n := range 4 {
+			notify(s, n)
+		}
+		r := s.p.pushes()
+		eventually(t, "one push sending and three waiting", func() bool {
+			r.mu.Lock()
+			lane := r.lanes["sess-dave"]
+			ready := lane != nil && lane.busy && len(lane.jobs) == 3
+			r.mu.Unlock()
+			return ready && server.requests() == 2
+		})
+	}
+	// One push of Dave's waiting to be tried again, for as long as the test
+	// lets it: comesBack ends the wait.
+	parked := func(t *testing.T, s *pushScene, server *fakePushServer, phone *testPhone) {
+		t.Helper()
+		r := s.p.pushes()
+		r.mu.Lock()
+		r.messageWaits = []time.Duration{pushMessageRetryAge / 2}
+		r.mu.Unlock()
+		server.answer(phone.id, fakeAnswer{status: http.StatusServiceUnavailable})
+		notify(s, 0)
+		eventually(t, "waiting to be tried again", func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.parked == 1
+		})
+	}
+	comesBack := func(t *testing.T, s *pushScene) {
+		t.Helper()
+		r := s.p.pushes()
+		r.mu.Lock()
+		for timer := range r.timers {
+			timer.Reset(0)
+		}
+		r.mu.Unlock()
+		eventually(t, "every wait over", func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return len(r.timers) == 0
+		})
+	}
+	takeBack := func(s *pushScene) {
+		require.Equal(s.t, pushStateNone, s.view(s.call(http.MethodDelete, mePushPath, sceneLinked, "sess-dave", nil)).State)
+	}
+
+	t.Run("taken back, with pushes waiting", func(t *testing.T) {
+		s, server, phone := pushReady(t)
+		waiting(t, s, server)
+		takeBack(s)
+		server.release()
+		require.Equal(t, "post-0", phone.next(t)["post"], "already on its way")
+		s.takenIn("the push on its way")
+		phone.nothing(t, 50*time.Millisecond)
+		require.Equal(t, 2, server.requests())
+
+		// Registered again at once, the same phone gets everything.
+		s.register(phone, sceneLinked, "sess-dave")
+		notify(s, 5)
+		require.Equal(t, "post-5", phone.next(t)["post"])
+		require.Equal(t, http.StatusAccepted, s.call(http.MethodPost, mePushTestPath, sceneLinked, "sess-dave", nil).Code)
+		require.Equal(t, pushKindTest, phone.next(t)["type"])
+	})
+
+	t.Run("taken back, with a retry to come", func(t *testing.T) {
+		s, server, phone := pushReady(t)
+		parked(t, s, server, phone)
+		takeBack(s)
+		comesBack(t, s)
+		phone.nothing(t, 50*time.Millisecond)
+		require.Equal(t, 2, server.requests())
+	})
+
+	t.Run("taken back before its hello went", func(t *testing.T) {
+		s := newPushScene(t)
+		server := s.pushServer()
+		s.configure(nil)
+		s.start()
+		s.session("sess-dave", sceneLinked)
+		s.p.pushes().helloDelay = time.Hour
+		phone := newTestPhone(t, server, "dave")
+		s.view(s.call(http.MethodPut, mePushPath, sceneLinked, "sess-dave", phone.registration(s.p.pushes().publicKey())))
+		takeBack(s)
+		comesBack(t, s)
+		phone.nothing(t, 50*time.Millisecond)
+		require.Zero(t, server.requests())
+	})
+
+	t.Run("replaced by a ninth phone", func(t *testing.T) {
+		s, server, phone := pushReady(t)
+		s.p.pushes().registerLimiter = newRateLimiter(100, time.Minute)
+		for k := range pushDevicesPerPerson - 1 {
+			session := "sess-" + strconv.Itoa(k)
+			s.advance(time.Second)
+			s.session(session, sceneLinked)
+			other := newTestPhone(t, server, session)
+			s.view(s.call(http.MethodPut, mePushPath, sceneLinked, session, other.registration(s.p.pushes().publicKey())))
+			require.Equal(t, pushKindHello, other.next(t)["type"])
+		}
+		parked(t, s, server, phone)
+		s.session("sess-ninth", sceneLinked)
+		ninth := newTestPhone(t, server, "ninth")
+		s.view(s.call(http.MethodPut, mePushPath, sceneLinked, "sess-ninth", ninth.registration(s.p.pushes().publicKey())))
+		require.Equal(t, pushKindHello, ninth.next(t)["type"])
+		require.Nil(t, s.device(sceneLinked, "sess-dave"))
+
+		before := server.requests()
+		comesBack(t, s)
+		phone.nothing(t, 50*time.Millisecond)
+		require.Equal(t, before, server.requests())
+	})
+
+	t.Run("its address no more", func(t *testing.T) {
+		s, server, phone := pushReady(t)
+		server.answer(phone.id, fakeAnswer{status: http.StatusGone})
+		waiting(t, s, server)
+		server.release()
+		eventually(t, "dropped", func() bool { return s.device(sceneLinked, "sess-dave") == nil })
+		s.takenIn("the answer")
+		phone.nothing(t, 50*time.Millisecond)
+		require.Equal(t, 2, server.requests())
+	})
+}
+
 // A failure of the address a phone had before it registered again counts
 // nothing toward the new address's run.
 func TestAFailureOfTheOldAddressCountsForNothing(t *testing.T) {

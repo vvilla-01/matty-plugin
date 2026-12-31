@@ -1,6 +1,7 @@
 package pushsend
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"net/url"
@@ -30,6 +31,12 @@ var (
 type Rules struct {
 	Listed     HostList
 	OnlyListed bool
+
+	// Own, when set, is where this server and what stands beside it are
+	// reached: a push server that is not listed is only at port 443 there. It
+	// is asked before a connection, so it may look names up, and what it
+	// answers is asked about each address of the push server's.
+	Own func(ctx context.Context) func(addr netip.Addr) bool
 }
 
 // Endpoint is a push address that passed ValidateEndpoint.

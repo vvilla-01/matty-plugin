@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -262,6 +263,25 @@ func TestBannersAreServedBackByteForByte(t *testing.T) {
 	animation, err := gif.DecodeAll(bytes.NewReader(bannerPicture(s, bannerMember, bannerList(t, s).People[bannerMember].V).Body.Bytes()))
 	require.NoError(t, err)
 	require.Len(t, animation.Image, 3)
+}
+
+// A banner goes out whole, with its length, and in pieces, so that an answer
+// under way holds a piece of it and not all of it (servePicture, where the
+// pictures behind names come from too).
+func TestABannerIsWrittenInPieces(t *testing.T) {
+	s, _ := bannerScene(t)
+	picture := padded(bannerGIF(t, 640, 200), 3*imageWriteBytes+100)
+	version := entryOf(t, uploadBanner(s, bannerMember, bannerTypeGIF, picture)).V
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/banner?user="+bannerMember+"&v="+version, nil)
+	request.Header.Set("Mattermost-User-Id", sceneLocked)
+	answer := &pieces{ResponseRecorder: httptest.NewRecorder()}
+	s.p.ServeHTTP(nil, answer, request)
+
+	require.Equal(t, http.StatusOK, answer.Code)
+	require.Equal(t, picture, answer.Body.Bytes())
+	require.Equal(t, strconv.Itoa(len(picture)), answer.Header().Get("Content-Length"))
+	require.Equal(t, imageWriteBytes, answer.most)
 }
 
 // The server's own words for every refusal of an upload, and none of them

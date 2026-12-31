@@ -173,6 +173,9 @@ check('a count more than a day old is not offered to Confirm, as the server refu
     assert.equal(history.historyCanConfirm(status({count: recent})), true);
     assert.ok(!texts(status({count: recent})).includes(history.historyCountStaleText));
 
+    // Nor is one that lies as far ahead, from before the clock was put right.
+    assert.equal(history.historyCanConfirm(status({count: counted({startedAt: now + 25 * hour, endedAt: now + 25 * hour})})), false);
+
     // After a void, a count made since but more than a day old needs a new one.
     const voided = {reason: 'history cleanup was switched off', at: now - 26 * hour};
     assert.equal(history.historyCanConfirm(status({count: old, voided})), false);
@@ -305,6 +308,9 @@ check('a confirmation, the next run, and a voided one', () => {
     const changed = texts(status({count: counted({startedAt: Date.UTC(2026, 11, 21, 11, 45)}), countMatches: false, voided: off}));
     assert.ok(changed.includes('The confirmation was voided because history cleanup was switched off. Count and confirm again.'), changed.join('\n'));
     assert.match(SERVER, /historyVoidOff = "history cleanup was switched off"/, 'a reason finishes the card’s sentence');
+    const gap = 'the server or the plugin was off for more than a week, or the server\'s clock was changed by as much';
+    assert.ok(texts(status({voided: {reason: gap, at: 1}})).includes(`The confirmation was voided because ${gap}. Count and confirm again.`));
+    assert.ok(SERVER.includes(`historyVoidGap = "${gap}"`), 'and so does this one');
 });
 
 check('each run of the log in a line', () => {
@@ -314,9 +320,15 @@ check('each run of the log in a line', () => {
         '2026-12-22: 120 messages deleted. Stopped because the two hours were up. 1 delete failed.');
     assert.equal(history.historyRunLine({...run, notStarted: 'The line "team-a/games" names no channel now. Count and confirm again.'}),
         '2026-12-22: did not start. The line "team-a/games" names no channel now. Count and confirm again.');
+    const gap = 'The server or the plugin was off for more than a day, or the server\'s clock was changed by as much. No run starts until a day later. Check the server\'s clock.';
+    assert.equal(history.historyRunLine({...run, notStarted: gap}), `2026-12-22: did not start. ${gap}`);
+    assert.ok(SERVER.includes(`= "${gap}"`), 'the words are the server’s');
     assert.equal(history.historyRunLine({...run, finished: false, stopped: 'the settings changed'}),
         '2026-12-22: 120 messages deleted, 8 files removed. Stopped because the settings changed.');
     assert.match(SERVER, /historyStopSettings = "the settings changed"/, 'the reason is the server’s');
+    assert.equal(history.historyRunLine({...run, finished: false, stopped: 'the server\'s clock was set back to before the run'}),
+        '2026-12-22: 120 messages deleted, 8 files removed. Stopped because the server\'s clock was set back to before the run.');
+    assert.match(SERVER, /historyStopClock += "the server's clock was set back to before the run"/, 'and so is this one');
     assert.equal(history.historyBusy(status({running: run})), true);
 });
 

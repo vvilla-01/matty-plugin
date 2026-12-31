@@ -7,7 +7,10 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -1349,6 +1352,128 @@ func TestAFailedJoinIsRetriedOnTheNextResolve(t *testing.T) {
 
 	require.Equal(t, "chan-bridge", p.channelIDFor("villanet/town-square"))
 	require.Equal(t, 2, attempts, "once it works, it is not asked again")
+}
+
+// refusingAPI is a server that keeps the bot out of a team or a channel, and
+// counts what it is asked.
+type refusingAPI struct {
+	plugintest.API
+
+	team, channel bool
+	asked, warned atomic.Int32
+}
+
+func (a *refusingAPI) GetChannelByNameForTeamName(_, channel string, _ bool) (*model.Channel, *model.AppError) {
+	a.asked.Add(1)
+
+	return &model.Channel{Id: "chan-" + channel, TeamId: "team-villanet"}, nil
+}
+
+func (a *refusingAPI) GetTeamMember(string, string) (*model.TeamMember, *model.AppError) {
+	a.asked.Add(1)
+	if a.team {
+		return nil, &model.AppError{Message: "not a member"}
+	}
+
+	return &model.TeamMember{}, nil
+}
+
+func (a *refusingAPI) CreateTeamMember(string, string) (*model.TeamMember, *model.AppError) {
+	a.asked.Add(1)
+
+	return nil, &model.AppError{Message: "the team is full"}
+}
+
+func (a *refusingAPI) GetChannelMember(string, string) (*model.ChannelMember, *model.AppError) {
+	a.asked.Add(1)
+	if a.channel {
+		return nil, &model.AppError{Message: "not a member"}
+	}
+
+	return &model.ChannelMember{}, nil
+}
+
+func (a *refusingAPI) AddChannelMember(string, string) (*model.ChannelMember, *model.AppError) {
+	a.asked.Add(1)
+
+	return nil, &model.AppError{Message: "not allowed"}
+}
+
+func (a *refusingAPI) GetUser(id string) (*model.User, *model.AppError) {
+	return &model.User{Id: id, Username: "dave"}, nil
+}
+
+func (a *refusingAPI) CreatePost(post *model.Post) (*model.Post, *model.AppError) {
+	return post, nil
+}
+
+func (a *refusingAPI) LogWarn(string, ...any) {
+	a.warned.Add(1)
+}
+
+// Whether a post is in the bridged channel does not depend on the bot being in
+// it, so while the bot is kept out neither a post nor a Mumble message asks the
+// server for anything about it, or says so in the log again. What is about to
+// post an @all tries again.
+func TestABotKeptOutIsNotTriedAgainForEveryPost(t *testing.T) {
+	for name, api := range map[string]*refusingAPI{"by the team": {team: true}, "by the channel": {channel: true}} {
+		t.Run(name, func(t *testing.T) {
+			p := &Plugin{}
+			p.SetAPI(api)
+			p.botUserID = "uid-bot"
+			cfg := bridgeConfig()
+
+			post := func(channel string) *model.User {
+				return p.relayableAuthor(&model.Post{UserId: "uid-dave", ChannelId: channel, Message: "hello"}, cfg)
+			}
+			require.Nil(t, post("chan-elsewhere"))
+			asked := api.asked.Load()
+			require.EqualValues(t, 1, api.warned.Load(), "said once")
+
+			for range relayBurst / 2 {
+				require.Nil(t, post("chan-elsewhere"))
+				require.NotNil(t, post("chan-town-square"), "the bridge works all the same")
+				p.relayFromMumble(gumbleText("Victor", "evening all"), cfg)
+			}
+			require.Equal(t, asked, api.asked.Load())
+			require.EqualValues(t, 1, api.warned.Load())
+
+			require.Equal(t, "chan-town-square", p.channelIDFor(cfg.BridgeChannel))
+			require.Greater(t, api.asked.Load(), asked)
+			require.EqualValues(t, 2, api.warned.Load())
+		})
+	}
+}
+
+// Two channel settings can be resolved at the same moment, while the bot is
+// still kept out of one of them. With -race this holds what is remembered of
+// them to the lock.
+func TestTwoChannelsAreResolvedAtOnce(t *testing.T) {
+	p := &Plugin{}
+	p.SetAPI(&refusingAPI{team: true})
+	p.botUserID = "uid-bot"
+	require.Equal(t, "chan-town-square", p.channelIDFor("villanet/town-square"))
+
+	resolved := make(chan struct{})
+	var retries sync.WaitGroup
+	for range 2 {
+		retries.Go(func() {
+			for {
+				select {
+				case <-resolved:
+					return
+				default:
+					p.channelIDFor("villanet/town-square")
+				}
+			}
+		})
+	}
+	for n := range 2000 {
+		p.channelIDFor("villanet/channel-" + strconv.Itoa(n))
+	}
+	close(resolved)
+	retries.Wait()
+	require.Equal(t, "chan-channel-7", p.channelIDFor("villanet/channel-7"))
 }
 
 // The description is a setting like the other two, and it goes through the same

@@ -147,7 +147,9 @@ func (p *Plugin) fetchStatus(ctx context.Context, cfg *configuration) ([]bbStrea
 //   - at least one character, and maxListedKeyRunes at the most (readStatus
 //     leaves a far longer one empty);
 //   - no control character;
-//   - no space at either end, or after a "Bearer", but the ordinary one.
+//   - nothing that cleanStreamKey takes off: no space at either end, and no
+//     "Bearer " in front. To Broadcast Box that is another name than the one
+//     without, so its stream is not the other's here either.
 //
 // Whatever is refused could not be linked either (validStreamKey).
 func usableStreamKey(listed string) bool {
@@ -155,13 +157,7 @@ func usableStreamKey(listed string) bool {
 		return false
 	}
 
-	key := cleanStreamKey(listed)
-	before, whole := strings.CutSuffix(strings.TrimRight(listed, " "), key)
-	if !whole || strings.ContainsFunc(before, func(r rune) bool { return unicode.IsSpace(r) && r != ' ' }) {
-		return false
-	}
-
-	return key != "" && utf8.RuneCountInString(key) <= maxListedKeyRunes
+	return listed != "" && listed == cleanStreamKey(listed) && utf8.RuneCountInString(listed) <= maxListedKeyRunes
 }
 
 // warnKeysRefused tells the admin why a stream is missing from the panel, once
@@ -171,7 +167,7 @@ func (p *Plugin) warnKeysRefused(streams int) {
 		return
 	}
 
-	p.API.LogWarn("Leaving out a stream that Broadcast Box lists: its stream key is too long, or has a character in it that no stream key has",
+	p.API.LogWarn("Leaving out a stream that Broadcast Box lists: its stream key is too long, has a character in it that no stream key has, begins or ends in a space, or begins with \"Bearer \"",
 		"streams", streams, "limit", maxListedKeyRunes)
 }
 

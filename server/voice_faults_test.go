@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -358,4 +359,36 @@ func TestVoiceTalkAJoinToldOfTooManyPeopleFails(t *testing.T) {
 		return false
 	})
 	require.ErrorIs(t, err, errVoiceMumbleTooMany)
+}
+
+// The reason a voice server gives is told, kept and logged only as far as
+// anybody reads it.
+func TestALongReasonOfTheVoiceServersIsPassedOnCut(t *testing.T) {
+	long := strings.Repeat("ä", 5*voiceMaxProblemRunes)
+	cut := strings.Repeat("ä", voiceMaxNameRunes) + "…"
+
+	// To a person, and on the card.
+	s := newTalkScene(t)
+	s.server.set(func(f *relayMumble) { f.deny[3] = long })
+	_, _, err := s.tryJoin(talkAlice, 3, false, false)
+	require.Equal(t, "The voice server did not let you into that channel: "+cut, refusal(t, err).Sentence)
+	sentence, _ := s.r.lastRefusal()
+	require.Equal(t, "The voice server did not let you into that channel: "+cut, sentence)
+	require.Equal(t, voiceEnding{Code: voiceEndKicked, Reason: "You were removed from the voice server: " + cut}, voiceRemovedEnding(false, long))
+
+	// To the admins, when it does not let the plugin or a phone in.
+	refuses := func(f *fakeMumble) { f.beforeSync = []protoMessage{&MumbleProto.Reject{Reason: str(long)}} }
+	roster, _ := faultScene(t, refuses)
+	require.Eventually(t, func() bool { return roster.p.getVoice().problem != "" }, 5*time.Second, 10*time.Millisecond)
+	problem := roster.p.getVoice().problem
+	require.True(t, strings.HasPrefix(problem, "could not connect: "), problem)
+	require.True(t, strings.HasSuffix(problem, "ä…"), problem)
+	require.Equal(t, voiceMaxProblemRunes+1, utf8.RuneCountInString(strings.TrimPrefix(problem, "could not connect: ")))
+
+	server := newFakeMumble(t)
+	server.set(refuses)
+	_, err = dialVoiceMumble(t.Context(), voiceMumbleDial{Address: server.listener.Addr().String(), Name: "dave (Matty)"}, nil, voiceTestSafely(t))
+	var rejected *voiceMumbleRejected
+	require.ErrorAs(t, err, &rejected)
+	require.Equal(t, cut, rejected.Reason)
 }

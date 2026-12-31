@@ -87,7 +87,8 @@ under the padlock, to everybody, and has no bar, since a token could only fail.
 
 **When Matty does not answer** as the lock opens, the page may never have known who you are, as when
 the plugin is restarting. Then there is no padlock, and the line says "Matty is not answering, so it
-can’t tell whether you’re unlocked." There is a **Try again**, and the bar stays usable.
+can’t tell whether you’re unlocked." There is a **Try again**, and the bar stays usable. The page also
+asks once more by itself, five seconds after the first question that got no answer.
 Somebody who is linked is never told they are locked just because the plugin was down.
 
 **With an account connected**, Twitch, Steam or Hytale, there is a small Disconnect line above the
@@ -686,9 +687,9 @@ Broadcast Box decides how a WHIP bearer is resolved from `STREAM_PROFILE_POLICY`
 | `RESERVED` | Only reserved profiles may stream, and only with their token. Everything else is refused. |
 
 The panel shows a stream under nearly any name, but leaves out one whose name is over 256 characters
-long, has control characters in it, or begins or ends in an unusual kind of space, such as a
-no-break space. Nobody could link such a name either: a linked one is 100 characters at the most, of
-letters, digits, `_`, `-` and `.` alone. Case makes no difference to a name, but two names that
+long, has control characters in it, begins or ends in a space of any kind, or begins with `Bearer` and a
+space. The server log says so. Nobody could link such a name either: a linked one is 100 characters at the
+most, of letters, digits, `_`, `-` and `.` alone. Case makes no difference to a name, but two names that
 Broadcast Box tells apart are never taken for one here.
 
 Set `STREAM_PROFILE_POLICY=RESERVED` to guarantee nobody can publish under a name they do not

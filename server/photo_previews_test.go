@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -179,12 +180,50 @@ func TestTheHookPutsPreviewsRightAndPostsTheMessage(t *testing.T) {
 	requireFields(t, photoFields, right, 4)
 }
 
+// withProfile is a WebP of 800 by 600 with a colour profile, whose length is
+// odd, in the extended form.
+func withProfile(plain []byte) []byte {
+	header := []byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x20, 0, 0, 0, 0x1f, 3, 0, 0x57, 2, 0, 'I', 'C', 'C', 'P', 3, 0, 0, 0, 1, 2, 3, 0}
+	body := append(append([]byte("WEBP"), header...), plain[12:]...)
+
+	return append(binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body))), body...)
+}
+
+// losslessFields is the four fields at 800 by 600 as a lossless WebP.
+const losslessFields = "UklGRnAAAABXRUJQVlA4TGMAAAAvH8OVAB8gEEiS2B91DYFAksT+qAsEkiT2R33+A81WgZm2bUZyJEdyCPrWEf2fgIl4EfmP//iP//iP//iP//iP//iP//iP/1qajfgR+Y//+I//+I//+I//+I//+I//+I//WhoA"
+
+// losslessPhoto is that, whole or without its pixels: only the size and what
+// kind of a picture it is.
+func losslessPhoto(t *testing.T) (whole, sizeOnly []byte) {
+	t.Helper()
+	whole, err := base64.StdEncoding.DecodeString(losslessFields)
+	require.NoError(t, err)
+
+	return whole, whole[:12+8+5]
+}
+
+// Whether there is anything to put right is known from the names of a file's
+// chunks, so a photo that is left alone is not decoded first. None of these
+// could be.
+func TestAPhotoLeftAloneIsNotDecoded(t *testing.T) {
+	_, lossless := losslessPhoto(t)
+	seeThrough := extendedWebP(t, 800, 600, 0x10, 'A', 'L', 'P', 'H', 2, 0, 0, 0, 0, 0)
+
+	for name, photo := range map[string][]byte{
+		"lossless":                      lossless,
+		"lossless, with a profile":      withProfile(lossless),
+		"see-through":                   seeThrough,
+		"nothing after the first chunk": seeThrough[:30],
+		"a chunk that never ends":       append(bytes.Clone(seeThrough[:30]), 'X', 'M', 'P', ' ', 0xff, 0xff, 0xff, 0xff, 0),
+	} {
+		_, err := decodePhoto(photo)
+		require.ErrorIs(t, err, errPhotoLeftAlone, name)
+	}
+}
+
 // A photo in a phone's wide colours carries their profile, in the extended form.
 func TestAPhotoWithAColourProfileIsPutRightToo(t *testing.T) {
-	plain := lossyPhoto(t, 800, 600)
-	header := []byte{'V', 'P', '8', 'X', 10, 0, 0, 0, 0x20, 0, 0, 0, 0x1f, 3, 0, 0x57, 2, 0, 'I', 'C', 'C', 'P', 4, 0, 0, 0, 1, 2, 3, 4}
-	body := append(append([]byte("WEBP"), header...), plain[12:]...)
-	photo := append(binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body))), body...)
+	photo := withProfile(lossyPhoto(t, 800, 600))
 
 	store := newPhotoStore(t, photo, 800, 600)
 	p := photoNode(t, store, model.ImageDriverLocal)
@@ -248,6 +287,15 @@ func TestPreviewsThatAreLeftAlone(t *testing.T) {
 		})
 	}
 
+	lossless, _ := losslessPhoto(t)
+	for name, photo := range map[string][]byte{"a lossless one": lossless, "a lossless one with a colour profile": withProfile(lossless)} {
+		t.Run(name, func(t *testing.T) {
+			store := newPhotoStore(t, photo, 800, 600)
+			_, right := store.fieldsOf(t, store.info.PreviewPath)
+			requireFields(t, photoFields, right, 4)
+			unchanged(t, store, model.ImageDriverLocal)
+		})
+	}
 	t.Run("one that says which way up it goes", func(t *testing.T) {
 		store := newPhotoStore(t, lossy, 800, 600)
 		store.write(t, store.info.Path, extendedWebP(t, 800, 600, 0x08))

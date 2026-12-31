@@ -21,8 +21,8 @@ import (
 // away, so Matty Plasma opens that browser instead.
 //
 // The callback then connects nothing and spends nothing: it shows a page that
-// hands the raw query to Matty, through an address only Matty answers, and
-// Matty finishes with app-finish as it always has. So the defence is the one
+// hands the raw query to Matty, through Matty's own address, and Matty
+// finishes with app-finish as it always has. So the defence is the one
 // every app sign-in has: only the session that started it can finish it.
 // Somebody who starts one and gets another person to open its address has it
 // handed to that person's own Matty, which did not start it and drops it.
@@ -33,6 +33,11 @@ import (
 // and lead the browser here halfway. Matty would then hand the hostile one an
 // answer that is good here. So Matty takes an answer only from the server it
 // asked, which is what "iss" is for in RFC 9207.
+//
+// Matty Plasma runs on desktop computers only, so a browser that says it is
+// on a phone or a tablet is handed nothing (accountReturnHandheld): the state
+// is spent there and the page says Finish in Matty, as for Matty for
+// Android's.
 
 // accountReturnPlasma is the scheme of Matty Plasma's addresses, its desktop
 // file's MimeType. It is the only one a sign-in is ever handed to: app-connect
@@ -51,6 +56,10 @@ const accountReturnFrom = "from"
 // accountReturnQuery is a raw query with nothing in it but the characters an
 // address may have. Anything else was put there by hand.
 var accountReturnQuery = regexp.MustCompile(`^[A-Za-z0-9\-._~!$&'()*+,;=:@/?%]+$`)
+
+// accountReturnHandheld is the User-Agent of a browser that says it is on a
+// phone or a tablet, where Matty Plasma does not run.
+var accountReturnHandheld = regexp.MustCompile(`(?i)android|iphone|ipad|ipod`)
 
 // readAppReturn is app-connect's body: the scheme Matty wants its sign-in
 // handed back to, or "" from an app with a sign-in window of its own, which
@@ -102,10 +111,11 @@ func accountReturnAddress(scheme, service, ended, rawQuery string) string {
 
 // accountReturn is where a callback for Steam or Hytale hands its query, or
 // "" when its state is not a live one of a sign-in that Matty started in the
-// person's own browser. The state stays: app-finish is what spends it.
-func (p *Plugin) accountReturn(prov *accountProvider, query url.Values, rawQuery string, nowMS int64) string {
+// person's own browser, or that browser says it is on a phone or a tablet. The
+// state stays: app-finish is what spends it.
+func (p *Plugin) accountReturn(prov *accountProvider, query url.Values, r *http.Request, nowMS int64) string {
 	states := query["state"]
-	if len(states) != 1 || !accountHexToken.MatchString(states[0]) {
+	if len(states) != 1 || !accountHexToken.MatchString(states[0]) || accountReturnHandheld.MatchString(r.UserAgent()) {
 		return ""
 	}
 
@@ -120,13 +130,13 @@ func (p *Plugin) accountReturn(prov *accountProvider, query url.Values, rawQuery
 		return ""
 	}
 
-	return accountReturnAddress(st.ReturnTo, prov.id, st.Return, rawQuery)
+	return accountReturnAddress(st.ReturnTo, prov.id, st.Return, r.URL.RawQuery)
 }
 
 // twitchReturn is accountReturn for Twitch, whose states are its own.
-func (p *Plugin) twitchReturn(query url.Values, rawQuery string, nowMS int64) string {
+func (p *Plugin) twitchReturn(query url.Values, r *http.Request, nowMS int64) string {
 	states := query["state"]
-	if len(states) != 1 || !twitchHexToken.MatchString(states[0]) {
+	if len(states) != 1 || !twitchHexToken.MatchString(states[0]) || accountReturnHandheld.MatchString(r.UserAgent()) {
 		return ""
 	}
 
@@ -141,7 +151,7 @@ func (p *Plugin) twitchReturn(query url.Values, rawQuery string, nowMS int64) st
 		return ""
 	}
 
-	return accountReturnAddress(st.ReturnTo, twitchWords.id, st.Redirect, rawQuery)
+	return accountReturnAddress(st.ReturnTo, twitchWords.id, st.Redirect, r.URL.RawQuery)
 }
 
 // accountReturnScript opens Matty as the page loads. The browser asks the

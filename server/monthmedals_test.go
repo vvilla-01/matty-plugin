@@ -107,6 +107,7 @@ func (s *medalScene) seedMonth(t *testing.T, month string, table statTable) {
 // link attributes a stream key to an account the way setLink leaves it.
 func (s *medalScene) link(streamKey, userID string) {
 	linkForTest(s.store, userID, streamKey)
+	s.p.nobodys.forget()
 }
 
 // tally is what one poll would put on the snapshot at now: a fresh resolver,
@@ -312,6 +313,98 @@ func TestMonthMedalsFollowAStreamLinkedLater(t *testing.T) {
 		{UserID: "u-dave", Username: "dave", DisplayName: "Dave", Gold: []string{"2026-07"}},
 	}, scene.tally(inSeptember.Add(time.Minute)))
 	require.Equal(t, 1, scene.readings(), "who owns a key is looked up per poll; the podiums are not read again for it")
+}
+
+// nobodysScene is a month won by a stream that nobody has linked, with Dave's
+// second.
+func nobodysScene(t *testing.T) *medalScene {
+	scene := newMedalScene(t)
+	scene.seedMonth(t, "2026-08", statTable{
+		"videokey-ghost": {Seconds: 900, Title: "Ghost"},
+		"videokey-dave":  {Seconds: 800, Title: "Dave"},
+	})
+	scene.link("videokey-dave", "u-dave")
+
+	return scene
+}
+
+// winner is who has the gold of that month, on the next poll.
+func (s *medalScene) winner() string {
+	for _, medals := range s.tally(inSeptember) {
+		if len(medals.Gold) > 0 {
+			return medals.UserID
+		}
+	}
+
+	return ""
+}
+
+func TestAStreamThatBelongsToNobodyIsAskedAboutOnceAMinute(t *testing.T) {
+	scene := nobodysScene(t)
+	asked := func() int { return scene.calls("KVGet", kvLinkByKeyPrefix+"videokey-ghost") }
+	for range 4 {
+		require.Empty(t, scene.winner())
+	}
+	require.Equal(t, 1, asked())
+	require.Equal(t, 4, scene.calls("KVGet", kvLinkByKeyPrefix+"videokey-dave"), "one somebody has linked is asked about every poll")
+
+	// Another server of the cluster links it: a minute later it shows here.
+	linkForTest(scene.store, "u-bob", "videokey-ghost")
+	require.Empty(t, scene.winner())
+	scene.p.nobodys.since = scene.p.nobodys.since.Add(-nobodysKept)
+	require.Equal(t, "u-bob", scene.winner())
+	require.Equal(t, 2, asked())
+
+	// Only so many are remembered.
+	scene.p.nobodys.forget()
+	for i := range nobodysMost + 5 {
+		scene.p.nobodys.add(fmt.Sprintf("videokey-%d", i), scene.p.nobodys.generation)
+	}
+	require.Len(t, scene.p.nobodys.keys, nobodysMost)
+}
+
+func TestALinkOrAnUnlinkShowsOnTheNextPoll(t *testing.T) {
+	scene := nobodysScene(t)
+	require.Empty(t, scene.winner())
+	require.NoError(t, scene.p.setLink("u-bob", "videokey-ghost", "a-token"))
+	require.Equal(t, "u-bob", scene.winner())
+	require.NoError(t, scene.p.clearLink("u-bob"))
+	require.Empty(t, scene.winner())
+
+	// Whatever writes a link forgets what was remembered.
+	for name, write := range map[string]func() error{
+		"setLink":      func() error { return scene.p.setLink("u-bob", "videokey-other", "a-token") },
+		"clearLink":    func() error { return scene.p.clearLink("u-bob") },
+		"carryOldLink": func() error { return scene.p.carryOldLink("u-dave") },
+	} {
+		_, generation := scene.p.nobodys.has("videokey-ghost")
+		scene.p.nobodys.add("videokey-ghost", generation)
+		require.NoError(t, write())
+		known, _ := scene.p.nobodys.has("videokey-ghost")
+		require.False(t, known, name)
+	}
+}
+
+func TestALinkThatCouldNotBeReadIsNotNobodys(t *testing.T) {
+	scene := nobodysScene(t)
+	linkForTest(scene.store, "u-bob", "videokey-ghost")
+	for _, key := range []string{kvLinkByKeyPrefix + "videokey-ghost", kvLinkByUserPrefix + "u-bob"} {
+		scene.faults.readFails[key] = true
+		require.Empty(t, scene.winner())
+		delete(scene.faults.readFails, key)
+		require.Equal(t, "u-bob", scene.winner())
+	}
+}
+
+// A poll may have read the store right before a link is written, and hear the
+// answer right after.
+func TestAnAnswerFromBeforeALinkIsNotKeptAfterIt(t *testing.T) {
+	scene := nobodysScene(t)
+	hookRead(t, scene.p, kvLinkByKeyPrefix+"videokey-ghost", func() {
+		require.NoError(t, scene.p.setLink("u-bob", "videokey-ghost", "a-token"))
+	})
+	require.Empty(t, scene.winner())
+	require.Equal(t, "u-bob", scene.winner())
 }
 
 // Every entry names its person the way the boards name a row: the username,

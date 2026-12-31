@@ -206,6 +206,57 @@ func TestAStateTheBrowserCannotHandOverIsSpent(t *testing.T) {
 	}
 }
 
+// handheldBrowsers are the User-Agents of browsers that say they are on a phone
+// or a tablet, in capitals or not. desktopBrowsers are those of others, one that
+// says nothing among them.
+var (
+	handheldBrowsers = []string{
+		"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36",
+		"Mozilla/5.0 (Android 16; Tablet; rv:152.0) Gecko/152.0 Firefox/152.0",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+		"Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+		"Mozilla/5.0 (iPod touch; CPU OS 15_8 like Mac OS X) AppleWebKit/605.1.15",
+		"a browser on ANDROID", "a browser on an iphone",
+	}
+	desktopBrowsers = []string{
+		"Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0",
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+		"",
+	}
+)
+
+// Matty Plasma runs on desktop computers only: a phone's or a tablet's browser
+// is handed nothing, and the state goes the way it always went.
+func TestAPhonesOrTabletsBrowserHandsNoSignInBack(t *testing.T) {
+	for _, prov := range accountProviders {
+		scene := func() (s *accountsScene, state, query string, arrive func(agent string) *httptest.ResponseRecorder) {
+			s = newAccountsScene(t)
+			state, location := s.startReturn(t, prov, acDave)
+			query = s.answerFor(t, prov, state, location)
+
+			return s, state, query, func(agent string) *httptest.ResponseRecorder {
+				return s.serve(http.MethodGet, prov.callbackPath+"?"+query, "", "", "", map[string]string{"User-Agent": agent})
+			}
+		}
+
+		for _, agent := range handheldBrowsers {
+			s, state, query, arrive := scene()
+			page := arrive(agent)
+			requirePage(t, page, http.StatusBadRequest, "Finish in Matty", agent)
+			require.NotContains(t, page.Body.String(), accountReturnPlasma, agent)
+			require.Nil(t, s.kv(prov.id+"_state_"+state), agent)
+			requireRefused(t, s.appFinish(prov, acDave, matty(acDave), query), http.StatusBadRequest, accountCodeExpired, agent)
+			require.Empty(t, s.links(t, prov).Users, agent)
+			require.Empty(t, s.fake.requests(), agent)
+		}
+
+		s, _, query, arrive := scene()
+		for _, agent := range desktopBrowsers {
+			require.Equal(t, query, handedQuery(t, handedTo(t, arrive(agent), prov.name), prov.id, s.finishAt(prov)), agent)
+		}
+	}
+}
+
 func TestCancellingInTheBrowserIsToldToMatty(t *testing.T) {
 	s := newAccountsScene(t)
 	state, _ := s.startReturn(t, hytaleProvider, acDave)
@@ -255,6 +306,21 @@ func TestTwitchIsHandedBackToMattyToo(t *testing.T) {
 	require.Equal(t, http.StatusOK, finished.Code, finished.Body.String())
 	require.Equal(t, "1001", s.links(t).Users[twDave].ID)
 	requirePage(t, s.callback("", "", query), http.StatusBadRequest, "This link has run out")
+
+	// A phone's or a tablet's browser hands none over, as for Steam and Hytale.
+	for _, agent := range handheldBrowsers {
+		s := newTwitchScene(t)
+		response := s.serve(http.MethodPost, twitchAppConnectPath, twDave, matty(twDave), returnBody, returnHeaders)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		states := s.keysWith(kvTwitchStatePrefix)
+		require.Len(t, states, 1)
+
+		query := "code=x&state=" + strings.TrimPrefix(states[0], kvTwitchStatePrefix)
+		page := s.serve(http.MethodGet, twitchCallbackPath+"?"+query, "", "", "", map[string]string{"User-Agent": agent})
+		requirePage(t, page, http.StatusBadRequest, "Finish in Matty", agent)
+		require.NotContains(t, page.Body.String(), accountReturnPlasma, agent)
+		require.Nil(t, s.kv(states[0]), agent)
+	}
 
 	// A sign-in of Matty for Android's stays one no browser can hand over.
 	state, _ = s.appStart(t, twDave)

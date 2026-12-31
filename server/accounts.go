@@ -1336,7 +1336,7 @@ func (p *Plugin) serveAccountCallback(c *plugin.Context, w http.ResponseWriter, 
 	now := s.now()
 
 	// Matty Plasma's, from the person's own browser: handed over, not spent.
-	if address := p.accountReturn(prov, query, r.URL.RawQuery, now.UnixMilli()); address != "" {
+	if address := p.accountReturn(prov, query, r, now.UnixMilli()); address != "" {
 		p.writeReturnPage(w, prov.name, address)
 		return
 	}

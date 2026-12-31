@@ -692,9 +692,9 @@ func TestVoiceTalkOverTCPNeverDialsAPhonesCandidate(t *testing.T) {
 	// pion as voice sets it up, given the passive candidate itself.
 	listener := s.p.voiceListener()
 	listener.lock.Lock()
-	api := listener.api
+	api, err := newVoiceAPI(listener.mux, listener.servedTCP, listener.addresses, &voicePhonePeer{})
 	listener.lock.Unlock()
-	require.NotNil(t, api)
+	require.NoError(t, err)
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = pc.Close() })

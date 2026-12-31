@@ -1006,6 +1006,10 @@ There is **no automatic retry**, ever. A plugin that is restarting answers 404 o
 stream of 4xx from one browser is what the fail2ban jail in front of Mattermost looks for (`stills.ts:49-55`,
 `fail2ban-npm-filter.conf`).
 
+*As built:* the page itself reads `/me` once more, five seconds after a read that did not come or that said
+`unknown` (§4.9), and so does a page that has had no answer yet, the one with the NO SIGNAL face. It does not go
+on asking while nothing answers, and it never presses Try again or Unlock.
+
 ### 4.4 States and transitions
 
 `lockLogic.ts` (pure, imports nothing, checked by `build/check-away.mjs`) holds the reducer.

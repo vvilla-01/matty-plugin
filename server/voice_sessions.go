@@ -69,6 +69,10 @@ const (
 	voicePersonDials  = 2
 	voicePersonWindow = 2 * time.Minute
 
+	// How long after telling a phone who is talking it is told again at the
+	// soonest.
+	voiceTalkingGap = 100 * time.Millisecond
+
 	// How often the sessions are checked against access and sign-in.
 	voiceTalkSweepEvery = time.Minute
 )
@@ -95,6 +99,9 @@ const (
 	voiceSignedOutText       = "Your Mattermost session has ended."
 	voiceSettingsChangedText = "The voice server's settings changed."
 	voiceRestartingText      = "Voice is restarting on this server."
+
+	// For the admins, on the card and in the log, without the person's name.
+	voiceBannedHereText = "A Mumble admin banned somebody who was talking from Matty. Mumble bans the address, which is this server's, so nobody can join from Matty until that ban is taken off Mumble's list."
 
 	// Refusals of a join, a move or a change.
 	voiceBudgetText              = "Too many people joined voice just now. Try again in a moment."
@@ -386,10 +393,13 @@ type voiceSession struct {
 	ended   bool
 	release func()
 
-	// The talking set last sent to the phone.
+	// The talking set last sent to the phone, when, and the wait to send the
+	// next one, while that runs (talkingChanged).
 	talkLock    sync.Mutex
 	talkSent    bool
 	talkLastSet []uint32
+	talkSentAt  time.Time
+	talkWait    voiceTimer
 }
 
 // number is the session's number on the voice server.
@@ -512,9 +522,11 @@ func (s *voiceSession) blockLocked() voiceBlock {
 }
 
 // talkingChanged sends the phone who is talking, when it changed: the
-// sessions heard on its slots, and its own while its voice goes up. It reads
-// the state as it is now, so calls that cross each other still end on the
-// right set.
+// sessions heard on its slots, and its own while its voice goes up. A change
+// sooner than voiceTalkingGap after the last set is sent once that has gone
+// by, as the set is then. It reads the state as it is now, so calls that cross
+// each other still end on the right set. A phone that has yet to be told
+// anything (greet, attach) is told at once.
 func (s *voiceSession) talkingChanged() {
 	s.talkLock.Lock()
 	defer s.talkLock.Unlock()
@@ -540,9 +552,40 @@ func (s *voiceSession) talkingChanged() {
 	if s.talkSent && slices.Equal(set, s.talkLastSet) {
 		return
 	}
-	s.talkSent, s.talkLastSet = true, set
+	now := s.owner.clock.Now()
+	if wait := s.talkSentAt.Add(voiceTalkingGap).Sub(now); s.talkSent && wait > 0 {
+		if s.talkWait == nil {
+			s.talkWait = s.owner.clock.AfterFunc(wait, func() {
+				s.owner.safely("telling a phone who is talking", s.talkingWaited)
+			})
+		}
+
+		return
+	}
+	s.talkSent, s.talkLastSet, s.talkSentAt = true, set, now
 
 	peer.signal(voiceTalkingSignal{Talking: set})
+}
+
+// talkingWaited is the wait since the last talking set over.
+func (s *voiceSession) talkingWaited() {
+	s.talkLock.Lock()
+	s.talkWait = nil
+	s.talkLock.Unlock()
+
+	s.talkingChanged()
+}
+
+// stopTalking stops the wait to send the next talking set, for a session that
+// has ended and sends none any more.
+func (s *voiceSession) stopTalking() {
+	s.talkLock.Lock()
+	defer s.talkLock.Unlock()
+
+	if s.talkWait != nil {
+		s.talkWait.Stop()
+		s.talkWait = nil
+	}
 }
 
 // The session as its Mumble connection's handler.
@@ -572,6 +615,10 @@ func (s *voiceSession) mumbleGone(session uint32) {
 }
 
 func (s *voiceSession) mumbleEnded(ending voiceEnding) {
+	if ending.Code == voiceEndBanned {
+		s.owner.noteRefusal(voiceBannedHereText)
+		s.owner.warn(voiceBannedHereText)
+	}
 	s.owner.finish(s, ending, nil)
 }
 
@@ -671,6 +718,9 @@ type voiceSessions struct {
 	// (Plugin.voiceProvenBelow).
 	provenBelow func(userID, sessionID, minimum string) string
 
+	// Writes a warning to the server log.
+	warn func(sentence string)
+
 	// How a phone session connects: dialVoiceMumble, or a test's.
 	dial func(ctx context.Context, dial voiceMumbleDial, handler voiceMumbleHandler, safely func(string, func()) bool) (*voiceMumble, error)
 
@@ -694,7 +744,7 @@ type voiceSessions struct {
 	era uint64
 
 	// The last time the voice server refused a phone session (a connection
-	// or a channel), for the admins' card.
+	// or a channel) or banned one, for the admins' card.
 	refused   string
 	refusedAt time.Time
 
@@ -727,6 +777,7 @@ func newVoiceSessions(clock voiceClock, safely func(string, func()) bool) *voice
 		readSession:  func(string, string) voiceSessionRead { return voiceSessionStands },
 		minimum:      func() string { return "" },
 		provenBelow:  func(string, string, string) string { return "" },
+		warn:         func(string) {},
 		dial:         dialVoiceMumble,
 		wait:         voiceTalkWait,
 		connectWait:  voicePhoneConnectWait,
@@ -794,7 +845,8 @@ func (r *voiceSessions) all() []*voiceSession {
 	return sessions
 }
 
-// noteRefusal keeps the voice server's latest refusal of a phone session.
+// noteRefusal keeps the voice server's latest refusal of a phone session, or
+// its ban of one.
 func (r *voiceSessions) noteRefusal(sentence string) {
 	r.lock.Lock()
 	defer r.lock.Unlock()
@@ -802,8 +854,8 @@ func (r *voiceSessions) noteRefusal(sentence string) {
 	r.refused, r.refusedAt = sentence, r.clock.Now()
 }
 
-// lastRefusal is the voice server's latest refusal of a phone session and
-// when it was, or "" for none since the plugin started.
+// lastRefusal is the voice server's latest refusal of a phone session, or its
+// ban of one, and when it was, or "" for none since the plugin started.
 func (r *voiceSessions) lastRefusal() (string, time.Time) {
 	r.lock.Lock()
 	defer r.lock.Unlock()
@@ -1561,6 +1613,7 @@ func (r *voiceSessions) finish(s *voiceSession, ending voiceEnding, guard func(s
 
 	s.up.setBlockedAs(block)
 	s.down.attach(nil)
+	s.stopTalking()
 
 	if m != nil {
 		m.close()
@@ -1777,6 +1830,7 @@ func (p *Plugin) voiceTalk() *voiceSessions {
 		r.readSession = p.voiceReadSession
 		r.minimum = p.appMinimumInForce
 		r.provenBelow = p.voiceProvenBelow
+		r.warn = func(sentence string) { p.API.LogWarn(sentence) }
 		p.voiceTalkState = r
 	})
 

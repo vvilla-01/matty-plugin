@@ -44,6 +44,7 @@ func (p *Plugin) carryOldSpellings() {
 func (p *Plugin) carryOldLink(userID string) error {
 	p.linkWriteLock.Lock()
 	defer p.linkWriteLock.Unlock()
+	defer p.nobodys.forget()
 
 	own, err := p.linkedKey(userID)
 	if err != nil {

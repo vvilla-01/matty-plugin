@@ -38,6 +38,22 @@ const (
 	historyWindowLength = 2 * time.Hour
 
 	historyDayLayout = "2006-01-02"
+
+	// historyAway is how far apart two looks of the job may be before runs
+	// wait: the server was off for that long, or its clock was changed, and
+	// then yesterday's messages may look long due.
+	historyAway = 24 * time.Hour
+
+	// historyWait is how long they wait then: time for an admin to notice.
+	historyWait = 24 * time.Hour
+
+	// historyAwayLong is how far apart two looks may be before the
+	// confirmation goes as well: by a clock that is ahead by more than the
+	// fewest days that can be kept, no message at all may look new.
+	historyAwayLong = historyMinDays * 24 * time.Hour
+
+	// historyLookNoted is how far the last look may lag in the store.
+	historyLookNoted = time.Hour
 )
 
 // historyDays is how many days of history are kept: at least seven, so that
@@ -404,22 +420,70 @@ func historyDayOf(ms int64, loc *time.Location) string {
 	return time.UnixMilli(ms).In(loc).Format(historyDayLayout)
 }
 
+// historyLooks are the looks of the job, as the servers of a cluster agree on
+// them. Both times are in milliseconds.
+type historyLooks struct {
+	// Looked is the last look, give or take historyLookNoted.
+	Looked int64 `json:"looked"`
+
+	// Since is the look that last came further than historyAway from the one
+	// before it, or 0.
+	Since int64 `json:"since,omitempty"`
+}
+
+// apart is how far the clock is from the last look, either way: a look far
+// ahead was noted by a clock that has been set back since. The little that a
+// clock is put right by after a server's start is no gap.
+func (l *historyLooks) apart(now int64) time.Duration {
+	if l.Looked == 0 {
+		return 0
+	}
+
+	return time.Duration(max(now-l.Looked, l.Looked-now)) * time.Millisecond
+}
+
+// look adds a look.
+func (l *historyLooks) look(now int64) {
+	apart := l.apart(now)
+	if apart > historyAway || l.Since > now {
+		l.Since = now
+	}
+	if l.Looked == 0 || l.Looked > now || apart >= historyLookNoted {
+		l.Looked = now
+	}
+}
+
+// runsFrom is from when a run may start, as far as the looks go.
+func (l *historyLooks) runsFrom() time.Time {
+	if l.Since == 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(l.Since).Add(historyWait)
+}
+
 // historyNextRun is when the next run starts: the first night's window that
 // has not ended, whose day is after the day of the confirmation (never a run
 // on the day it was confirmed) and after the night claimed last (a night
-// claimed under a clock that was ahead holds back every night up to it).
-// Inside a window that may still run, it is that window's start, which is
-// before now.
-func historyNextRun(now time.Time, loc *time.Location, hour int, confirmedAt int64, claimed string) time.Time {
+// claimed under a clock that was ahead holds back every night up to it), and
+// at from at the earliest. Inside a window that may still run, it is that
+// window's start, which is before now, or from when that is later than now.
+func historyNextRun(now time.Time, loc *time.Location, hour int, confirmedAt int64, claimed string, from time.Time) time.Time {
 	confirmedDay := historyDayOf(confirmedAt, loc)
 	local := now.In(loc)
+	if from.Before(now) {
+		from = now
+	}
 
 	for back := -1; back <= 3; back++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+back, 0, 0, 0, 0, loc)
 		start := time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, loc)
 		name := day.Format(historyDayLayout)
-		if !start.Add(historyWindowLength).After(now) || name <= confirmedDay || name <= claimed {
+		if !start.Add(historyWindowLength).After(from) || name <= confirmedDay || name <= claimed {
 			continue
+		}
+		if from.After(now) && from.After(start) {
+			return from
 		}
 
 		return start

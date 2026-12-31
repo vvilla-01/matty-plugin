@@ -232,12 +232,14 @@ func TestHistoryE2ETheSQLReadsWhatTheRulesNeed(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
 
-	// The newest live post, the bot's left out.
+	// The newest live post up to a time, the bot's left out.
 	for _, except := range []string{"uid-bot", "uid-alice"} {
-		got, err := real.newestPost(ctx, except)
-		require.NoError(t, err)
-		wanted, _ := fake.newestPost(ctx, except)
-		require.Equal(t, wanted, got, except)
+		for _, until := range []int64{historyStart.UnixMilli(), cutoff, 0} {
+			got, err := real.newestPost(ctx, except, until)
+			require.NoError(t, err)
+			wanted, _ := fake.newestPost(ctx, except, until)
+			require.Equal(t, wanted, got, "%s, %d", except, until)
+		}
 	}
 
 	for _, step := range []historyStep{

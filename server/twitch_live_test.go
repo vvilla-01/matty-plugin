@@ -628,6 +628,43 @@ func TestTheTwitchTitleIsCleanedAndRedacted(t *testing.T) {
 	require.Equal(t, "Dave", streams[0].Title, "named as every person's card is")
 }
 
+// When a stream on Twitch began goes to every client, and is kept with its
+// airtime, as Twitch wrote it. So it is held to what Broadcast Box's is: a time
+// of an ordinary length, or nothing, and then the stream is shown without one.
+func TestWhenATwitchStreamBeganIsATimeOrNothing(t *testing.T) {
+	s := newTwitchScene(t)
+	s.connected(t, map[string]twitchUser{twDave: daveTwitch})
+	began := s.now().Add(-time.Hour).UTC().Format("2006-01-02T15:04:05")
+
+	for start, shown := range map[string]string{
+		began + "Z":           began + "Z",
+		began + ".123456789Z": began + ".123456789Z",
+		"":                    "",
+		"yesterday":           "",
+		began + "." + strings.Repeat("0", 1000) + "Z": "",
+	} {
+		s.setKV(kvTwitchAirSessions, nil)
+		s.fake.goLive(daveTwitch, "Live", "Chess", 1, s.now())
+		s.fake.lock.Lock()
+		stream := s.fake.live[daveTwitch.ID]
+		stream.StartedAt = start
+		s.fake.live[daveTwitch.ID] = stream
+		s.fake.lock.Unlock()
+		s.clock.advance(time.Minute)
+		s.step(t)
+
+		streams := s.p.twitchStreams(s.p.getConfiguration(), s.now())
+		require.Len(t, streams, 1)
+		require.Equal(t, shown, streams[0].StreamStart, "a start of %d bytes", len(start))
+
+		var marks sessionMarks
+		if kept := s.kv(kvTwitchAirSessions); kept != nil {
+			require.NoError(t, json.Unmarshal(kept, &marks))
+		}
+		require.Equal(t, shown, marks[daveTwitch.ID].Start, "a start of %d bytes", len(start))
+	}
+}
+
 func TestWHEPRefusesATwitchHandle(t *testing.T) {
 	s := newTwitchScene(t)
 	asked := s.origin(t, func() (int, []bbStream) { return http.StatusOK, nil })

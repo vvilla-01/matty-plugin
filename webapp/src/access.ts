@@ -7,6 +7,7 @@ import {now as clockNow, onClockAdvance} from './clock';
 import {getIdentity, lastDefiniteAccess, lastIdentityReadAt, latestAccess, onIdentityChange, refreshAccess, refreshIdentity, refreshIdentityAfter, accessNow} from './identity';
 import {accessChangeOf, fresh, isLinked, lossCauseOf, looksLikeToken} from './lockLogic';
 import type {DefiniteAccess, LockCause} from './lockLogic';
+import {currentUserId} from './mattermost';
 import {nameNow} from './name';
 import {clearPending, takePending} from './lockPending';
 import {ACCESS_RECHECK_MS} from './motion';
@@ -118,14 +119,17 @@ function followAccess(): void {
         // Nothing is torn down for a store that did not answer, or a "me"
         // that could not be read: the server's 503 already keeps anything new
         // from starting, and a blip must not shut out somebody it knew. One
-        // more read a moment later. A cleared identity is somebody signing
-        // out, which signedOut() deals with.
+        // more read a moment later, on a page that has had no answer yet as
+        // well, as long as Mattermost says that somebody is signed in. It
+        // does not go on for as long as nothing answers: of reads in a row
+        // that are not answered, identity.ts tells of the first, and once
+        // more when a page that had no "me" at all takes a blank one. A
+        // cleared identity with nobody signed in is somebody signing out,
+        // which signedOut() deals with.
         if (getIdentity() === null) {
             previous = null;
-
-            return;
         }
-        if (previous !== null && unknownTimer === 0) {
+        if (unknownTimer === 0 && (previous !== null || currentUserId() !== '')) {
             unknownTimer = window.setTimeout(() => {
                 unknownTimer = 0;
                 refreshIdentity();
@@ -165,13 +169,16 @@ function followAccess(): void {
 
 // Somebody signed out without the page loading again: nothing of theirs
 // carries over to whoever signs in next — no tiles, no small player, nothing
-// waiting for a lock that was theirs.
+// waiting for a lock that was theirs, and not the one more read of "me" that
+// followAccess had put off.
 export function signedOut(): void {
     stopAllSessions('signed out');
     clearWatching();
     clearPending();
     setCause(null);
     previous = null;
+    window.clearTimeout(unknownTimer);
+    unknownTimer = 0;
     selfUnlinkAt = -Infinity;
 }
 
