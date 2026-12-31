@@ -696,7 +696,8 @@ func TestE2ERecorderReconnectsWhenAudioStops(t *testing.T) {
 	require.True(t, tail.ring.status().frozen)
 	require.GreaterOrEqual(t, tail.ring.heldMs(), int64(tailMinHeld/time.Millisecond))
 	require.Equal(t, "Bob plays Hytale", tail.stream.Title)
-	require.GreaterOrEqual(t, time.Since(muted), recorderAudioDiedAfter)
+	// Counted from the last packet of sound, which came up to its 20 ms before the mute.
+	require.GreaterOrEqual(t, time.Since(muted), recorderAudioDiedAfter-20*time.Millisecond)
 
 	// The recorder comes back in a new session, with a new epoch whose
 	// clipFrom is later.

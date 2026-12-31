@@ -9,7 +9,9 @@
 #                      plugin.json and the server agree on the version
 #   make check-webapp  the React rule (build/check-react.py), TypeScript, the
 #                      stylesheet (build/check-styles.py), its build-time
-#                      squeeze (build/check-squeeze.mjs), the side-panel rules
+#                      squeeze (build/check-squeeze.mjs), that webpack's own
+#                      minifier keeps what the code does
+#                      (build/check-minify.mjs), the side-panel rules
 #                      (build/check-away.mjs), Twitch's pure rules and the
 #                      players' grid (build/check-twitch.mjs), Steam and
 #                      Hytale's rows (build/check-accounts.mjs), the awards
@@ -173,6 +175,7 @@ check-webapp:
 	cd webapp && npx tsc --noEmit -p tsconfig.json
 	python3 build/check-styles.py
 	node build/check-squeeze.mjs
+	node build/check-minify.mjs
 	node build/check-away.mjs
 	node build/check-twitch.mjs
 	node build/check-accounts.mjs
