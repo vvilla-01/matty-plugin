@@ -820,6 +820,22 @@ func TestVoiceTalkCard(t *testing.T) {
 	assert.NotContains(t, other.Body.String(), "voiceTalkAlert")
 }
 
+// A Mumble admin who bans somebody talking from Matty bans this server's
+// address: the card says so, without the name, and the log has it once.
+func TestVoiceTalkCardSaysWhenAMumbleAdminBannedAPhone(t *testing.T) {
+	s := newVoiceScene(t)
+	phone := newTestVoicePhone(t, 4)
+	answer := s.join(phone, sceneLinked, 1, false)
+
+	s.relay.kick(answer.Session, "spam", true)
+	require.Eventually(t, func() bool { _, told := phone.ended(); return told }, 5*time.Second, 5*time.Millisecond)
+	ending, _ := phone.ended()
+	assert.Equal(t, voiceEndSignal{End: voiceEndBanned, Reason: "You were banned from the voice server: spam."}, ending)
+
+	assert.Equal(t, voiceBannedHereText, s.p.voiceAdminNow().Refused)
+	assert.Len(t, logged(s.api, "LogWarn", voiceBannedHereText), 1)
+}
+
 func TestVoiceTalkSettingsRestartIt(t *testing.T) {
 	s := newVoiceScene(t)
 

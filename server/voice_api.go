@@ -562,8 +562,8 @@ type voiceAdminView struct {
 	// not.
 	Certificate *voiceCertificateView `json:"certificate,omitempty"`
 
-	// The voice server's last refusal of somebody joining from Matty, and
-	// when, in milliseconds.
+	// The voice server's last refusal of somebody joining from Matty, or its
+	// ban of somebody talking, and when, in milliseconds.
 	Refused   string `json:"refused,omitempty"`
 	RefusedAt int64  `json:"refusedAt,omitempty"`
 

@@ -46,6 +46,9 @@ type talkScene struct {
 	// The store does not answer access reads.
 	storeDown bool
 
+	// The warnings written to the server log.
+	warnings []string
+
 	// When each session's own messages went out, as the plugin sent them.
 	sent map[uint32][]talkSend
 }
@@ -124,6 +127,12 @@ func newTalkScene(t *testing.T) *talkScene {
 
 		return s.gone[userID], true
 	}
+	s.r.warn = func(sentence string) {
+		s.lock.Lock()
+		defer s.lock.Unlock()
+
+		s.warnings = append(s.warnings, sentence)
+	}
 	s.r.readSession = func(_, sessionID string) voiceSessionRead {
 		s.lock.Lock()
 		defer s.lock.Unlock()
@@ -136,6 +145,33 @@ func newTalkScene(t *testing.T) *talkScene {
 	t.Cleanup(func() { s.r.endAll(voiceEndingOff) })
 
 	return s
+}
+
+// requireBanTold is what the admins are told of a phone session the voice
+// server took off: of a ban, on the card and once in the log; of a kick,
+// nothing.
+func (s *talkScene) requireBanTold(ban bool) {
+	s.t.Helper()
+
+	told := func() []string {
+		s.lock.Lock()
+		defer s.lock.Unlock()
+
+		return append([]string(nil), s.warnings...)
+	}
+	if !ban {
+		sentence, _ := s.r.lastRefusal()
+		assert.Empty(s.t, sentence)
+		assert.Empty(s.t, told())
+
+		return
+	}
+
+	require.Eventually(s.t, func() bool { return len(told()) > 0 }, 5*time.Second, 5*time.Millisecond)
+	assert.Equal(s.t, []string{voiceBannedHereText}, told())
+	sentence, at := s.r.lastRefusal()
+	assert.Equal(s.t, voiceBannedHereText, sentence)
+	assert.Equal(s.t, s.clock.Now(), at)
 }
 
 // joined is a join that worked, and its peer.
@@ -691,6 +727,7 @@ func TestVoiceTalkEndings(t *testing.T) {
 			assert.Equal(t, voiceEndSignal{End: c.code, Reason: c.reason}, end)
 			assert.Zero(t, s.r.count())
 			assert.Zero(t, s.phoneCount())
+			s.requireBanTold(c.ban)
 		})
 	}
 
@@ -1306,6 +1343,7 @@ func TestVoiceTalkAKickDuringAJoinIsAnsweredAsTheVoiceServersWord(t *testing.T) 
 			assert.Equal(t, codeVoiceDenied, refused.Code)
 			assert.Equal(t, c.sentence, refused.Sentence)
 			assert.Zero(t, s.r.count())
+			s.requireBanTold(c.ban)
 		})
 	}
 }

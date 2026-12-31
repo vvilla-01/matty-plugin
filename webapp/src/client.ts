@@ -305,7 +305,7 @@ export const fetchAdminPush = (): Promise<AdminPush> => requestJSON<AdminPush>('
 // server has been reached, the name its certificate was checked for, whether
 // it passed or the server's words for why not, whether one that fails is
 // refused, and when it ends (ms); refused and refusedAt (ms), the voice server's last
-// refusal of somebody joining from Matty; unmatched, the lines of Channels
+// refusal of somebody joining from Matty, or its ban of somebody talking; unmatched, the lines of Channels
 // to show that name no channel, and several, the ones that name more than
 // one with the paths of the first five channels each names and how many
 // more, while the voice server is connected; tooLong, the lines longer than

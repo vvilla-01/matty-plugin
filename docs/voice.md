@@ -295,8 +295,17 @@ For each person talking from Matty: one more client connection from the Mattermo
 calling itself Matty and Mumble 1.3.0, with **Server password** (the same as the roster connection's),
 over TLS. Voice travels inside that connection (Mumble's "UDP tunnel"), so no UDP is needed towards
 the Mumble server. The person's own mute and deafen are the connection's self mute and self deafen,
-and a Mumble admin can move, mute, kick or ban them as anybody else; the app is told. A phone that
-loses its connection (a tunnel, a lift, a network change) leaves its Mumble connection in place,
+and a Mumble admin can move, mute or kick them as anybody else; the app is told.
+
+**Do not ban a name that ends in "(Matty)" or ".matty" in Mumble.** Mumble bans the address, which is
+the Mattermost server's for all of them. Nobody can join from Matty after that, and once the plugin's
+own connection to Mumble drops, who is in voice, the soundboard and the chat bridge go too. To keep
+somebody out, take their access away in the plugin instead: see
+[Unlinking somebody](unlocking.md#unlinking-somebody). To undo a ban, take the Mattermost server's
+address off Mumble's ban list. The **Talking from Matty** card and the server log say when somebody
+talking from Matty was banned.
+
+A phone that loses its connection (a tunnel, a lift, a network change) leaves its Mumble connection in place,
 deafened, for 45 seconds, for the phone to come back to; then it goes. A phone whose connection has
 not come up 10 seconds after its join was answered has lost it too. The 45 seconds run on when the
 phone joins again, until one of its connections comes up, and so does the deafen: the mute and
@@ -343,7 +352,9 @@ A Mumble server as it comes bans an address after too many connections from it, 
 file has it: `autobanAttempts` (10) connections in `autobanTimeframe` (120 seconds) ban the address
 for `autobanTime` (300 seconds), and with `autobanSuccessfulConnections` (true) the connections that
 succeed count as well as those that fail. Every phone connects from the Mattermost server's address,
-so a busy evening would get the plugin banned, roster connection and all.
+so a busy evening would get the plugin banned, roster connection and all. A ban that a Mumble admin
+makes by hand does the same, and usually has no end: see
+[What the Mumble server sees](#what-the-mumble-server-sees).
 
 So Matty opens **at most 8 connections to the Mumble server in any two minutes**, the roster
 connection's included, and asks anybody who joins past that to wait a moment ("Too many people
@@ -395,7 +406,7 @@ port is open and takes connections, or why not; whether the Mumble server is con
 certificate passed; how many people
 are talking from Matty through this server now (never who); whether the autoban is marked as off;
 the Mumble server's last refusal of somebody joining, with when (a move it did not answer is not
-one); and, whether talk is on or not,
+one), or that a Mumble admin banned somebody talking from Matty, without the name; and, whether talk is on or not,
 the lines of **Channels to show** that match no channel, and the ones that match more than one,
 with those channels (five of each at the most, then how many more). While talk is switched on and
 the port is down, system admins also see why in the panel.

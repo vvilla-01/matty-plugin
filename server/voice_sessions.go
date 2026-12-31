@@ -100,6 +100,9 @@ const (
 	voiceSettingsChangedText = "The voice server's settings changed."
 	voiceRestartingText      = "Voice is restarting on this server."
 
+	// For the admins, on the card and in the log, without the person's name.
+	voiceBannedHereText = "A Mumble admin banned somebody who was talking from Matty. Mumble bans the address, which is this server's, so nobody can join from Matty until that ban is taken off Mumble's list."
+
 	// Refusals of a join, a move or a change.
 	voiceBudgetText              = "Too many people joined voice just now. Try again in a moment."
 	voicePersonBudgetText        = "You have joined voice too often just now. Try again in a moment."
@@ -612,6 +615,10 @@ func (s *voiceSession) mumbleGone(session uint32) {
 }
 
 func (s *voiceSession) mumbleEnded(ending voiceEnding) {
+	if ending.Code == voiceEndBanned {
+		s.owner.noteRefusal(voiceBannedHereText)
+		s.owner.warn(voiceBannedHereText)
+	}
 	s.owner.finish(s, ending, nil)
 }
 
@@ -711,6 +718,9 @@ type voiceSessions struct {
 	// (Plugin.voiceProvenBelow).
 	provenBelow func(userID, sessionID, minimum string) string
 
+	// Writes a warning to the server log.
+	warn func(sentence string)
+
 	// How a phone session connects: dialVoiceMumble, or a test's.
 	dial func(ctx context.Context, dial voiceMumbleDial, handler voiceMumbleHandler, safely func(string, func()) bool) (*voiceMumble, error)
 
@@ -734,7 +744,7 @@ type voiceSessions struct {
 	era uint64
 
 	// The last time the voice server refused a phone session (a connection
-	// or a channel), for the admins' card.
+	// or a channel) or banned one, for the admins' card.
 	refused   string
 	refusedAt time.Time
 
@@ -767,6 +777,7 @@ func newVoiceSessions(clock voiceClock, safely func(string, func()) bool) *voice
 		readSession:  func(string, string) voiceSessionRead { return voiceSessionStands },
 		minimum:      func() string { return "" },
 		provenBelow:  func(string, string, string) string { return "" },
+		warn:         func(string) {},
 		dial:         dialVoiceMumble,
 		wait:         voiceTalkWait,
 		connectWait:  voicePhoneConnectWait,
@@ -834,7 +845,8 @@ func (r *voiceSessions) all() []*voiceSession {
 	return sessions
 }
 
-// noteRefusal keeps the voice server's latest refusal of a phone session.
+// noteRefusal keeps the voice server's latest refusal of a phone session, or
+// its ban of one.
 func (r *voiceSessions) noteRefusal(sentence string) {
 	r.lock.Lock()
 	defer r.lock.Unlock()
@@ -842,8 +854,8 @@ func (r *voiceSessions) noteRefusal(sentence string) {
 	r.refused, r.refusedAt = sentence, r.clock.Now()
 }
 
-// lastRefusal is the voice server's latest refusal of a phone session and
-// when it was, or "" for none since the plugin started.
+// lastRefusal is the voice server's latest refusal of a phone session, or its
+// ban of one, and when it was, or "" for none since the plugin started.
 func (r *voiceSessions) lastRefusal() (string, time.Time) {
 	r.lock.Lock()
 	defer r.lock.Unlock()
@@ -1818,6 +1830,7 @@ func (p *Plugin) voiceTalk() *voiceSessions {
 		r.readSession = p.voiceReadSession
 		r.minimum = p.appMinimumInForce
 		r.provenBelow = p.voiceProvenBelow
+		r.warn = func(sentence string) { p.API.LogWarn(sentence) }
 		p.voiceTalkState = r
 	})
 
