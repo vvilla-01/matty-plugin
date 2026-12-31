@@ -9,6 +9,9 @@ webapp/lab/dist/
 build/fakebb/fakebb
 build/fakebb/media/
 
+# What the AVIF encoder is made from (make -C third_party/avif/lib)
+third_party/avif/lib/build/
+
 # Dependencies
 webapp/node_modules/
 

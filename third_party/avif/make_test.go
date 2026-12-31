@@ -59,4 +59,12 @@ func TestMake(t *testing.T) {
 	if _, err := maker.Make(t.Context(), picture, 20, 8); err != nil {
 		t.Fatal(err)
 	}
+
+	// So does one there is not enough memory for.
+	if _, err := maker.Make(t.Context(), image.NewNRGBA(image.Rect(0, 0, maxSide, maxSide)), 60, 8); err == nil {
+		t.Fatal("it was made in 512 MB")
+	}
+	if again, err := maker.Make(t.Context(), picture, 20, 8); err != nil || !bytes.Equal(again, small) {
+		t.Fatalf("the next one came out otherwise: %v", err)
+	}
 }

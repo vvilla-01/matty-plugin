@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang/protobuf/proto"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumble/MumbleProto"
 	"layeh.com/gumble/gumble/varint"

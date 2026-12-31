@@ -8,8 +8,8 @@ points at this copy with a `replace`. The changes are under the same licence.
 
 Only what the plugin uses is here: `gumble`, with `MumbleProto` (whose own licence is beside it) and
 `varint`, and from `gumbleutil` the `Listener`. Left out are the rest of `gumbleutil`, the audio
-codec, player and OpenAL packages, the examples, and the script that generates
-`MumbleProto/Mumble.pb.go`, which is as it was.
+codec, player and OpenAL packages, the examples, and the script that generated
+`MumbleProto/Mumble.pb.go`.
 
 `make check-server` vets this copy and runs its tests. `go test -fuzz FuzzMessages ./gumble`, here,
 hands a client messages of every kind for as long as you let it.
@@ -29,4 +29,13 @@ Every changed file says what it makes sure of where it does it:
 - `gumble/varint`, and voice packets in `gumble/handlers.go`: lengths and numbers are held to what they can
   be, and a stream of sound ends with the user it came from.
 - A user or channel that has gone keeps its client, so somebody who still holds it can ask it.
+- `MumbleProto/Mumble.pb.go` is made anew from the `Mumble.proto` of Mumble 1.5.939, and with it the library that
+  reads and writes the messages is Google's current one, `google.golang.org/protobuf`, in place of
+  `github.com/golang/protobuf`, which Google has given up. What Mumble added since is there, and nothing else
+  differs but one name: the version number of old is `VersionV1`, as Mumble calls it now.
 - The files are formatted with today's gofmt.
+
+`Mumble.pb.go` is made with protoc and protoc-gen-go v1.36.12, from `src/Mumble.proto` of Mumble's source:
+
+    protoc --go_out=. --go_opt=paths=source_relative \
+      --go_opt=MMumble.proto=layeh.com/gumble/gumble/MumbleProto Mumble.proto

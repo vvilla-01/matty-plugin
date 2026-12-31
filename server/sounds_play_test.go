@@ -22,6 +22,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumble/MumbleProto"
 	"layeh.com/gumble/gumble/varint"
@@ -525,7 +526,7 @@ func (f *fakeMumble) serve(raw net.Conn, users []*MumbleProto.UserState) {
 
 		if kind == 20 && onQuery != nil {
 			var query MumbleProto.PermissionQuery
-			if query.XXX_Unmarshal(frame.data) == nil && query.ChannelId != nil {
+			if proto.Unmarshal(frame.data, &query) == nil && query.ChannelId != nil {
 				onQuery(*query.ChannelId)
 			}
 		}
@@ -542,11 +543,7 @@ func (f *fakeMumble) serve(raw net.Conn, users []*MumbleProto.UserState) {
 	}
 }
 
-type protoMessage interface {
-	Reset()
-	String() string
-	ProtoMessage()
-}
+type protoMessage = proto.Message
 
 // send writes a message to the client, as the server.
 func (f *fakeMumble) send(message protoMessage) {
@@ -609,7 +606,7 @@ func (f *fakeMumble) targets() []*MumbleProto.VoiceTarget {
 		}
 
 		var target MumbleProto.VoiceTarget
-		require.NoError(f.t, target.XXX_Unmarshal(frame.data))
+		require.NoError(f.t, proto.Unmarshal(frame.data, &target))
 		targets = append(targets, &target)
 	}
 

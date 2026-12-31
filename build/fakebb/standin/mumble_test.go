@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang/protobuf/proto"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumble/MumbleProto"
 	"layeh.com/gumble/gumbleutil"
@@ -194,7 +194,7 @@ func TestMumbleSpeaksInMumblesOrderAndAnswersPings(t *testing.T) {
 
 	conn := gumble.NewConn(raw)
 	conn.Timeout = 5 * time.Second
-	require.NoError(t, conn.WriteProto(&MumbleProto.Version{Version: proto.Uint32(1<<16 | 3<<8)}))
+	require.NoError(t, conn.WriteProto(&MumbleProto.Version{VersionV1: proto.Uint32(1<<16 | 3<<8)}))
 	require.NoError(t, conn.WriteProto(&MumbleProto.Authenticate{Username: proto.String("VillaNET"), Opus: proto.Bool(true)}))
 
 	var kinds []uint16

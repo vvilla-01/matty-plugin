@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumble/MumbleProto"
 )
@@ -232,7 +232,7 @@ func (m *Mumble) welcome(name string, conn *gumble.Conn) uint32 {
 	_, _ = rand.Read(key)
 	_, _ = rand.Read(nonce)
 
-	send(conn, &MumbleProto.Version{Version: proto.Uint32(1<<16 | 3<<8), Release: proto.String("VillaNET stand-in")})
+	send(conn, &MumbleProto.Version{VersionV1: proto.Uint32(1<<16 | 3<<8), Release: proto.String("VillaNET stand-in")})
 	send(conn, &MumbleProto.CryptSetup{Key: key, ClientNonce: nonce[:16], ServerNonce: nonce[16:]})
 	send(conn, &MumbleProto.CodecVersion{Alpha: proto.Int32(-2147483637), Beta: proto.Int32(0), PreferAlpha: proto.Bool(true), Opus: proto.Bool(true)})
 	send(conn, &MumbleProto.ChannelState{ChannelId: proto.Uint32(mumbleRoot), Name: proto.String("Root")})

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble"
 	"layeh.com/gumble/gumble/MumbleProto"
 	"layeh.com/gumble/gumble/varint"
@@ -318,7 +318,7 @@ func dialVoiceMumble(ctx context.Context, dial voiceMumbleDial, handler voiceMum
 
 	name, password := dial.Name, dial.Password
 	if err := m.conn.WriteProto(&MumbleProto.Version{
-		Version:   proto.Uint32(voiceMumbleVersion),
+		VersionV1: proto.Uint32(voiceMumbleVersion),
 		Release:   proto.String("Matty"),
 		Os:        proto.String(runtime.GOOS),
 		OsVersion: proto.String(runtime.GOARCH),

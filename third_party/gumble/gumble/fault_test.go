@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang/protobuf/proto"
+	"google.golang.org/protobuf/proto"
 	"layeh.com/gumble/gumble/MumbleProto"
 	"layeh.com/gumble/gumble/varint"
 )
@@ -368,7 +368,7 @@ func FuzzMessages(f *testing.F) {
 
 	one, two, seven, eight := proto.Uint32(1), proto.Uint32(2), proto.Uint32(7), proto.Uint32(8)
 	text, stats := proto.String("x"), &MumbleProto.UserStats_Stats{Good: one, Late: one, Lost: one, Resync: one}
-	add(0, &MumbleProto.Version{Version: one}, 1, voicePacket(2, 2, []byte{1, 2}), 1, voicePacket(2, 0x2002, make([]byte, 14)))
+	add(0, &MumbleProto.Version{VersionV1: one}, 1, voicePacket(2, 2, []byte{1, 2}), 1, voicePacket(2, 0x2002, make([]byte, 14)))
 	add(1, []byte{0x80, 0xF8, 0xF8, 1}, 1, voicePacket(2, -1, []byte{1, 2}))
 	add(3, &MumbleProto.Ping{Timestamp: proto.Uint64(5)}, 5, &MumbleProto.ServerSync{Session: two}, 4, &MumbleProto.Reject{Reason: text})
 	add(7, &MumbleProto.ChannelState{ChannelId: eight, Parent: seven, Name: text, Links: []uint32{7, 0}, LinksAdd: []uint32{7}, LinksRemove: []uint32{0}, MaxUsers: one, Position: proto.Int32(1), Temporary: proto.Bool(true), DescriptionHash: []byte{1}}, 7, &MumbleProto.ChannelState{ChannelId: seven, Parent: eight}, 6, &MumbleProto.ChannelRemove{ChannelId: seven}, 6, &MumbleProto.ChannelRemove{ChannelId: proto.Uint32(0)}, 9, &MumbleProto.UserState{Session: eight}, 9, &MumbleProto.UserState{Session: eight, ChannelId: eight})
@@ -378,7 +378,7 @@ func FuzzMessages(f *testing.F) {
 	add(13, &MumbleProto.ACL{ChannelId: seven, Groups: []*MumbleProto.ACL_ChanGroup{{Name: text, Add: []uint32{1}, Remove: []uint32{2}, InheritedMembers: []uint32{3}}}, Acls: []*MumbleProto.ACL_ChanACL{{Group: text}, {UserId: one}}}, 14, &MumbleProto.QueryUsers{Ids: []uint32{1, 2}, Names: []string{"a"}})
 	add(16, &MumbleProto.ContextActionModify{Action: text, Text: text, Context: one, Operation: MumbleProto.ContextActionModify_Add.Enum()}, 16, &MumbleProto.ContextActionModify{Action: text, Operation: MumbleProto.ContextActionModify_Remove.Enum()}, 16, &MumbleProto.ContextActionModify{Action: text, Operation: MumbleProto.ContextActionModify_Remove.Enum()})
 	add(20, &MumbleProto.PermissionQuery{ChannelId: seven, Permissions: one}, 6, &MumbleProto.ChannelRemove{ChannelId: seven}, 20, &MumbleProto.PermissionQuery{ChannelId: proto.Uint32(0), Permissions: one, Flush: proto.Bool(true)})
-	add(21, &MumbleProto.CodecVersion{Alpha: proto.Int32(1), Beta: proto.Int32(1), PreferAlpha: proto.Bool(true), Opus: proto.Bool(true)}, 24, &MumbleProto.ServerConfig{MaxBandwidth: one, WelcomeText: text, AllowHtml: proto.Bool(true), MessageLength: one, ImageMessageLength: one, MaxUsers: one}, 25, &MumbleProto.SuggestConfig{Version: one, Positional: proto.Bool(true), PushToTalk: proto.Bool(true)})
+	add(21, &MumbleProto.CodecVersion{Alpha: proto.Int32(1), Beta: proto.Int32(1), PreferAlpha: proto.Bool(true), Opus: proto.Bool(true)}, 24, &MumbleProto.ServerConfig{MaxBandwidth: one, WelcomeText: text, AllowHtml: proto.Bool(true), MessageLength: one, ImageMessageLength: one, MaxUsers: one}, 25, &MumbleProto.SuggestConfig{VersionV1: one, Positional: proto.Bool(true), PushToTalk: proto.Bool(true)})
 	add(22, &MumbleProto.UserStats{Session: two, FromServer: stats}, 22, &MumbleProto.UserStats{Session: two, FromClient: stats, FromServer: &MumbleProto.UserStats_Stats{}, Version: &MumbleProto.Version{}, Certificates: [][]byte{{1}, nil}, Address: []byte{1}, Onlinesecs: one, Idlesecs: one})
 
 	RegisterAudioCodec(audioCodecIDOpus, silentDecoder{})
