@@ -929,11 +929,15 @@ each client's tests, and the server's, go through all of them.
   with all of those days. Rows are in the order they are met in, from Monday to Sunday and through each day.
   What was busy between two and six stays as it was. `saved` in the fixture is the outcome.
 - **Exact times** are rows of days with a time from and a time to, as `shifts` are, but of when they are
-  free (`times` in the fixture). The hours from two to six are left out of them on a day on which all of
-  those and the minute after are free, and a stretch longer than 24 hours is cut into rows of 24. Changed,
-  they are the whole answer: everything outside them is not free. A new row is 18:00 to 23:00 with no day.
+  free (`times` in the fixture), one for each stretch, those with the same two times together. The hours from
+  two to six are left out of a stretch that has all of them and the minute after, for it is an evening and the
+  next morning; but one that begins or ends at midnight, or is shorter than 12 hours, is what somebody typed
+  and stays whole. A stretch that begins or ends at midnight is then cut at every midnight, and any other
+  longer than 24 hours into rows of 24. A week free throughout has no such stretch. Changed, they are the
+  whole answer: everything outside them is not free. A new row is 18:00 to 23:00 with no day.
 - **Whether anything was changed** is asked of the week and not of its rows: two lists of `shifts` that leave
-  the same minutes free are the same.
+  the same minutes free are the same. A row of exact times with no day yet counts once its times are no longer
+  those of a new row.
 - **Holidays** start tomorrow, one day long and `away`. The time zone is the device's, and is only asked about
   behind a press; over the week a client says when the two differ.
 
@@ -973,8 +977,9 @@ and not loaded.
   fewest are out, nearest to eight in the evening for the people who are free. `better` is the time fewest
   are out within three days of `at`: of those on the nearest day, and there at the nearest time of day, a
   time before four in the morning counting with the evening before it.
-- **What others learn of somebody** is this answer and no more: whether they are free, whether they are
-  away on holiday, and what their clock reads, but not where they are away to. Never that they work
+- **What others learn of somebody** is this answer and, from the achievement `freetimes`, which everybody
+  signed in may read, that they entered something at all. No more than that: whether they are free, whether
+  they are away on holiday, and what their clock reads, but not where they are away to. Never that they work
   then, and never what they entered. A client says so where the hours are entered.
 - **When to read it**: when Plans opens, when `snapshot.freeTimes.version` or `snapshot.schedule` moves
   while it is open, once a `best` it holds has begun or the reader's day has turned, and as a time is
@@ -1022,7 +1027,7 @@ reader is "you", last, and "You" at the start.
 | under those, before there is a holiday, and once there is one | Going away? Add a holiday · Holidays, Add a holiday |
 | the two kinds of a holiday, `away` `true` first | Away · Free all day |
 | the time zone, with a button | In London time, 17:10 now · Change |
-| under all of it | Others only see whether you’re free or on holiday at a time, and your local time. |
+| under all of it | Others only see that you added these, whether you’re free or on holiday at a time, and your local time. |
 | to remove all of it, and before it is done | Remove my free times · Remove your free times? |
 | in the search for a time zone, and when it finds nothing | Search for a city · Not in the list. Try a bigger city with the same time. |
 
@@ -1113,9 +1118,9 @@ nothing about who holds what.
 - `freetimes` is held by whoever has saved anything with `PUT /me/hours`, for as long as it is saved. It
   says that and no more: a client says "Added their free times" of it, and nothing about what they are.
 - `people[id].rows` is the whole record whatever the person shows beside their name, for everybody
-  who holds anything (at most 500 people hold achievements here: past that, some who hold only an official
-  app's are left out, though `GET /achievements/mine` tells them they have it); `people` is `{}`, never absent, when nobody does. A row carries the facts of
-  its own `kind` and nothing formatted. `rank` is the place that tints the row (0 for the
+  who holds anything (at most 500 people hold achievements here: past that, some who hold only `freetimes`
+  or an official app's are left out, though `GET /achievements/mine` tells them they have it); `people` is
+  `{}`, never absent, when nobody does. A row carries the facts of its own `kind` and nothing formatted. `rank` is the place that tints the row (0 for the
   achievements, which have none). Months are newest first.
 - **When to read it.** When a board or a profile is opened, with the tag of the copy in hand; again
   each minute while a board stays open (the web panel's Trophies card, Matty's Boards tab), since

@@ -670,7 +670,8 @@ only where **Matty on computers** lets computers pass.
   signing out or moving to another app takes none away. Switching **Check the Matty app** or **Give
   achievements** off hides them, and they are back when it is on.
 - **The boards name 500 people with an achievement at most.** On a server with more, people who hold
-  nothing but an app's take the places the others leave, so some of them have it in the **You** tab only.
+  nothing but the one for free times or an app's take the places the others leave, free times first, so some of
+  them have it in the **You** tab only.
 
 Where they show: in everybody's profile popover, as one row, **Achievements**, with each family's
 coin and its step ("Streamed 100 hours · Snooped 50 hours · Lo-fi radio: 10 hours"); on the Trophies

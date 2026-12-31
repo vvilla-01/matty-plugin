@@ -2,7 +2,7 @@ import React from 'react';
 
 import {cellOf, PARTS, partTimes} from '../freeWeek';
 import type {Cell, Part, Week} from '../freeWeek';
-import {weekOrder} from '../hoursLogic';
+import {shortDays, weekOrder} from '../hoursLogic';
 
 import {firstWeekday} from './WhenPicker';
 
@@ -20,15 +20,11 @@ const PART_NAMES: Record<Part, string> = {morning: 'Morning', afternoon: 'Aftern
 
 // The days of a week in the reader's own order, short and in full.
 export function weekdays(): Array<{day: number; short: string; name: string}> {
-    const short = new Intl.DateTimeFormat(undefined, {weekday: 'short', timeZone: 'UTC'});
+    const short = shortDays();
     const name = new Intl.DateTimeFormat(undefined, {weekday: 'long', timeZone: 'UTC'});
 
     // 7 January 2024 was a Sunday.
-    return weekOrder(firstWeekday()).map((day) => {
-        const on = Date.UTC(2024, 0, 7 + day, 12);
-
-        return {day, short: short.format(on), name: name.format(on)};
-    });
+    return weekOrder(firstWeekday()).map((day) => ({day, short: short[day], name: name.format(Date.UTC(2024, 0, 7 + day, 12))}));
 }
 
 // What a part of a day says, and nothing where they are not free.
@@ -59,6 +55,13 @@ function filled({state, spans}: Cell): React.CSSProperties | undefined {
 }
 
 const CHECKED = {all: true, some: 'mixed', none: false} as const;
+
+// The same of all the parts a name presses.
+function pressedOf(week: Week, cells: Array<{day: number; part: Part}>): boolean | 'mixed' {
+    const states = new Set(cells.map(({day, part}) => cellOf(week, day, part).state));
+
+    return states.size === 1 ? CHECKED[Array.from(states)[0]] : 'mixed';
+}
 
 export const FreeWeek: React.FC<{
     label: string;
@@ -107,6 +110,8 @@ export const FreeWeek: React.FC<{
                 <span role='gridcell'/>
                 {PARTS.map((part, index) => {
                     const {from, to} = partTimes(part);
+                    const times = part === 'evening' ? `from ${from}` : `${from.replace(/^0/, '')}–${to}`;
+                    const cells = days.map(({day}) => ({day, part}));
 
                     return (
                         <span
@@ -117,13 +122,14 @@ export const FreeWeek: React.FC<{
                             <button
                                 type='button'
                                 className='vntv-week-name vntv-week-part'
-                                aria-label={`Every ${part}`}
+                                aria-label={`Every ${part}, ${times}`}
+                                aria-pressed={pressedOf(week, cells)}
                                 title={`Every ${part}`}
                                 {...place(0, index + 1)}
-                                onClick={() => onPress(days.map(({day}) => ({day, part})))}
+                                onClick={() => onPress(cells)}
                             >
                                 <span>{PART_NAMES[part]}</span>
-                                <span className='vntv-week-times'>{part === 'evening' ? `from ${from}` : `${from.replace(/^0/, '')}–${to}`}</span>
+                                <span className='vntv-week-times'>{times}</span>
                             </button>
                         </span>
                     );
@@ -143,6 +149,7 @@ export const FreeWeek: React.FC<{
                             type='button'
                             className='vntv-week-name'
                             aria-label={`All of ${name}`}
+                            aria-pressed={pressedOf(week, PARTS.map((part) => ({day, part})))}
                             title={`All of ${name}`}
                             {...place(row + 1, 0)}
                             onClick={() => onPress(PARTS.map((part) => ({day, part})))}

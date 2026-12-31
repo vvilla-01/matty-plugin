@@ -55,7 +55,7 @@ import {ZonePicker} from './ZonePicker';
 
 export const HOURS_TITLE = 'Your free times';
 export const HOURS_ASK = 'Pick when you’re usually free. It repeats every week.';
-export const HOURS_NOTE = 'Others only see whether you’re free or on holiday at a time, and your local time.';
+export const HOURS_NOTE = 'Others only see that you added these, whether you’re free or on holiday at a time, and your local time.';
 
 // What leaving would lose: changes, or the answer to a save on its way.
 export type Held = '' | 'changes' | 'save';
@@ -68,8 +68,8 @@ type Props = {
     // Kept up to date for the sheet, which has the ways out.
     held: React.MutableRefObject<Held>;
 
-    // Saved, true, or removed, false.
-    onSaved: (set: boolean) => void;
+    // Saved, true, or removed, false; and whether that made them counted.
+    onSaved: (set: boolean, first: boolean) => void;
 };
 
 // What is open: one of a block's two times, one of a holiday's two days, its
@@ -189,7 +189,7 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
         const sending: Promise<unknown> = kind === 'save' ? saveMyHours(bodyOf(draft)) : removeMyHours();
         sending.then(() => {
             if (alive.current) {
-                onSaved(kind === 'save');
+                onSaved(kind === 'save', kind === 'save' && !saved.set);
             }
         }, (reason: unknown) => {
             if (alive.current) {
@@ -369,14 +369,13 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
                 <p className='vntv-hours-hint'>{HOURS_NOTE}</p>
             </div>
 
-            {error === '' ? null : (
-                <span
-                    className='vntv-hint vntv-notice-error'
-                    role='alert'
-                >{error}</span>
-            )}
-
             <div className='vntv-hours-foot'>
+                {error === '' ? null : (
+                    <span
+                        className='vntv-hint vntv-notice-error vntv-hours-failed'
+                        role='alert'
+                    >{error}</span>
+                )}
                 <button
                     type='button'
                     className='vntv-sheet-primary'
@@ -395,7 +394,7 @@ export const HoursEditor: React.FC<Props> = ({id, saved, held, onSaved}) => {
                         className='vntv-hours-hint'
                     >{missing}</p>
                 )}
-                {saved.set && missing === '' ? (
+                {saved.set ? (
                     <button
                         type='button'
                         className='vntv-hours-remove-all'

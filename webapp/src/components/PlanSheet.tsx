@@ -2,7 +2,7 @@ import React from 'react';
 
 import {fetchMyHours} from '../client';
 import {useFocusHome} from '../focusHome';
-import {getFreeFailure, readFreeTimes} from '../freeTimes';
+import {getFreeFailure, getFreeTimes, onFreeTimes, readFreeTimes} from '../freeTimes';
 import {countingWords, enoughPeople} from '../freeTimesLogic';
 import {composing} from '../keys';
 import {useTwoClicks} from '../twoClicks';
@@ -68,11 +68,18 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
     const [error, setError] = React.useState('');
 
     // Whether they have entered any, as the last answer about their own said:
-    // the free times name them too, a moment later.
+    // the free times name them too, a moment later. Once theirs are removed
+    // that holds until an answer comes without them: one still on its way
+    // would put the other button back for a moment, and take focus with it.
     const [entered, setEntered] = React.useState<boolean | null>(null);
-    React.useEffect(() => setEntered((was) => (was === false ? null : was)), [news]);
+    React.useEffect(() => onFreeTimes(() => {
+        if (!getFreeTimes()?.people.some((person) => person.userId === me)) {
+            setEntered((was) => (was === false ? null : was));
+        }
+    }), [me]);
 
-    // Said once theirs are saved, until the sheet closes or they go back in.
+    // Said once theirs are saved for the first time, until the sheet closes
+    // or they go back in.
     const [thanked, setThanked] = React.useState(false);
 
     const alive = React.useRef(true);
@@ -158,9 +165,9 @@ export const PlanSheet: React.FC<Props> = ({id, sheetRef, me, plans, plan, news,
 
     // Saved or removed: the calendar is asked for again at once, rather than
     // when the snapshot says so.
-    const hoursChanged = React.useCallback((set: boolean) => {
+    const hoursChanged = React.useCallback((set: boolean, first: boolean) => {
         setEntered(set);
-        setThanked(set);
+        setThanked(first);
         setHours(null);
         void readFreeTimes();
     }, []);

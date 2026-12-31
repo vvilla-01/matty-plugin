@@ -95,10 +95,29 @@ export const AchievementToast: React.FC<{userId: string}> = ({userId}) => {
         };
     }, [showing]);
 
+    // Over a tall sheet in a short window it would reach out of the panel, and
+    // be cut off there: the sheet the free times are added in is one. It comes
+    // down over the sheet's head then, for as long as it is there.
+    const host = React.useRef<HTMLDivElement | null>(null);
+    React.useLayoutEffect(() => {
+        const place = host.current;
+        if (!place) {
+            return;
+        }
+
+        place.style.transform = '';
+        const panel = showing === 0 ? null : place.closest('.vntv-panel');
+        const over = panel ? panel.getBoundingClientRect().top + 8 - place.getBoundingClientRect().top : 0;
+        if (over > 0) {
+            place.style.transform = `translateY(${over}px)`;
+        }
+    }, [showing]);
+
     const kind = toast ? kinds.find((entry) => entry.id === toast.family) : undefined;
 
     return (
         <div
+            ref={host}
             className='vntv-achtoast-host'
             role='status'
         >

@@ -1,6 +1,7 @@
 import React from 'react';
 
 import {askedOf, askedQuiet, askedWords, betterWords, cellName, cellState, chosenDay, enoughPeople, freeWords, insteadWords, notCounted, quietWords, startWords, stepCell, stretchWords} from '../freeTimesLogic';
+import {shortDays} from '../hoursLogic';
 import {clockTime, noonOf, viewerZone} from '../time';
 import type {FreeTimes} from '../types';
 
@@ -103,9 +104,9 @@ export const FreeCalendar: React.FC<CardProps> = ({view, me, at, onTake, asking 
     const stop = focused >= 0 && focused < view.days.length ? focused : chosenIndex;
 
     const names = React.useMemo(() => {
-        const format = new Intl.DateTimeFormat(undefined, {weekday: 'short', timeZone: 'UTC'});
+        const short = shortDays();
 
-        return view.days.slice(0, 7).map(({date}) => format.format(noonOf(date)));
+        return view.days.slice(0, 7).map(({date}) => short[new Date(noonOf(date)).getUTCDay()]);
     }, [view.days]);
 
     const instead = insteadWords(view, me);

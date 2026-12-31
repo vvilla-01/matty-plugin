@@ -66,7 +66,8 @@ const (
 	maxChannelAchievementHours = 100000
 
 	// A bound on the boards, which every client reads. People who hold nothing
-	// but an app's achievement take what the others leave (addOnceHolders).
+	// but the free times' achievement or an app's take what the others leave
+	// (addOnceHolders).
 	maxAchievementHolders = 500
 )
 

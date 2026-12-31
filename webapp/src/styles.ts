@@ -6467,6 +6467,18 @@ button.vntv-pill.vntv-pill-on {
     color: var(--vntv-on-accent);
 }
 
+/* One that some can't make stays outlined, as the line under the days says:
+   filled is for everyone. */
+.vntv-free-day[data-state="some"][aria-pressed="true"],
+.vntv-free-day[data-state="some"][aria-pressed="true"] .vntv-free-time {
+    background: transparent;
+    color: var(--vntv-fg);
+}
+
+.vntv-free-day[data-state="some"][aria-pressed="true"]:not(:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--vntv-accent);
+}
+
 .vntv-free-day:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--vntv-focus);
@@ -6787,10 +6799,11 @@ button.vntv-pill.vntv-pill-on {
     letter-spacing: -0.03em;
 }
 
+/* Off the edge of the part it is on, which is often the ring's own colour. */
 .vntv-week-name:focus-visible,
 .vntv-week-press:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--vntv-focus);
+    box-shadow: 0 0 0 1px var(--vntv-bg), 0 0 0 3px var(--vntv-focus);
 }
 
 /* The narrowest a panel goes: the headings a size smaller, so that none
@@ -6803,6 +6816,10 @@ button.vntv-pill.vntv-pill-on {
     .vntv-week-times {
         font-size: 9px;
         letter-spacing: -0.04em;
+    }
+
+    .vntv-week-press[data-state="some"] {
+        font-size: 10px;
     }
 }
 
@@ -7030,12 +7047,35 @@ button.vntv-pill.vntv-pill-on {
     z-index: 1;
     bottom: -16px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 4px 12px;
     margin: -6px 0 -16px;
     padding: 8px 0 16px;
     background: var(--vntv-bg);
+}
+
+/* What the browser brings into sight stops over it, not under it. */
+.vntv-sheet-plan:has(.vntv-hours-foot) {
+    scroll-padding-bottom: 72px;
+}
+
+.vntv-hours-failed {
+    flex: 1 0 100%;
+}
+
+.vntv-hours-foot > .vntv-hours-hint {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* Under Save and what it waits for, when it waits for something. */
+.vntv-hours-foot > .vntv-hours-hint + .vntv-hours-remove-all {
+    flex: 1 0 100%;
+    margin-right: 0;
+    padding-inline: 0;
+    text-align: start;
 }
 
 .vntv-hours-remove-all {
@@ -14344,8 +14384,10 @@ textarea.vntv-announce-input {
     white-space: nowrap;
 }
 
-/* On its one line beside that, in the narrowest panel too. */
+/* On its one line beside that, in the narrowest panel too, short of the x. */
 .vntv-sheet-back[data-armed="true"] + .vntv-sheet-heading > .vntv-sheet-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 

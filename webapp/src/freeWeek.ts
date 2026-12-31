@@ -109,10 +109,32 @@ export function hoursOf(week: Week): Hours[] {
     return grouped(DAYS.flatMap((day) => runs(week, (day * DAY) + DAY_STARTS, ((day + 1) * DAY) + DAY_STARTS, 0)));
 }
 
+// Whether a stretch is what somebody typed, night and all: one that begins or
+// ends at midnight, as a whole day does, or that is shorter than half a day.
+// Any other that goes through a night is an evening and the morning after it.
+const atMidnight = ({from, to}: Run) => at(from) % DAY === 0 || at(to) % DAY === 0;
+const asTyped = (run: Run) => atMidnight(run) || run.to - run.from < 12 * HOUR;
+
+// A stretch cut where a day has gone by, or at each midnight.
+function cut(run: Run): Run[] {
+    const pieces: Run[] = [];
+    for (let {from} = run; from < run.to;) {
+        const to = Math.min(run.to, atMidnight(run) ? (Math.floor(from / DAY) + 1) * DAY : from + DAY);
+        pieces.push({from, to});
+        from = to;
+    }
+
+    return pieces;
+}
+
 // A week as exact times: when somebody is free. The hours of the night that
 // nobody was asked about are left out where they are only on the way from an
 // evening to a morning.
 export function timesOf(week: Week): Hours[] {
+    // From a minute that is not free, so that no stretch is cut in two; there
+    // is none in a week that is free throughout, and then nobody typed it.
+    const busy = week.indexOf(0);
+    const whole = busy < 0 ? [] : runs(week, busy, busy + WEEK, 1).filter(asTyped);
     const said = week.slice();
     DAYS.forEach((day) => {
         const [from, to] = [(day * DAY) + DAY_STARTS, (day * DAY) + MORNING];
@@ -120,15 +142,14 @@ export function timesOf(week: Week): Hours[] {
             fill(said, from, to, 0);
         }
     });
+    whole.forEach(({from, to}) => fill(said, from, to, 1));
 
-    // From a minute that is not free, so that no stretch is cut in two.
     const start = said.indexOf(0);
     if (start < 0) {
         return [];
     }
 
-    const found = runs(said, start, start + WEEK, 1).flatMap(({from, to}) => (
-        to - from > DAY ? [{from, to: from + DAY}, {from: from + DAY, to}] : [{from, to}]));
+    const found = runs(said, start, start + WEEK, 1).flatMap(cut);
     found.sort((a, b) => DAYS.indexOf(dayOf(a.from)) - DAYS.indexOf(dayOf(b.from)) || at(a.from) - at(b.from));
 
     return grouped(found);

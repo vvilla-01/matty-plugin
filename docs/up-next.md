@@ -257,8 +257,9 @@ week to change it.
 
 Under the week, for whoever wants more:
 
-- **Set exact times** says from when until when, on which days, in as many rows as it takes. A time may end
-  the next morning. The week then shows a part that is free for some of the time filled that far, with
+- **Set exact times** says from when until when, on which days, in several rows if need be. A time may end
+  the next morning. There is room for about seven that are all different; the same times on more days count
+  once. The week then shows a part that is free for some of the time filled that far, with
   "from 19:30" or "until 21:00" on it.
 - **Add a holiday** takes a first and a last day, and either **Away**, which is not free at all, or **Free
   all day**. A free one spent in another time zone can say so: its days and nights are then that place's.

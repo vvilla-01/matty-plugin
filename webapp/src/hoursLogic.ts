@@ -111,6 +111,27 @@ export function weekOrder(first: number): number[] {
     return Array.from({length: 7}, (_, index) => (first + index) % 7);
 }
 
+// The names of the days, Sunday first, short enough for a column of the
+// narrowest panel. Some languages' short names are the whole word: in Latin
+// letters its first three do, as in Portuguese's seg, ter and qua, and any
+// other script has one letter for each.
+export function shortDays(locale?: string): string[] {
+    // 7 January 2024 was a Sunday.
+    const names = (weekday: 'short' | 'narrow') => {
+        const format = new Intl.DateTimeFormat(locale, {weekday, timeZone: 'UTC'});
+
+        return Array.from({length: 7}, (_, day) => format.format(Date.UTC(2024, 0, 7 + day, 12)));
+    };
+    const short = names('short');
+    if (short.every((name) => name.length <= 5)) {
+        return short;
+    }
+
+    const cut = short.map((name) => name.slice(0, 3));
+
+    return (/^[A-Za-zÀ-ɏ.]+$/).test(cut.join('')) && new Set(cut).size === 7 ? cut : names('narrow');
+}
+
 // Whether a row of times ends on the day after it starts.
 export function endsNextDay(row: WorkShift): boolean {
     return row.to <= row.from;
@@ -233,10 +254,16 @@ export function bodyOf(draft: Draft): Omit<Draft, 'exact'> {
     };
 }
 
-// Whether the editor would send anything else than it opened with. A week is
-// compared by when they are free in it, however its hours are written, and
-// the server keeps the holidays in the order they start.
+// Whether the editor would send anything else than it opened with, or holds
+// exact times that only want a day yet. A week is compared by when they are
+// free in it, however its hours are written, and the server keeps the holidays
+// in the order they start.
 export function changedFrom(opened: Draft, draft: Draft): boolean {
+    const fresh = anotherRow();
+    if (draft.exact?.some((row) => row.days.length === 0 && (row.from !== fresh.from || row.to !== fresh.to))) {
+        return true;
+    }
+
     const words = (hours: Draft) => {
         const body = bodyOf(hours);
         const off = body.off.map((item) => JSON.stringify([item.first, item.last, item.away, item.zone ? currentName(item.zone) : '']));

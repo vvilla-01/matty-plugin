@@ -290,6 +290,20 @@ await check('how much of a part is free, for it to be filled that far', () => {
     assert.deepEqual(week.cellOf(week.weekOf(NEVER), 1, 'evening'), {state: 'none', spans: []});
 });
 
+await check('exact times come back as they were typed, a whole day and a night through included', () => {
+    for (const typed of [
+        [{days: [6], from: '00:00', to: '00:00'}],
+        [{days: [0, 6], from: '00:00', to: '00:00'}],
+        [{days: [6], from: '00:00', to: '23:00'}],
+        [{days: [1, 2, 3, 4, 5], from: '18:00', to: '22:00'}, {days: [0, 6], from: '00:00', to: '00:00'}],
+        [{days: [5, 6], from: '22:00', to: '07:00'}],
+        [{days: [0, 1, 2, 3, 4, 5, 6], from: '20:00', to: '00:00'}],
+    ]) {
+        assert.deepEqual(week.timesOf(week.weekOfTimes(typed)), typed);
+    }
+    assert.deepEqual(week.timesOf(week.weekOf([])), [{days: [0, 1, 2, 3, 4, 5, 6], from: '06:00', to: '02:00'}], 'free all week, which nobody typed');
+});
+
 await check('any week pressed together is never more rows than the server takes', () => {
     // Every pattern a day can have, all seven days different.
     for (let first = 0; first < 8; first++) {
@@ -355,7 +369,10 @@ await check('exact times are when they are free, open with the week as it is, an
     assert.equal(hours.maySave(unset, draft, another), false);
     assert.equal(hours.needs(hours.withRows(exact, [evening, hours.withDay(hours.anotherRow(), 6)])), '');
 
-    assert.deepEqual(hours.withExact(hours.draftOf(unset, 'Europe/London')).exact, [hours.anotherRow()], 'nothing chosen yet: one row to fill in');
+    const empty = hours.draftOf(unset, 'Europe/London');
+    assert.deepEqual(hours.withExact(empty).exact, [hours.anotherRow()], 'nothing chosen yet: one row to fill in');
+    assert.equal(hours.changedFrom(empty, hours.withExact(empty)), false);
+    assert.equal(hours.changedFrom(empty, hours.withRows(empty, [{...hours.anotherRow(), to: '22:00'}])), true, 'times that only want a day are not thrown away without a word');
 
     // Fifteen different times are more than the server keeps.
     const many = hours.withRows(exact, DAYS.flatMap((day) => [0, 1].map((half) => ({days: [day], from: `0${7 + half}:${10 + day}`, to: `0${7 + half}:${30 + day}`}))));
@@ -663,9 +680,14 @@ await check('the week as it is drawn: a row for every day, in words, each part a
     ]);
     assert.deepEqual(boxOf('Saturday')[2], ['some', 'mixed', 'Saturday evening, until 22:00', 'until 22:00']);
     assert.deepEqual(Array.from(html.matchAll(/data-at="([^"]+)" tabindex="0"/g), ([, at]) => at), ['1 1']);
-    for (const name of ['All of Monday', 'All of Sunday', 'Every morning', 'Every afternoon', 'Every evening']) {
-        assert.ok(html.includes(`aria-label="${name}"`), name);
+
+    // The names say what they are of, the hours included, and whether all of it is free already.
+    for (const [name, all] of [['All of Monday', 'mixed'], ['All of Sunday', 'true'], ['Every morning, 6:00–12:00', 'mixed'], ['Every afternoon, 12:00–18:00', 'mixed'], ['Every evening, from 18:00', 'mixed']]) {
+        assert.ok(html.includes(`aria-label="${name}" aria-pressed="${all}"`), name);
     }
+    const evenings = drawHours({shifts: [{days: DAYS, from: '02:00', to: '18:00'}]});
+    assert.ok(evenings.includes('aria-label="Every evening, from 18:00" aria-pressed="true"'));
+    assert.ok(evenings.includes('aria-label="Every morning, 6:00–12:00" aria-pressed="false"'));
 
     const fresh = drawHours({...unset, off: []});
     assert.equal(fresh.match(/data-state="none" aria-checked="false"/g).length, 21, 'nothing is chosen for them');
@@ -673,6 +695,20 @@ await check('the week as it is drawn: a row for every day, in words, each part a
     assert.match(fresh, /<p id="sheet-missing" class="vntv-hours-hint">Pick at least one time you’re free\.<\/p>/);
     assert.equal(fresh.includes('Remove my free times'), false, 'there is nothing to remove');
     assert.equal(html.includes('sheet-missing'), false);
+
+    // Whoever has taken all of it back may still remove it.
+    const none = drawHours({shifts: week.NEVER, off: []});
+    assert.match(none, /<p id="sheet-missing" class="vntv-hours-hint">Pick at least one time/);
+    assert.ok(none.includes('Remove my free times'));
+});
+
+await check('the days’ short names fit their column in every language', () => {
+    assert.deepEqual(hours.shortDays('en-GB'), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    assert.deepEqual(hours.shortDays('de'), ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']);
+    assert.deepEqual(hours.shortDays('pt-PT'), ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], 'not the whole word');
+    for (const locale of ['ar', 'th', 'pl', 'hi', 'vi', 'sw', 'he']) {
+        assert.ok(hours.shortDays(locale).every((name) => name.length <= 5), locale);
+    }
 });
 
 await check('the editor: another time zone only for a holiday they are free on, and which clock it is all on', () => {
