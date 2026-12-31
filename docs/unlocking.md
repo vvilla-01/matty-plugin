@@ -686,9 +686,9 @@ Broadcast Box decides how a WHIP bearer is resolved from `STREAM_PROFILE_POLICY`
 | `RESERVED` | Only reserved profiles may stream, and only with their token. Everything else is refused. |
 
 The panel shows a stream under nearly any name, but leaves out one whose name is over 256 characters
-long, has control characters in it, or begins or ends in an unusual kind of space, such as a
-no-break space. Nobody could link such a name either: a linked one is 100 characters at the most, of
-letters, digits, `_`, `-` and `.` alone. Case makes no difference to a name, but two names that
+long, has control characters in it, begins or ends in a space of any kind, or begins with `Bearer` and a
+space. The server log says so. Nobody could link such a name either: a linked one is 100 characters at the
+most, of letters, digits, `_`, `-` and `.` alone. Case makes no difference to a name, but two names that
 Broadcast Box tells apart are never taken for one here.
 
 Set `STREAM_PROFILE_POLICY=RESERVED` to guarantee nobody can publish under a name they do not

@@ -501,7 +501,8 @@ What that produced, beyond the fixes themselves:
   client's WebSocket.
 - **Origin input is bounded**: stream count, MOTD length and every stream key are checked before
   anything is stored, signed or broadcast. A stream is left out when its key is over 256 characters,
-  has a control character in it, or begins or ends in an unusual kind of space: it is not shown and
+  has a control character in it, begins or ends in a space of any kind, or begins with `Bearer` and a
+  space, since a key is one stream's exactly as Broadcast Box lists it. It is not shown and
   earns no airtime, and the server log says so, once a day at the most and without the key. A key is
   linked only if it is up to 100 characters, letters, digits, `_`, `-` and `.` alone. Airtime an
   earlier version kept under a key of over 4096 bytes is left out whenever its table is read, and
