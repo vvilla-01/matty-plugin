@@ -7,9 +7,10 @@ import {useBoards} from '../useBoards';
 
 import {AchievementBadge, glyphOf} from './badges';
 
-// A new achievement step, said quietly in the earner's own unlocked panel and
-// nowhere else (design/3.2.0.md 5.4): over the footer's bar for six seconds,
-// on the bar's own glass, with the step's coin. Nothing is posted or sent.
+// A new achievement step, said quietly in the earner's own panel, a linked
+// person's or a member's, and nowhere else (design/3.2.0.md 5.4): over the
+// footer's bar for six seconds, on the bar's own glass, with the step's coin.
+// Nothing is posted or sent.
 //
 // The browser remembers the steps it has already said, per person. The first
 // time it sees somebody's achievements it records them without a word, so the

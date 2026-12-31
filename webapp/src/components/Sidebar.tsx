@@ -2339,6 +2339,10 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
 
                 {me && !linked ? (
                     <div className='vntv-dock'>
+                        {/* A member has achievements too, and earns the one for
+                            their free times right here. */}
+                        {isMember(me) ? <AchievementToast userId={me.userId}/> : null}
+
                         {/* Their stream, matched to them by username, is being
                             kept for clipping: said, with no switch and no
                             wipe, which linking it gives them (question 8). */}

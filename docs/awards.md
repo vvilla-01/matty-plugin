@@ -681,9 +681,9 @@ times." while that is so); in the **You** tab, **Your achievements**, each famil
 next step ("62 of 100 hours", "Add your free times to get it.", or "All done."); and beside your name
 only if you choose it.
 
-**When you reach a step**, your own unlocked panel says so, quietly, for six seconds over the bar at
-its bottom: **New achievement**, "Streamed 100 hours". Nobody else is told, nothing is posted, and nothing is
-sent. Each browser remembers which steps it has announced for you, and the first time it sees your
+**When you reach a step**, your own panel says so, unlocked or as a member, quietly, for six seconds over the
+bar at its bottom: **New achievement**, "Streamed 100 hours". Nobody else is told, nothing is posted, and
+nothing is sent. Each browser remembers which steps it has announced for you, and the first time it sees your
 achievements it remembers them without a word, so the backdated ones never arrive as a burst. A
 browser that cannot remember shows none, never the same one twice.
 
