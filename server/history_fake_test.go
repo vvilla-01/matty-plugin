@@ -222,13 +222,13 @@ func (f *fakeHistoryTable) author(id string) string {
 	return "uid-alice"
 }
 
-func (f *fakeHistoryTable) newestPost(_ context.Context, except string) (int64, error) {
+func (f *fakeHistoryTable) newestPost(_ context.Context, except string, until int64) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	newest := int64(0)
 	for _, post := range f.posts {
-		if post.DeleteAt == 0 && f.author(post.ID) != except && post.CreateAt > newest {
+		if post.DeleteAt == 0 && f.author(post.ID) != except && post.CreateAt <= until && post.CreateAt > newest {
 			newest = post.CreateAt
 		}
 	}

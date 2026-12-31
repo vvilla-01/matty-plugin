@@ -105,10 +105,10 @@ type historyStore interface {
 	// channel has: what an archived channel's skip leaves.
 	oldCount(ctx context.Context, channelID string, cutoff int64) (int, error)
 
-	// newestPost is the CreateAt of the newest live post on the server,
-	// leaving out the posts of the user except (the plugin's bot), or 0 when
-	// there is none.
-	newestPost(ctx context.Context, except string) (int64, error)
+	// newestPost is the CreateAt of the newest live post on the server made
+	// by until, leaving out the posts of the user except (the plugin's bot),
+	// or 0 when there is none.
+	newestPost(ctx context.Context, except string, until int64) (int64, error)
 
 	// recheck is a post read again right before its delete.
 	recheck(ctx context.Context, step historyStep, cutoff int64) (historyRecheck, error)
@@ -290,15 +290,16 @@ func (s historySQL) oldCount(ctx context.Context, channelID string, cutoff int64
 	return count, err
 }
 
+// historyNewestPostSQL: $1 the user left out, $2 the time.
 const historyNewestPostSQL = `SELECT COALESCE(MAX(CreateAt), 0)
 FROM Posts
-WHERE DeleteAt = 0 AND UserId <> $1`
+WHERE DeleteAt = 0 AND UserId <> $1 AND CreateAt <= $2`
 
-func (s historySQL) newestPost(ctx context.Context, except string) (int64, error) {
+func (s historySQL) newestPost(ctx context.Context, except string, until int64) (int64, error) {
 	newest := int64(0)
 	err := s.query(ctx, func(rows *sql.Rows) error {
 		return rows.Scan(&newest)
-	}, historyNewestPostSQL, except)
+	}, historyNewestPostSQL, except, until)
 
 	return newest, err
 }

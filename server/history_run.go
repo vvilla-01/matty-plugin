@@ -1162,8 +1162,9 @@ func (p *Plugin) historyTick() {
 
 	// Nobody but the plugin's bot has posted since the cutoff: the clock is
 	// taken to be ahead, and a run would take recent messages for old ones.
+	// A post dated later than now says nothing of the clock as it is.
 	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
-	newest, err := store.newestPost(ctx, p.getBotUserID())
+	newest, err := store.newestPost(ctx, p.getBotUserID(), now.UnixMilli())
 	cancel()
 	if err != nil {
 		p.API.LogWarn("History cleanup could not read the newest message", "error", err.Error())

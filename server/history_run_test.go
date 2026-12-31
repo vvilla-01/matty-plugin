@@ -1316,6 +1316,20 @@ func TestAClockAheadDeletesNothing(t *testing.T) {
 	require.True(t, s.runs()[0].Finished)
 }
 
+// A message that carries a later time than the clock, from a day the clock was
+// ahead, is no sign that the clock is right.
+func TestAMessageDatedLaterIsNotTheNewest(t *testing.T) {
+	table := townTable()
+	table.post(historyPost{ID: "dated-later", ChannelID: "ch-elsewhere", CreateAt: daysBefore(-300)})
+	s := newHistoryScene(t, table)
+	s.countAndConfirm()
+
+	s.runNight(time.Date(2027, 2, 10, 3, 5, 0, 0, time.UTC))
+	require.Empty(t, table.deletes)
+	require.Len(t, s.runs(), 1)
+	require.Equal(t, historyClockAhead, s.runs()[0].NotStarted)
+}
+
 func TestQuietNightsInARowTellTheAdminOnce(t *testing.T) {
 	table := &fakeHistoryTable{}
 	table.channel("ch-a", "team-a", "alpha", "O")

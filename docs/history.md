@@ -137,10 +137,10 @@ server keeps a confirmation only if the restored settings delete no more.
   delete, and so does a new confirmation. The next run goes by the settings saved.
 - It does not start when the server's clock looks wrong, and the run log says so: when the clock
   reads earlier than the start of the last run, or when nobody but the plugin's bot has posted for
-  longer than the cleanup keeps (taken as the clock being ahead). Check the server's clock. While
-  nobody posts, each night is refused and recorded, and the admin who confirmed is told on the first
-  of those nights only. After a new confirmation, the admin who made it is told on the first such
-  night after it.
+  longer than the cleanup keeps (taken as the clock being ahead; a message dated later than the clock
+  reads does not count). Check the server's clock. While nobody posts, each night is refused and
+  recorded, and the admin who confirmed is told on the first of those nights only. After a new
+  confirmation, the admin who made it is told on the first such night after it.
 - It does not start either when this night is earlier than the night of the last run: the clock was
   set back, or the hour or zone changed (a zone further west, say). A night that a run already had
   holds back every run until that night is over.
