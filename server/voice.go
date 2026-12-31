@@ -67,6 +67,11 @@ const (
 	// How much of a person's or a channel's name is passed on: every panel and
 	// phone gets the whole roster each time it changes.
 	voiceMaxNameRunes = 200
+
+	// How much of why the voice server could not be reached is logged and told
+	// the admins: all that is said of its certificate, and as much of a reason
+	// of its own as anybody reads.
+	voiceMaxProblemRunes = 1000
 )
 
 // errVoiceDialPanicked is a dial that panicked, which is a dial that failed.
@@ -485,9 +490,10 @@ func (p *Plugin) holdVoiceConnection(ctx context.Context, cfg *configuration) (s
 			if problem := p.endedByVoiceServer(outcome.err); problem != "" {
 				return problem, false
 			}
-			p.API.LogWarn("Could not reach the voice server", "error", outcome.err.Error())
+			problem := clampRunes(outcome.err.Error(), voiceMaxProblemRunes)
+			p.API.LogWarn("Could not reach the voice server", "error", problem)
 
-			return "could not connect: " + outcome.err.Error(), false
+			return "could not connect: " + problem, false
 		}
 		client = outcome.client
 	}

@@ -92,7 +92,9 @@ What that produced, beyond the fixes themselves:
   nothing left waiting on it, the admins' card says that it stopped, and the plugin dials again
   after its ordinary wait: five seconds at first, and up to five minutes for a server that does so
   each time. What is kept of the server's channels and people is bounded (32 MB; channels more than
-  100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go. The
+  100 deep are not shown), and a server that stops reading has twenty seconds before its connection is let go.
+  A name is passed on up to 200 characters, and so is a reason the server gives somebody; why the plugin
+  could not connect is logged and told the admins up to 1000. The
   Mumble library is a patched copy, since nobody maintains it any more (`third_party/gumble`).
 - **What the server contacts besides Broadcast Box**, each only when an admin has switched it on, but
   for GIPHY, which is on until an admin switches it off:
