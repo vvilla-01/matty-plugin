@@ -1107,7 +1107,7 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 			return
 		}
-		p.handleTwitchAppConnect(c, w, userID)
+		p.handleTwitchAppConnect(c, w, r, userID)
 
 	case "/api/v1/twitch/app-finish":
 		if r.Method != http.MethodPost {
@@ -1188,7 +1188,7 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 			return
 		}
-		p.handleAccountAppConnect(c, w, accountProviderOf(r.URL.Path), userID)
+		p.handleAccountAppConnect(c, w, r, accountProviderOf(r.URL.Path), userID)
 
 	case "/api/v1/steam/app-finish", "/api/v1/hytale/app-finish":
 		if r.Method != http.MethodPost {

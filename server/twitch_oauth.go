@@ -213,8 +213,11 @@ type twitchState struct {
 
 	// Only on a state made for Matty: accountModeApp, and the session that
 	// asked for it, the only one that may finish it. The panel's has neither.
-	Mode    string `json:"m,omitempty"`
-	Session string `json:"s,omitempty"`
+	// ReturnTo is the scheme it is handed back to when Matty signs in with
+	// the person's own browser (signin_return.go).
+	Mode     string `json:"m,omitempty"`
+	Session  string `json:"s,omitempty"`
+	ReturnTo string `json:"b,omitempty"`
 }
 
 // twitchRefusal is why a connection was not started, or not finished: the
@@ -520,6 +523,12 @@ func (p *Plugin) serveTwitchCallback(c *plugin.Context, w http.ResponseWriter, r
 	query := r.URL.Query()
 	now := p.twitchLive().now()
 
+	// Matty Plasma's, from the person's own browser: handed over, not spent.
+	if address := p.twitchReturn(query, r.URL.RawQuery, now.UnixMilli()); address != "" {
+		p.writeReturnPage(w, twitchWords.name, address)
+		return
+	}
+
 	record, refusal := p.spendTwitchState(query, now.UnixMilli())
 	if refusal != nil {
 		p.writeTwitchRefusal(w, refusal, "")
@@ -695,13 +704,19 @@ func (p *Plugin) finishTwitch(ctx context.Context, userID string, record twitchS
 }
 
 // handleTwitchAppConnect answers POST /api/v1/twitch/app-connect, Matty's
-// start of a connection in its own sign-in window. The gate has already found
-// the caller linked.
-func (p *Plugin) handleTwitchAppConnect(c *plugin.Context, w http.ResponseWriter, userID string) {
+// start of a connection in its own sign-in window, or in the person's own
+// browser (signin_return.go). The gate has already found the caller linked.
+func (p *Plugin) handleTwitchAppConnect(c *plugin.Context, w http.ResponseWriter, r *http.Request, userID string) {
 	w.Header().Set("Cache-Control", "no-store")
 
 	if !p.interactiveSession(c, userID) {
 		p.writeAccountCode(w, twitchWords, accountCodeInteractiveOnly, "", userID)
+		return
+	}
+
+	scheme, readable := readAppReturn(r)
+	if !readable {
+		p.writeAccountCode(w, twitchWords, accountCodeBadRequest, "", userID)
 		return
 	}
 
@@ -720,13 +735,13 @@ func (p *Plugin) handleTwitchAppConnect(c *plugin.Context, w http.ResponseWriter
 		return
 	}
 
-	location, refusal := p.startTwitchState(cfg, twitchState{User: userID, Redirect: redirectURI, Mode: accountModeApp, Session: c.SessionId})
+	location, refusal := p.startTwitchState(cfg, twitchState{User: userID, Redirect: redirectURI, Mode: accountModeApp, Session: c.SessionId, ReturnTo: scheme})
 	if refusal != nil {
 		p.writeAccountCode(w, twitchWords, twitchPageCodes[refusal.page], refusal.problem, userID)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"url": location, "finishAt": redirectURI, "expiresIn": twitchTicketSeconds})
+	writeAppStart(w, location, redirectURI, scheme)
 }
 
 // handleTwitchAppFinish answers POST /api/v1/twitch/app-finish: Matty hands
@@ -990,6 +1005,14 @@ func twitchPageWords(name string) map[string][2]string {
 	}
 }
 
+// signInPageStyle is the look of every page of a sign-in: Twitch's, Steam's
+// and Hytale's (accounts.go), and the way back to Matty (signin_return.go).
+const signInPageStyle = `body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0b; color: #e6e6e6; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 26rem; margin: 1.5rem; padding: 1.5rem 1.75rem; background: #161616; border-top: 3px solid #3a3a3a; border-radius: 6px; }
+h1 { margin: 0 0 0.75rem; font-size: 1.15rem; font-weight: 600; }
+p { margin: 0.5rem 0 0; }
+.problem { color: #ff8a8a; }`
+
 type twitchPageData struct {
 	Brand         string // the server's name for the plugin (brandName)
 	Heading, Body string
@@ -1008,11 +1031,7 @@ var twitchPageTemplate = template.Must(template.New("twitch").Parse(`<!doctype h
 <meta name="referrer" content="no-referrer">
 <title>{{.Brand}} · {{.Heading}}</title>
 <style>
-body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0b; color: #e6e6e6; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width: 26rem; margin: 1.5rem; padding: 1.5rem 1.75rem; background: #161616; border-top: 3px solid #3a3a3a; border-radius: 6px; }
-h1 { margin: 0 0 0.75rem; font-size: 1.15rem; font-weight: 600; }
-p { margin: 0.5rem 0 0; }
-.problem { color: #ff8a8a; }
+` + signInPageStyle + `
 </style>
 </head>
 <body>
@@ -1035,8 +1054,14 @@ func twitchPageHeaders(w http.ResponseWriter) {
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
-	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"+twitchPageScriptHash+
-		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	header.Set("Content-Security-Policy", signInPageCSP(twitchPageScriptHash))
+}
+
+// signInPageCSP lets a page run the one script whose hash is given, and load
+// nothing.
+func signInPageCSP(scriptHash string) string {
+	return "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + scriptHash +
+		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 // writeTwitchRefusal answers with a refusal's page. A system admin is told the

@@ -84,7 +84,9 @@ From 4.15.0, bearer tokens this server makes: `publishKey` in `GET /access` and 
 `POST /admin/unlink`, and `/admin/publish-keys`, in [setting up streaming](#setting-up-streaming).
 And `POST /whep` refuses an offer with a data channel in it.
 From 4.16.0, everybody's streams for the admins: `people` in `GET /admin/publish-keys`, and
-`POST /admin/publish-keys/take-over` and `/reset`, in [who may watch](#who-may-watch).
+`POST /admin/publish-keys/take-over` and `/reset`, in [who may watch](#who-may-watch). And
+connecting Twitch, Steam and Hytale in the person's own browser: `returnTo` in the three
+`app-connect` routes, in [connecting Twitch](#connecting-twitch).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -161,7 +163,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
 | `POST /me/publish-key`, `/me/publish-key/show` and `/me/publish-key/new` | anybody signed in but guests and bots, with an interactive session; 10 in 10 minutes together; from 4.15.0 | A stream of the reader's own, made and linked in one press (`fixtures/publish-key-set-up.json`, as a link answers), its bearer token, and a new token in its place (both `fixtures/publish-key-shown.json`). See [setting up streaming](#setting-up-streaming). |
 | `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch`, and from 4.15.0, `publishKey`, as on `/access`. See [the reader's own document](#the-readers-own-document) for every field. |
-| `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window. See [connecting Twitch](#connecting-twitch). |
+| `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window, or from 4.16.0, with `{returnTo}`, in the person's own browser (`fixtures/twitch-app-connect-browser.json`). See [connecting Twitch](#connecting-twitch). |
 | `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
 | `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
 | `POST /awards/display` `{show}`, `DELETE /awards/display` | the same, 10 a minute; the `DELETE` for anybody signed in | `{ok, show}`: which awards show beside the reader's name. The `DELETE` goes back to Automatic. |
@@ -705,6 +707,20 @@ checked again when it finishes, so somebody unlinked or blocked meanwhile connec
 routes need an interactive session, and both are `Cache-Control: no-store`. The panel's ticket and
 the two pages of its window are of no use to an app.
 
+From 4.16.0 a client can use the person's own browser instead of a window of its own, where they are
+signed in to Twitch already. Matty Plasma does. `POST /twitch/app-connect`
+`{"returnTo": "ceo.villa.mattyplasma"}` answers as above with the same `returnTo` beside it
+(`fixtures/twitch-app-connect-browser.json`), and no other value is taken. A server before 4.16.0
+leaves it out, and a client then opens nothing, because that server's page would spend the sign-in.
+Otherwise the client opens `url` in the browser. The page at `finishAt` neither connects nor spends
+anything here: it opens `ceo.villa.mattyplasma:/twitch?from=<finishAt>&<the raw query>`, with
+`finishAt` percent-encoded and always first. The client drops all of it unless `from` is the
+`finishAt` of the server it asked (compared as above) and `state` is the one in the `url` it opened.
+Both are needed: a hostile server can answer with a state that is live on another, and the reader's
+answer there must never reach it. The client takes `from` off and finishes with step 3.
+`/steam/app-connect` and `/hytale/app-connect` do the same, with `/steam` and `/hytale` in the
+address. For Steam, the state is in the `openid.return_to` of `url`, and comes back as `state`.
+
 `DELETE /twitch/link` disconnects, whatever the setting says, and is `{ok: true}` also when nothing
 was connected. `POST /twitch/notice` says that the reader has seen `lost`, which then goes; it is
 `{ok: true}` also when there was nothing to see. A notice nobody dismisses goes after 30 days.
@@ -719,7 +735,7 @@ Neither has a body, neither is metered, and both are for anybody signed in.
 | `blocked` | 403 | both | An admin has stopped this person connecting. |
 | `full` | 409 | both | 500 people are connected already. |
 | `rate_limited` | 429 | `app-connect` | More than 5 tries in 15 minutes, in the panel and in Matty together. |
-| `bad_request` | 400 | `app-finish` | No query could be read. |
+| `bad_request` | 400 | both | From `app-connect`, a `returnTo` this server does not know. From `app-finish`, no query could be read. |
 | `expired` | 400 | `app-finish` | The sign-in was used already, took over ten minutes, or is not one of this server's. |
 | `other_session` | 403 | `app-finish` | It was started by somebody else, by another session, or in the panel. |
 | `cancelled` | 400 | `app-finish` | The person said no on Twitch. |
