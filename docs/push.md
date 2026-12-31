@@ -87,10 +87,14 @@ from the registration, and the registration waits meanwhile, so that it works by
 phone's UnifiedPush app connects. The server log says so once for each check message, as "A push
 server has no subscriber for a phone's push address yet, so its check message is tried again until
 the phone's UnifiedPush app connects, for ten minutes at most", with the push server's host. A
-check message is not tried again once its registration is confirmed, replaced by a later one, taken
-back or more than ten minutes old. Matty sending the same registration twice within
+check message is not sent, nor tried again, once its registration is confirmed, replaced by a later
+one, taken back or more than ten minutes old. Matty sending the same registration twice within
 ten seconds makes one check message. A person can have eight phones registered at once; a ninth
 takes the place of the one heard from least recently.
+
+**When a registration goes**, what still waits for that phone goes with it: once it is taken back,
+gives its place to a ninth, or is dropped because its push server says the address is no more, only a
+push already on its way still arrives.
 
 **Whenever Mattermost decides to push** to somebody with a registered phone, the server encrypts
 what Mattermost's own push carries and sends it to each of that person's phones. When they read
@@ -340,6 +344,8 @@ allowed; a generic description keeps message text off it.
 
 Each node sends the pushes Mattermost decides on there, under its own limits, and knows who has a
 registered phone from a list every node reads every 30 seconds; a node learns of a new phone at
-once only when it is the one the phone registered with. The daily sweep runs on one node. The
+once only when it is the one the phone registered with. What waits for a phone is each node's own:
+when its registration goes, another node still sends what it has waiting for that phone, within about
+five minutes. The daily sweep runs on one node. The
 card's **Not sent since the plugin last started on this server** are the counts of whichever node
 answered.

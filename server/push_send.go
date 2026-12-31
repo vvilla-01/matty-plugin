@@ -81,8 +81,9 @@ const (
 	pushStatusNoSubscriber = 507
 	pushNoSubscriberEvery  = time.Minute
 
-	// A device's address confirmed in place of another is remembered this
-	// long, so that nothing made before for the other one is sent (confirmedAs).
+	// A device's address confirmed in place of another, or taken away, is
+	// remembered this long, so that nothing made before for the one it had is
+	// sent (confirmedAs).
 	pushReplacedFor = 5 * time.Minute
 
 	// A device is suspended after this many failed sends in a row, or an
@@ -626,8 +627,8 @@ func (p *Plugin) followPushPeople(ctx context.Context) {
 // slow people that are over, runs of hosts with no lane or send, runs of
 // Retry-After answers whose rests are over, lanes last answered with a
 // Retry-After pushLimitedKept ago, tries of suspended or refused devices
-// older than the longest wait between them, and confirmed addresses older
-// than pushReplacedFor.
+// older than the longest wait between them, and addresses confirmed or taken
+// away longer than pushReplacedFor ago.
 func (r *pushRuntime) trim() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -697,8 +698,8 @@ func (r *pushRuntime) forget(session string) {
 	delete(r.limited, session)
 }
 
-// pushReplaced is the address a device's main side was confirmed as, and
-// when.
+// pushReplaced is the address a device's main side was confirmed as, or ""
+// once it has none any more, and when.
 type pushReplaced struct {
 	endpoint string
 	at       time.Time
@@ -708,7 +709,9 @@ type pushReplaced struct {
 // than the one just confirmed for it, and remembers that address, so that
 // such a push made before then is not put in the lane again either (a retry
 // coming back, enqueue): the device's next pushes wait for nothing sent to
-// the address it had before.
+// the address it had before. With "" for the address there is none any more,
+// and nothing made before is sent. Not for a device whose session is over,
+// which is sent its ended push (dropPushDevice).
 func (r *pushRuntime) confirmedAs(session, endpoint string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1102,8 +1105,8 @@ func laneKey(job *pushJob) string {
 // waiting there for the same conversation made before it; a full lane loses
 // its oldest job; with pushQueuedKept waiting on the node, the job is
 // dropped; a retry goes to the front. A job made before its device's main
-// side was confirmed as another address, for the address before, is dropped
-// (confirmedAs).
+// side was confirmed as another address or taken away, for the address
+// before, is dropped (confirmedAs).
 func (r *pushRuntime) enqueue(job *pushJob, front bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1441,10 +1444,10 @@ func (p *Plugin) sendPush(ctx context.Context, lane *pushLane, job *pushJob) {
 		return
 	}
 
-	// A hello tried again goes only while its pending side is still the
-	// device's and still waited for: one confirmed, replaced, removed or
-	// lapsed since ends here, with nothing written or logged.
-	if job.kind == pushKindHello && (job.tries > 0 || job.noSubscriber > 0) && !p.helloStillWaited(job) {
+	// A hello goes only while its pending side is still the device's and
+	// still waited for: one confirmed, replaced, removed or lapsed since it
+	// was made ends here, with nothing written or logged.
+	if job.kind == pushKindHello && !p.helloStillWaited(job) {
 		return
 	}
 
@@ -1994,11 +1997,15 @@ func (p *Plugin) pushTroubleOver(job *pushJob) {
 }
 
 // pushGone drops the main side a push server says is no more (a hello's
-// pending side is pushFailed's). No ended push: the address is gone.
+// pending side is pushFailed's), and what waits for it. No ended push: the
+// address is gone.
 func (p *Plugin) pushGone(job *pushJob) {
-	p.pushes().forget(job.session)
+	r := p.pushes()
+	r.forget(job.session)
 
-	_, _ = p.updatePushDoc(job.user, func(doc *pushDoc, now time.Time) bool {
+	gone := false
+	_, err := p.updatePushDoc(job.user, func(doc *pushDoc, now time.Time) bool {
+		gone = false
 		i := doc.find(job.session)
 		if i < 0 {
 			return false
@@ -2007,6 +2014,7 @@ func (p *Plugin) pushGone(job *pushJob) {
 		if device.Endpoint != job.target.endpoint {
 			return false
 		}
+		gone = true
 		if device.Pending != nil {
 			// A registration waiting for its hello stays; the address
 			// that is gone does not.
@@ -2017,6 +2025,9 @@ func (p *Plugin) pushGone(job *pushJob) {
 		doc.remove(i)
 		return true
 	})
+	if err == nil && gone {
+		r.confirmedAs(job.session, "")
+	}
 }
 
 // pushRefused marks the side refused, with the push server's status. A
