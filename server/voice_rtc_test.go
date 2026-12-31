@@ -1198,6 +1198,43 @@ func TestVoiceTalkAPhoneThatOpensMoreDataChannelsIsDropped(t *testing.T) {
 	require.Eventually(t, func() bool { return s.p.voiceListener().peerCount() == 0 }, 5*time.Second, 5*time.Millisecond)
 }
 
+// A phone that stops taking what the data channel sends it is gone, and
+// nothing more is kept for it; one that takes it stays, however much it was
+// sent in all.
+func TestVoiceTalkAPhoneThatTakesNoMessagesIsGone(t *testing.T) {
+	s := newVoiceScene(t)
+	phone := newTestVoicePhone(t, 4)
+	answer := s.join(phone, sceneLinked, 1, false)
+	peer := s.peerOf(sceneLinked)
+	peer.lock.Lock()
+	channel := peer.channel
+	peer.lock.Unlock()
+	message := voiceEndSignal{End: "test", Reason: strings.Repeat("a", 16<<10)}
+
+	for range 2 * voicePhoneUnsentMost / len(message.Reason) {
+		peer.signal(message)
+		require.Eventually(t, func() bool { return channel.BufferedAmount() == 0 }, 10*time.Second, time.Millisecond)
+	}
+	assert.False(t, peer.isGone())
+
+	// More than pion itself takes in for a phone that reads none of it.
+	reads := make(chan struct{})
+	t.Cleanup(func() { close(reads) })
+	phone.channel.OnMessage(func(webrtc.DataChannelMessage) { <-reads })
+	for range 200 {
+		peer.signal(message)
+	}
+	assert.True(t, peer.isGone())
+	assert.Less(t, channel.BufferedAmount(), uint64(2*voicePhoneUnsentMost))
+
+	select {
+	case <-peer.closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the phone's connection was not closed")
+	}
+	require.Eventually(t, func() bool { user, _ := s.relay.user(answer.Session); return user.selfDeaf }, 5*time.Second, 5*time.Millisecond, "the session waits for the phone")
+}
+
 // A phone's connection takes only so many addresses, whichever end of the
 // connection their checks say they are: checks from one more are not answered,
 // and the phone goes on where it was.

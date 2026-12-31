@@ -2436,7 +2436,9 @@ phone whose session another join has taken over ends nothing. Anything else the 
 ignored. A client sends it only to a plugin of 4.8.0 or later.
 
 ```jsonc
-{"talking": [12, 15]}        // the sessions heard on this phone now, and its own while its voice goes up; on every change
+{"talking": [12, 15]}        // the sessions heard on this phone now, and its own while its voice goes up;
+                             // when it changes, at most ten times a second: changes closer together
+                             // come as one, and the last message is always the set as it is
 {"self": {"channel": 2, "muted": false, "suppressed": false, "selfMuted": true, "selfDeafened": false}}
                              // the reader's channel, muted by the voice server, not allowed to speak there,
                              // and the reader's own mute and deafen as the voice server holds them;
@@ -2460,9 +2462,10 @@ into force, with the refusal's sentence; see "A minimum Matty") and `session` (t
 session that joined has ended). `reason` is a sentence to show. A leave, or a phone that never came
 back, gets no `end`.
 
-**A phone that loses its connection** (closed, failed, or disconnected for 5 seconds) leaves its
-session in place for 45 seconds, deafened on the voice server; a join in that time takes it over
-without a new connection to the voice server. After that the session ends. From 4.8.0 a phone whose
+**A phone that loses its connection** (closed, failed, or disconnected for 5 seconds, or with more
+than 64 KiB of the data channel's messages not taken) leaves its session in place for 45 seconds,
+deafened on the voice server; a join in that time takes it over without a new connection to the voice
+server. After that the session ends. From 4.8.0 a phone whose
 connection has not come up 10 seconds after its join was answered has lost it too; and the 45
 seconds run on through joins that take the session over until one of their phones connects, so
 each session of a phone that cannot reach the voice port ends 45 seconds after its first connection

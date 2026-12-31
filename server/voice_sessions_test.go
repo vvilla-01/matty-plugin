@@ -504,10 +504,82 @@ func TestVoiceTalkPassesVoiceBothWays(t *testing.T) {
 		s.server.speak(dave, int64(i*2), spoken(2), false)
 	}
 	require.Eventually(t, func() bool { return len(bob.peer.on(0))+len(bob.peer.on(1))+len(bob.peer.on(2)) == 11 }, 5*time.Second, 5*time.Millisecond)
+	s.clock.advance(voiceTalkingGap)
 	require.Eventually(t, func() bool {
 		talking, _ := bob.peer.talking()
 		return len(talking) == 2
 	}, 5*time.Second, 5*time.Millisecond)
+}
+
+// talkingSets is every talking set a fake phone was sent.
+func talkingSets(peer *fakeVoicePeer) [][]uint32 {
+	var sets [][]uint32
+	for _, signal := range peer.all() {
+		if talking, ok := signal.(voiceTalkingSignal); ok {
+			sets = append(sets, talking.Talking)
+		}
+	}
+
+	return sets
+}
+
+// A phone is told who is talking as it changes, at once when it was told
+// nothing for a while, and at most ten times a second however often it
+// changes, the last time with the set as it is.
+func TestVoiceTalkTellsWhoIsTalkingAtMostTenTimesASecond(t *testing.T) {
+	const erin, dave = 901, 902
+	s := newTalkScene(t)
+	alice := s.join(talkAlice, 1)
+	session := s.r.of(talkAlice)
+	s.clock.advance(voiceTalkingGap)
+	told := len(talkingSets(alice.peer))
+
+	// Erin's spells are one packet each, and one starts or ends every 5 ms.
+	for i := range int64(200) {
+		session.mumbleAudio(erin, i*2, opus20ms, i%2 == 1)
+		s.clock.advance(5 * time.Millisecond)
+	}
+	sets := talkingSets(alice.peer)[told:]
+	require.NotEmpty(t, sets)
+	assert.Equal(t, []uint32{erin}, sets[0])
+	assert.LessOrEqual(t, len(sets), 11, "in one second")
+
+	s.clock.advance(voiceTalkingGap)
+	talking, _ := alice.peer.talking()
+	assert.Empty(t, talking, "her last spell has ended")
+
+	// Told a while ago: at once. A change right after waits, and is told with
+	// any other that came meanwhile.
+	s.clock.advance(voiceTalkingGap)
+	told = len(talkingSets(alice.peer))
+	session.mumbleAudio(erin, 1000, opus20ms, false)
+	require.Len(t, talkingSets(alice.peer), told+1)
+	s.clock.advance(20 * time.Millisecond)
+	session.mumbleAudio(erin, 1002, opus20ms, true)
+	session.mumbleAudio(dave, 10, opus20ms, false)
+	require.Len(t, talkingSets(alice.peer), told+1)
+	s.clock.advance(voiceTalkingGap - 21*time.Millisecond)
+	require.Len(t, talkingSets(alice.peer), told+1)
+	s.clock.advance(time.Millisecond)
+	assert.Equal(t, [][]uint32{{erin}, {dave}}, talkingSets(alice.peer)[told:])
+
+	// A phone whose data channel has just opened waits for nothing.
+	session.mumbleAudio(erin, 1100, opus20ms, false)
+	require.Len(t, talkingSets(alice.peer), told+2)
+	session.greet(alice.peer)
+	assert.Equal(t, []uint32{erin, dave}, talkingSets(alice.peer)[told+2])
+
+	// A session that ends with a set still to send sends none.
+	session.mumbleAudio(erin, 1102, opus20ms, true)
+	session.talkLock.Lock()
+	assert.NotNil(t, session.talkWait)
+	session.talkLock.Unlock()
+	s.r.leave(talkAlice)
+	session.talkLock.Lock()
+	assert.Nil(t, session.talkWait, "the wait is stopped")
+	session.talkLock.Unlock()
+	s.clock.advance(time.Second)
+	assert.Len(t, talkingSets(alice.peer), told+3)
 }
 
 func TestVoiceTalkSendsNothingUpWhileMutedOrSuppressed(t *testing.T) {

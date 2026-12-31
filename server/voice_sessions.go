@@ -69,6 +69,10 @@ const (
 	voicePersonDials  = 2
 	voicePersonWindow = 2 * time.Minute
 
+	// How long after telling a phone who is talking it is told again at the
+	// soonest.
+	voiceTalkingGap = 100 * time.Millisecond
+
 	// How often the sessions are checked against access and sign-in.
 	voiceTalkSweepEvery = time.Minute
 )
@@ -386,10 +390,13 @@ type voiceSession struct {
 	ended   bool
 	release func()
 
-	// The talking set last sent to the phone.
+	// The talking set last sent to the phone, when, and the wait to send the
+	// next one, while that runs (talkingChanged).
 	talkLock    sync.Mutex
 	talkSent    bool
 	talkLastSet []uint32
+	talkSentAt  time.Time
+	talkWait    voiceTimer
 }
 
 // number is the session's number on the voice server.
@@ -512,9 +519,11 @@ func (s *voiceSession) blockLocked() voiceBlock {
 }
 
 // talkingChanged sends the phone who is talking, when it changed: the
-// sessions heard on its slots, and its own while its voice goes up. It reads
-// the state as it is now, so calls that cross each other still end on the
-// right set.
+// sessions heard on its slots, and its own while its voice goes up. A change
+// sooner than voiceTalkingGap after the last set is sent once that has gone
+// by, as the set is then. It reads the state as it is now, so calls that cross
+// each other still end on the right set. A phone that has yet to be told
+// anything (greet, attach) is told at once.
 func (s *voiceSession) talkingChanged() {
 	s.talkLock.Lock()
 	defer s.talkLock.Unlock()
@@ -540,9 +549,40 @@ func (s *voiceSession) talkingChanged() {
 	if s.talkSent && slices.Equal(set, s.talkLastSet) {
 		return
 	}
-	s.talkSent, s.talkLastSet = true, set
+	now := s.owner.clock.Now()
+	if wait := s.talkSentAt.Add(voiceTalkingGap).Sub(now); s.talkSent && wait > 0 {
+		if s.talkWait == nil {
+			s.talkWait = s.owner.clock.AfterFunc(wait, func() {
+				s.owner.safely("telling a phone who is talking", s.talkingWaited)
+			})
+		}
+
+		return
+	}
+	s.talkSent, s.talkLastSet, s.talkSentAt = true, set, now
 
 	peer.signal(voiceTalkingSignal{Talking: set})
+}
+
+// talkingWaited is the wait since the last talking set over.
+func (s *voiceSession) talkingWaited() {
+	s.talkLock.Lock()
+	s.talkWait = nil
+	s.talkLock.Unlock()
+
+	s.talkingChanged()
+}
+
+// stopTalking stops the wait to send the next talking set, for a session that
+// has ended and sends none any more.
+func (s *voiceSession) stopTalking() {
+	s.talkLock.Lock()
+	defer s.talkLock.Unlock()
+
+	if s.talkWait != nil {
+		s.talkWait.Stop()
+		s.talkWait = nil
+	}
 }
 
 // The session as its Mumble connection's handler.
@@ -1561,6 +1601,7 @@ func (r *voiceSessions) finish(s *voiceSession, ending voiceEnding, guard func(s
 
 	s.up.setBlockedAs(block)
 	s.down.attach(nil)
+	s.stopTalking()
 
 	if m != nil {
 		m.close()

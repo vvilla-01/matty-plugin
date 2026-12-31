@@ -71,6 +71,10 @@ const (
 	// connection closes.
 	voicePhoneDrainWait = time.Second
 
+	// How much of what the data channel was given to send the phone may not
+	// have taken yet, over a thousand messages; a phone with more is gone.
+	voicePhoneUnsentMost = 64 << 10
+
 	// How long stopping talk waits for the phones' connections to close
 	// before it closes the port under them.
 	voiceTalkCloseWait = 2 * time.Second
@@ -1657,7 +1661,8 @@ func (p *voicePhonePeer) writeSlot(slot int, packet *rtp.Packet) error {
 
 // signal sends one message on the data channel, or drops it while the
 // channel is not open: the session greets the phone with its state again
-// when it opens.
+// when it opens. A phone that has not taken what it was sent before
+// (voicePhoneUnsentMost) is gone, and is sent no more.
 func (p *voicePhonePeer) signal(message any) {
 	encoded, err := json.Marshal(message)
 	if err != nil {
@@ -1668,9 +1673,14 @@ func (p *voicePhonePeer) signal(message any) {
 	channel, open := p.channel, p.open
 	p.lock.Unlock()
 
-	if channel != nil && open {
-		_ = channel.SendText(string(encoded))
+	if channel == nil || !open {
+		return
 	}
+	if channel.BufferedAmount() > voicePhoneUnsentMost {
+		p.goneNow()
+		return
+	}
+	_ = channel.SendText(string(encoded))
 }
 
 // close waits for the data channel to send what it holds, a second at most,
