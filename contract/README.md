@@ -2402,7 +2402,10 @@ the `urn:ietf:params:rtp-hdrext:ssrc-audio-level` header extension: without it t
 heard), one to eight audio sections with `a=recvonly`, one data channel section, and at most 16
 candidates in any one section (from 4.8.0, 16 TCP candidates and 16 others, counted apart);
 anything else, or a section with port 0, is `400 bad_request`. The server sends
-nothing to a candidate whose address is unspecified, multicast or broadcast. It never opens a TCP
+nothing to a candidate whose address is unspecified, multicast or broadcast. For one connection it
+takes at most 512 of the phone's addresses, the offer's candidates (each repeat counted) and any that
+a connection check comes from later; it answers no check from one more, and the connection goes on over
+those it took. It never opens a TCP
 connection: the offer's passive TCP candidates are left out line by line, and an offer still
 holding one after that is `400 bad_request`. The phone opens the
 data channel `voice` itself, and no other: a second data channel, or one by another name, ends the

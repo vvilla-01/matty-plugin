@@ -371,7 +371,8 @@ connects every time. Leave it off while the Mumble server bans as it comes.
   minutes** a person (a join whose first name is refused opens two connections).
 - A voice packet larger than 1 KB, or more than 100 of them in a second, is dropped.
 - A phone's connection has at most 32 streams of sound and of reports on it, where Matty needs about
-  six; one more ends the connection.
+  six; one more ends the connection. The server takes at most 512 of a phone's addresses for one
+  connection, and leaves any more unanswered.
 - A join waits for the Mumble server at most 15 seconds, connecting and signing in included, and
   then says "The voice server did not answer."; the second name is not tried with less than 5
   seconds of that left, and the join says the same then. A join whose move to its channel the

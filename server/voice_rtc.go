@@ -116,6 +116,11 @@ const (
 	// the limit is a section's, and the limit on sections bounds the whole.
 	voiceMostCandidates = 16
 
+	// How many of a phone's addresses this server takes for one connection:
+	// every candidate its offer may carry, repeats counted, and as it moves
+	// between networks, some more.
+	voiceMostRemotes = 512
+
 	// How many streams of sound and of reports one phone's connection may
 	// have in all, one for each stream number (SSRC) either names: about six
 	// for a phone, its microphone's and those of the tracks it hears people
@@ -750,9 +755,9 @@ func (l *voiceListener) forget(peer *voicePhonePeer) {
 // newVoiceAPI is pion as voice uses it for one phone: Opus alone, the audio
 // level header extension, RTCP reports, on the one port (UDP, and TCP when tcp
 // is given, taking connections and never opening one), IPv4 only, no mDNS,
-// loopback included, every candidate given as the admin's addresses, none of
-// the phone's taken that this server should not send to, and only so many
-// streams (voicePhonePeer.stream).
+// loopback included, every candidate given as the admin's addresses, only so
+// many of the phone's taken, and none that this server should not send to
+// (voicePhonePeer.remote), and only so many streams (voicePhonePeer.stream).
 func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string, phone *voicePhonePeer) (*webrtc.API, error) {
 	media := &webrtc.MediaEngine{}
 	if err := media.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: voiceOpusCapability, PayloadType: voiceOpusPayloadType}, webrtc.RTPCodecTypeAudio); err != nil {
@@ -778,7 +783,7 @@ func newVoiceAPI(mux ice.UDPMux, tcp ice.TCPMux, addresses []string, phone *voic
 	settings.SetNetworkTypes(networks)
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	settings.SetIncludeLoopbackCandidate(true)
-	settings.SetRemoteIPFilter(voiceRemoteAllowed)
+	settings.SetRemoteIPFilter(phone.remote)
 	settings.BufferFactory = phone.stream
 	if err := settings.SetICEAddressRewriteRules(webrtc.ICEAddressRewriteRule{
 		External:        addresses,
@@ -1326,7 +1331,10 @@ type voicePhonePeer struct {
 	tracks  []*webrtc.TrackLocalStaticRTP
 	senders []*webrtc.RTPSender
 
-	// How many streams pion has made for the connection (stream).
+	// How many of the phone's addresses have been taken or turned down for
+	// their number (remote), and how many streams pion has made for the
+	// connection (stream).
+	remotes atomic.Int64
 	streams atomic.Int64
 
 	// How long close waits for the data channel: voicePhoneDrainWait, or a
@@ -1482,6 +1490,15 @@ func (p *voicePhonePeer) endMisused() {
 
 	p.goneNow()
 	go p.safely("closing a phone's voice connection", p.closeNow)
+}
+
+// remote is whether an address of the phone's is taken: one this server sends
+// to (voiceRemoteAllowed), and no more than voiceMostRemotes for the
+// connection. pion asks for each candidate of the offer, and for a connection
+// check from an address it does not hold, before it does anything with either.
+// The addresses taken go on as they are when one more is not.
+func (p *voicePhonePeer) remote(ip net.IP) bool {
+	return voiceRemoteAllowed(ip) && p.remotes.Add(1) <= voiceMostRemotes
 }
 
 // stream is where pion keeps what has come in on one of the connection's

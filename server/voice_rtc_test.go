@@ -21,6 +21,7 @@ import (
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/sdp/v3"
+	"github.com/pion/stun/v4"
 	"github.com/pion/transport/v5/packetio"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
@@ -1195,6 +1196,72 @@ func TestVoiceTalkAPhoneThatOpensMoreDataChannelsIsDropped(t *testing.T) {
 	require.Eventually(t, func() bool { user, _ := s.relay.user(answer.Session); return user.selfDeaf }, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, 1, s.p.voiceTalk().count())
 	require.Eventually(t, func() bool { return s.p.voiceListener().peerCount() == 0 }, 5*time.Second, 5*time.Millisecond)
+}
+
+// A phone's connection takes only so many addresses, whichever end of the
+// connection their checks say they are: checks from one more are not answered,
+// and the phone goes on where it was.
+func TestVoiceTalkAPhoneHasOnlySoManyAddresses(t *testing.T) {
+	for name, role := range map[string]stun.AttrType{"controlling": stun.AttrICEControlling, "controlled": stun.AttrICEControlled} {
+		t.Run(name, func(t *testing.T) {
+			s := newVoiceScene(t)
+			phone := newTestVoicePhone(t, 4)
+			answer := s.join(phone, sceneLinked, 1, false)
+			peer := s.peerOf(sceneLinked)
+			username := stun.NewUsername(sdpValue(t, answer.SDP, "ice-ufrag") + ":" + sdpValue(t, phone.pc.LocalDescription().SDP, "ice-ufrag"))
+			password := stun.NewShortTermIntegrity(sdpValue(t, answer.SDP, "ice-pwd"))
+
+			// A check from an address of its own, sent until it is answered or
+			// the address was turned down for being one too many. The system
+			// may give an address twice.
+			taken := map[string]bool{}
+			answered := func() bool {
+				conn, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2)}, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: s.port()})
+				require.NoError(t, err)
+				defer func() { _ = conn.Close() }()
+
+				check, err := stun.Build(stun.TransactionID, stun.BindingRequest, username,
+					stun.RawAttribute{Type: role, Value: []byte{255, 255, 255, 255, 255, 255, 255, 255}},
+					stun.RawAttribute{Type: stun.AttrPriority, Value: []byte{0x6e, 0, 0, 0xff}},
+					password, stun.Fingerprint)
+				require.NoError(t, err)
+
+				for range 100 {
+					_, err := conn.Write(check.Raw)
+					require.NoError(t, err)
+					require.NoError(t, conn.SetReadDeadline(time.Now().Add(100*time.Millisecond)))
+					for packet := make([]byte, 1500); ; {
+						n, err := conn.Read(packet)
+						if err != nil {
+							break
+						}
+						reply := &stun.Message{Raw: packet[:n]}
+						if reply.Decode() == nil && reply.TransactionID == check.TransactionID {
+							taken[conn.LocalAddr().String()] = true
+
+							return true
+						}
+					}
+					if peer.remotes.Load() > voiceMostRemotes {
+						return false
+					}
+				}
+				t.Fatal("neither answered nor turned down")
+
+				return false
+			}
+
+			for len(taken) <= voiceMostRemotes && answered() {
+				assert.False(t, peer.isGone())
+			}
+			assert.LessOrEqual(t, len(taken), voiceMostRemotes)
+			assert.Greater(t, len(taken), voiceMostRemotes/2, "with those of its offer")
+
+			assert.False(t, peer.isGone())
+			phone.speak(5, 30)
+			require.Eventually(t, func() bool { return len(s.relay.heardFrom(answer.Session)) >= 5 }, 5*time.Second, 5*time.Millisecond)
+		})
+	}
 }
 
 // voiceStreamsTrack is a phone's microphone that can also send a packet under

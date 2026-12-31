@@ -503,6 +503,17 @@ func TestVoiceTCPConnectionOfASessionEndsAlone(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// sdpValue is the first value an SDP has for a key.
+func sdpValue(t *testing.T, sdp, key string) string {
+	t.Helper()
+
+	_, rest, found := strings.Cut(sdp, "a="+key+":")
+	require.True(t, found, key)
+	rest, _, _ = strings.Cut(rest, "\r\n")
+
+	return rest
+}
+
 // A phone that talks over TCP goes on over the same connection however many
 // more its session opens, each with a check this server answers, and only so
 // many of them stay open.
@@ -511,15 +522,8 @@ func TestVoiceTalkOverTCPGoesOnWhileItsSessionOpensMoreConnections(t *testing.T)
 	s.configure(func(cfg *configuration) { cfg.VoiceTalkTCP = true })
 	dave, answer := tcpPhoneAnswer(t, s, sceneLinked)
 
-	value := func(sdp, key string) string {
-		_, rest, found := strings.Cut(sdp, "a="+key+":")
-		require.True(t, found, key)
-		rest, _, _ = strings.Cut(rest, "\r\n")
-
-		return rest
-	}
-	name, password := value(answer.SDP, "ice-ufrag"), value(answer.SDP, "ice-pwd")
-	phone := value(dave.pc.LocalDescription().SDP, "ice-ufrag")
+	name, password := sdpValue(t, answer.SDP, "ice-ufrag"), sdpValue(t, answer.SDP, "ice-pwd")
+	phone := sdpValue(t, dave.pc.LocalDescription().SDP, "ice-ufrag")
 
 	// A check on a connection, and whether this server answers it.
 	answered := func(conn net.Conn) bool {
