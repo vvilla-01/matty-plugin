@@ -4,7 +4,7 @@
 
 ## Build from source
 
-Requires Go 1.27.1 or later, and Node 22.12 or later. `go.mod` also names a toolchain, Go 1.27.5,
+Requires Go 1.27.1 or later, and Node 22.18 or later. `go.mod` also names a toolchain, Go 1.27.5,
 whose standard library has security fixes the server needs: with the default `GOTOOLCHAIN=auto` an
 older Go 1.27 fetches 1.27.5 through the module proxy and builds with it, and an older Go either
 refuses or fetches it, depending on `GOTOOLCHAIN`. The module is
@@ -34,6 +34,9 @@ runs `npm ci --ignore-scripts`, which checks every package against its SHA-512 t
 `package.json` and the lock file disagree, and runs no package's install script. To change a version,
 run `npm install` in `webapp`, read the lock file's diff and commit both files; `npm audit` there says
 whether a tool has a known hole.
+
+webpack stays at 5.114.4 for now: the minifier of 5.114.5 breaks parts of the panel (the clip editor, for
+one). `build/check-minify.mjs` finds that fault, so `make check-webapp` says whether a newer webpack is safe.
 
 ```bash
 make check                # both halves below
