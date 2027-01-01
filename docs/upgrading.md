@@ -2,6 +2,61 @@
 
 # Upgrading
 
+## Upgrading to 4.16.0
+
+4.16.0 goes with Matty 0.1.48 for Android and Matty Plasma 0.46.0, and needs Mattermost 12.2 as 4.15.0
+does. Every setting keeps its name and its value, and nothing has to be saved again. Older versions of the
+apps go on working, and any of the three can be updated first.
+
+**Different without anybody switching it on:**
+
+- **Plans asks when people are free**, no longer when they work: a week of mornings, afternoons and evenings to
+  press. What people entered before is kept, and shows as the times in between. Ask whoever seemed busy at the
+  wrong times to have a look at theirs: many had typed in the hours they are free. Older versions of the apps still
+  ask for work hours until they are updated. See [When everyone's free](up-next.md#when-everyones-free).
+- **A new achievement**, for adding free times, where **Give achievements** is on. Everybody who has theirs in gets it
+  by itself soon after the upgrade, and everybody who sees their achievements sees that they added them, never what.
+  Older versions of the apps show another coin for it until they are updated. See
+  [Adding your free times](awards.md#adding-your-free-times).
+- **A push server of your own on another port than 443** has to be listed when it is at this server's own public
+  address, or at another machine in the same network (over IPv6, any machine of yours):
+  `https://ntfy.example.com:8443`, say. Add it with its port under **Push servers on your own network**,
+  `ntfy.example.com:8443`; until then its phones read as failing. One at port 443 works as before. See
+  [Your own push server, and the list](push.md#your-own-push-server-and-the-list).
+- **History cleanup** starts no run in the first 15 minutes after a start. It waits a day when the server was off, or
+  its clock moved, for more than a day. After more than a week its confirmation is void: the admin who confirmed gets
+  a message, and an admin has to count and confirm again. A run stops when the clock is set back to before it. The
+  upgrade itself voids nothing. See [The nightly run](history.md#the-nightly-run).
+- **A stream whose name on Broadcast Box has a space at an end**, or `Bearer ` in front, is left out of the panel, and
+  the server log says so. Give it another name on Broadcast Box.
+
+**New:**
+
+- **Streams and bearer tokens**, on the Access card for system admins while **Broadcast Box admin token** is entered,
+  and in both apps from the versions above. It lists everybody who has a stream. **Take over** has the plugin look
+  after a token you set up by hand: the stream keeps its name, its hours, its clips and the token in its owner's OBS,
+  and from then on the token is replaced when its owner's password changes. **Reset token** gives somebody a new one,
+  which no admin is shown. There is no button to undo a take-over, so look through the list first, and enter streams
+  that run by themselves under **24/7 stream keys** before it. See
+  [Taking over streams you set up by hand](unlocking.md#taking-over-streams-you-set-up-by-hand).
+- **Matty Plasma connects Twitch, Steam and Hytale accounts**, from 0.46.0, in each person's own browser. Nothing has
+  to be registered anew with Twitch or Hytale.
+
+**No contract change.** Everything is an addition to revision 4: `people` in `GET /admin/publish-keys` with its
+`take-over` and `reset`, `returnTo` in the three `app-connect` routes, and the achievement `freetimes` with the unit
+`once`.
+
+**Going back to 4.15.0:** nothing has to be switched off or emptied first.
+
+- **Streams you took over** stay taken over: their owners see the token, and it is replaced after a new password. Only
+  the list with Take over and Reset token is gone.
+- **Free times** stay, and 4.15.0 shows them the other way round, as the hours somebody works. They count as before, so
+  nobody has to change them there.
+- **The achievement for free times** isn't shown, and is back with the next upgrade.
+- **History cleanup** no longer waits after the server was off. A confirmation that 4.16.0 voided stays void. After
+  more than a day on 4.15.0 the next upgrade waits a day before it deletes, and after more than a week it asks for a
+  new count and confirmation.
+
 ## Upgrading to 4.15.0
 
 4.15.0 goes with Matty 0.1.47 for Android and Matty Plasma 0.45.0, and needs Mattermost 12.2 as 4.14.0
