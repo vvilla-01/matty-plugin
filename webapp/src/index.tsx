@@ -46,6 +46,7 @@ import {SidebarTitle} from './components/SidebarTitle';
 import {BrandIcon} from './components/BrandIcon';
 import {installTwitch} from './twitch';
 import {ME_EVENT, meHeard} from './me';
+import {STREAM_CHAT_EVENT, forgetStreamChat, streamChatHeard} from './streamChat';
 
 const WS_EVENT = `custom_${PLUGIN_ID}_streams`;
 
@@ -332,6 +333,7 @@ export default class Plugin {
             forgetTagSearch();
             forgetOwnAnswers();
             forgetSoundboard();
+            forgetStreamChat();
             forgetPlanLink();
             clearAccounts();
             clearFreeTimes();
@@ -478,6 +480,12 @@ export default class Plugin {
             heardSound(message?.data, clockNow());
         });
 
+        // A message in the chat of a stream the reader is watching, for as
+        // long as the panel asks for that chat (streamChat.ts).
+        registry.registerWebSocketEventHandler(STREAM_CHAT_EVENT, (message: any) => {
+            streamChatHeard(message?.data);
+        });
+
         // Somebody's Steam status or Hytale name changed: read again, a
         // second after the first of a burst, if the reader may watch.
         registry.registerWebSocketEventHandler(ACCOUNTS_EVENT, () => {
@@ -510,6 +518,7 @@ export default class Plugin {
             registry.unregisterWebSocketEventHandler(WS_EVENT);
             registry.unregisterWebSocketEventHandler(SOUND_EVENT);
             registry.unregisterWebSocketEventHandler(ACCOUNTS_EVENT);
+            registry.unregisterWebSocketEventHandler(STREAM_CHAT_EVENT);
             this.websocketRegistered = false;
         }
         this.uninstallTwitch?.();
@@ -540,6 +549,7 @@ export default class Plugin {
         forgetTagSearch();
         forgetOwnAnswers();
         forgetSoundboard();
+        forgetStreamChat();
         forgetPlanLink();
         clearAccounts();
         clearFreeTimes();

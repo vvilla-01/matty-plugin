@@ -1287,6 +1287,40 @@ encode — Broadcast Box has no route for requesting a smaller layer through thi
 why the cap is four. And because the origin counts viewers by peer connection, one person watching
 four streams reads as a viewer on all four.
 
+## Chatting with a stream
+
+Under the picture of a live stream is **Stream chat**, which everybody who watches the stream can read
+and write in, here and in the Matty apps. It works like Mattermost's own channels: Markdown, mentions,
+emoji with the server's own among them, pictures by their address, reactions, and the suggestions that
+come with **@** and **:**. Point at a message to react to it, or to change or delete one of yours; the
+up arrow in an empty field changes the last one. Files, threads and link previews it does not have. With
+several streams on, the box has a name for each, and begins with the one you hear. The arrow at its top
+folds it away, and it stays folded in this browser until you open it.
+
+- **You find it only with the stream.** The messages are in a private Mattermost channel with a random
+  name that the plugin makes for that one stream when the first is written, and that has no members, not
+  even the streamer. So it is in nobody's channel list, channel search, **Browse channels**, notifications
+  or unread counts, in Mattermost's own apps as well, and its messages are in nobody's search. A mention in
+  it notifies nobody. Mattermost has no way to hide a channel from a **system admin**, who can find it in
+  the System Console's list of channels while the stream is on, under "Stream chat (temporary)".
+- **It is deleted when the stream ends**, for good: the messages, the changed versions of them, the
+  reactions and the channel itself, from Mattermost's database too, which Mattermost's own deleting does
+  not do. A stream that drops out for less than three minutes keeps its chat. The chat of a
+  [24/7 channel](#247-channels), which never ends, is deleted once nobody has watched it for three
+  minutes. Backups of the database made meanwhile have what was in it.
+- **Who may write**: whoever is watching, for as long as Broadcast Box lists them as a viewer, and the
+  streamer, who need not watch their own stream. Somebody let in only to watch may write too.
+- **The streamer decides.** The switch at the top of the box on one's own stream, and **Chat with your
+  stream** in the link key's sheet, turn the chat off for all of one's streams, and on again. It is on to
+  begin with. Off, nobody sees it; what was written comes back if it is turned on before the stream is over.
+- **Keeping order**: the streamer and system admins can delete anybody's message. One person can send ten
+  messages at once, and then one a second, of up to 4,000 characters.
+
+Chat messages earn no levels, and nothing of them is counted anywhere. A Twitch stream has Twitch's own
+chat and none here. **Chat with streams**, in **System Console > Plugins > Matty > Panel**, turns all of
+this off for the whole server; the chats there are go out of sight, and are deleted when their streams
+end.
+
 ## When a thread takes the panel
 
 Replying to a message opens Mattermost's thread in the side panel, in the panel's place, and

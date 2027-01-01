@@ -212,6 +212,12 @@ export function colorfulNames(): boolean {
     return preference('display_settings', 'colorize_usernames')?.value !== 'false';
 }
 
+// Whether the reader sends with Ctrl and Enter, and Enter alone starts a line
+// (Settings, Advanced; off by default).
+export function sendsOnCtrlEnter(): boolean {
+    return preference('advanced_settings', 'send_on_ctrl_enter')?.value === 'true';
+}
+
 // Whether the reader's theme is dark, by the contract's rule for a surface
 // (lookLogic.ts isDarkSurface), read from the theme's centre channel colour.
 export function themeIsDark(): boolean {

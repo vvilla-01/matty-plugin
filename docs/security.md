@@ -1190,6 +1190,11 @@ What remains:
   storage, Safari's silence, reconnects, very high bitrates, a slow disk, four streams at a time — are
   under [When clipping does not work](panel.md#when-clipping-does-not-work), and what a restart loses under
   [How long things are kept](panel.md#how-long-things-are-kept).
+- **A stream's chat is hidden from everybody but a system admin.** Its channel has no members, which is
+  the whole of what Mattermost has for hiding one; System Console's list of channels and the API show it
+  to a system admin while the stream is on. It is removed from the database afterwards, not from backups
+  made meanwhile nor from what other plugins or a database replica kept of it, and the removal waits while
+  the plugin is off. See [Chatting with a stream](panel.md#chatting-with-a-stream).
 - **Shared clip and plan posts are guarded only while the plugin runs**; see
   [Security posture](#security-posture). The Mattermost mobile app shows a shared clip or plan as
   its message and link, and never shows that the clip has gone or the plan was cancelled; see

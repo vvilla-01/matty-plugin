@@ -10,6 +10,8 @@ import type {
     AirtimeStatus,
     AwardsMine,
     Boards,
+    ChatPage,
+    ChatPost,
     Clip,
     ClipCard,
     ClipDraft,
@@ -50,12 +52,13 @@ import type {PurgeStatus} from '../../src/purgeAdmin';
 import type {NtfyEntry, NtfyStatus, NtfyTested} from '../../src/ntfyAdmin';
 import {takenWithAll} from '../../src/streamsLogic';
 import type {ResetToken, StreamPerson, TakenStreams} from '../../src/streamsLogic';
-import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, LinkAnswer, MediaCacheStatus, NewSound, NowPlayingAnswer, OwnTokenAnswer, PostSearch, StillClaim, UpdateBundle} from '../../src/client';
+import type {AdminAppCheck, AdminChannel, AdminPictures, AdminPush, AdminStills, AdminUpdate, AdminVoice, BannerEntry, BannerList, ChannelPictureKind, LinkAnswer, MediaCacheStatus, NewSound, NowPlayingAnswer, OwnTokenAnswer, PostSearch, StillClaim, Tagged, UpdateBundle} from '../../src/client';
 import {BANNER_GIF_MAX_BYTES, BANNER_MAX_BYTES, BANNER_NOT_A_PICTURE, BANNER_TOO_LARGE, cropNumber} from '../../src/bannerLogic';
 import {LOOK_PICTURE_GIF_MAX_BYTES, LOOK_PICTURE_MAX_BYTES, LOOK_PICTURE_NOT_A_PICTURE, LOOK_PICTURE_TOO_LARGE, readableRow} from '../../src/lookLogic';
 import type {LookEntry, LookList} from '../../src/lookLogic';
 import type {AdminUnlinkAnswer} from '../../src/memberLogic';
 import {findHashtags} from '../../src/linkify';
+import {labChatChange, labChatDelete, labChatPage, labChatSay, setLabChatOn} from '../streamChat';
 import {PRODUCT_NAME} from '../../src/name';
 import {
     accountsViewOf,
@@ -3198,6 +3201,65 @@ export const setClipDownloads = (downloads: boolean): Promise<{downloads: boolea
     });
 
     return {downloads};
+}, {write: true});
+
+// ---- The chat of a stream (lab/streamChat.ts) ----
+
+const chatStream = (handle: string) => {
+    const stream = snapshotOf().streams.find((item) => item.handle === handle);
+    if (!stream) {
+        throw refuse(404, 'not_live' as ClipErrorCode);
+    }
+    if (!stream.chat) {
+        throw refuse(409, 'chat_off' as ClipErrorCode);
+    }
+
+    return stream;
+};
+const chatPost = (post: ChatPost | null): ChatPost => {
+    if (!post) {
+        throw refuse(404, 'gone' as ClipErrorCode);
+    }
+
+    return post;
+};
+
+export const fetchStreamChat = (handle: string, _tag: string): Promise<Tagged<ChatPage> | null> => clipCall(watchGate, () => {
+    const stream = chatStream(handle);
+
+    return {value: labChatPage(handle, stream.alwaysOn, stream.userId === ME_ID || getWorld().me.isAdmin), tag: ''};
+});
+
+export const sendStreamChat = (handle: string, message: string, pending: string): Promise<ChatPost> => clipCall(watchGate, () => {
+    chatStream(handle);
+
+    return labChatSay(handle, ME_ID, getWorld().me.username, message, pending);
+}, {write: true});
+
+export const editStreamChat = (handle: string, id: string, message: string): Promise<ChatPost> => clipCall(watchGate, () => (
+    chatPost(labChatChange(handle, id, (post) => {
+        post.message = message;
+        post.edit_at = Date.now();
+    }))
+), {write: true});
+
+export const deleteStreamChat = (handle: string, id: string): Promise<{deleted: string}> => clipCall(watchGate, () => {
+    labChatDelete(handle, id);
+
+    return {deleted: id};
+}, {write: true});
+
+export const reactStreamChat = (handle: string, id: string, name: string, on: boolean): Promise<ChatPost> => clipCall(watchGate, () => (
+    chatPost(labChatChange(handle, id, (post) => {
+        const others = (post.metadata?.reactions || []).filter((one) => one.user_id !== ME_ID || one.emoji_name !== name);
+        post.metadata = {reactions: on ? [...others, {user_id: ME_ID, emoji_name: name}] : others};
+    }))
+), {write: true});
+
+export const setStreamChatOn = (on: boolean): Promise<{on: boolean}> => clipCall(linkGate, () => {
+    change(() => setLabChatOn(on));
+
+    return {on};
 }, {write: true});
 
 // A download ticket (design/3.2.1.md 1.4), refused in the server's order: the

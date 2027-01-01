@@ -13,6 +13,7 @@ import {clearPending, takePending} from './lockPending';
 import {ACCESS_RECHECK_MS} from './motion';
 import {sessionCount, stopAllSessions} from './sessions';
 import {getSnapshot, refreshSnapshot} from './store';
+import {streamChatReconnected} from './streamChat';
 import {addWatching, clearWatching} from './watching';
 
 // Following the reader's access while the page is open (design/lock-screen.md
@@ -219,6 +220,7 @@ export function socketReconnected(): void {
         // The poll, or the next push, will bring it.
     });
     void loadAccounts();
+    streamChatReconnected();
 }
 
 // A request refused for access, from anywhere in the page: "me" again, at

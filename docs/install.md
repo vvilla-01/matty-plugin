@@ -381,6 +381,7 @@ not mark `secret`.
 | **Streams › Panel** | | |
 | Open the panel automatically | Never | Never, when somebody is live, or every time, decided once per page load. For somebody who has not unlocked Matty it opens onto the lock screen. See [Opening the panel by itself](panel.md#opening-the-panel-by-itself). |
 | Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
+| Chat with streams | on | People watching a stream can chat beside it, in the panel and in the Matty apps; each streamer can turn it off for their own streams. The chat is in nobody's channel list and is deleted from Mattermost's database for good about three minutes after the stream ends. Off, nobody sees a chat, and those there are still go when their streams end. See [Chatting with a stream](panel.md#chatting-with-a-stream). |
 | Show live preview pictures | on | Live now cards show a recent still of each stream, shared between viewers. Twitch streams' pictures come from Twitch, relayed by the server, and follow this too. See [Live now](panel.md#live-now). |
 | Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
 | Banner text | *(blank)* | Text in the panel's banner, such as `Members only`. Blank hides the banner. See [Banners](panel.md#banners). |
