@@ -68,6 +68,11 @@ const AWAY_MS = 3 * 60 * 1000;
 // The last change of each message that is on its way, with its number.
 const changing = new Map<string, {number: number; message: string}>();
 
+// The message that is open to be changed, and those that are being deleted from here:
+// nobody wants the words of a change to those back.
+let opened = '';
+const unwanted = new Set<string>();
+
 const shown = (): boolean => viewers > 0 && handle !== '' && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
 
 function set(next: Chat): void {
@@ -178,6 +183,7 @@ export function forgetStreamChat(): void {
     kept.clear();
     known.clear();
     changing.clear();
+    unwanted.clear();
     wroteTo = '';
 }
 
@@ -194,6 +200,9 @@ function drop(id: string): void {
     meanwhile.deleted.add(id);
     gone.add(id);
     set(withoutPost(chat, id));
+    if (!changing.has(id)) {
+        changeAlone(id, Date.now());
+    }
 }
 
 // The event, from the page's own connection to Mattermost.
@@ -325,11 +334,16 @@ export const isChanging = (id: string): boolean => changing.has(id);
 // refused, and nothing that was written after it.
 export const endChange = (stream: string, id: string): void => keepChange(stream, id, changing.get(id)?.message ?? null);
 
+// Which message is open to be changed, or ''. Its words are in the text field.
+export function openedInChat(id: string): void {
+    opened = id;
+}
+
 // A message that was deleted before the server took a change of it. What it was being
 // changed to waits below the others, to be sent as a new one or given up.
 export function changeAlone(id: string, now: number): boolean {
     const message = changeOf(handle, id);
-    if (message === null || !gone.has(id)) {
+    if (message === null || !gone.has(id) || id === opened || unwanted.has(id)) {
         return false;
     }
     keepChange(handle, id, null);
@@ -440,10 +454,15 @@ export const reactInChat = (id: string, name: string, on: boolean): Promise<void
 
 export const deleteInChat = (id: string): Promise<void> => {
     const stream = handle;
+    unwanted.add(id);
 
     return deleteStreamChat(stream, id).then(() => {
+        keepChange(stream, id, null);
         if (stream === handle) {
             drop(id);
         }
-    }).catch(refused(stream, id));
+    }).catch(refused(stream, id)).catch((reason) => {
+        unwanted.delete(id);
+        throw reason;
+    });
 };

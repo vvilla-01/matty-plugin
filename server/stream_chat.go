@@ -564,6 +564,23 @@ func (p *Plugin) mayChat(userID string, stream *apiStream, now time.Time) bool {
 
 // ---- The channel ----
 
+// chatRoomNow is the chat of a stream, or one without a channel if it has none yet.
+// Another node may have made it a moment ago, and whoever asks was told so by then. So
+// that there is none is only said of the document as it is now.
+func (p *Plugin) chatRoomNow(stream *apiStream) (chatRoom, error) {
+	for _, oldest := range []time.Duration{chatReadTTL, 0} {
+		doc, err := p.chatDocument(oldest)
+		if err != nil {
+			return chatRoom{}, err
+		}
+		if room, found := p.chatRoomIn(doc, stream); found && room.ChannelID != "" {
+			return room, nil
+		}
+	}
+
+	return chatRoom{}, nil
+}
+
 // chatRoomOf is the chat of a stream, made if it has none yet.
 func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 	s := p.chats()
@@ -1007,12 +1024,12 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		Moderate: stream.ownedBy(userID) || p.isSystemAdmin(userID),
 		Posts:    []chatPost{},
 	}
-	doc, err := p.chatDocument(chatReadTTL)
+	room, err := p.chatRoomNow(stream)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, chatReadText, accessCodeStore)
 		return
 	}
-	if room, found := p.chatRoomIn(doc, stream); found && room.ChannelID != "" {
+	if room.ChannelID != "" {
 		list, appErr := p.API.GetPostsForChannel(room.ChannelID, 0, chatPage)
 		if appErr != nil || list == nil {
 			if appErr != nil {
@@ -1140,13 +1157,12 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 // chatMessage is a message of a stream's chat, by the id clients know it by, or a
 // refusal already written. Only ever one of the chat that goes with that stream now.
 func (p *Plugin) chatMessage(w http.ResponseWriter, stream *apiStream, id string) (chatRoom, *model.Post, bool) {
-	doc, err := p.chatDocument(chatReadTTL)
+	room, err := p.chatRoomNow(stream)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, chatChangeText, accessCodeStore)
 		return chatRoom{}, nil, false
 	}
-	room, found := p.chatRoomIn(doc, stream)
-	if id = room.postID(id); found && room.ChannelID != "" && id != "" {
+	if id = room.postID(id); room.ChannelID != "" && id != "" {
 		post, appErr := p.API.GetPost(id)
 		if appErr == nil && post != nil && post.ChannelId == room.ChannelID && post.Type == chatPostType && post.DeleteAt == 0 {
 			return room, post, true

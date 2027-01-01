@@ -696,6 +696,31 @@ func TestTheStreamersSwitch(t *testing.T) {
 	require.False(t, c.p.chatShows(&apiStream{Source: "twitch"}, c.p.getConfiguration()))
 }
 
+// A chat that was begun on one node is there on every other at once: its readers were
+// told of it, and would take an answer without it for the end of it.
+func TestAChatIsThereOnEveryNodeFromItsFirstMessage(t *testing.T) {
+	c := newChatScene(t)
+	c.poll(true, "videokey-dave")
+	c.watch(sceneLinked, "videokey-dave")
+	others := []*chatScene{}
+	for range 2 {
+		other := newChatSceneOn(t, newAccessSceneOn(t, c.store, c.faults))
+		other.poll(true, "videokey-dave")
+		require.Empty(t, other.chatOf(t, sceneLinked, "videokey-dave").Room)
+		others = append(others, other)
+	}
+
+	first := c.say(t, sceneLinked, "videokey-dave", "hello")
+	for _, other := range others {
+		other.channels, other.posts, other.reactions, other.order = c.channels, c.posts, c.reactions, c.order
+	}
+	there := others[0].chatOf(t, sceneLinked, "videokey-dave")
+	require.Equal(t, c.chatOf(t, sceneLinked, "videokey-dave").Room, there.Room)
+	require.Len(t, there.Posts, 1)
+	others[1].ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLinked,
+		map[string]string{"handle": c.handle("videokey-dave"), "id": first.ID, "message": "hello, all"}, http.StatusOK)
+}
+
 // Wherever a streamer turns their chat off, nobody gets it after that, whoever asks
 // first and whatever else happens to the document meanwhile.
 func TestAChatThatIsOffIsOffForWhoeverAsksFirst(t *testing.T) {

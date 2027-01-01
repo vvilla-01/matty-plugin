@@ -538,6 +538,30 @@ await check('a change of a message that is gone by then waits as a message of it
     held.settleWaiting(one.key, true);
     await answer('send', post('c', 'a long correction', 3));
     assert.deepEqual([said(view.chat()), view.chat().waiting], [['two', 'a long correction'], []]);
+
+    // The same when it is deleted after the refusal, but not while it is open, where its words are in the
+    // text field, nor when it was deleted from here.
+    const waits = () => view.chat().waiting.map((each) => each.message);
+    held.keepChange(HANDLE, 'b', 'two more');
+    held.openedInChat('b');
+    heard({deleted: 'b'});
+    assert.deepEqual([said(view.chat()), waits(), held.changeOf(HANDLE, 'b')], [['a long correction'], [], 'two more']);
+    held.openedInChat('');
+    heard({post: JSON.stringify(post('d', 'three', 4))});
+    held.keepChange(HANDLE, 'd', 'three more');
+    heard({deleted: 'd'});
+    assert.deepEqual([waits(), held.changeOf(HANDLE, 'd')], [['three more'], null]);
+    held.settleWaiting(view.chat().waiting[0].key, false);
+    held.keepChange(HANDLE, 'c', 'longer still');
+    const failed = assert.rejects(held.deleteInChat('c'));
+    await answer('delete', new ClipRequestError(0, 'network'));
+    await failed;
+    assert.equal(held.changeOf(HANDLE, 'c'), 'longer still');
+    const last = held.deleteInChat('c');
+    heard({deleted: 'c'});
+    await answer('delete', {deleted: 'c'});
+    await last;
+    assert.deepEqual([said(view.chat()), waits(), held.changeOf(HANDLE, 'c')], [[], [], null]);
     view.hide();
 });
 

@@ -10,8 +10,8 @@ import {composing} from '../keys';
 import {currentChannelId, currentUserId, displayNameOf, profileOf, sendsOnCtrlEnter} from '../mattermost';
 import {
     changeAlone, changeOf, chatPanelShown, chatStreams, chatTrouble, deleteInChat, draftFor, draftIsOld, draftOf,
-    editInChat, endChange, isChanging, isUnsure, keepChange, keepDraft, reactInChat, sayInChat, settleWaiting,
-    useStreamChat, wasDeleted,
+    editInChat, endChange, isChanging, isUnsure, keepChange, keepDraft, openedInChat, reactInChat, sayInChat,
+    settleWaiting, useStreamChat, wasDeleted,
 } from '../streamChat';
 import {CHAT_MOST, chatHandle, follows, isGone, reactedOf, reactedWords, tooLong} from '../streamChatLogic';
 import type {Chat, Waiting} from '../streamChatLogic';
@@ -469,10 +469,14 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
 
         return now.message_source ?? now.message;
     };
+
+    // Whether anything was written since the message to change was opened.
+    const touched = React.useRef(false);
     const write = (next: string) => {
         if (over) {
             return;
         }
+        touched.current = true;
         setText(next);
         onTrouble('');
         if (next === '') {
@@ -550,9 +554,13 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         if (editing) {
             setNews('');
         }
+        touched.current = false;
+        openedInChat(editingId);
         if (editingId !== '') {
             field()?.focus();
         }
+
+        return () => openedInChat('');
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editingId, handle]);
 
@@ -568,16 +576,14 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
 
     // When a change was saved and the words that were begun before it came back. A second
     // press of the same button or key is not for them.
-    const back = React.useRef(0);
+    const back = React.useRef(-TWICE_MS);
     const held = React.useRef(false);
-    const open = React.useRef('');
-    open.current = editingId;
 
     const send = () => {
         // The next words are for this box too. Without a text box that has the
         // cursor, Mattermost takes them for the channel.
         field()?.focus();
-        if (held.current || Date.now() - back.current < TWICE_MS) {
+        if (held.current || performance.now() - back.current < TWICE_MS) {
             return;
         }
         if (over || isUnsure(handle) || (room.current !== '' && !chat.loaded)) {
@@ -592,19 +598,22 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         }
         if (editing) {
             onTrouble('');
-            if (message !== wasWritten(editing) || isChanging(editing.id)) {
+
+            // Who only opened it and closes it again has nothing to save, whatever it says by now.
+            const mine = touched.current || changeOf(handle, editing.id) !== null;
+            if (mine && (message !== wasWritten(editing) || isChanging(editing.id))) {
                 // Nothing is opened by itself: by then the cursor may be in another field.
                 const {id} = editing;
                 const again = () => (wasDeleted(id) ? '' : ' Edit the message again to go on with your change.');
                 void editInChat(id, message).catch((reason) => {
-                    if (open.current === id || !changeAlone(id, Date.now())) {
+                    if (!changeAlone(id, Date.now())) {
                         onTrouble(chatTrouble(reason) + again());
                     }
                 });
             } else {
                 keepChange(handle, editing.id, null);
             }
-            back.current = draftOf(handle) === '' ? 0 : Date.now();
+            back.current = draftOf(handle) === '' ? -TWICE_MS : performance.now();
             onEdit(null);
         } else {
             sayInChat(message, Date.now());
@@ -849,7 +858,6 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                                 onReact={(to) => setChoosing({post: to})}
                                 onDelete={(to) => {
                                     // Whoever deletes the message they are changing is done changing it.
-                                    keepChange(handle, to.id, null);
                                     setEditing((now) => (now?.id === to.id ? null : now));
                                     void deleteInChat(to.id).catch((reason) => setTrouble(chatTrouble(reason)));
                                 }}
