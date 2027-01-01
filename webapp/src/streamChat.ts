@@ -65,8 +65,8 @@ let wroteTo = '';
 // As long as the server keeps the chat of a stream that is gone.
 const AWAY_MS = 3 * 60 * 1000;
 
-// The last change of each message that is on its way, by its number.
-const changing = new Map<string, number>();
+// The last change of each message that is on its way, with its number.
+const changing = new Map<string, {number: number; message: string}>();
 
 const shown = (): boolean => viewers > 0 && handle !== '' && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
 
@@ -271,6 +271,14 @@ function letGo(stream: string): void {
     }
 }
 
+// The panel is on the screen again. What was missing when it was covered may have been
+// back for long, so that time does not count.
+export function chatPanelShown(): void {
+    known.forEach((one) => {
+        one.missing = 0;
+    });
+}
+
 // The streams on the panel's screen. What is kept goes once a stream was away for so
 // long that its chat is gone as well. One that only lost its connection begins again
 // and has the same chat. Where somebody had written, the chat says itself whether it is
@@ -312,6 +320,25 @@ export function keepChange(stream: string, id: string, text: string | null): voi
 }
 
 export const isChanging = (id: string): boolean => changing.has(id);
+
+// Somebody is done changing a message. What is on its way still comes back if it is
+// refused, and nothing that was written after it.
+export const endChange = (stream: string, id: string): void => keepChange(stream, id, changing.get(id)?.message ?? null);
+
+// A message that was deleted before the server took a change of it. What it was being
+// changed to waits below the others, to be sent as a new one or given up.
+export function changeAlone(id: string, now: number): boolean {
+    const message = changeOf(handle, id);
+    if (message === null || !gone.has(id)) {
+        return false;
+    }
+    keepChange(handle, id, null);
+    sent += 1;
+    const error = 'The message you were changing was deleted. This would be a new one.';
+    set({...chat, waiting: [...chat.waiting, {key: `web-${now}-${sent}`, message, at: now, error}]});
+
+    return true;
+}
 
 export const draftOf = (stream: string): string => kept.get(stream)?.text || '';
 
@@ -377,12 +404,20 @@ const taking = (stream: string) => (answer: ChatPost) => {
     }
 };
 
+// Where nobody told that the message was deleted, the refusal does.
+const refused = (stream: string, id: string) => (reason: unknown) => {
+    if (stream === handle && reason instanceof ClipRequestError && reason.code === 'gone') {
+        drop(id);
+    }
+    throw reason;
+};
+
 // These three are refused with the server's reason.
 export const editInChat = (id: string, message: string): Promise<void> => {
     const stream = handle;
     sent += 1;
     const number = sent;
-    changing.set(id, number);
+    changing.set(id, {number, message});
     keepChange(stream, id, message);
 
     return editStreamChat(stream, id, message).then((answer) => {
@@ -390,8 +425,8 @@ export const editInChat = (id: string, message: string): Promise<void> => {
             keepChange(stream, id, null);
         }
         taking(stream)(answer);
-    }).finally(() => {
-        if (changing.get(id) === number) {
+    }).catch(refused(stream, id)).finally(() => {
+        if (changing.get(id)?.number === number) {
             changing.delete(id);
         }
     });
@@ -400,7 +435,7 @@ export const editInChat = (id: string, message: string): Promise<void> => {
 export const reactInChat = (id: string, name: string, on: boolean): Promise<void> => {
     const stream = handle;
 
-    return reactStreamChat(stream, id, name, on).then(taking(stream));
+    return reactStreamChat(stream, id, name, on).then(taking(stream)).catch(refused(stream, id));
 };
 
 export const deleteInChat = (id: string): Promise<void> => {
@@ -410,5 +445,5 @@ export const deleteInChat = (id: string): Promise<void> => {
         if (stream === handle) {
             drop(id);
         }
-    });
+    }).catch(refused(stream, id));
 };

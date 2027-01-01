@@ -399,6 +399,13 @@ await check('what was being written goes with the stream it was for', async () =
     look([], 60);
     look([again]);
     assert.equal(held.draftOf('a'), 'for a', 'a panel that is shown again has not heard of its streams yet');
+    look([]);
+    look([again], 1);
+    look([]);
+    held.chatPanelShown();
+    look([], 60);
+    look([again]);
+    assert.equal(held.draftOf('a'), 'for a', 'nor whether one that was missing before is back');
     look([next], 60);
     assert.equal(held.draftOf('a'), '', 'another stream of the same streamer, in whose chat nobody wrote');
 
@@ -492,6 +499,45 @@ await check('what a message was being changed to is there until the server has i
     held.streamChatReconnected();
     await answer('read', page([], {room: 'next'}));
     assert.equal(held.changeOf(HANDLE, 'a'), null);
+    view.hide();
+});
+
+await check('what was thought better of does not come back with a change', async () => {
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1)]));
+    const first = held.editInChat('a', 'one more');
+    held.keepChange(HANDLE, 'a', 'one more secret');
+    held.endChange(HANDLE, 'a');
+    assert.equal(held.changeOf(HANDLE, 'a'), 'one more', 'it may still be refused');
+    await answer('edit', post('a', 'one more', 1, {update_at: 9}));
+    await first;
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    held.keepChange(HANDLE, 'a', 'one more secret');
+    held.endChange(HANDLE, 'a');
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    view.hide();
+});
+
+await check('a change of a message that is gone by then waits as a message of its own', async () => {
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1), post('b', 'two', 2)]));
+    const first = assert.rejects(held.editInChat('a', 'a long correction'));
+    assert.equal(held.changeAlone('a', 1000), false, 'the message is still there');
+
+    // Nobody told that it was deleted, but for the refusal.
+    await answer('edit', new ClipRequestError(404, 'gone', 'That message is no longer there.'));
+    await first;
+    assert.deepEqual([said(view.chat()), held.wasDeleted('a')], [['two'], true]);
+    assert.equal(held.changeAlone('a', 1000), true);
+    assert.equal(held.changeAlone('a', 1000), false, 'once');
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    const [one] = view.chat().waiting;
+    assert.deepEqual([one.message, one.error !== ''], ['a long correction', true]);
+    held.settleWaiting(one.key, true);
+    await answer('send', post('c', 'a long correction', 3));
+    assert.deepEqual([said(view.chat()), view.chat().waiting], [['two', 'a long correction'], []]);
     view.hide();
 });
 
