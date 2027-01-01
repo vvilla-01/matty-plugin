@@ -33,7 +33,8 @@
           "kind": "snooper",
           "label": "Top Snooper, all time"
         }
-      ]
+      ],
+      "chat": true
     },
     {
       "handle": "953be3163193b9e7d07a18d291d6b21b",
@@ -67,7 +68,8 @@
       "nowPlaying": {
         "category": "game",
         "title": "ELDEN RING"
-      }
+      },
+      "chat": true
     },
     {
       "handle": "8f9035724a3a84880e720c65d6c46437",
@@ -92,7 +94,8 @@
           "rank": 2,
           "label": "2nd for airtime this month"
         }
-      ]
+      ],
+      "chat": true
     },
     {
       "handle": "d823e2adfab21766c16ddbae0d7f6a35",
@@ -105,7 +108,8 @@
       "streamStart": "2099-01-01T00:00:00Z",
       "videoTracks": 1,
       "audioTracks": 0,
-      "pictureVersion": "3867329d3fec"
+      "pictureVersion": "3867329d3fec",
+      "chat": true
     }
   ],
   "boards": {

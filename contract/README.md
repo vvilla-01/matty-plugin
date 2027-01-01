@@ -87,6 +87,9 @@ From 4.16.0, everybody's streams for the admins: `people` in `GET /admin/publish
 `POST /admin/publish-keys/take-over` and `/reset`, in [who may watch](#who-may-watch). And
 connecting Twitch, Steam and Hytale in the person's own browser: `returnTo` in the three
 `app-connect` routes, in [connecting Twitch](#connecting-twitch).
+From 4.17.0, the chat of a stream: `chat` on a stream in the snapshot, `streamChat` in `GET /me`, the
+`/stream-chat` routes, `PUT /me/stream-chat` and the event `stream_chat`, in
+[chatting with a stream](#chatting-with-a-stream).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -162,7 +165,7 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `POST /me/link {token}` | anybody signed in, 5 per 15 minutes | `{streamKey, access, configured}`: the caller's access after the link. An empty token is `400 bad_request`. |
 | `DELETE /me/link` | anybody signed in, never metered | `{streamKey: "", access, configured}`: the caller's access after the unlink. |
 | `POST /me/publish-key`, `/me/publish-key/show` and `/me/publish-key/new` | anybody signed in but guests and bots, with an interactive session; 10 in 10 minutes together; from 4.15.0 | A stream of the reader's own, made and linked in one press (`fixtures/publish-key-set-up.json`, as a link answers), its bearer token, and a new token in its place (both `fixtures/publish-key-shown.json`). See [setting up streaming](#setting-up-streaming). |
-| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch`, and from 4.15.0, `publishKey`, as on `/access`. See [the reader's own document](#the-readers-own-document) for every field. |
+| `GET /me` | anybody signed in | The web panel's own document: the reader's stream key, connected accounts and panel settings, and `name`, `artwork`, `release` and `app` as on `/access`; for system admins, `releaseAlert` when the plugin's files are not as signed or its folder holds other files nobody signed, and from 4.1.0 `pushAlert`, a sentence, while push notifications are switched on here and Mattermost pushes to nobody (see "Push notifications"), and from 4.3.0 `voiceTalkAlert`, a sentence, while talking from Matty is switched on and its voice port is down (see "Talking from Matty"), and from 4.4.0 `updateAlert`, `{version, url}`, while a newer release of the plugin is known (see "Plugin updates"); from 4.8.0, `everybody`, `can` and `whip` as on `/access` (`fixtures/me-whip.json`). `bannerColor` is `""` when no colour is set: draw the banner in the theme's accent. From 4.11.0, `?key=no` leaves the stream key out (`fixtures/me-linked-no-key.json`). From 4.14.0, `gifSearch`, and from 4.15.0, `publishKey`, as on `/access`. From 4.17.0, `streamChat`, in [chatting with a stream](#chatting-with-a-stream). See [the reader's own document](#the-readers-own-document) for every field. |
 | `POST /twitch/app-connect` `{}`, `POST /twitch/app-finish` `{query}` | linked, with an interactive session; connecting 5 in 15 minutes; from 4.11.0 | `{url, finishAt, expiresIn}` (`fixtures/twitch-app-connect.json`), and `{ok, account}` (`fixtures/twitch-app-finish.json`): connecting a Twitch channel in the client's own sign-in window, or from 4.16.0, with `{returnTo}`, in the person's own browser (`fixtures/twitch-app-connect-browser.json`). See [connecting Twitch](#connecting-twitch). |
 | `DELETE /twitch/link`, `POST /twitch/notice` | anybody signed in, never metered | `{ok: true}`: Twitch disconnected; and the notice that somebody else proved the reader's channel, read. |
 | `GET /awards/mine` | linked; from 4.8.0 also a member let in by Let everybody in | `{show, readable, held}` (`fixtures/awards-mine.json`, `fixtures/awards-mine-automatic.json`): the reader's own awards, and which of them they chose. See [awards and the boards](#awards-and-the-boards). |
@@ -184,6 +187,8 @@ make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLH
 | `PUT /me/hours` `{zone, shifts, off}` | linked, or a member let in by Let everybody in; 30 in 10 minutes; from 4.14.0 | When the reader is not free, all of it, in place of what there was. Answers as the `GET`. |
 | `GET /free-times?zone=&at=&plan=` | the same, 60 a minute, from 4.14.0 | `{people, days, pick?, asked?}` (`fixtures/free-times.json`): the best time to start on each of the next fourteen days, and what `at` means for everybody. `Cache-Control: no-store`. |
 | `POST /whep` | linked or let in | The WebRTC offer as the body (`application/sdp`), the stream's handle in `X-Stream-Handle`; the answer is the SDP. The offer is read as Broadcast Box's own WebRTC library reads it, and must have exactly one audio and exactly one video section (a section turned down at port 0 counts, and is refused), each offered (a port other than 0, or port 0 with `a=bundle-only`) and each with its own first direction attribute `recvonly` or `sendrecv` (a section with none of its own is refused, whatever the session says). Each of the two must also hold at least one format Broadcast Box plays, by name, clock rate and channels (sound: Opus; picture: H.264, H.265, VP9 or AV1; profiles, the order and whatever else is offered don't matter, and a format that only repairs another, with an `apt`, is not one), and be named (`a=mid`) in the offer's first group (`a=group:BUNDLE`) under a name no other section has. Browsers write the names and the group by themselves; another WebRTC library may need its bundle policy set (`max-bundle`). Nothing else may be in the offer: from 4.15.0 one with a data channel, or any other section, is refused, as Broadcast Box can't answer it. A request with no handle or no body at all is `400 bad_request`. Any other offer, one that does not parse, one with a carriage return that does not end a line, and a body over 64 KiB, is `400 bad_offer` and is never passed on to Broadcast Box. |
+| `GET`, `POST`, `PUT` and `DELETE /stream-chat`, `POST /stream-chat/reaction` | linked or let in, from 4.17.0 | The chat of a stream: read, write, change, delete and react. See [chatting with a stream](#chatting-with-a-stream). |
+| `PUT /me/stream-chat` `{on}` | linked, 20 a minute, from 4.17.0 | Whether the chat shows with the caller's own streams. `{on}`. |
 | `POST /twitch/watch` `{login}` | linked or let in, 30 a minute, from 4.6.0 | A Twitch live in the snapshot (`source: "twitch"`, its `twitchLogin`), opened in Twitch's own player inside the client, while the snapshot says `twitchEmbed`. `{url, parent}` (`fixtures/twitch-watch.json`): `url` is a path from the plugin root, `/plugins/ceo.villa.matty/api/v1/twitch/player?t=<ticket>`, without the Site URL's subpath, which a client appends to its own server's base (the address before `/plugins`), as for the clip download ticket; `parent` is the host the page names to Twitch's player, the Site URL's host. Twitch plays only when that is the host of the page that frames it, so a client uses the page only when `parent` is the host of its own server's base, and otherwise opens `https://www.twitch.tv/<login>` outside. `Cache-Control: no-store`. `409 conflict` with the reason as a sentence while **Play Twitch streams inside Matty** is off, or while Twitch's player cannot run on pages at the Site URL (not `https`, a port other than 443, an IP address; `localhost` is fine); `400 bad_request` for a `login` that is not `^[a-z0-9_]{1,25}$`; `404 not_found` "This server does not follow that Twitch channel." for a channel nobody here connected; `429 rate_limited` with `retryAfterMs`; `503 store`. |
 
 Events (names after `custom_ceo.villa.matty_`):
@@ -546,6 +551,7 @@ The codes a client of the routes above meets:
 | `not_live` | `POST /whep` | No such stream on the air now. A player may ask again in a moment. |
 | `bad_offer` | `POST /whep` | The offer is not one Broadcast Box can serve (the `POST /whep` row says exactly what is refused), or is over 64 KiB. Asking again with the same offer never works. |
 | `unreachable`, `not_configured` | `POST /whep` | Broadcast Box did not answer, or the plugin is not set up. |
+| `not_live`, `chat_off`, `not_watching`, `gone`, `not_yours`, `bad_request`, `rate_limited`, `store` | the `/stream-chat` routes, from 4.17.0 | No such stream on the air; its chat is off; the caller isn't watching it; the message isn't there any more; it is somebody else's; it can't be sent as it is, and the sentence says why; too fast; Mattermost did not answer. See [chatting with a stream](#chatting-with-a-stream). |
 | `bad_image`, `too_large`, `forbidden` | `POST /me/banner` | Not a WebP that does not move, a JPEG, a PNG or a GIF that is what its `Content-Type` says, or with a side under 64 or over 2400 pixels, or a GIF with too many frames or pixels; over 2 MiB (8 MiB for a GIF); a guest account or a bot. Asking again with the same picture never works. |
 | `bad_crop` | `POST /me/banner`, `PUT /me/banner/crop` | The crop is not one: not four plain decimals, outside the picture, too thin, far from three wide by one high on the picture, or (for the `PUT`) a body that is not exactly `{"crop": …}` with at most a `"v"` beside it. The rules are under "Profile banners". Asking again with the same crop never works. |
 | `not_found` | `GET /banner`, `PUT /me/banner/crop` | Nobody's banner at that `user` and `v`: none, or not that one any more. For the `PUT`: the reader has no banner whose crop could change. |
@@ -1642,6 +1648,78 @@ The codes these answer, beyond `locked`, `watch_only`, `bad_request`, `rate_limi
 | `not_allowed`, `forbidden` | 403 | Not this reader's to do. A bot, or somebody reporting their own clip. |
 | `own_clip` | 403 | From `POST /clips/vote`: nobody votes for their own clip. |
 | `cannot_post`, `share_cap` | 403, 409 | From `POST /clips/share`: the reader cannot post in that channel; it has been shared in 10 places. |
+
+## Chatting with a stream
+
+From 4.17.0. While somebody streams, whoever watches can write beside the picture. When the stream is
+over, all of it is deleted for good, from Mattermost's database too.
+
+The messages are posts in a private Mattermost channel that the plugin makes for that one stream, with a
+random name and **no members**. That is what keeps it out of everybody's channel list, search,
+notifications and unread counts, in Mattermost's own apps as well. So a client never looks for the
+channel and never asks Mattermost's own API about these messages: everything is here.
+
+**Which streams have one.** A stream in the snapshot carries `"chat": true` while it does, and no `chat`
+otherwise: the admin's setting is off, its streamer turned it off, or it is a Twitch stream, which has
+Twitch's own. A client shows the chat with a playing stream while `chat` is there, puts it away when it
+goes, and keeps nothing of it once the stream is over.
+
+**Reading** (`fixtures/stream-chat.json`): `GET /stream-chat?handle=<the stream's>`, 60 a minute.
+
+```jsonc
+{
+  "handle": "8f0c…",
+  "room": "50ef3bdb2245314f",   // which chat this is; "" while nobody has written anything
+  "moderate": false,            // whether the caller may delete anybody's message
+  "posts": [ … ]                // the latest 200, oldest first
+}
+```
+
+A message has the shape of one of Mattermost's posts, so a client draws it as it draws those: `id`,
+`create_at`, `update_at`, `edit_at` (`0`, or when it was changed), `user_id`, `message`, `message_source`
+when `message` has its pictures going through Mattermost's image proxy, and `metadata.reactions`. Beside it
+stand `username` and `who`, the writer's name to show, for a client that has not met them. Messages are
+Markdown. There are no files, no threads and no link previews.
+
+The answer has an `ETag`; sent back as `If-None-Match` it answers `304`.
+
+**Staying with it.** Asking is also how the server knows that somebody is looking, and only they are sent
+what changes. So a client asks when the chat comes into view, **every 30 seconds** while it is there (a
+`304`, nearly always), and again when its connection to Mattermost is back; nothing for 90 seconds, and the
+server stops sending. What changes comes as the event `custom_ceo.villa.matty_stream_chat`, with `handle`,
+`room` and one of:
+
+- `post`, a message as JSON in a string (`fixtures/event-stream-chat.json`): a new one, or one that was
+  changed or reacted to. A client has one message for each `id`, and keeps the one with the later
+  `update_at`.
+- `deleted`, the `id` of one that is gone.
+
+An event for another `room` than the one in hand means a chat that ended and began again: read it anew.
+
+**Writing**: `POST /stream-chat` `{handle, message, pending_post_id?}` answers `201` with the message.
+`pending_post_id` is any word of the client's own, up to 64 characters, and comes back with the message, in
+the event too, so that the client knows its own. Up to 4,000 characters; ten at once, then one a second.
+
+It is for people who are watching: somebody the stream was opened for (`POST /whep`), for as long as
+Broadcast Box lists them as a viewer, and its streamer, who need not. Anybody else is
+`403 not_watching`.
+
+**Changing and deleting**: `PUT /stream-chat` `{handle, id, message}`, for the caller's own, answers with
+the message. `DELETE /stream-chat?handle=&id=` answers `{deleted}`, for the caller's own, or anybody's where
+`moderate` is `true`: the stream's streamer and system admins.
+
+**Reacting**: `POST /stream-chat/reaction` `{handle, id, emoji_name, on}` adds a reaction of the caller's
+own, or takes it back, and answers with the message. These three share a meter, 30 in half a minute.
+
+**The streamer's switch.** `streamChat` in `GET /me` is `{"on": true}` for somebody linked, while the
+setting is on, and not there otherwise: a client shows the switch when it is. `PUT /me/stream-chat`
+`{"on": false}` turns the chat off for all of the caller's streams, this one and later ones, until they turn
+it on again. It is on to begin with. The chat goes out of sight at once; what was written comes back with it
+if it is turned on again before the stream is over.
+
+**The end.** A stream is over when Broadcast Box has not listed it for three minutes, so a connection that
+drops and comes back finds the chat as it was. A 24/7 channel's chat is over when nobody has watched it for
+as long.
 
 ## The soundboard
 

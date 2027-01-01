@@ -1,0 +1,5 @@
+{
+  "handle": "953be3163193b9e7d07a18d291d6b21b",
+  "post": "{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaa\",\"create_at\":1,\"update_at\":4,\"edit_at\":3,\"user_id\":\"uid-erin\",\"username\":\"erin\",\"who\":\"Erin\",\"message\":\"Hello, everybody :wave:\",\"metadata\":{\"reactions\":[{\"user_id\":\"uid-dave\",\"emoji_name\":\"tada\",\"create_at\":4}]}}",
+  "room": "50ef3bdb2245314f"
+}

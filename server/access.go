@@ -608,6 +608,12 @@ var routeClasses = map[string]map[string]routeClass{
 	// routeClassOf.
 	"/api/v1/whep": {http.MethodPost: routeWatch},
 
+	// Chatting with a stream is for whoever may watch it, and the switch for
+	// whoever has one.
+	"/api/v1/stream-chat":          {http.MethodGet: routeWatch, http.MethodPost: routeWatch, http.MethodPut: routeWatch, http.MethodDelete: routeWatch},
+	"/api/v1/stream-chat/reaction": {http.MethodPost: routeWatch},
+	"/api/v1/me/stream-chat":       {http.MethodPut: routeLinked},
+
 	// Pop out hands out a stream key, which a let-out or an unlink cannot
 	// take back.
 	"/api/v1/watch/popout": {http.MethodGet: routeLinked},

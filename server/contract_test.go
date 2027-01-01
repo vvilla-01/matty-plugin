@@ -166,6 +166,7 @@ func TestContractSnapshot(t *testing.T) {
 		TwitchClientID: testTwitchClientID, TwitchClientSecret: testTwitchClientSecret,
 		EnableAchievements: true, EnableBiggestFans: true,
 		EnableProfileLooks: true, LookPictures: true, TryAVIF: true,
+		EnableStreamChat: true,
 	})
 
 	// A plan, with somebody in on it.
@@ -342,6 +343,43 @@ func TestContractQuietSnapshot(t *testing.T) {
 	require.Contains(t, string(encoded), `"people":{`, "everybody's record is always there")
 
 	contractFixture(t, "boards-quiet.json", encoded)
+}
+
+// A stream's chat, as somebody who is watching reads it, and the event each
+// change sends. The ids are random, and what stands for them here is not.
+func TestContractStreamChat(t *testing.T) {
+	c := newChatScene(t)
+	c.watch(sceneLetIn, "videokey-dave")
+	c.chatOf(t, sceneLetIn, "videokey-dave")
+	hello := c.say(t, sceneLetIn, "videokey-dave", "Hello :wave:")
+	c.say(t, sceneLinked, "videokey-dave", "Welcome, **Erin**!")
+	c.ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLetIn, chatEditRequest{Handle: c.handle("videokey-dave"), ID: hello.ID, Message: "Hello, everybody :wave:"}, http.StatusOK)
+	c.hear()
+	c.ask(t, http.MethodPost, "/api/v1/stream-chat/reaction", sceneLinked, chatReactionRequest{Handle: c.handle("videokey-dave"), ID: hello.ID, EmojiName: "tada", On: true}, http.StatusOK)
+	told := c.hear()
+
+	same := func(raw []byte) []byte {
+		for i, id := range c.order {
+			raw = bytes.ReplaceAll(raw, []byte(id), []byte(strings.Repeat(string(rune('a'+i)), 26)))
+		}
+		for _, room := range c.doc(t).Rooms {
+			raw = bytes.ReplaceAll(raw, []byte(room.Word), []byte("50ef3bdb2245314f"))
+		}
+
+		return raw
+	}
+	contractFixture(t, "stream-chat.json", same(c.ask(t, http.MethodGet, "/api/v1/stream-chat?handle="+c.handle("videokey-dave"), sceneLetIn, nil, http.StatusOK)))
+
+	event, err := json.Marshal(told[0].what)
+	require.NoError(t, err)
+	contractFixture(t, "event-stream-chat.json", same(event))
+
+	refused := c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLetIn, chatSendRequest{Handle: c.handle("videokey-dan"), Message: "hello"}, http.StatusForbidden)
+	contractFixture(t, "refusal-not-watching.json", refused)
+
+	linked := c.serve(http.MethodGet, "/api/v1/me?key=no", sceneLinked, "", nil)
+	require.Equal(t, http.StatusOK, linked.Code)
+	contractFixture(t, "me-stream-chat.json", linked.Body.Bytes())
 }
 
 // GET /api/v1/me for somebody linked and somebody locked, and GET

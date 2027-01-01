@@ -259,6 +259,11 @@ type meResponse struct {
 	// From 4.15.0, as on /access: what the reader may do about a bearer token
 	// made here (publishkeys.go). Never the token.
 	PublishKey *publishKeyWord `json:"publishKey,omitempty"`
+
+	// From 4.17.0, for linked people only, while stream chat is on: whether
+	// the chat shows with their own streams, which they can switch
+	// (stream_chat.go).
+	StreamChat *streamChatWord `json:"streamChat,omitempty"`
 }
 
 type profileResponse struct {
@@ -735,6 +740,20 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		p.handleFreeTimes(w, r, userID)
+
+	// The chat of a stream, and the streamer's own switch: see stream_chat.go.
+	case "/api/v1/stream-chat":
+		p.handleStreamChat(w, r, userID)
+
+	case "/api/v1/stream-chat/reaction":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		p.handleChatReaction(w, r, userID)
+
+	case "/api/v1/me/stream-chat":
+		p.handleMyStreamChat(w, r, userID)
 
 	// Sharing a plan into a channel (plan_share.go), metered on its own:
 	// each one is a post as the sharer.
@@ -1423,6 +1442,7 @@ func (p *Plugin) handleMeIn(w http.ResponseWriter, userID, sessionID, agent stri
 		response.LinkedLive = p.linkedKeyIsLive(key)
 		response.ClipsStreamer = p.clipsStreamerFor(key)
 		response.PopOut = cfg.PublicSiteURL != ""
+		response.StreamChat = p.streamChatWordFor(userID, cfg)
 
 		media := cfg.mediaFlags()
 		response.Media = &media
