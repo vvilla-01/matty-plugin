@@ -296,6 +296,11 @@ type apiStream struct {
 	Clip     string `json:"clip,omitempty"`
 	ClipFrom int64  `json:"clipFrom,omitempty"`
 	ClipTail int64  `json:"clipTail,omitempty"`
+
+	// From 4.17.0: whether people can chat with the stream: the setting is on,
+	// its streamer has not turned the chat off, and it is a Broadcast Box
+	// stream (stream_chat.go). Put on by addStreamChats.
+	Chat bool `json:"chat,omitempty"`
 }
 
 // apiWatcher is one person watching a stream through the panel, named the way
@@ -939,6 +944,10 @@ type Plugin struct {
 	ntfyOnce         sync.Once
 	ntfyRuntimeState *ntfyRuntime
 
+	// The chats of streams: made on first use. See stream_chat.go.
+	chatsOnce  sync.Once
+	chatsState *streamChats
+
 	// Bearer tokens made here: one change at a time and the look every minute,
 	// made on first use. See publishkeys.go.
 	publishKeyOnce  sync.Once
@@ -1122,6 +1131,10 @@ func (p *Plugin) usualStarters() []starter {
 		// The AVIF test's worker, while an admin has the test on.
 		{"the AVIF test", p.followAVIFTest},
 
+		// What removes the chats of streams that are over (stream_chat_end.go),
+		// before the poller, which finds out which those are.
+		{"stream chats", p.startStreamChats},
+
 		{"the first snapshot", p.publishFirstSnapshot},
 		{"activated", p.markActivated},
 
@@ -1278,6 +1291,10 @@ func (p *Plugin) stopUsual() {
 	p.stopPublishKeys()
 
 	p.stopPoller()
+
+	// The removal of a stream's chat stopped at the step it is at; the next
+	// start carries on.
+	p.stopStreamChats()
 
 	// What last seen noted and has not written yet, after the poller,
 	// which writes it otherwise.

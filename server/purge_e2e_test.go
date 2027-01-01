@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -778,4 +779,83 @@ func TestPurgeE2EWhatIsNoLeftoverStays(t *testing.T) {
 	pass := &purgePass{store: store, cutoff: 100, stop: func() string { return "" }, pace: func(time.Duration) {}}
 	pass.run(context.Background())
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
+}
+
+// The chat of a stream goes whole, with everything that hangs on it, and
+// nothing of any other channel does: not of one that differs from it in a
+// single thing that is known of it, either.
+func TestPurgeE2EStreamChat(t *testing.T) {
+	tables := []string{"posts", "channels", "propertygroups"}
+	for _, table := range slices.Concat(purgeByPost, chatByChannel) {
+		if name := strings.ToLower(table.Name); !contains(tables, name) {
+			tables = append(tables, name)
+		}
+	}
+	db := e2eSchema(t, tables...)
+	store := &purgeSQL{db: &lentDB{db: db}}
+
+	id := func(letter string) string { return strings.Repeat(letter, 26) }
+	room := chatRoom{ChannelID: id("c"), Name: chatNamePrefix + id("n"), CreatorID: id("b")}
+	fill := func(channel string, change map[string]any) {
+		row := map[string]any{"id": channel, "name": room.Name + channel, "type": "P", "creatorid": room.CreatorID, "deleteat": 5}
+		for column, value := range change {
+			row[column] = value
+		}
+		putPurgeRow(t, db, "channels", row)
+		for i := range chatPostsAtOnce + 3 {
+			post := fmt.Sprintf("%s%03d", channel[:20], i)
+			putPurgeRow(t, db, "posts", map[string]any{"id": post, "channelid": channel, "deleteat": i % 2})
+			if i < 3 {
+				for _, table := range purgeByPost {
+					row := map[string]any{strings.ToLower(table.Column): post}
+					if only := strings.Split(table.Only, " = "); len(only) == 2 {
+						row[strings.ToLower(only[0])] = strings.Trim(only[1], "'")
+					}
+					putPurgeRow(t, db, strings.ToLower(table.Name), row)
+				}
+			}
+		}
+		for _, table := range chatByChannel {
+			row := map[string]any{strings.ToLower(table.Column): channel}
+			if only := strings.Split(table.Only, " = "); len(only) == 2 {
+				row[strings.ToLower(only[0])] = strings.Trim(only[1], "'")
+			}
+			putPurgeRow(t, db, strings.ToLower(table.Name), row)
+		}
+	}
+	count := func() map[string]int {
+		counts := map[string]int{}
+		for _, table := range tables {
+			var n int
+			require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n))
+			counts[table] = n
+		}
+
+		return counts
+	}
+
+	fill(id("d"), nil)
+	rest := count()
+
+	// Not the one that was made: nothing of it goes.
+	fill(room.ChannelID, map[string]any{"name": room.Name})
+	all := count()
+	for name, change := range map[string]string{
+		"another name":    "name = 'town-square'",
+		"public":          "type = 'O'",
+		"somebody else's": "creatorid = 'x'",
+		"not archived":    "deleteat = 0",
+	} {
+		_, err := db.Exec("UPDATE channels SET " + change + " WHERE id = '" + room.ChannelID + "'")
+		require.NoError(t, err)
+		require.ErrorIs(t, store.removeChat(t.Context(), room), errChatLeft, name)
+		require.Equal(t, all, count(), name)
+		_, err = db.Exec("UPDATE channels SET name = $2, type = 'P', creatorid = $3, deleteat = 5 WHERE id = $1", room.ChannelID, room.Name, room.CreatorID)
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, store.removeChat(t.Context(), room))
+	require.Equal(t, rest, count(), "all of it, and nothing of the other")
+	require.NoError(t, store.removeChat(t.Context(), room), "once more, as after a restart in between")
+	require.Equal(t, rest, count())
 }

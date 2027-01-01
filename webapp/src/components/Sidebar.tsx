@@ -41,6 +41,7 @@ import {HashtagSearchHost} from './HashtagSearch';
 import {CalendarPlusIcon, CheckIcon, EyeIcon, LinkIcon, ScissorsIcon} from './icons';
 import {Reveal} from './Reveal';
 import {ReturnStrip} from './ReturnStrip';
+import {StreamChat, StreamChatSwitch} from './StreamChat';
 import {StreamerClips} from './StreamerClips';
 import {WhatsOnChip, WhatsOnPicker} from './WhatsOn';
 import {AdminAlerts, consolePath} from './AdminAlerts';
@@ -246,6 +247,13 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
             // The next tick will try again; the panel keeps the last snapshot.
         });
     }, []);
+
+    // The reader's own switch for the chat of their streams was pressed: "me"
+    // says how it stands, and the snapshot which streams have one.
+    const chatSwitched = React.useCallback(() => {
+        void refreshIdentity();
+        refresh();
+    }, [refresh]);
 
     // null only while it is loading: a profile that could not be fetched is an
     // unavailable one, with a sentence saying so, so the footer can tell
@@ -1750,6 +1758,20 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                     )}
                 </div>
 
+                {/* The chat of what is on, right under it. A stream that
+                    dropped out for a moment keeps its chat, as the server
+                    does. */}
+                <StreamChat
+                    streams={tiles.flatMap(({handle, stream, seen}) => {
+                        const shown = closing[handle] ? null : stream || seen;
+
+                        return shown && shown.source !== 'twitch' ? [shown] : [];
+                    })}
+                    audio={audio}
+                    own={me?.streamChat}
+                    onChanged={chatSwitched}
+                />
+
                 {upNextPlace === 'below' && upNext}
 
                 {cards.length > 0 && (
@@ -2288,6 +2310,20 @@ export const Sidebar: React.FC<Props> = ({access, onRoot, accessUnchecked}) => {
                                             role='status'
                                         >{unlinkTwice.armed === 'unlink' && !unlinking ? unlinkWords : ''}</p>
                                         {linkError !== '' && <span className='vntv-hint vntv-notice-error'>{linkError}</span>}
+
+                                        {/* Whether their streams have a chat,
+                                            also for a streamer who watches
+                                            nothing here. */}
+                                        {me.streamChat ? (
+                                            <div className='vntv-chat-setting'>
+                                                <StreamChatSwitch
+                                                    on={me.streamChat.on}
+                                                    onDone={chatSwitched}
+                                                    label='Chat with your stream'
+                                                />
+                                                <p className='vntv-clips-streamer-notice'>{'Whoever watches can read and write there, and it’s deleted when your stream ends.'}</p>
+                                            </div>
+                                        ) : null}
 
                                         {/* Connected accounts, under the stream
                                             (design/3.4.0.md 5.2). */}

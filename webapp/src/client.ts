@@ -22,6 +22,8 @@ import type {
     AirtimeStatus,
     AwardsMine,
     Boards,
+    ChatPage,
+    ChatPost,
     Clip,
     ClipCard,
     ClipDraft,
@@ -1772,6 +1774,28 @@ export const saveClipFrom = (url: string): void => {
 // Throws away what is held of a stream, by its streamer.
 export const wipeRecording = (handle: string): Promise<{ok: boolean; draftsRemoved: number}> =>
     clipJSON<{ok: boolean; draftsRemoved: number}>('POST', `/api/v1/clips/wipe?${clipQuery('handle', handle)}`);
+
+// ---- The chat of a stream (streamChat.ts) ----
+
+// Asking is also how the server knows that somebody is looking.
+export const fetchStreamChat = (handle: string, tag: string): Promise<Tagged<ChatPage> | null> =>
+    requestIfChanged<ChatPage>(`/api/v1/stream-chat?${clipQuery('handle', handle)}`, tag);
+
+export const sendStreamChat = (handle: string, message: string, pending: string): Promise<ChatPost> =>
+    clipJSON<ChatPost>('POST', '/api/v1/stream-chat', {handle, message, pending_post_id: pending});
+
+export const editStreamChat = (handle: string, id: string, message: string): Promise<ChatPost> =>
+    clipJSON<ChatPost>('PUT', '/api/v1/stream-chat', {handle, id, message});
+
+export const deleteStreamChat = (handle: string, id: string): Promise<{deleted: string}> =>
+    requestClip<{deleted: string}>(`/api/v1/stream-chat?${clipQuery('handle', handle)}&${clipQuery('id', id)}`, {method: 'DELETE'});
+
+export const reactStreamChat = (handle: string, id: string, name: string, on: boolean): Promise<ChatPost> =>
+    clipJSON<ChatPost>('POST', '/api/v1/stream-chat/reaction', {handle, id, emoji_name: name, on});
+
+// Whether the caller's own streams have a chat.
+export const setStreamChatOn = (on: boolean): Promise<{on: boolean}> =>
+    clipJSON<{on: boolean}>('PUT', '/api/v1/me/stream-chat', {on});
 
 // System Console only, for any system admin, linked or not. Its own routes,
 // so the panel's link rule stays whole.

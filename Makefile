@@ -32,7 +32,8 @@
 #                      (build/check-announce.mjs), the History cleanup card
 #                      (build/check-history.mjs), the Database cleanup card
 #                      (build/check-purge.mjs), the Inactive accounts card
-#                      (build/check-inactive.mjs), ntfy's card
+#                      (build/check-inactive.mjs), the chat of a stream
+#                      (build/check-stream-chat.mjs), ntfy's card
 #                      (build/check-ntfy.mjs), levels (build/check-levels.mjs),
 #                      profile looks (build/check-looks.mjs), what the pictures
 #                      are made as (build/check-pictures.mjs), when everyone's
@@ -198,6 +199,7 @@ check-webapp:
 	node build/check-history.mjs
 	node build/check-purge.mjs
 	node build/check-inactive.mjs
+	node build/check-stream-chat.mjs
 	node build/check-ntfy.mjs
 	node build/check-levels.mjs
 	node build/check-looks.mjs

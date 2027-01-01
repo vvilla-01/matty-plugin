@@ -65,6 +65,23 @@ export function searchEmoji(query: string, answer: (found: SoundEmoji[]) => void
     }
 }
 
+// The server's own emoji that a text names and Mattermost has not drawn: it
+// draws the ones its store has, and loads them for the posts it knows, which
+// what the plugin shows is not. Its search puts what it finds into the store,
+// and every picture of that emoji on the page follows. Once for each name.
+const wanted = new Set<string>();
+
+export function wantEmojiIn(text: string): void {
+    for (const [, name] of text.matchAll(/:([a-zA-Z0-9_+-]{2,64}):/g)) {
+        if (!wanted.has(name) && emoticonProvider()) {
+            wanted.add(name);
+            searchEmoji(name, () => {
+                // Mattermost's store has it now, or there is none.
+            });
+        }
+    }
+}
+
 // The reader's recent emoji, resolved through the same search, one exact
 // match each, at most eight.
 export function recentEmoji(answer: (recent: SoundEmoji[]) => void): void {

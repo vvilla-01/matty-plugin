@@ -82,6 +82,7 @@ type configuration struct {
 	AlwaysOnStreamKeys  string
 	LivePreviews        bool
 	ShowWatchers        bool
+	EnableStreamChat    bool
 	OfflineGraceChecks  int
 	StyleCodeBlocks     bool
 	MediaLookup         bool

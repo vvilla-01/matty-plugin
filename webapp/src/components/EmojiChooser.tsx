@@ -40,7 +40,7 @@ export const SoundEmojiImage: React.FC<{emoji: SoundEmoji; className?: string}> 
 // custom emoji are on), and before anything is typed the reader's RECENT emoji
 // and forty SUGGESTED for sounds. A sequence number drops an answer to a query
 // already typed over: the provider never cancels one.
-export const EmojiChooser: React.FC<{chosen: SoundEmoji; onChoose: (emoji: SoundEmoji) => void}> = ({chosen, onChoose}) => {
+export const EmojiChooser: React.FC<{chosen?: SoundEmoji; onChoose: (emoji: SoundEmoji) => void}> = ({chosen, onChoose}) => {
     const [query, setQuery] = React.useState('');
     const [found, setFound] = React.useState<SoundEmoji[] | null>(null);
     const [recent, setRecent] = React.useState<SoundEmoji[]>([]);
@@ -82,7 +82,7 @@ export const EmojiChooser: React.FC<{chosen: SoundEmoji; onChoose: (emoji: Sound
             key={emojiKey(emoji)}
             type='button'
             className='vntv-snd-pick'
-            data-chosen={emojiKey(emoji) === emojiKey(chosen) ? 'true' : undefined}
+            data-chosen={chosen && emojiKey(emoji) === emojiKey(chosen) ? 'true' : undefined}
             aria-label={`:${emoji.name}:`}
             title={`:${emoji.name}:`}
             onClick={() => onChoose(emoji)}

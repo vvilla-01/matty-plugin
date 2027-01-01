@@ -17342,6 +17342,472 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
    ones they switch off, so they only win by coming later; this block used to
    sit near the top, and most of it — the static, the roll, the CRT effects,
    the + turning into an x — lost to the rules below it and did nothing. */
+/* The chat of the stream being watched, under the picture. */
+.vntv-chat {
+    display: flex;
+    flex-direction: column;
+    height: clamp(240px, 32vh, 460px);
+    overflow: hidden;
+    border: 1px solid var(--vntv-line);
+    border-radius: 8px;
+}
+
+.vntv-chat[data-hidden="true"],
+.vntv-chat:has(.vntv-chat-off) {
+    height: auto;
+}
+
+.vntv-chat-top {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 10px 0 4px;
+}
+
+.vntv-chat:not([data-hidden="true"]) .vntv-chat-top {
+    border-bottom: 1px solid var(--vntv-line);
+}
+
+.vntv-chat-fold {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-fg);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vntv-chat-fold svg {
+    color: var(--vntv-icon);
+    transform: rotate(90deg);
+}
+
+.vntv-chat-fold[aria-expanded="false"] svg {
+    transform: none;
+}
+
+.vntv-chat-fold:hover,
+.vntv-chat-tool:hover {
+    background: var(--vntv-fill-hover);
+}
+
+.vntv-chat-fold:focus-visible,
+.vntv-chat-tool:focus-visible,
+.vntv-chat-stream:focus-visible,
+.vntv-chat-reaction:focus-visible,
+.vntv-chat-send:focus-visible,
+.vntv-chat-latest:focus-visible,
+.vntv-chat-list:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--vntv-focus);
+}
+
+.vntv-chat-streams {
+    display: flex;
+    flex: 1 1 0;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.vntv-chat-stream {
+    flex: 0 0 auto;
+    max-width: 140px;
+    padding: 3px 8px;
+    overflow: hidden;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-second);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.vntv-chat-stream[aria-pressed="true"] {
+    background: rgba(var(--vntv-accent-rgb), 0.08);
+    color: var(--vntv-accent);
+    font-weight: 600;
+}
+
+.vntv-chat-own {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+.vntv-chat-view {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.vntv-chat-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.vntv-chat-lines {
+    margin: 0;
+    padding: 6px 0;
+    list-style: none;
+}
+
+.vntv-chat-message {
+    position: relative;
+    display: flex;
+    gap: 8px;
+    padding: 6px 12px 2px;
+}
+
+.vntv-chat-message[data-joined="true"] {
+    padding-top: 1px;
+}
+
+.vntv-chat-message[data-waiting="true"] .vntv-chat-words {
+    opacity: 0.6;
+}
+
+.vntv-chat-message:hover,
+.vntv-chat-message:focus-within {
+    background: var(--vntv-fill);
+}
+
+.vntv-face.vntv-chat-face {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
+    font-size: 11px;
+}
+
+/* Where the face would be, the time of a message that stands under the name
+   of the one before, for whoever points at it. */
+.vntv-chat-when {
+    flex: 0 0 auto;
+    width: 28px;
+    overflow: hidden;
+    color: var(--vntv-second);
+    font-size: 9px;
+    line-height: 20px;
+    text-align: right;
+    white-space: nowrap;
+    opacity: 0;
+}
+
+.vntv-chat-message:hover .vntv-chat-when {
+    opacity: 1;
+}
+
+.vntv-chat-main {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.vntv-chat-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+.vntv-chat-name {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vntv-chat-time,
+.vntv-chat-edited {
+    flex: 0 0 auto;
+    color: var(--vntv-second);
+    font-size: 11px;
+}
+
+.vntv-chat-words {
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.vntv-chat-words[data-plain="true"] {
+    white-space: pre-wrap;
+}
+
+.vntv-chat-words p {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+}
+
+.vntv-chat-words p + p {
+    margin-top: 4px;
+}
+
+/* A picture or a GIF somebody posted: as much of it as a chat this small has
+   room for. Mattermost's own rules for these in the side panel go by its id,
+   which outweighs any class. */
+.vntv-chat-words img:not(.emoticon) {
+    display: block;
+    max-width: 100%;
+    max-height: 120px !important;
+    border-radius: 4px;
+}
+
+/* Mattermost's buttons on a picture, which are as large as a message here. A
+   press on the picture itself opens it. */
+.vntv-chat-words .image-preview-utility-buttons-container,
+.vntv-chat-words .markdown-image-expand__collapse-button {
+    display: none !important;
+}
+
+.vntv-chat-emoji .emoticon {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
+    margin: 0;
+}
+
+.vntv-chat-emoji {
+    display: inline-flex;
+    align-items: center;
+}
+
+.vntv-chat-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 3px 0;
+}
+
+.vntv-chat-reaction {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 6px;
+    border: none;
+    border-radius: 4px;
+    background: var(--vntv-fill-hover);
+    color: var(--vntv-second);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vntv-chat-reaction[aria-pressed="true"] {
+    background: rgba(var(--vntv-accent-rgb), 0.12);
+    color: var(--vntv-accent);
+}
+
+.vntv-chat-tools {
+    position: absolute;
+    top: -6px;
+    right: 8px;
+    display: flex;
+    padding: 2px;
+    border: 1px solid var(--vntv-line);
+    border-radius: 4px;
+    background: var(--vntv-bg);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.vntv-chat-message:hover .vntv-chat-tools,
+.vntv-chat-message:focus-within .vntv-chat-tools,
+.vntv-chat-tools[data-armed="true"] {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.vntv-chat-message:first-child .vntv-chat-tools {
+    top: 2px;
+}
+
+/* No pointer to hover with: they stand at the end of each message. */
+@media (hover: none) {
+    .vntv-chat-tools {
+        position: static;
+        align-self: flex-start;
+        border-color: transparent;
+        opacity: 0.7;
+        pointer-events: auto;
+    }
+}
+
+.vntv-chat-tool {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vntv-icon);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.vntv-chat-tools[data-armed="true"] .vntv-chat-delete {
+    color: var(--vntv-danger);
+    font-weight: 600;
+}
+
+.vntv-chat-refused {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    color: var(--vntv-danger);
+    font-size: 12px;
+}
+
+.vntv-chat-empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    margin: 0;
+    padding: 0 24px;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+    pointer-events: none;
+}
+
+.vntv-chat-off {
+    margin: 0;
+    padding: 10px 12px;
+    color: var(--vntv-second);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.vntv-chat-latest {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--vntv-accent);
+    box-shadow: var(--vntv-raised);
+    color: var(--vntv-on-accent);
+    font-size: 12px;
+    font-weight: 600;
+    transform: translateX(-50%);
+    cursor: pointer;
+}
+
+.vntv-chat-chooser {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    border-top: 1px solid var(--vntv-line);
+}
+
+.vntv-chat-chooser .vntv-snd-picks-scroll {
+    max-height: 120px;
+}
+
+.vntv-chat-foot {
+    flex: 0 0 auto;
+    padding: 6px 8px;
+    border-top: 1px solid var(--vntv-line);
+}
+
+.vntv-chat-editing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0 4px 4px;
+    color: var(--vntv-second);
+    font-size: 12px;
+}
+
+.vntv-chat-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.vntv-chat-field {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.vntv-chat-field .textarea-wrapper {
+    min-height: 0;
+}
+
+.vntv-chat-field .custom-textarea.form-control,
+.vntv-chat-plain {
+    min-height: 32px;
+    max-height: 110px;
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 20px;
+    resize: none;
+}
+
+.vntv-chat-send {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 4px;
+    background: var(--vntv-accent);
+    color: var(--vntv-on-accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vntv-chat-composer > .vntv-chat-tool {
+    height: 32px;
+}
+
+.vntv-chat-send[aria-disabled="true"] {
+    background: var(--vntv-fill-hover);
+    color: var(--vntv-second);
+    cursor: default;
+}
+
+.vntv-chat-trouble {
+    margin: 4px 4px 0;
+    color: var(--vntv-danger);
+    font-size: 12px;
+}
+
+.vntv-chat-trouble:empty {
+    display: none;
+}
+
+.vntv-chat-setting {
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--vntv-line);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .vntv-link-cta, .vntv-bar-save, .vntv-bar-tool { transition: none; }
     .vntv-bar-clips[data-state="live"] .vntv-bar-dot::after { animation: none; }

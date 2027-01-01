@@ -242,6 +242,9 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 		// on the polls after the first (A§2.1).
 		p.recorders().stopAll(false, whyUnconfigured, time.Now())
 
+		// Nor is anybody on the air.
+		p.followChats(nil, time.Now(), ticked, true)
+
 		// Last before every publish: see addFromMemory.
 		p.addFromMemory(unconfigured, cfg, time.Now())
 		p.publish(unconfigured)
@@ -355,6 +358,8 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 		// dropWatchersWhenOff.
 		p.dropWatchersWhenOff(current, cfg)
 
+		p.followChats(nil, now, ticked, false)
+
 		// Last, after the last known streams are in: see addFromMemory.
 		p.addFromMemory(current, cfg, now)
 		p.publish(current)
@@ -446,6 +451,9 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 	// Twitch's video is only ever shown through Twitch's own player.
 	p.recorders().reconcile(broadcastBoxOnly(current.Streams), cfg, now, ticked && whole)
 
+	// Which chats have lost their stream, as only a whole list can say.
+	p.followChats(current.Streams, now, ticked, whole)
+
 	// One poll's answers about people for the boards, biggest fans and
 	// achievements together, so nobody is looked up twice.
 	people := p.newPollPeople()
@@ -482,6 +490,7 @@ func (p *Plugin) addFromMemory(current *snapshot, cfg *configuration, now time.T
 	p.addAwardChoices(current)
 	p.addAchievements(current, cfg)
 	p.addSoundboard(current, cfg)
+	p.addStreamChats(current, cfg)
 }
 
 // addBoards puts the leaderboards on a snapshot, the places they give its live

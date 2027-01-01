@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -270,8 +271,10 @@ func (s *purgeSQL) tables(ctx context.Context) error {
 		return nil
 	}
 	names := []string{"('PropertyGroups')", "('ChannelBookmarks')"}
-	for _, table := range purgeByPost {
-		names = append(names, "('"+table.Name+"')")
+	for _, table := range slices.Concat(purgeByPost, chatByChannel) {
+		if name := "('" + table.Name + "')"; !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	have := map[string]bool{}
 	err := s.read(ctx, `SELECT t.Name, to_regclass(lower(t.Name)) IS NOT NULL FROM (VALUES `+strings.Join(names, ", ")+`) AS t (Name)`, func(rows *sql.Rows) error {
@@ -425,17 +428,10 @@ func (s *purgeSQL) removeSQL(kind purgeKind, cutoff int64, ids []string, mayGo s
 		last = `COALESCE(p.OriginalId, '') <> ''`
 	}
 
-	var hanging strings.Builder
-	for i, table := range purgeByPost {
-		if s.have[table.Name] {
-			fmt.Fprintf(&hanging, "), hanging%d AS (\n\tDELETE FROM %s WHERE %s IN (SELECT Id FROM may)%s\n", i, table.Name, table.Column, table.and())
-		}
-	}
-
 	return `WITH may AS MATERIALIZED (
 	SELECT p.Id FROM Posts p WHERE p.Id IN (` + purgeList(ids) + `) AND ` + mayGo + `
 	FOR UPDATE OF p SKIP LOCKED
-` + hanging.String() + `), records AS (
+` + s.hangingSQL(purgeByPost) + `), records AS (
 	UPDATE FileInfo SET DeleteAt = ` + strconv.Itoa(purgeMessageGone) + ` WHERE PostId IN (SELECT Id FROM may)
 ), gone AS (
 	DELETE FROM Posts p WHERE p.DeleteAt > 0 AND p.DeleteAt < ` + strconv.FormatInt(cutoff, 10) + ` AND ` + last + ` AND p.Id IN (SELECT Id FROM may)
@@ -444,6 +440,19 @@ func (s *purgeSQL) removeSQL(kind purgeKind, cutoff int64, ids []string, mayGo s
 	SELECT (SELECT COUNT(*) FROM gone) AS Gone, (SELECT COUNT(*) FROM may) AS May
 )
 SELECT FROM counts, generate_series(1, Gone / (CASE WHEN Gone = May THEN 1 ELSE 0 END))`
+}
+
+// hangingSQL removes the rows of these tables that belong to what the part of
+// the statement before it, may, has picked. It begins at the end of that part.
+func (s *purgeSQL) hangingSQL(tables []purgeTable) string {
+	var hanging strings.Builder
+	for i, table := range tables {
+		if s.have[table.Name] {
+			fmt.Fprintf(&hanging, "), hanging%d AS (\n\tDELETE FROM %s WHERE %s IN (SELECT Id FROM may)%s\n", i, table.Name, table.Column, table.and())
+		}
+	}
+
+	return hanging.String()
 }
 
 // filesOf reads the whole table of file records: Mattermost has no index on their

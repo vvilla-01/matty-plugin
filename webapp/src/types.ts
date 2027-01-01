@@ -54,6 +54,9 @@ export type Stream = {
     // profile all show the same thing. Never on a 24/7 channel.
     nowPlaying?: NowPlaying;
 
+    // The stream has a chat of its own, for whoever watches it (streamChat.ts).
+    chat?: boolean;
+
     // Clips, while they are switched on and this is not a 24/7 channel: how
     // the server's recording of the stream is doing, since when it has held
     // an unbroken stretch (ms, only while ready), and until when the end of
@@ -641,6 +644,31 @@ export type ReleaseAlert = {
     unlistedFiles?: string[];
 };
 
+// One message in the chat of a stream: a Mattermost post, as much of it as a
+// client needs (contract/README.md, "Chatting with a stream").
+export type ChatPost = {
+    id: string;
+    create_at: number;
+    update_at: number;
+
+    // 0, or when it was changed.
+    edit_at: number;
+    user_id: string;
+    username: string;
+
+    // The writer's name to show, until Mattermost knows them here.
+    who: string;
+    message: string;
+
+    // The message as it was written, where message has its pictures going
+    // through Mattermost's image proxy.
+    message_source?: string;
+    pending_post_id?: string;
+    metadata?: {reactions?: Array<{user_id: string; emoji_name: string}>};
+};
+
+export type ChatPage = {handle: string; room: string; moderate: boolean; posts: ChatPost[]};
+
 export type Me = {
     // Which contract the server speaks, and which version it is.
     contract?: number;
@@ -739,6 +767,10 @@ export type Me = {
     // clips of their stream, there only while an admin allows downloads at
     // all: its absence is what hides the streamer's second switch.
     clipsStreamer?: {allowed: boolean; downloads?: boolean};
+
+    // Linked people only, while streams have chats at all: whether their own
+    // streams have one.
+    streamChat?: {on: boolean};
 
     // Twitch (design/twitch-live.md 4.10): there whenever Show people live on
     // Twitch is on, and whenever the reader has a Twitch account connected

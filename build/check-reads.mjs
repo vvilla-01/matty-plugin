@@ -342,6 +342,7 @@ const accessStandIns = {
     './name': nameModule,
     './sessions':'export const sessionCount = () => globalThis.villanetReadsWorld.sessions; export const stopAllSessions = () => {};',
     './store': 'export const getSnapshot = () => ({streams: []}); export const refreshSnapshot = () => Promise.resolve();',
+    './streamChat': 'export const streamChatReconnected = () => {};',
     './watching': 'export const addWatching = () => {}; export const clearWatching = () => {};',
 };
 const access = await load('access.ts', accessStandIns);

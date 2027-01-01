@@ -34,6 +34,7 @@ import type {AwardFacts} from './awards';
 
 import type {AdminPush, MediaCacheStatus} from '../src/client';
 import {detailsOf} from './media';
+import {labChatOn} from './streamChat';
 import {labCrew, labMyHours} from './freeTimes';
 import type {ReleaseAlert, ReleaseAnswer, WorkHours} from '../src/types';
 import {PLUGIN_ID} from './mocks/manifest';
@@ -2880,6 +2881,9 @@ export function snapshotOf(): Snapshot {
                 ...item,
                 awards: awards.length > 0 ? awards : undefined,
                 nowPlaying: nowPlayingOf(item, schedule),
+
+                // Victor's own stream has none while his switch is off.
+                ...(item.source || (item.userId === ME_ID && !labChatOn()) ? {} : {chat: true}),
                 ...(item.source ? {} : clipFieldsOf(world, item, now)),
             };
         }),
@@ -2950,6 +2954,7 @@ export function meOf(): Me {
             allowed: world.streamerAllowed,
             ...(world.downloadsAllowed ? {downloads: !world.streamerNoDownloads} : {}),
         }} : {}),
+        ...(linked ? {streamChat: {on: labChatOn()}} : {}),
         ...(alert ? {clipsAlert: alert} : {}),
         ...(every ? {
             letInAlert: 'The let-in list could not be read and was set aside. Nobody is let in until people are added again.',
