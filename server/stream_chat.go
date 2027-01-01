@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/aes"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,6 +31,14 @@ import (
 // for somebody who is not in it, and there is no setting that would hide a
 // channel from its members. So everything a client knows of the chat it has
 // from here, and everything anybody writes goes through here.
+//
+// Nor is the channel in a team. Where somebody is not in a channel, Mattermost
+// goes by what they may do in its team, and a team admin may do much there: join
+// it, make it public, delete what others wrote. In a direct message it goes by
+// what they may do on the server, which is nothing, and so it does here.
+//
+// A client never gets a post's own id either (shownID), so that no route of
+// Mattermost's can be asked about one.
 //
 //	GET    /api/v1/stream-chat?handle=   the chat as it is now
 //	POST   /api/v1/stream-chat           write
@@ -61,8 +71,8 @@ const (
 	// voice bridge passes it by.
 	chatPostType = model.PostCustomTypePrefix + "matty_stream_chat"
 
-	// What a chat's channel is named and called. Only a system admin can come
-	// upon it, in the System Console's list of channels.
+	// What a chat's channel is named and called. No list of Mattermost's has
+	// it: this is for whoever comes upon it in the database.
 	chatNamePrefix  = "stream-chat-"
 	chatDisplayName = "Stream chat (temporary)"
 	chatPurpose     = "Made by Matty for one stream. It is removed, with everything in it, when the stream ends."
@@ -89,6 +99,11 @@ const (
 	// The most reactions' posts remembered, so that a reader does not cost a
 	// read of the database for each message that has any.
 	maxChatReactions = 2000
+
+	// The most messages whose proxied pictures are remembered, and the most
+	// characters of theirs: one message can take up some forty thousand.
+	maxChatWords     = 20 * chatPage
+	maxChatWordsSize = 32 << 20
 
 	chatCodeOff         = "chat_off"
 	chatCodeNotWatching = "not_watching"
@@ -119,7 +134,6 @@ var chatEmojiRule = regexp.MustCompile(`^[a-zA-Z0-9_+-]{1,64}$`)
 var (
 	errChatOver  = errors.New("the chat ended meanwhile")
 	errChatsFull = errors.New("no room for another chat")
-	errNoTeam    = errors.New("there is no team to make the chat's channel in")
 )
 
 // chatRoom is the chat of one stream, as the plugin wrote it down when it made
@@ -137,8 +151,12 @@ type chatRoom struct {
 	// still found.
 	ChannelID string `json:"channelId,omitempty"`
 	Name      string `json:"name"`
-	TeamID    string `json:"teamId"`
 	CreatorID string `json:"creatorId"`
+
+	// When its stream began, as the list last had it, and when that was, in
+	// milliseconds and to the minute (begunAnew).
+	Start string `json:"start,omitempty"`
+	Seen  int64  `json:"seen"`
 
 	// When it was made, and when its stream ended, in milliseconds.
 	At      int64 `json:"at"`
@@ -238,6 +256,15 @@ type chatReactions struct {
 	reactions []chatReaction
 }
 
+// chatProxied are a post's words with its pictures going through the image proxy of
+// this site, as they were when it was last changed, or "" where that changes nothing.
+type chatProxied struct {
+	room     string
+	updateAt int64
+	site     string
+	words    string
+}
+
 // streamChats is this node's memory of the chats.
 type streamChats struct {
 	lock sync.Mutex
@@ -249,7 +276,8 @@ type streamChats struct {
 	gen  uint64
 
 	// The streamers who switched it off, as last read: kept while the document
-	// is being read again, so that no chat shows for a moment in between.
+	// is being read again, so that no chat shows for a moment in between. nil
+	// until it was read once.
 	off map[string]int64
 
 	// Who is looking at which stream's chat, by handle and user id, and when
@@ -258,6 +286,8 @@ type streamChats struct {
 
 	// By post id.
 	reactions map[string]chatReactions
+	words     map[string]chatProxied
+	wordsSize int
 
 	// The streams that were on the air already when this node started. Who
 	// watches those is not known here: who opened a stream is in memory only.
@@ -268,6 +298,13 @@ type streamChats struct {
 	// when the last tick was (stream_chat_end.go).
 	away   map[string]chatAway
 	ticked time.Time
+
+	// How much is being written in a chat right now, by its word. Until that is
+	// done the chat is not removed.
+	busy map[string]int
+
+	// Whether it was said that the document can't be read.
+	unread bool
 
 	// One chat is made at a time.
 	making sync.Mutex
@@ -286,8 +323,10 @@ func (p *Plugin) chats() *streamChats {
 		p.chatsState = &streamChats{
 			looking:   map[string]map[string]time.Time{},
 			reactions: map[string]chatReactions{},
+			words:     map[string]chatProxied{},
 			before:    map[string]bool{},
 			away:      map[string]chatAway{},
+			busy:      map[string]int{},
 
 			// Ten lines at once, then one a second.
 			sends: newRateLimiter(10, 10*time.Second),
@@ -333,6 +372,18 @@ func (s *streamChats) forget() {
 // chatDocument is the document: as last read, while that is less than oldest
 // ago, or read again. It is only ever read, never changed in place.
 func (p *Plugin) chatDocument(oldest time.Duration) (*chatDoc, error) {
+	// One that changed while it was read is read once more, for what this node
+	// remembers of it (off) is to be as it is now.
+	doc, current, err := p.readChats(oldest)
+	if err == nil && !current {
+		doc, _, err = p.readChats(oldest)
+	}
+
+	return doc, err
+}
+
+// readChats is chatDocument's one try, and whether nothing changed meanwhile.
+func (p *Plugin) readChats(oldest time.Duration) (*chatDoc, bool, error) {
 	s := p.chats()
 
 	s.lock.Lock()
@@ -341,29 +392,39 @@ func (p *Plugin) chatDocument(oldest time.Duration) (*chatDoc, error) {
 
 	now := s.now()
 	if doc != nil && !now.Before(read) && now.Sub(read) < oldest {
-		return doc, nil
+		return doc, true, nil
 	}
 
 	raw, appErr := p.API.KVGet(kvStreamChats)
 	if appErr != nil {
 		p.API.LogWarn("Could not read the stream chats", "error", appErr.Error())
 
-		return nil, errStore
+		return nil, false, errStore
 	}
 
+	// It names the channels that are still to be removed, so it is never set
+	// aside for an empty one, as other documents are: nobody would know of them
+	// any more. Until it can be read again there are no chats.
 	fresh, err := decodeChats(raw)
+	s.lock.Lock()
+	say := err != nil && !s.unread
+	s.unread = err != nil
+	s.lock.Unlock()
+	if say {
+		p.API.LogError("The list of the streams' chats could not be read, so there are none, and none is removed until it can be", "key", kvStreamChats)
+	}
 	if err != nil {
-		p.setAside(kvStreamChats, raw, "The stream chats could not be read and have been set aside")
-		fresh, _ = decodeChats(nil)
+		return nil, false, errStore
 	}
 
 	s.lock.Lock()
-	if s.gen == gen {
+	defer s.lock.Unlock()
+	current := s.gen == gen
+	if current {
 		s.doc, s.read, s.off = fresh, now, fresh.Off
 	}
-	s.lock.Unlock()
 
-	return fresh, nil
+	return fresh, current, nil
 }
 
 // changeChats writes the document, changed. change answers whether there is
@@ -375,7 +436,6 @@ func (p *Plugin) changeChats(change func(doc *chatDoc) (bool, error)) error {
 
 		doc, err := decodeChats(raw)
 		if err != nil {
-			// The next read sets it aside.
 			return nil, errStore
 		}
 		changed, err := change(doc)
@@ -396,19 +456,30 @@ func (p *Plugin) changeChats(change func(doc *chatDoc) (bool, error)) error {
 
 // ---- Which streams have one ----
 
+// ownedBy is whether somebody linked the key of this stream, and nothing less.
+// With "Match stream keys to usernames" on, a stream also goes by the name of its
+// key, and that name is free to take.
+func (stream *apiStream) ownedBy(userID string) bool {
+	return userID != "" && stream.UserID == userID && stream.LinkSource == linkSourceManual
+}
+
 // chatShows is whether a stream has a chat: the plugin's setting, then its
-// streamer's own. Twitch's streams have Twitch's chat.
+// streamer's own. Twitch's streams have Twitch's chat. While it can't be read whose
+// stream it is, or who turned theirs off, it has none, for its streamer may have.
 func (p *Plugin) chatShows(stream *apiStream, cfg *configuration) bool {
-	if !cfg.EnableStreamChat || stream.Source != "" {
+	if !cfg.EnableStreamChat || stream.Source != "" || stream.ownerUnread {
 		return false
 	}
 
 	s := p.chats()
 	s.lock.Lock()
 	defer s.lock.Unlock()
+	if s.off == nil {
+		return false
+	}
 	_, off := s.off[stream.UserID]
 
-	return !off
+	return !off || !stream.ownedBy(stream.UserID)
 }
 
 // addStreamChats says on each stream's card whether it has a chat. From this
@@ -443,12 +514,18 @@ func (p *Plugin) streamChatWordFor(userID string, cfg *configuration) *streamCha
 }
 
 // chatStream is the stream on the air with this handle, if it has a chat, or a
-// refusal already written.
-func (p *Plugin) chatStream(w http.ResponseWriter, handle string) (*apiStream, bool) {
+// refusal already written. sorry is what to say when nobody can tell.
+func (p *Plugin) chatStream(w http.ResponseWriter, handle, sorry string) (*apiStream, bool) {
 	if handle != "" {
 		for _, stream := range p.getSnapshot().Streams {
 			if stream.Handle != handle || stream.Source != "" {
 				continue
+			}
+			// Who turned theirs off is in the document, and it may have been on
+			// another node. Whoever asks first is not to have the chat still.
+			if _, err := p.chatDocument(chatReadTTL); err != nil {
+				writeCodedError(w, http.StatusServiceUnavailable, sorry, accessCodeStore)
+				return nil, false
 			}
 			if !p.chatShows(&stream, p.getConfiguration()) {
 				writeCodedError(w, http.StatusConflict, chatOffText, chatCodeOff)
@@ -468,7 +545,7 @@ func (p *Plugin) chatStream(w http.ResponseWriter, handle string) (*apiStream, b
 // for a stream that was on the air before this node started, and on a server of
 // several nodes, whoever may watch may write.
 func (p *Plugin) mayChat(userID string, stream *apiStream, now time.Time) bool {
-	if stream.UserID == userID || p.clips().viewers.watching(userID, stream.Handle, now) {
+	if stream.ownedBy(userID) || p.clips().viewers.watching(userID, stream.Handle, now) {
 		return true
 	}
 
@@ -497,16 +574,17 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 	if err != nil {
 		return chatRoom{}, err
 	}
-	if room, found := doc.Rooms[stream.Handle]; found && room.ChannelID != "" {
+	if room, found := p.chatRoomIn(doc, stream); found && room.ChannelID != "" {
 		return room, nil
+	} else if old, there := doc.Rooms[stream.Handle]; there && !found {
+		if err := p.endChat(old); err != nil {
+			return chatRoom{}, err
+		}
 	}
 
-	botID, teamID := p.getBotUserID(), ""
+	botID := p.getBotUserID()
 	if botID == "" {
 		return chatRoom{}, errors.New("the plugin has no bot")
-	}
-	if teamID, err = p.chatTeam(); err != nil {
-		return chatRoom{}, err
 	}
 
 	// Written down first, and only then made.
@@ -523,8 +601,9 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 			Handle:    stream.Handle,
 			Word:      newID(),
 			Name:      chatNamePrefix + model.NewId(),
-			TeamID:    teamID,
 			CreatorID: botID,
+			Start:     stream.StreamStart,
+			Seen:      s.now().UnixMilli(),
 			At:        s.now().UnixMilli(),
 		}
 		doc.Rooms[stream.Handle] = room
@@ -537,16 +616,21 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 
 	// One that was written down and not made, or made and its id not written
 	// down, is carried on with.
-	channel, appErr := p.API.GetChannelByName(room.TeamID, room.Name, true)
+	channel, appErr := p.API.GetChannelByName("", room.Name, true)
 	if appErr != nil || channel == nil {
 		channel, appErr = p.API.CreateChannel(&model.Channel{
-			TeamId:      room.TeamID,
 			Type:        model.ChannelTypePrivate,
 			Name:        room.Name,
 			DisplayName: chatDisplayName,
 			Purpose:     chatPurpose,
 			CreatorId:   room.CreatorID,
 		})
+	}
+	if appErr != nil || channel == nil {
+		// Another node was faster, with the same name.
+		if made, _ := p.API.GetChannelByName("", room.Name, true); made != nil {
+			channel, appErr = made, nil
+		}
 	}
 	if appErr != nil || channel == nil {
 		// Its name goes to the ones to be removed, where it is looked for once
@@ -581,40 +665,65 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 	return room, err
 }
 
-// chatTeam is the team a chat's channel is made in. A channel has to be in one,
-// and as nobody is a member, which one shows nowhere: the oldest.
-func (p *Plugin) chatTeam() (string, error) {
-	teams, appErr := p.API.GetTeams()
-	if appErr != nil {
-		return "", appErr
-	}
-	var oldest *model.Team
-	for _, team := range teams {
-		if team != nil && team.DeleteAt == 0 && (oldest == nil || team.CreateAt < oldest.CreateAt) {
-			oldest = team
-		}
-	}
-	if oldest == nil {
-		return "", errNoTeam
-	}
-
-	return oldest.Id, nil
-}
-
 // ---- Messages ----
 
-// chatPeople are the names of who wrote, looked up once for each answer.
-type chatPeople map[string]*model.User
+// chatIDs is how Mattermost writes 16 random bytes as an id.
+var chatIDs = base32.NewEncoding("ybndrfg8ejkmcpqxot1uwisza345h769").WithPadding(base32.NoPadding)
 
-func (p *Plugin) chatPost(post *model.Post, people chatPeople) chatPost {
-	user, known := people[post.UserId]
+// shownID is what clients know a post of this chat by: of the same shape as its
+// own id, and of no use to anybody who asks Mattermost for it. It is the id
+// encrypted with the channel's random name, which no client gets. "" is for an id
+// that is not one of Mattermost's.
+func (room chatRoom) shownID(postID string) string {
+	return room.turnID(postID, true)
+}
+
+// postID is the id of the post that clients know by this one.
+func (room chatRoom) postID(shown string) string {
+	return room.turnID(shown, false)
+}
+
+func (room chatRoom) turnID(id string, hide bool) string {
+	raw, err := chatIDs.DecodeString(id)
+	if err != nil || len(raw) != aes.BlockSize {
+		return ""
+	}
+	key := sha256.Sum256([]byte("the ids of a stream's chat\x00" + room.Name))
+	// Of one block, and no id comes twice: nothing more is needed.
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return ""
+	}
+	if hide {
+		block.Encrypt(raw, raw)
+	} else {
+		block.Decrypt(raw, raw)
+	}
+
+	return chatIDs.EncodeToString(raw)
+}
+
+// chatLook is what the messages of one answer are shown with, each thing asked of
+// Mattermost once: who wrote them, and the site whose image proxy their pictures
+// go through. Mattermost hands out its whole configuration every time it is asked.
+type chatLook struct {
+	people map[string]*model.User
+	proxy  func() string
+}
+
+func (p *Plugin) newChatLook() chatLook {
+	return chatLook{people: map[string]*model.User{}, proxy: sync.OnceValue(p.pictureProxy)}
+}
+
+func (p *Plugin) chatPost(room chatRoom, post *model.Post, look chatLook) chatPost {
+	user, known := look.people[post.UserId]
 	if !known {
 		user, _ = p.API.GetUser(post.UserId)
-		people[post.UserId] = user
+		look.people[post.UserId] = user
 	}
 
 	shown := chatPost{
-		ID:       post.Id,
+		ID:       room.shownID(post.Id),
 		CreateAt: post.CreateAt,
 		UpdateAt: post.UpdateAt,
 		EditAt:   post.EditAt,
@@ -624,7 +733,10 @@ func (p *Plugin) chatPost(post *model.Post, people chatPeople) chatPost {
 	if user != nil {
 		shown.Username, shown.Who = user.Username, displayNameOf(user)
 	}
-	if proxied := p.proxiedPictures(post); proxied != post.Message {
+	if post.MessageSource != "" {
+		// What Mattermost answers to a post that was made or changed has it done.
+		shown.MessageSource = post.MessageSource
+	} else if proxied := p.proxiedWords(room, post, look.proxy); proxied != post.Message {
 		shown.Message, shown.MessageSource = proxied, post.Message
 	}
 	if post.HasReactions {
@@ -634,19 +746,72 @@ func (p *Plugin) chatPost(post *model.Post, people chatPeople) chatPost {
 	return shown
 }
 
-// proxiedPictures is a message with its pictures going through Mattermost's own
-// image proxy while that is on, as Mattermost hands a message to its clients.
-func (p *Plugin) proxiedPictures(post *model.Post) string {
-	if !strings.Contains(post.Message, "![") {
-		return post.Message
-	}
+// pictureProxy is the address of this site while Mattermost's own image proxy is
+// on, and "" while it is not.
+func (p *Plugin) pictureProxy() string {
 	cfg := p.API.GetConfig()
 	if cfg == nil || cfg.ImageProxySettings.Enable == nil || !*cfg.ImageProxySettings.Enable || cfg.ServiceSettings.SiteURL == nil {
+		return ""
+	}
+
+	return strings.TrimRight(*cfg.ServiceSettings.SiteURL, "/")
+}
+
+// proxiedWords are a post's, with its pictures going through the image proxy. They
+// are made once for each change of a message: everybody who looks reads two hundred
+// of them every half minute, and some take the parser long.
+func (p *Plugin) proxiedWords(room chatRoom, post *model.Post, proxy func() string) string {
+	if !strings.Contains(post.Message, "![") || proxy() == "" {
 		return post.Message
 	}
-	site := strings.TrimRight(*cfg.ServiceSettings.SiteURL, "/")
+	s := p.chats()
+	s.lock.Lock()
+	kept, found := s.words[post.Id]
+	s.lock.Unlock()
+	if found && kept.updateAt == post.UpdateAt && kept.site == proxy() {
+		if kept.words == "" {
+			return post.Message
+		}
 
-	return model.RewriteImageURLs(post.Message, func(address string) string {
+		return kept.words
+	}
+
+	words := proxiedPictures(post.Message, proxy)
+	fresh := chatProxied{room: room.Word, updateAt: post.UpdateAt, site: proxy()}
+	if words != post.Message {
+		fresh.words = words
+	}
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	s.dropWords(post.Id)
+	if len(s.words) >= maxChatWords || s.wordsSize+len(fresh.words) > maxChatWordsSize {
+		clear(s.words)
+		s.wordsSize = 0
+	}
+	s.words[post.Id] = fresh
+	s.wordsSize += len(fresh.words)
+
+	return words
+}
+
+// dropWords forgets a post's, with the lock held.
+func (s *streamChats) dropWords(id string) {
+	s.wordsSize -= len(s.words[id].words)
+	delete(s.words, id)
+}
+
+// proxiedPictures is a message with its pictures going through Mattermost's own
+// image proxy while that is on, as Mattermost hands a message to its clients.
+func proxiedPictures(message string, proxy func() string) string {
+	if !strings.Contains(message, "![") {
+		return message
+	}
+	site := proxy()
+	if site == "" {
+		return message
+	}
+
+	return model.RewriteImageURLs(message, func(address string) string {
 		return proxiedPicture(site, address)
 	})
 }
@@ -742,9 +907,41 @@ func (s *streamChats) lookers(handle string, now time.Time) []string {
 	return people
 }
 
+// writing does something that writes into a chat, and has it noted meanwhile that
+// something is on its way there.
+func (s *streamChats) writing(room chatRoom, write func()) {
+	s.lock.Lock()
+	s.busy[room.Word]++
+	s.lock.Unlock()
+	defer func() {
+		s.lock.Lock()
+		defer s.lock.Unlock()
+		if s.busy[room.Word]--; s.busy[room.Word] <= 0 {
+			delete(s.busy, room.Word)
+		}
+	}()
+
+	write()
+}
+
+// chatGoesOn is whether a stream still has a chat. Its streamer may have turned it
+// off while a message was on its way.
+func (p *Plugin) chatGoesOn(handle string) bool {
+	for _, stream := range p.getSnapshot().Streams {
+		if stream.Handle == handle && stream.Source == "" {
+			return p.chatShows(&stream, p.getConfiguration())
+		}
+	}
+
+	return false
+}
+
 // tellChat sends what changed to everybody who is looking at the chat and may
 // still watch. Plain values, because the event crosses the plugin RPC by gob.
 func (p *Plugin) tellChat(room chatRoom, what map[string]any) {
+	if !p.chatGoesOn(room.Handle) {
+		return
+	}
 	s := p.chats()
 	what["handle"], what["room"] = room.Handle, room.Word
 
@@ -784,14 +981,22 @@ func (p *Plugin) handleStreamChat(w http.ResponseWriter, r *http.Request, userID
 	}
 }
 
+// handleChatRead is the chat as it is now, for a request a client made
+// (madeByScript), which is asked before the meter: sixty pictures in one post
+// would use up the reads of everybody who scrolls past, and have them taken for
+// somebody who looks at the chat.
 func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID string) {
+	if !madeByScript(r) {
+		writeError(w, http.StatusForbidden, "Ask from the panel.")
+		return
+	}
 	s := p.chats()
 	now := s.now()
 	if !s.reads.allowAt(userID, now) {
 		writeTooMany(w, chatReadsText, s.reads, userID, now)
 		return
 	}
-	stream, ok := p.chatStream(w, r.URL.Query().Get("handle"))
+	stream, ok := p.chatStream(w, r.URL.Query().Get("handle"), chatReadText)
 	if !ok {
 		return
 	}
@@ -799,7 +1004,7 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 
 	answer := chatResponse{
 		Handle:   stream.Handle,
-		Moderate: stream.UserID == userID || p.isSystemAdmin(userID),
+		Moderate: stream.ownedBy(userID) || p.isSystemAdmin(userID),
 		Posts:    []chatPost{},
 	}
 	doc, err := p.chatDocument(chatReadTTL)
@@ -807,7 +1012,7 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		writeCodedError(w, http.StatusServiceUnavailable, chatReadText, accessCodeStore)
 		return
 	}
-	if room, found := doc.Rooms[stream.Handle]; found && room.ChannelID != "" {
+	if room, found := p.chatRoomIn(doc, stream); found && room.ChannelID != "" {
 		list, appErr := p.API.GetPostsForChannel(room.ChannelID, 0, chatPage)
 		if appErr != nil || list == nil {
 			if appErr != nil {
@@ -818,10 +1023,10 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 			return
 		}
 		answer.Room = room.Word
-		people := chatPeople{}
+		look := p.newChatLook()
 		for _, id := range slices.Backward(list.Order) {
 			if post := list.Posts[id]; post != nil && post.DeleteAt == 0 && post.Type == chatPostType {
-				answer.Posts = append(answer.Posts, p.chatPost(post, people))
+				answer.Posts = append(answer.Posts, p.chatPost(room, post, look))
 			}
 		}
 	}
@@ -871,7 +1076,7 @@ func (p *Plugin) handleChatSend(w http.ResponseWriter, r *http.Request, userID s
 		writeCodedError(w, http.StatusBadRequest, chatUnreadableText, codeBadRequest)
 		return
 	}
-	stream, ok := p.chatStream(w, request.Handle)
+	stream, ok := p.chatStream(w, request.Handle, chatSendText)
 	if !ok {
 		return
 	}
@@ -893,7 +1098,7 @@ func (p *Plugin) handleChatSend(w http.ResponseWriter, r *http.Request, userID s
 		return
 	}
 
-	shown := p.chatPost(post, chatPeople{})
+	shown := p.chatPost(room, post, p.newChatLook())
 	shown.PendingID = request.PendingID
 	p.tellChatPost(room, shown)
 	writeJSON(w, http.StatusCreated, shown)
@@ -909,7 +1114,15 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 			// Nobody is told that they are mentioned, and the writer is not
 			// told that somebody they mention is not in the channel.
 			post.AddProp(model.PostPropsSilentNotification, true)
-			made, appErr := p.API.CreatePost(post)
+			// Mattermost opens no link or picture in it for a preview, which
+			// nobody would see: it keeps the addresses in a table of their own
+			// (LinkMetadata), where they would outlive the chat. A link to one of
+			// its own messages is the exception, and only while an admin has the
+			// previews of those off.
+			post.AddProp(model.PostPropsUnsafeLinks, "true")
+			var made *model.Post
+			var appErr *model.AppError
+			p.chats().writing(room, func() { made, appErr = p.API.CreatePost(post) })
 			if appErr == nil && made != nil {
 				return room, made, nil
 			}
@@ -917,23 +1130,23 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 				err = appErr
 			}
 		}
-		if again || errors.Is(err, errStore) || errors.Is(err, errChatsFull) || errors.Is(err, errNoTeam) {
+		if again || errors.Is(err, errStore) || errors.Is(err, errChatsFull) {
 			return chatRoom{}, nil, err
 		}
 		p.chats().forget()
 	}
 }
 
-// chatMessage is a message of a stream's chat, by its id, or a refusal already
-// written. Only ever one of the chat that goes with that stream now.
+// chatMessage is a message of a stream's chat, by the id clients know it by, or a
+// refusal already written. Only ever one of the chat that goes with that stream now.
 func (p *Plugin) chatMessage(w http.ResponseWriter, stream *apiStream, id string) (chatRoom, *model.Post, bool) {
 	doc, err := p.chatDocument(chatReadTTL)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, chatChangeText, accessCodeStore)
 		return chatRoom{}, nil, false
 	}
-	room, found := doc.Rooms[stream.Handle]
-	if found && room.ChannelID != "" && model.IsValidId(id) {
+	room, found := p.chatRoomIn(doc, stream)
+	if id = room.postID(id); found && room.ChannelID != "" && id != "" {
 		post, appErr := p.API.GetPost(id)
 		if appErr == nil && post != nil && post.ChannelId == room.ChannelID && post.Type == chatPostType && post.DeleteAt == 0 {
 			return room, post, true
@@ -961,8 +1174,13 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 		writeCodedError(w, http.StatusBadRequest, chatUnreadableText, codeBadRequest)
 		return
 	}
-	stream, ok := p.chatStream(w, request.Handle)
+	stream, ok := p.chatStream(w, request.Handle, chatChangeText)
 	if !ok {
+		return
+	}
+	// New words in front of everybody, as a new message is.
+	if !p.mayChat(userID, stream, now) {
+		writeCodedError(w, http.StatusForbidden, chatNotWatchingText, chatCodeNotWatching)
 		return
 	}
 	message, refusal := p.chatWords(userID, request.Message)
@@ -981,7 +1199,9 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 
 	if post.Message != message {
 		post.Message = message
-		changed, appErr := p.API.UpdatePost(post)
+		var changed *model.Post
+		var appErr *model.AppError
+		s.writing(room, func() { changed, appErr = p.API.UpdatePost(post) })
 		if appErr != nil || changed == nil {
 			if appErr != nil {
 				p.API.LogWarn("Could not change a message in a stream's chat", "error", appErr.Error())
@@ -992,7 +1212,7 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 		post = changed
 	}
 
-	shown := p.chatPost(post, chatPeople{})
+	shown := p.chatPost(room, post, p.newChatLook())
 	p.tellChatPost(room, shown)
 	writeJSON(w, http.StatusOK, shown)
 }
@@ -1004,7 +1224,7 @@ func (p *Plugin) handleChatDelete(w http.ResponseWriter, r *http.Request, userID
 		writeTooMany(w, chatTooManyText, s.marks, userID, now)
 		return
 	}
-	stream, ok := p.chatStream(w, r.URL.Query().Get("handle"))
+	stream, ok := p.chatStream(w, r.URL.Query().Get("handle"), chatChangeText)
 	if !ok {
 		return
 	}
@@ -1012,7 +1232,7 @@ func (p *Plugin) handleChatDelete(w http.ResponseWriter, r *http.Request, userID
 	if !ok {
 		return
 	}
-	if post.UserId != userID && stream.UserID != userID && !p.isSystemAdmin(userID) {
+	if post.UserId != userID && !stream.ownedBy(userID) && !p.isSystemAdmin(userID) {
 		writeCodedError(w, http.StatusForbidden, chatNotYoursText, chatCodeNotYours)
 		return
 	}
@@ -1022,8 +1242,9 @@ func (p *Plugin) handleChatDelete(w http.ResponseWriter, r *http.Request, userID
 		return
 	}
 
-	p.tellChat(room, map[string]any{"deleted": post.Id})
-	writeJSON(w, http.StatusOK, map[string]string{"deleted": post.Id})
+	shown := room.shownID(post.Id)
+	p.tellChat(room, map[string]any{"deleted": shown})
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": shown})
 }
 
 // handleChatReaction puts a reaction of the caller's own on a message, or takes
@@ -1042,7 +1263,7 @@ func (p *Plugin) handleChatReaction(w http.ResponseWriter, r *http.Request, user
 		writeCodedError(w, http.StatusBadRequest, chatReactionText, codeBadRequest)
 		return
 	}
-	stream, ok := p.chatStream(w, request.Handle)
+	stream, ok := p.chatStream(w, request.Handle, chatChangeText)
 	if !ok {
 		return
 	}
@@ -1057,7 +1278,9 @@ func (p *Plugin) handleChatReaction(w http.ResponseWriter, r *http.Request, user
 
 	reaction := &model.Reaction{UserId: userID, PostId: post.Id, EmojiName: request.EmojiName, ChannelId: post.ChannelId}
 	if request.On {
-		if _, appErr := p.API.AddReaction(reaction); appErr != nil {
+		var appErr *model.AppError
+		s.writing(room, func() { _, appErr = p.API.AddReaction(reaction) })
+		if appErr != nil {
 			writeCodedError(w, http.StatusBadRequest, chatReactionText, codeBadRequest)
 			return
 		}
@@ -1071,7 +1294,7 @@ func (p *Plugin) handleChatReaction(w http.ResponseWriter, r *http.Request, user
 	if !ok {
 		return
 	}
-	shown := p.chatPost(post, chatPeople{})
+	shown := p.chatPost(room, post, p.newChatLook())
 	p.tellChatPost(room, shown)
 	writeJSON(w, http.StatusOK, shown)
 }

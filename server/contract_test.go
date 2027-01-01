@@ -359,10 +359,10 @@ func TestContractStreamChat(t *testing.T) {
 	told := c.hear()
 
 	same := func(raw []byte) []byte {
-		for i, id := range c.order {
-			raw = bytes.ReplaceAll(raw, []byte(id), []byte(strings.Repeat(string(rune('a'+i)), 26)))
-		}
 		for _, room := range c.doc(t).Rooms {
+			for i, id := range c.order {
+				raw = bytes.ReplaceAll(raw, []byte(room.shownID(id)), []byte(strings.Repeat(string(rune('a'+i)), 26)))
+			}
 			raw = bytes.ReplaceAll(raw, []byte(room.Word), []byte("50ef3bdb2245314f"))
 		}
 

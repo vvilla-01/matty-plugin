@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -885,12 +886,17 @@ func (p *Plugin) decorate(raw []bbStream, cfg *configuration) []apiStream {
 			AudioTracks: len(source.AudioTracks),
 		}
 
-		if userID, linkSource := p.resolveUser(streamKey, cfg); userID != "" {
+		userID, linkSource, err := p.resolveUser(streamKey, cfg)
+		stream.ownerUnread = err != nil
+		if userID != "" {
 			if user, err := p.API.GetUser(userID); err == nil && user != nil {
 				stream.UserID = user.Id
 				stream.Username = user.Username
 				stream.DisplayName = displayNameOf(user)
 				stream.LinkSource = linkSource
+			} else if err == nil || err.StatusCode != http.StatusNotFound {
+				// An account that is gone for good wants nothing any more.
+				stream.ownerUnread = true
 			}
 		}
 
@@ -1012,10 +1018,12 @@ func (p *Plugin) decorate(raw []bbStream, cfg *configuration) []apiStream {
 }
 
 // resolveUser maps a stream key onto a Mattermost account, preferring an
-// explicit link over the username match so a manual link always wins.
-func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, string) {
-	if userID := p.getLinkedUser(streamKey); userID != "" {
-		return userID, linkSourceManual
+// explicit link over the username match so a manual link always wins. The error
+// says that the link could not be read: it may have been somebody else's.
+func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, string, error) {
+	owner, unread := p.streamOwner(streamKey)
+	if owner != "" {
+		return owner, linkSourceManual, nil
 	}
 
 	if cfg.AutoLinkByUsername {
@@ -1026,12 +1034,12 @@ func (p *Plugin) resolveUser(streamKey string, cfg *configuration) (string, stri
 			// A username match must not override someone's explicit link to a
 			// different key.
 			if linked := p.getLinkedKey(user.Id); linked == "" || normalizeKey(linked) == normalizeKey(streamKey) {
-				return user.Id, linkSourceUsername
+				return user.Id, linkSourceUsername, unread
 			}
 		}
 	}
 
-	return "", ""
+	return "", "", unread
 }
 
 // cleanStreamStart is when a stream began, as Broadcast Box or Twitch wrote it,

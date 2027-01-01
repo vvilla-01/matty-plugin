@@ -287,6 +287,10 @@ type apiStream struct {
 	unread      bool
 	ticksUnread int
 
+	// Whether it could not be read whose stream this is. It counts as nobody's
+	// then, on its card and on the boards.
+	ownerUnread bool
+
 	// Clips, while they can be made and this is not a 24/7 channel (spec
 	// §2.4.6, §2.12): how the server's recording of the stream is doing —
 	// starting, ready, failed, unsupported, full, queued or off — since when

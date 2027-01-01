@@ -491,7 +491,7 @@ func TestARenameShowsOnTheNextPoll(t *testing.T) {
 
 // Somebody is linked to one stream at a time, so the months of another key are
 // not theirs, even where an entry left behind still names them: only the key
-// their own entry names counts (getLinkedUser). In July that is second place
+// their own entry names counts (streamOwner). In July that is second place
 // for Dave, behind a stream nobody is linked to, and third for Bob.
 func TestMonthMedalsCountOnlyTheKeySomebodyIsLinkedToNow(t *testing.T) {
 	scene := newMedalScene(t)

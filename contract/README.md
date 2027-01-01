@@ -1655,16 +1655,21 @@ From 4.17.0. While somebody streams, whoever watches can write beside the pictur
 over, all of it is deleted for good, from Mattermost's database too.
 
 The messages are posts in a private Mattermost channel that the plugin makes for that one stream, with a
-random name and **no members**. That is what keeps it out of everybody's channel list, search,
-notifications and unread counts, in Mattermost's own apps as well. So a client never looks for the
-channel and never asks Mattermost's own API about these messages: everything is here.
+random name, **no members** and no team. That is what keeps it out of everybody's channel list, search,
+notifications and unread counts, in Mattermost's own apps as well, and out of the reach of a team's admins.
+So a client never looks for the channel and never asks Mattermost's own API about these messages:
+everything is here. Mattermost would not know them either: an `id` here is the chat's own, and not the
+post's.
 
 **Which streams have one.** A stream in the snapshot carries `"chat": true` while it does, and no `chat`
 otherwise: the admin's setting is off, its streamer turned it off, or it is a Twitch stream, which has
 Twitch's own. A client shows the chat with a playing stream while `chat` is there, puts it away when it
 goes, and keeps nothing of it once the stream is over.
 
-**Reading** (`fixtures/stream-chat.json`): `GET /stream-chat?handle=<the stream's>`, 60 a minute.
+**Reading** (`fixtures/stream-chat.json`): `GET /stream-chat?handle=<the stream's>`, 60 a minute, with the
+`X-Requested-With: XMLHttpRequest` of the other requests (see [what a client reads](#what-a-client-reads)):
+without it the answer is `403 forbidden`, so that no address in somebody's message can ask for it.
+Everybody who may watch the stream may read its chat, also without watching.
 
 ```jsonc
 {
@@ -1681,7 +1686,9 @@ when `message` has its pictures going through Mattermost's image proxy, and `met
 stand `username` and `who`, the writer's name to show, for a client that has not met them. Messages are
 Markdown. There are no files, no threads and no link previews.
 
-The answer has an `ETag`; sent back as `If-None-Match` it answers `304`.
+The answer has an `ETag`; sent back as `If-None-Match` it answers `304`. It stands for the answer as it
+was given. So a client that changed its list since, by an event or by what it wrote itself, or that may have
+missed an event while its connection was away, asks without one.
 
 **Staying with it.** Asking is also how the server knows that somebody is looking, and only they are sent
 what changes. So a client asks when the chat comes into view, **every 30 seconds** while it is there (a
@@ -1701,15 +1708,18 @@ An event for another `room` than the one in hand means a chat that ended and beg
 the event too, so that the client knows its own. Up to 4,000 characters; ten at once, then one a second.
 
 It is for people who are watching: somebody the stream was opened for (`POST /whep`), for as long as
-Broadcast Box lists them as a viewer, and its streamer, who need not. Anybody else is
-`403 not_watching`.
+Broadcast Box lists them as a viewer, and its streamer, who need not: whoever linked the stream's key, and
+not whoever only has its name as their username. Anybody else is `403 not_watching`. Who opened a stream is
+not known for one that was on the air before the plugin started, nor on a server of several nodes: there
+whoever may watch may write.
 
-**Changing and deleting**: `PUT /stream-chat` `{handle, id, message}`, for the caller's own, answers with
-the message. `DELETE /stream-chat?handle=&id=` answers `{deleted}`, for the caller's own, or anybody's where
-`moderate` is `true`: the stream's streamer and system admins.
+**Changing and deleting**: `PUT /stream-chat` `{handle, id, message}`, for the caller's own, and while they
+may write, answers with the message. `DELETE /stream-chat?handle=&id=` answers `{deleted}`, for the caller's
+own, or anybody's where `moderate` is `true`: the stream's streamer and system admins.
 
 **Reacting**: `POST /stream-chat/reaction` `{handle, id, emoji_name, on}` adds a reaction of the caller's
-own, or takes it back, and answers with the message. These three share a meter, 30 in half a minute.
+own, for somebody who may write, or takes it back, and answers with the message. These three share a meter,
+30 in half a minute.
 
 **The streamer's switch.** `streamChat` in `GET /me` is `{"on": true}` for somebody linked, while the
 setting is on, and not there otherwise: a client shows the switch when it is. `PUT /me/stream-chat`
@@ -1719,7 +1729,9 @@ if it is turned on again before the stream is over.
 
 **The end.** A stream is over when Broadcast Box has not listed it for three minutes, so a connection that
 drops and comes back finds the chat as it was. A 24/7 channel's chat is over when nobody has watched it for
-as long.
+as long. Where the list is read less often than every 15 seconds, it takes as much longer. The plugin being
+updated or switched off in between changes nothing about it: a stream that went on has its chat, and another
+one does not get it. Only a 24/7 channel's does not outlast an hour of that.
 
 ## The soundboard
 

@@ -136,7 +136,7 @@
                         "key": "EnableStreamChat",
                         "display_name": "Chat with streams",
                         "type": "bool",
-                        "help_text": "People watching a stream can chat beside it, in the panel and in the Matty apps. Each streamer can turn it off for their own streams.\nA stream's chat is a private channel with a random name and no members, so it is in nobody's channel list. About three minutes after the stream ends, the channel and every message in it are deleted from Mattermost's database for good. A 24/7 stream's chat goes once nobody has watched for as long. Twitch streams have no chat here.",
+                        "help_text": "People watching a stream can chat beside it, in the panel and in the Matty apps. Each streamer can turn it off for their own streams.\nA stream's chat is a private channel with a random name, no members and no team, so it is in nobody's channel list. About three minutes after the stream ends, the channel and every message in it are deleted from Mattermost's database for good. A 24/7 stream's chat goes once nobody has watched for as long. Twitch streams have no chat here.",
                         "default": true
                     },
                     {

@@ -781,11 +781,19 @@ func TestPurgeE2EWhatIsNoLeftoverStays(t *testing.T) {
 	require.Equal(t, purgeEnd{Finished: true}, pass.end)
 }
 
+func countOf(t *testing.T, db *sql.DB, what string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM "+what).Scan(&n))
+
+	return n
+}
+
 // The chat of a stream goes whole, with everything that hangs on it, and
 // nothing of any other channel does: not of one that differs from it in a
 // single thing that is known of it, either.
 func TestPurgeE2EStreamChat(t *testing.T) {
-	tables := []string{"posts", "channels", "propertygroups"}
+	tables := []string{"posts", "channels", "propertygroups", "fileinfo"}
 	for _, table := range slices.Concat(purgeByPost, chatByChannel) {
 		if name := strings.ToLower(table.Name); !contains(tables, name) {
 			tables = append(tables, name)
@@ -806,6 +814,7 @@ func TestPurgeE2EStreamChat(t *testing.T) {
 			post := fmt.Sprintf("%s%03d", channel[:20], i)
 			putPurgeRow(t, db, "posts", map[string]any{"id": post, "channelid": channel, "deleteat": i % 2})
 			if i < 3 {
+				putPurgeRow(t, db, "fileinfo", map[string]any{"id": post, "postid": post, "deleteat": 0})
 				for _, table := range purgeByPost {
 					row := map[string]any{strings.ToLower(table.Column): post}
 					if only := strings.Split(table.Only, " = "); len(only) == 2 {
@@ -815,6 +824,9 @@ func TestPurgeE2EStreamChat(t *testing.T) {
 				}
 			}
 		}
+		// Sent up and never posted, and posted elsewhere.
+		putPurgeRow(t, db, "fileinfo", map[string]any{"id": channel[:25] + "1", "channelid": channel, "postid": "", "deleteat": 0})
+		putPurgeRow(t, db, "fileinfo", map[string]any{"id": channel[:25] + "2", "channelid": channel, "postid": "elsewhere", "deleteat": 0})
 		for _, table := range chatByChannel {
 			row := map[string]any{strings.ToLower(table.Column): channel}
 			if only := strings.Split(table.Only, " = "); len(only) == 2 {
@@ -826,9 +838,7 @@ func TestPurgeE2EStreamChat(t *testing.T) {
 	count := func() map[string]int {
 		counts := map[string]int{}
 		for _, table := range tables {
-			var n int
-			require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n))
-			counts[table] = n
+			counts[table] = countOf(t, db, table)
 		}
 
 		return counts
@@ -842,7 +852,7 @@ func TestPurgeE2EStreamChat(t *testing.T) {
 	all := count()
 	for name, change := range map[string]string{
 		"another name":    "name = 'town-square'",
-		"public":          "type = 'O'",
+		"a message":       "type = 'D'",
 		"somebody else's": "creatorid = 'x'",
 		"not archived":    "deleteat = 0",
 	} {
@@ -854,7 +864,21 @@ func TestPurgeE2EStreamChat(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	// Made public by an admin it still is the one that was made.
+	_, err := db.Exec("UPDATE channels SET type = 'O' WHERE id = $1", room.ChannelID)
+	require.NoError(t, err)
 	require.NoError(t, store.removeChat(t.Context(), room))
+
+	// The records of its files stay, marked for Database cleanup, which takes the
+	// files. Those of the other are as they were.
+	gone, err := db.Exec("DELETE FROM fileinfo WHERE deleteat = 1 AND id LIKE 'c%'")
+	require.NoError(t, err)
+	n, err := gone.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 4, n)
+	_, err = db.Exec("DELETE FROM fileinfo WHERE id = $1", room.ChannelID[:25]+"2")
+	require.NoError(t, err)
+	require.Zero(t, countOf(t, db, "fileinfo WHERE deleteat <> 0"))
 	require.Equal(t, rest, count(), "all of it, and nothing of the other")
 	require.NoError(t, store.removeChat(t.Context(), room), "once more, as after a restart in between")
 	require.Equal(t, rest, count())

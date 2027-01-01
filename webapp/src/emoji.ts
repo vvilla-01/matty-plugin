@@ -1,4 +1,5 @@
-import {emoticonProvider, recentEmojiNames} from './mattermost';
+import {fetchEmojiNamed} from './client';
+import {emoticonProvider, keepEmoji, recentEmojiNames} from './mattermost';
 import type {EmoticonItem} from './mattermost';
 import {SUGGESTED_EMOJI} from './soundLogic';
 import type {SoundEmoji} from './types';
@@ -65,20 +66,54 @@ export function searchEmoji(query: string, answer: (found: SoundEmoji[]) => void
     }
 }
 
-// The server's own emoji that a text names and Mattermost has not drawn: it
+// The server's own emoji that a message names and Mattermost has not drawn: it
 // draws the ones its store has, and loads them for the posts it knows, which
-// what the plugin shows is not. Its search puts what it finds into the store,
-// and every picture of that emoji on the page follows. Once for each name.
-const wanted = new Set<string>();
+// what the plugin shows is not. What is found goes into the store, and every
+// picture of that emoji on the page follows.
+//
+// A message can name a thousand, and everybody who looks at it asks. So only the
+// first few of each are asked for, all together as Mattermost asks for those of
+// its posts, at most once a second, and no name again that was answered.
+const NAMES_OF_ONE = 20;
+const NAMES_AT_ONCE = 200;
+const NAMES_KEPT = 2000;
+const ASK_MS = 1000;
 
-export function wantEmojiIn(text: string): void {
-    for (const [, name] of text.matchAll(/:([a-zA-Z0-9_+-]{2,64}):/g)) {
-        if (!wanted.has(name) && emoticonProvider()) {
-            wanted.add(name);
-            searchEmoji(name, () => {
-                // Mattermost's store has it now, or there is none.
-            });
+const wanted = new Set<string>();
+const due: string[] = [];
+let asking = false;
+
+function askForEmoji(): void {
+    const names = due.splice(0, NAMES_AT_ONCE);
+    fetchEmojiNamed(names).then(keepEmoji).catch(() => {
+        // They stay words until the next message that names them is drawn.
+        names.forEach((name) => wanted.delete(name));
+    });
+    window.setTimeout(() => {
+        asking = false;
+        if (due.length > 0) {
+            asking = true;
+            askForEmoji();
         }
+    }, ASK_MS);
+}
+
+export function wantEmojiIn(texts: string[]): void {
+    // Their names are in small letters, however somebody writes them.
+    const names = new Set(texts.flatMap((text) => Array.from(text.matchAll(/:([a-zA-Z0-9_+-]{2,64}):/g), ([, name]) => name.toLowerCase())));
+    for (const name of Array.from(names).slice(0, NAMES_OF_ONE)) {
+        if (!wanted.has(name) && due.length < NAMES_KEPT) {
+            if (wanted.size >= NAMES_KEPT) {
+                wanted.clear();
+            }
+            wanted.add(name);
+            due.push(name);
+        }
+    }
+    if (due.length > 0 && !asking) {
+        // After the other messages that are drawn with this one.
+        asking = true;
+        window.setTimeout(askForEmoji, 50);
     }
 }
 

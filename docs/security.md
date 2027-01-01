@@ -1190,11 +1190,18 @@ What remains:
   storage, Safari's silence, reconnects, very high bitrates, a slow disk, four streams at a time — are
   under [When clipping does not work](panel.md#when-clipping-does-not-work), and what a restart loses under
   [How long things are kept](panel.md#how-long-things-are-kept).
-- **A stream's chat is hidden from everybody but a system admin.** Its channel has no members, which is
-  the whole of what Mattermost has for hiding one; System Console's list of channels and the API show it
-  to a system admin while the stream is on. It is removed from the database afterwards, not from backups
-  made meanwhile nor from what other plugins or a database replica kept of it, and the removal waits while
-  the plugin is off. See [Chatting with a stream](panel.md#chatting-with-a-stream).
+- **A stream's chat is hidden from everybody but a system admin with its id.** Its channel has no members
+  and no team, so no list, search or right of Mattermost's leads to it, and the ids that clients get of its
+  messages are not Mattermost's. Somebody who may act for the whole server and has the channel's id from the
+  database can read it through the API while the stream is on, and other plugins are told of its messages.
+  Whoever may watch a stream may read its chat without watching. It is removed from the database
+  afterwards, not from backups made meanwhile nor from what other plugins or a database replica kept of it,
+  and the removal waits while the plugin is off. On a server that searches with Elasticsearch or OpenSearch,
+  the words stay in that index, where no search shows them: rebuild it with **Purge Indexes** to be rid of
+  them. Copies of its pictures, while the plugin keeps any, go with the next daily look, as for every other
+  message. A file that an admin put into it by other means goes with **Database cleanup**. While a chat is
+  on, Mattermost's own integrity check names it as a channel without a team, which is meant. See
+  [Chatting with a stream](panel.md#chatting-with-a-stream).
 - **Shared clip and plan posts are guarded only while the plugin runs**; see
   [Security posture](#security-posture). The Mattermost mobile app shows a shared clip or plan as
   its message and link, and never shows that the clip has gone or the plan was cancelled; see

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +32,7 @@ type chatScene struct {
 	reactions map[string][]*model.Reaction
 	told      []chatTold
 	refuse    map[string]bool
+	posting   func() // While Mattermost saves a message.
 	removed   []chatRoom
 	calls     map[string]int
 }
@@ -37,8 +41,6 @@ type chatTold struct {
 	to   string
 	what map[string]any
 }
-
-const chatTeamID = "tttttttttttttttttttttttttt"
 
 func chatMissing(where string) *model.AppError {
 	return model.NewAppError(where, "missing", nil, "", http.StatusNotFound)
@@ -90,9 +92,6 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 
 		return nil
 	}
-	api.On("GetTeams").Return(func() ([]*model.Team, *model.AppError) {
-		return []*model.Team{{Id: "nnnnnnnnnnnnnnnnnnnnnnnnnn", CreateAt: 9}, {Id: "gggggggggggggggggggggggggg", CreateAt: 1, DeleteAt: 2}, {Id: chatTeamID, CreateAt: 3}}, nil
-	}).Maybe()
 	api.On("GetChannelByName", mock.Anything, mock.Anything, mock.Anything).Return(func(teamID, name string, _ bool) (*model.Channel, *model.AppError) {
 		c.lock.Lock()
 		defer c.lock.Unlock()
@@ -124,6 +123,11 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 		}
 		if channel := c.channels[post.ChannelId]; channel == nil || channel.DeleteAt != 0 {
 			return nil, chatRefused("CreatePost")
+		}
+		if c.posting != nil {
+			c.lock.Unlock()
+			c.posting()
+			c.lock.Lock()
 		}
 		c.tick++
 		made := post.Clone()
@@ -236,6 +240,14 @@ func (c *chatScene) watch(userID, key string) {
 	c.p.noteClipViewer(model.NewId(), userID, c.handle(key), c.now)
 }
 
+// serve asks as a client does.
+func (c *chatScene) serve(method, target, userID, body string, header map[string]string) *httptest.ResponseRecorder {
+	asked := map[string]string{"X-Requested-With": "XMLHttpRequest"}
+	maps.Copy(asked, header)
+
+	return c.accessScene.serve(method, target, userID, body, asked)
+}
+
 func (c *chatScene) ask(t *testing.T, method, path, userID string, body any, want int) []byte {
 	t.Helper()
 
@@ -338,13 +350,14 @@ func TestAStreamsChatIsAChannelNobodyIsIn(t *testing.T) {
 	require.Len(t, c.channels, 1)
 	for _, channel := range c.channels {
 		require.Equal(t, model.ChannelTypePrivate, channel.Type)
-		require.Equal(t, chatTeamID, channel.TeamId, "the oldest team that is there")
+		require.Empty(t, channel.TeamId, "a team's admins may do much in any channel of it")
 		require.Regexp(t, `^stream-chat-[a-z0-9]{26}$`, channel.Name)
 		require.NotContains(t, channel.Name+channel.DisplayName+channel.Purpose, "dave")
 	}
 	for _, post := range c.posts {
 		require.Equal(t, chatPostType, post.Type)
 		require.True(t, post.HasSilentNotification(), "nobody is notified")
+		require.True(t, post.HasUnsafeLinks(), "Mattermost opens no address in it, and keeps none")
 	}
 	c.api.AssertNotCalled(t, "AddChannelMember", mock.Anything, mock.Anything)
 
@@ -384,10 +397,17 @@ func TestOnlyWhoWatchesCanWrite(t *testing.T) {
 	require.Equal(t, chatCodeNotWatching, c.code(t, c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLetIn, body("videokey-dave"), http.StatusForbidden)))
 
 	c.watch(sceneLetIn, "videokey-dave")
-	c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLetIn, body("videokey-dave"), http.StatusCreated)
+	post := c.say(t, sceneLetIn, "videokey-dave", "hello")
 	require.Equal(t, chatCodeNotWatching, c.code(t, c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLetIn, body("videokey-dan"), http.StatusForbidden)), "another stream")
 
 	require.Equal(t, whepCodeNotLive, c.code(t, c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLetIn, chatSendRequest{Handle: "nope", Message: "x"}, http.StatusNotFound)))
+
+	// Once they have left: no new words by way of an old message, which they can
+	// still delete.
+	c.advance(time.Hour)
+	change := chatEditRequest{Handle: c.handle("videokey-dave"), ID: post.ID, Message: "and another thing"}
+	require.Equal(t, chatCodeNotWatching, c.code(t, c.ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLetIn, change, http.StatusForbidden)))
+	c.ask(t, http.MethodDelete, "/api/v1/stream-chat?handle="+change.Handle+"&id="+post.ID, sceneLetIn, nil, http.StatusOK)
 
 	// A stream that was on the air before this node started: who opened it is
 	// not known, so whoever may watch may write.
@@ -486,7 +506,8 @@ func TestNoOtherMessageCanBeReached(t *testing.T) {
 	odd := &model.Post{Id: model.NewId(), UserId: sceneLinked, Message: "of another type", ChannelId: c.doc(t).Rooms[c.handle("videokey-dave")].ChannelID}
 	c.posts[elsewhere.Id], c.posts[odd.Id] = elsewhere, odd
 
-	for _, id := range []string{elsewhere.Id, odd.Id, "", "../x"} {
+	room := c.doc(t).Rooms[c.handle("videokey-dave")]
+	for _, id := range []string{room.shownID(elsewhere.Id), room.shownID(odd.Id), elsewhere.Id, odd.Id, c.order[0], "", "../x"} {
 		c.advance(time.Minute)
 		handle := c.handle("videokey-dave")
 		c.ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLinked, chatEditRequest{Handle: handle, ID: id, Message: "changed"}, http.StatusNotFound)
@@ -495,6 +516,42 @@ func TestNoOtherMessageCanBeReached(t *testing.T) {
 	}
 	require.Equal(t, "in a channel", c.posts[elsewhere.Id].Message)
 	require.Zero(t, c.posts[elsewhere.Id].DeleteAt)
+}
+
+// What a client knows a message by is not the id Mattermost has it under, which a
+// team admin could ask Mattermost about the channel with.
+func TestNoClientGetsAPostsOwnID(t *testing.T) {
+	c := newChatScene(t)
+	post := c.say(t, sceneLinked, "videokey-dave", "hello")
+	handle := c.handle("videokey-dave")
+	c.ask(t, http.MethodPost, "/api/v1/stream-chat/reaction", sceneLinked, chatReactionRequest{Handle: handle, ID: post.ID, EmojiName: "tada", On: true}, http.StatusOK)
+	read := c.ask(t, http.MethodGet, "/api/v1/stream-chat?handle="+handle, sceneLinked, nil, http.StatusOK)
+	gone := c.ask(t, http.MethodDelete, "/api/v1/stream-chat?handle="+handle+"&id="+post.ID, sceneLinked, nil, http.StatusOK)
+	require.JSONEq(t, `{"deleted":"`+post.ID+`"}`, string(gone))
+
+	own, room := c.order[0], c.doc(t).Rooms[handle]
+	said := [][]byte{read, gone}
+	for _, told := range c.hear() {
+		raw, err := json.Marshal(told.what)
+		require.NoError(t, err)
+		said = append(said, raw)
+	}
+	require.Len(t, said, 5, "with the events of the message, its reaction and its deletion")
+	for _, said := range said {
+		for _, secret := range []string{own, room.ChannelID, room.Name} {
+			require.NotContains(t, string(said), secret)
+		}
+	}
+	require.True(t, model.IsValidId(post.ID), "of the shape of an id")
+	require.NotEqual(t, own, post.ID)
+	require.Equal(t, own, room.postID(post.ID))
+
+	// Another chat knows the same post by another id.
+	other := room
+	other.Name = chatNamePrefix + model.NewId()
+	require.NotEqual(t, post.ID, other.shownID(own))
+	require.Empty(t, room.shownID("not an id"))
+	require.Empty(t, room.postID(strings.ToUpper(post.ID)))
 }
 
 func TestReactionsInAChat(t *testing.T) {
@@ -530,6 +587,64 @@ func TestAChatThatHasNotChanged(t *testing.T) {
 	require.Equal(t, http.StatusNotModified, c.serve(http.MethodGet, path, sceneLinked, "", map[string]string{"If-None-Match": tag}).Code)
 	c.say(t, sceneLinked, "videokey-dave", "more")
 	require.Equal(t, http.StatusOK, c.serve(http.MethodGet, path, sceneLinked, "", map[string]string{"If-None-Match": tag}).Code)
+}
+
+// A stream that only goes by the name of its key is nobody's own: anybody can take
+// that name.
+func TestANameIsNoProofOfAStream(t *testing.T) {
+	c := newChatScene(t)
+	c.watch(sceneLinkedAdmin, "videokey-dave")
+	post := c.say(t, sceneLinkedAdmin, "videokey-dave", "hello")
+	c.advance(time.Hour)
+	handle := c.handle("videokey-dave")
+	named := func(source string) {
+		current := *c.p.getSnapshot()
+		current.Streams = append([]apiStream(nil), current.Streams...)
+		for i := range current.Streams {
+			if current.Streams[i].Handle == handle {
+				current.Streams[i].LinkSource = source
+			}
+		}
+		c.p.setSnapshot(&current)
+	}
+	named(linkSourceUsername)
+	path := "/api/v1/stream-chat?handle=" + handle
+	require.False(t, c.chatOf(t, sceneLinked, "videokey-dave").Moderate)
+	require.Equal(t, chatCodeNotYours, c.code(t, c.ask(t, http.MethodDelete, path+"&id="+post.ID, sceneLinked, nil, http.StatusForbidden)))
+	send := chatSendRequest{Handle: handle, Message: "as if it were mine"}
+	require.Equal(t, chatCodeNotWatching, c.code(t, c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLinked, send, http.StatusForbidden)))
+	c.ask(t, http.MethodPut, "/api/v1/me/stream-chat", sceneLinked, map[string]bool{"on": false}, http.StatusOK)
+	require.Len(t, c.chatOf(t, sceneLinkedAdmin, "videokey-dave").Posts, 1, "nor does their switch count for it")
+
+	named(linkSourceManual)
+	c.ask(t, http.MethodPut, "/api/v1/me/stream-chat", sceneLinked, map[string]bool{"on": true}, http.StatusOK)
+	require.True(t, c.chatOf(t, sceneLinked, "videokey-dave").Moderate)
+	c.ask(t, http.MethodDelete, path+"&id="+post.ID, sceneLinked, nil, http.StatusOK)
+}
+
+// A read is for who asked for it. A picture in a post is fetched by everybody who
+// sees it, with their own session.
+func TestAPictureIsNoReadOfAChat(t *testing.T) {
+	c := newChatScene(t)
+	path := "/api/v1/stream-chat?handle=" + c.handle("videokey-dave")
+	for range 70 {
+		require.Equal(t, http.StatusForbidden, c.accessScene.serve(http.MethodGet, path, sceneLinked, "", nil).Code)
+	}
+	require.Empty(t, c.p.chats().looking)
+	c.ask(t, http.MethodGet, path, sceneLinked, nil, http.StatusOK)
+}
+
+// A message that was on its way when the streamer turned the chat off reaches
+// nobody.
+func TestNobodyIsToldOnceTheChatIsOff(t *testing.T) {
+	c := newChatScene(t)
+	c.chatOf(t, sceneLinkedAdmin, "videokey-dave")
+	c.posting = func() {
+		c.posting = nil
+		c.ask(t, http.MethodPut, "/api/v1/me/stream-chat", sceneLinked, map[string]bool{"on": false}, http.StatusOK)
+	}
+	c.say(t, sceneLinked, "videokey-dave", "too late")
+	require.Empty(t, c.hear())
 }
 
 // The streamer's switch: on until they turn it off, for their streams alone.
@@ -581,6 +696,62 @@ func TestTheStreamersSwitch(t *testing.T) {
 	require.False(t, c.p.chatShows(&apiStream{Source: "twitch"}, c.p.getConfiguration()))
 }
 
+// Wherever a streamer turns their chat off, nobody gets it after that, whoever asks
+// first and whatever else happens to the document meanwhile.
+func TestAChatThatIsOffIsOffForWhoeverAsksFirst(t *testing.T) {
+	key := "videokey-dave"
+	turn := func(c *chatScene, on bool) int {
+		raw, err := json.Marshal(map[string]bool{"on": on})
+		require.NoError(t, err)
+
+		return c.serve(http.MethodPut, "/api/v1/me/stream-chat", sceneLinked, string(raw), nil).Code
+	}
+	for how, off := range map[string]func(c *chatScene){
+		"on another node": func(c *chatScene) {
+			require.Equal(t, http.StatusOK, turn(newChatSceneOn(t, newAccessSceneOn(t, c.store, c.faults)), false))
+			c.advance(chatReadTTL)
+		},
+		"another change meanwhile": func(c *chatScene) {
+			reads := 0
+			c.faults.setOnRead(func(key string) {
+				if key == kvStreamChats {
+					if reads++; reads == 2 {
+						c.p.chats().forget()
+					}
+				}
+			})
+			require.Equal(t, http.StatusOK, turn(c, false))
+			c.faults.setOnRead(nil)
+			require.False(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive(key)}, c.p.getConfiguration())[0], c.p.getConfiguration()))
+		},
+		"written, and then not read": func(c *chatScene) {
+			reads := 0
+			c.faults.setOnRead(func(key string) {
+				if key == kvStreamChats {
+					reads++
+					c.faults.readFails[key] = reads == 2
+				}
+			})
+			require.Equal(t, http.StatusServiceUnavailable, turn(c, false))
+			c.faults.setOnRead(nil)
+			c.faults.healRead(kvStreamChats)
+		},
+	} {
+		for _, writes := range []bool{false, true} {
+			c := newChatScene(t)
+			c.say(t, sceneLinked, key, "hello")
+			c.chatOf(t, sceneLetIn, key)
+			off(c)
+			if writes {
+				c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLinked, chatSendRequest{Handle: c.handle(key), Message: "x"}, http.StatusConflict)
+			} else {
+				c.ask(t, http.MethodGet, "/api/v1/stream-chat?handle="+c.handle(key), sceneLetIn, nil, http.StatusConflict)
+			}
+			require.Len(t, c.posts, 1, how)
+		}
+	}
+}
+
 // A stream that drops for a moment keeps its chat; one that is gone for three
 // minutes has ended, and its chat is removed.
 func TestAChatEndsWithItsStream(t *testing.T) {
@@ -601,7 +772,7 @@ func TestAChatEndsWithItsStream(t *testing.T) {
 	require.Contains(t, c.doc(t).Rooms, room.Handle, "gone for two and a half minutes")
 	wait(10*time.Second, true, "videokey-dave")
 	wait(150*time.Second, true)
-	require.Equal(t, room, c.doc(t).Rooms[room.Handle], "back, and gone again: the count starts afresh")
+	require.Equal(t, room.Word, c.doc(t).Rooms[room.Handle].Word, "back, and gone again: the count starts afresh")
 
 	// An outage is nobody's end, nor is the first list after one.
 	wait(10*time.Second, true, "videokey-dave")
@@ -701,10 +872,10 @@ func TestAChatThatWasInterruptedWhileBeingMade(t *testing.T) {
 	handle := c.handle("videokey-dave")
 	name := chatNamePrefix + model.NewId()
 	c.faults.lock.Lock()
-	c.store[kvStreamChats] = []byte(`{"v":1,"rooms":{"` + handle + `":{"handle":"` + handle + `","word":"w","name":"` + name + `","teamId":"` + chatTeamID + `","creatorId":"` + c.p.getBotUserID() + `","at":1}}}`)
+	c.store[kvStreamChats] = []byte(`{"v":1,"rooms":{"` + handle + `":{"handle":"` + handle + `","word":"w","name":"` + name + `","creatorId":"` + c.p.getBotUserID() + `","at":1}}}`)
 	c.faults.lock.Unlock()
 	c.p.chats().forget()
-	made := &model.Channel{Id: model.NewId(), TeamId: chatTeamID, Name: name, Type: model.ChannelTypePrivate}
+	made := &model.Channel{Id: model.NewId(), Name: name, Type: model.ChannelTypePrivate}
 	c.channels[made.Id] = made
 
 	c.say(t, sceneLinked, "videokey-dave", "hello")
@@ -728,8 +899,8 @@ func TestAChatThatWasInterruptedWhileBeingMade(t *testing.T) {
 func TestOnlyTheChannelThatWasMadeIsRemoved(t *testing.T) {
 	c := newChatScene(t)
 	c.p.chats().removal.remove = nil
-	room := chatRoom{Handle: "h", Word: "w", ChannelID: model.NewId(), Name: chatNamePrefix + model.NewId(), TeamID: chatTeamID, CreatorID: c.p.getBotUserID(), EndedAt: 1}
-	ours := model.Channel{Id: room.ChannelID, TeamId: chatTeamID, Name: room.Name, Type: model.ChannelTypePrivate, CreatorId: room.CreatorID}
+	room := chatRoom{Handle: "h", Word: "w", ChannelID: model.NewId(), Name: chatNamePrefix + model.NewId(), CreatorID: c.p.getBotUserID(), EndedAt: 1}
+	ours := model.Channel{Id: room.ChannelID, Name: room.Name, Type: model.ChannelTypePrivate, CreatorId: room.CreatorID}
 
 	current := ours
 	c.api.On("GetChannel", mock.Anything).Return(func(string) (*model.Channel, *model.AppError) {
@@ -749,7 +920,7 @@ func TestOnlyTheChannelThatWasMadeIsRemoved(t *testing.T) {
 
 	for name, change := range map[string]func(*model.Channel){
 		"another name":    func(channel *model.Channel) { channel.Name = "town-square" },
-		"public":          func(channel *model.Channel) { channel.Type = model.ChannelTypeOpen },
+		"a message":       func(channel *model.Channel) { channel.Type = model.ChannelTypeDirect },
 		"somebody else's": func(channel *model.Channel) { channel.CreatorId = sceneLinked },
 		"another id":      func(channel *model.Channel) { channel.Id = model.NewId() },
 	} {
@@ -763,21 +934,273 @@ func TestOnlyTheChannelThatWasMadeIsRemoved(t *testing.T) {
 	current = ours
 	require.ErrorIs(t, c.p.removeChat(t.Context(), room), errNoDriver)
 	require.Equal(t, 1, archived)
+	// So is one that an admin made public meanwhile.
+	current.Type = model.ChannelTypeOpen
+	require.ErrorIs(t, c.p.removeChat(t.Context(), room), errNoDriver)
+	require.Equal(t, 2, archived)
+	current = ours
 
 	// One that was never made is nothing to remove.
 	unmade := room
 	unmade.ChannelID = ""
 	require.NoError(t, c.p.removeChat(t.Context(), unmade))
 
-	// And one that turns out to be something else is let go of, untouched.
+	// And one that turns out to be something else is left as it is, and looked at
+	// again later: its name may be given back.
 	current.Name = "town-square"
 	require.NoError(t, c.p.changeChats(func(doc *chatDoc) (bool, error) {
 		doc.Ended = append(doc.Ended, room)
 		return true, nil
 	}))
 	c.p.removeChats(t.Context(), c.now)
-	require.Empty(t, c.doc(t).Ended)
-	require.Equal(t, 1, archived)
+	require.Len(t, c.doc(t).Ended, 1)
+	require.Equal(t, 2, archived)
+	require.Equal(t, c.now.Add(chatRetryMost), c.p.chats().removal.again[room.Word])
+}
+
+// A message that Mattermost is still saving when its chat is to be removed is in
+// it by then, and goes with it.
+func TestAChatIsNotRemovedWhileSomethingIsWrittenInIt(t *testing.T) {
+	c := newChatScene(t)
+	look := func() int {
+		c.advance(chatRemoveAfter)
+		c.poll(true)
+		c.settle()
+		c.lock.Lock()
+		defer c.lock.Unlock()
+
+		return len(c.removed)
+	}
+	c.posting = func() {
+		c.posting = nil
+		require.NoError(t, c.p.endChat(c.doc(t).Rooms[c.handle("videokey-dave")]))
+		require.Zero(t, look())
+	}
+	c.say(t, sceneLinked, "videokey-dave", "a moment before the end")
+	require.Equal(t, 1, look())
+	require.Empty(t, c.p.chats().busy)
+}
+
+// A stream that began anew while nobody was looking is another one, and has
+// nothing of what was said in the last.
+func TestTheNextStreamHasNothingOfTheLast(t *testing.T) {
+	c := newChatScene(t)
+	handle := c.handle("videokey-dave")
+	begun := func(at time.Time) []apiStream {
+		return []apiStream{{Handle: handle, StreamStart: at.UTC().Format(time.RFC3339Nano)}}
+	}
+	has := func() bool {
+		_, found := c.doc(t).Rooms[handle]
+		return found
+	}
+	// As after a start of the plugin: nothing is known but what is written down.
+	restart := func() {
+		s := c.p.chats()
+		s.lock.Lock()
+		defer s.lock.Unlock()
+		s.away, s.polled = map[string]chatAway{}, false
+	}
+
+	// An hour of quiet, a drop of a minute, and then the plugin is off for long.
+	c.say(t, sceneLinked, "videokey-dave", "hello")
+	first := c.now.Add(-time.Hour)
+	for range 60 {
+		c.advance(time.Minute)
+		c.p.followChats(begun(first), c.now, true, true)
+	}
+	c.advance(time.Minute)
+	c.p.followChats(begun(c.now), c.now, true, true)
+	require.True(t, has())
+	second := c.now
+	restart()
+	c.advance(10 * time.Hour)
+	c.p.followChats(begun(second), c.now, true, true)
+	require.True(t, has(), "the same stream as before, however long the plugin was off")
+
+	// Broadcast Box and the plugin start again together, and nobody has written
+	// for hours. Broadcast Box's clock is ahead.
+	restart()
+	c.advance(2 * time.Minute)
+	c.p.followChats(begun(c.now.Add(time.Hour)), c.now, true, true)
+	require.True(t, has())
+
+	// Lists that break off, but have the stream each time, say that it is there.
+	last := c.now.Add(time.Hour)
+	for range 30 {
+		c.advance(time.Minute)
+		c.p.followChats(begun(last), c.now, true, false)
+	}
+	c.p.followChats(begun(c.now), c.now, true, true)
+	require.True(t, has())
+
+	// The evening after, and the store fails at the first look.
+	restart()
+	c.advance(20 * time.Hour)
+	third := c.now.Add(-time.Minute)
+	c.faults.failWrite(kvStreamChats)
+	c.p.followChats(begun(third), c.now, true, true)
+	require.True(t, has())
+	c.faults.healWrite(kvStreamChats)
+	c.advance(10 * time.Second)
+	c.p.followChats(begun(third), c.now, true, true)
+	require.False(t, has())
+	require.Len(t, c.doc(t).Ended, 1)
+
+	// The same while Broadcast Box did not answer, and the plugin was there.
+	c.say(t, sceneLinked, "videokey-dave", "hello again")
+	c.p.followChats(begun(c.now), c.now, true, true)
+	for range 30 {
+		c.advance(time.Minute)
+		c.p.followChats(nil, c.now, true, false)
+	}
+	c.p.followChats(begun(c.now.Add(-5*time.Minute)), c.now, true, true)
+	require.False(t, has())
+}
+
+// A list that is read seldom has seen a stream later than is written down.
+func TestAShortDropKeepsTheChatHoweverSeldomTheListIsRead(t *testing.T) {
+	for _, every := range []time.Duration{15 * time.Second, 45 * time.Second, 2 * time.Minute, 5 * time.Minute} {
+		c := newChatScene(t)
+		c.p.getConfiguration().PollIntervalSeconds = int(every / time.Second)
+		handle := c.handle("videokey-dave")
+		c.say(t, sceneLinked, "videokey-dave", "hello")
+		start := c.now.Add(-time.Hour)
+		for _, gone := range []time.Duration{5 * time.Second, 2*time.Minute + 30*time.Second} {
+			for range 7 {
+				c.advance(every)
+				c.p.followChats([]apiStream{{Handle: handle, StreamStart: start.UTC().Format(time.RFC3339Nano)}}, c.now, true, true)
+			}
+			// It goes just before a look, and is back right after another.
+			back := c.now.Add(every - time.Second + gone)
+			for c.now.Before(back) {
+				c.advance(every)
+				if c.now.Before(back) {
+					c.p.followChats(nil, c.now, true, true)
+				}
+			}
+			start = back
+			c.p.followChats([]apiStream{{Handle: handle, StreamStart: start.UTC().Format(time.RFC3339Nano)}}, c.now, true, true)
+			require.Len(t, c.doc(t).Rooms, 1, "%s and %s", every, gone)
+		}
+	}
+}
+
+// A 24/7 channel's goes as soon as the list can say it, also when that is seldom read.
+func TestAChannelsChatEndsInTimeHoweverSeldomTheListIsRead(t *testing.T) {
+	c := newChatScene(t)
+	c.p.getConfiguration().PollIntervalSeconds = 300
+	handle := c.handle("videokey-dave")
+	c.say(t, sceneLinked, "videokey-dave", "hello")
+	for i, viewers := range []int{1, 1, 0, 0} {
+		require.Len(t, c.doc(t).Rooms, 1, i)
+		c.advance(5 * time.Minute)
+		c.p.followChats([]apiStream{{Handle: handle, AlwaysOn: true, Viewers: viewers}}, c.now, true, true)
+	}
+	require.Empty(t, c.doc(t).Rooms)
+}
+
+// The last stream's chat may still be there when the next one's people come: before
+// the first look at the list, and after one that the store did not answer.
+func TestNobodyGetsTheLastStreamsChatMeanwhile(t *testing.T) {
+	for _, always := range []bool{false, true} {
+		c := newChatScene(t)
+		key := "videokey-dave"
+		old := c.say(t, sceneLinked, key, "yesterday")
+		c.p.followChats([]apiStream{{Handle: c.handle(key), StreamStart: c.now.Add(-time.Hour).UTC().Format(time.RFC3339Nano), AlwaysOn: always, Viewers: 1}}, c.now, true, true)
+		c.advance(20 * time.Hour)
+
+		current := *c.p.getSnapshot()
+		current.Streams = slices.Clone(current.Streams)
+		var stream *apiStream
+		for i := range current.Streams {
+			if current.Streams[i].StreamKey == key {
+				stream = &current.Streams[i]
+			}
+		}
+		stream.AlwaysOn, stream.StreamStart = always, c.now.Add(-time.Minute).UTC().Format(time.RFC3339Nano)
+		if always {
+			stream.StreamStart = ""
+		}
+		c.p.setSnapshot(&current)
+
+		require.Empty(t, c.chatOf(t, sceneLetIn, key).Posts)
+		c.ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLinked, chatEditRequest{Handle: c.handle(key), ID: old.ID, Message: "today"}, http.StatusNotFound)
+		if always {
+			// Nobody has come yet at the first look.
+			c.p.followChats(current.Streams, c.now, true, true)
+			require.Empty(t, c.doc(t).Rooms)
+		}
+		c.say(t, sceneLinked, key, "today")
+		c.p.followChats(current.Streams, c.now, true, true)
+		chat := c.chatOf(t, sceneLetIn, key)
+		require.Len(t, chat.Posts, 1)
+		require.Equal(t, "today", chat.Posts[0].Message)
+		require.Len(t, c.doc(t).Ended, 1)
+	}
+}
+
+// A 24/7 channel goes on while the plugin is off, and nobody knows who watches.
+func TestAChannelsChatEndsWhileThePluginIsOff(t *testing.T) {
+	c := newChatScene(t)
+	handle := c.handle("videokey-dave")
+	c.say(t, sceneLinked, "videokey-dave", "hello")
+	start := c.now.Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	watched := []apiStream{{Handle: handle, StreamStart: start, AlwaysOn: true, Viewers: 1}}
+
+	for range 90 {
+		c.advance(time.Minute)
+		c.p.followChats(watched, c.now, true, true)
+	}
+	c.advance(10 * time.Minute)
+	c.p.followChats(watched, c.now, true, true)
+	require.Len(t, c.doc(t).Rooms, 1)
+
+	c.advance(20 * time.Hour)
+	c.p.followChats(watched, c.now, true, true)
+	require.Empty(t, c.doc(t).Rooms)
+}
+
+// What is written down of when a stream was there costs one write a minute.
+func TestThatAStreamIsThereIsWrittenDownOnceAMinute(t *testing.T) {
+	c := newChatScene(t)
+	c.say(t, sceneLinked, "videokey-dave", "hello")
+	on := []apiStream{{Handle: c.handle("videokey-dave"), StreamStart: c.doc(t).Rooms[c.handle("videokey-dave")].Start}}
+	writes, kept := 0, c.doc(t).Rooms[c.handle("videokey-dave")].Seen
+	for range 120 {
+		c.advance(5 * time.Second)
+		c.p.followChats(on, c.now, true, true)
+		if seen := c.doc(t).Rooms[c.handle("videokey-dave")].Seen; seen != kept {
+			writes, kept = writes+1, seen
+		}
+	}
+	require.Equal(t, 10, writes)
+	require.Equal(t, c.now.UnixMilli(), kept)
+
+	// A clock that was far ahead and is right again.
+	c.advance(-5 * time.Hour)
+	c.p.followChats(on, c.now, true, true)
+	require.Equal(t, c.now.UnixMilli(), c.doc(t).Rooms[c.handle("videokey-dave")].Seen)
+}
+
+// A list of chats that can't be read is kept: it names what is to be removed.
+func TestAListOfChatsThatCannotBeReadIsKept(t *testing.T) {
+	c := newChatScene(t)
+	c.say(t, sceneLinked, "videokey-dave", "hello")
+	c.faults.lock.Lock()
+	kept := c.store[kvStreamChats]
+	c.store[kvStreamChats] = []byte(`{"v":99}`)
+	c.faults.lock.Unlock()
+	c.p.chats().forget()
+
+	path := "/api/v1/stream-chat?handle=" + c.handle("videokey-dave")
+	require.Equal(t, accessCodeStore, c.code(t, c.ask(t, http.MethodGet, path, sceneLinked, nil, http.StatusServiceUnavailable)))
+	send := chatSendRequest{Handle: c.handle("videokey-dave"), Message: "x"}
+	c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLinked, send, http.StatusServiceUnavailable)
+	c.faults.lock.Lock()
+	require.Equal(t, `{"v":99}`, string(c.store[kvStreamChats]))
+	c.store[kvStreamChats] = kept
+	c.faults.lock.Unlock()
+	require.Len(t, c.chatOf(t, sceneLinked, "videokey-dave").Posts, 1)
 }
 
 // The statements that remove begin with the channel's own row, by everything
@@ -789,7 +1212,7 @@ func TestTheStatementsThatRemoveAChat(t *testing.T) {
 	require.Equal(t, `WITH chat AS MATERIALIZED (
 	SELECT c.Id FROM Channels c
 	WHERE c.Id = 'cccccccccccccccccccccccccc' AND c.Name = 'stream-chat-nnnnnnnnnnnnnnnnnnnnnnnnnn'
-	AND c.Type = 'P' AND c.CreatorId = 'bbbbbbbbbbbbbbbbbbbbbbbbbb' AND c.DeleteAt > 0
+	AND c.Type IN ('P', 'O') AND c.CreatorId = 'bbbbbbbbbbbbbbbbbbbbbbbbbb' AND c.DeleteAt > 0
 	FOR UPDATE OF c
 ), may AS MATERIALIZED (
 	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)
@@ -799,6 +1222,8 @@ func TestTheStatementsThatRemoveAChat(t *testing.T) {
 	DELETE FROM Reactions WHERE PostId IN (SELECT Id FROM may)
 ), hanging9 AS (
 	DELETE FROM PropertyValues WHERE TargetId IN (SELECT Id FROM may) AND TargetType = 'post'
+), records AS (
+	UPDATE FileInfo SET DeleteAt = 1 WHERE PostId IN (SELECT Id FROM may)
 )
 DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELECT Id FROM chat)`, store.chatPostsSQL(room))
 
@@ -808,6 +1233,8 @@ DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELEC
 	DELETE FROM ChannelMembers WHERE ChannelId IN (SELECT Id FROM may)
 ), hanging14 AS (
 	DELETE FROM PropertyValues WHERE TargetId IN (SELECT Id FROM may) AND TargetType = 'channel'
+), records AS (
+	UPDATE FileInfo SET DeleteAt = 1 WHERE ChannelId IN (SELECT Id FROM may) AND COALESCE(PostId, '') = ''
 )
 DELETE FROM Channels c WHERE c.Id IN (SELECT Id FROM may)`)
 
@@ -820,6 +1247,103 @@ DELETE FROM Channels c WHERE c.Id IN (SELECT Id FROM may)`)
 	} {
 		require.ErrorIs(t, store.removeChat(t.Context(), bad), errChatBadRoom)
 	}
+}
+
+// Mattermost's configuration is a big thing to ask for: once for each answer, and
+// only where there is a picture.
+func TestTheProxyIsAskedForOnce(t *testing.T) {
+	asked := 0
+	proxy := sync.OnceValue(func() string { asked++; return "https://chat.example.com" })
+	require.Equal(t, "no picture", proxiedPictures("no picture", proxy))
+	require.Zero(t, asked)
+	for range 3 {
+		require.Contains(t, proxiedPictures("![a](https://media.example.net/a.gif)", proxy), "https://chat.example.com/api/v4/image?url=")
+	}
+	require.Equal(t, 1, asked)
+	require.Equal(t, "![a](b)", proxiedPictures("![a](b)", func() string { return "" }))
+}
+
+// A message with pictures is made ready once for each of its changes, and comes
+// with what its writer wrote, also when Mattermost has made it ready itself.
+func TestAMessageKeepsWhatItsWriterWrote(t *testing.T) {
+	const wrote, site = "![a](https://media.example.net/a.gif)", "https://chat.example.com"
+	c := newChatScene(t)
+	yes, home := true, site
+	cfg := &model.Config{}
+	cfg.ImageProxySettings.Enable, cfg.ServiceSettings.SiteURL = &yes, &home
+	c.api.ExpectedCalls = append([]*mock.Call{c.api.On("GetConfig").Return(cfg)}, c.api.ExpectedCalls...)
+	key := "videokey-dave"
+	shown := "![a](" + proxiedPicture(site, "https://media.example.net/a.gif") + ")"
+
+	said := c.say(t, sceneLinked, key, wrote)
+	read := c.chatOf(t, sceneLinked, key).Posts[0]
+	for _, post := range []chatPost{said, read} {
+		require.Equal(t, shown, post.Message)
+		require.Equal(t, wrote, post.MessageSource)
+	}
+	words := c.p.chats().words
+	require.Len(t, words, 1)
+	require.Equal(t, len(shown), c.p.chats().wordsSize)
+	for id, kept := range words {
+		kept.words = "kept!" + strings.Repeat("x", len(shown)-5)
+		words[id] = kept
+	}
+	require.Contains(t, c.chatOf(t, sceneLinked, key).Posts[0].Message, "kept!")
+
+	made := &model.Post{Id: model.NewId(), UserId: sceneLinked, Message: shown, MessageSource: wrote}
+	post := c.p.chatPost(chatRoom{Name: "x"}, made, c.p.newChatLook())
+	require.Equal(t, shown, post.Message)
+	require.Equal(t, wrote, post.MessageSource)
+	require.Len(t, words, 1)
+
+	// One that the proxy changes nothing about takes up nothing.
+	own := &model.Post{Id: model.NewId(), UserId: sceneLinked, Message: "![a](" + site + "/b.png)"}
+	for range 2 {
+		require.Equal(t, own.Message, c.p.proxiedWords(chatRoom{}, own, c.p.pictureProxy))
+	}
+	require.Len(t, words, 2)
+	require.Equal(t, len(shown), c.p.chats().wordsSize)
+
+	// They go with the chat.
+	c.poll(true)
+	c.advance(time.Hour)
+	require.NoError(t, c.p.endChat(c.doc(t).Rooms[c.handle(key)]))
+	c.advance(chatRemoveAfter)
+	c.p.removeEndedChats(c.now)
+	c.settle()
+	require.Empty(t, c.doc(t).Ended)
+	require.Len(t, words, 1)
+	require.Zero(t, c.p.chats().wordsSize)
+}
+
+// While it can't be read whose stream it is, nobody knows whether its streamer
+// wants a chat.
+func TestNoChatWhileAStreamsOwnerCannotBeRead(t *testing.T) {
+	c := newChatScene(t)
+	cfg := c.p.getConfiguration()
+	for _, unread := range []string{kvLinkByKeyPrefix + "videokey-dave", kvLinkByUserPrefix + sceneLinked} {
+		c.faults.failRead(unread)
+		require.False(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive("videokey-dave")}, cfg)[0], cfg), unread)
+		c.faults.healRead(unread)
+		require.True(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive("videokey-dave")}, cfg)[0], cfg), unread)
+	}
+
+	// Nor before it was read once who turned theirs off.
+	s := c.p.chats()
+	s.lock.Lock()
+	off := s.off
+	s.off = nil
+	s.lock.Unlock()
+	require.NotNil(t, off)
+	require.False(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive("videokey-dave")}, cfg)[0], cfg))
+	c.doc(t)
+	require.True(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive("videokey-dave")}, cfg)[0], cfg))
+
+	// An account that is gone for good wants nothing any more.
+	c.accessScene.lock.Lock()
+	delete(c.users, sceneLinked)
+	c.accessScene.lock.Unlock()
+	require.True(t, c.p.chatShows(&c.p.decorate([]bbStream{rawLive("videokey-dave")}, cfg)[0], cfg))
 }
 
 // A picture goes through Mattermost's image proxy when its own messages' do.

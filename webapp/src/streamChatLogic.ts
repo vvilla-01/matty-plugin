@@ -28,10 +28,14 @@ export type Chat = {
     loaded: boolean;
     problem: string;
     posts: ChatPost[];
+
+    // Nothing that was written after this is missing from posts. Something
+    // older may be there and not in hand.
+    since: number;
     waiting: Waiting[];
 };
 
-export const NO_CHAT: Chat = {room: '', moderate: false, loaded: false, problem: '', posts: [], waiting: []};
+export const NO_CHAT: Chat = {room: '', moderate: false, loaded: false, problem: '', posts: [], since: -Infinity, waiting: []};
 
 const isPost = (value: unknown): value is ChatPost => {
     const post = value as ChatPost | null;
@@ -42,9 +46,11 @@ const isPost = (value: unknown): value is ChatPost => {
 };
 
 // The oldest first, and by id where two were written in the same moment.
-const inOrder = (posts: ChatPost[]): ChatPost[] => posts.
-    sort((a, b) => a.create_at - b.create_at || (a.id < b.id ? -1 : 1)).
-    slice(-CHAT_KEPT);
+const inOrder = (all: ChatPost[], since: number): {posts: ChatPost[]; since: number} => {
+    const posts = all.sort((a, b) => a.create_at - b.create_at || (a.id < b.id ? -1 : 1)).slice(-CHAT_KEPT);
+
+    return {posts, since: posts.length < all.length ? Math.max(since, posts[0].create_at) : since};
+};
 
 const without = (waiting: Waiting[], posts: ChatPost[]): Waiting[] => {
     const arrived = new Set(posts.map((post) => post.pending_post_id).filter(Boolean));
@@ -60,15 +66,16 @@ export type Meanwhile = {told: Set<string>; deleted: Set<string>};
 export const nothingMeanwhile = (): Meanwhile => ({told: new Set(), deleted: new Set()});
 
 // The chat after a read. The answer is the latest two hundred messages, so
-// what is older than all of them stays, and what it lacks otherwise is gone,
-// unless it was told while the read was on its way.
-export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile): Chat {
+// what is older than all of them stays, unless the answer stands for the whole
+// chat: older ones may have been deleted without a word. What it lacks otherwise
+// is gone, unless it was told while the read was on its way.
+export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile, whole = false): Chat {
     const read = (Array.isArray(page.posts) ? page.posts : []).filter(isPost);
     const same = page.room === chat.room;
     const held = new Map((same ? chat.posts : []).map((post) => [post.id, post]));
-    const oldest = read.length < CHAT_PAGE ? -Infinity : Math.min(...read.map((post) => post.create_at));
+    const since = read.length < CHAT_PAGE ? -Infinity : Math.min(...read.map((post) => post.create_at));
     const posts = new Map(chat.posts.
-        filter((post) => same && (post.create_at < oldest || meanwhile.told.has(post.id))).
+        filter((post) => same && ((!whole && post.create_at < since) || meanwhile.told.has(post.id))).
         map((post) => [post.id, post]));
 
     read.forEach((post) => {
@@ -77,15 +84,15 @@ export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile): Chat
             posts.set(post.id, before && before.update_at > post.update_at ? before : post);
         }
     });
-    const list = inOrder([...posts.values()]);
+    const list = inOrder([...posts.values()], same && !whole ? Math.min(chat.since, since) : since);
 
     return {
         room: String(page.room || ''),
         moderate: page.moderate === true,
         loaded: true,
         problem: '',
-        posts: list,
-        waiting: without(chat.waiting, list),
+        ...list,
+        waiting: without(chat.waiting, list.posts),
     };
 }
 
@@ -102,12 +109,18 @@ export function withPost(chat: Chat, post: unknown): Chat {
 
     return {
         ...chat,
-        posts: inOrder([...chat.posts.filter((one) => one.id !== post.id), post]),
+        ...inOrder([...chat.posts.filter((one) => one.id !== post.id), post], chat.since),
         waiting: without(chat.waiting, [post]),
     };
 }
 
 export const withoutPost = (chat: Chat, id: string): Chat => ({...chat, posts: chat.posts.filter((post) => post.id !== id)});
+
+// Whether a message that was in hand is no more: it was told, or it is missing where
+// nothing is missing. An older one may only have left the page.
+export const isGone = (chat: Chat, post: ChatPost, told: boolean): boolean => (
+    chat.loaded && !chat.posts.some((one) => one.id === post.id) && (told || post.create_at > chat.since)
+);
 
 // What the event says, or null for anything else than the contract has.
 export function chatEvent(data: unknown): {handle: string; room: string; post?: ChatPost; deleted?: string} | null {
