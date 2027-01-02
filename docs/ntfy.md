@@ -156,10 +156,10 @@ install -m 640 -o root -g mattermost /dev/null /etc/ntfy/credentials.conf
 printf 'NTFY_TOKEN="%s"\n' "$NEW_TOKEN" > /etc/ntfy/credentials.conf
 ```
 
-From a Proxmox host, with Mattermost in container 101:
+From a Proxmox host, with Mattermost in container 120:
 
 ```
-printf 'NTFY_TOKEN="%s"\n' "$NEW_TOKEN" | pct exec 101 -- sh -c 'cat > /etc/ntfy/credentials.conf'
+printf 'NTFY_TOKEN="%s"\n' "$NEW_TOKEN" | pct exec 120 -- sh -c 'cat > /etc/ntfy/credentials.conf'
 ```
 
 This hands the token over on the standard input, so it is in no process list. In Docker, mount the folder

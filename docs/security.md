@@ -412,6 +412,10 @@ What that produced, beyond the fixes themselves:
   Every answer that is per reader is sent `no-store`, and what the panel was told in somebody's name
   (their choices, their progress, their soundboard, what their popover may take back, and the cards'
   votes) is forgotten when they sign out.
+- **Only the long lists are compressed.** Who is live, the boards, banners, looks, levels, connected
+  accounts, the chat of a stream and the clips go out with gzip to a client that takes it. None of them
+  has a bearer token, a key or a code in it. An answer that can have one, such as somebody's own
+  document (`GET /me`), is sent as it is.
 - **Downloading a clip (3.2.1) takes a ticket and never trusts a GET alone.** Downloads are off unless
   an admin switches them on, and only for linked people. Mattermost checks no CSRF token on a GET, so
   the address a browser saves from is no good without a ticket, which only the panel's POST (CSRF
@@ -630,7 +634,7 @@ key, which certificate signed that app, and how the phone started. The server sp
 derives it again from its own Site URL and the session's user, and passes the app only when:
 
 - the address the app reached is the Site URL's;
-- the chain ends in one of Google's two hardware attestation roots, every certificate is signed by
+- the chain ends in one of Google's three hardware attestation roots, every certificate is signed by
   the next, only the first carries an attestation, and none is on Google's list of revoked
   attestation certificates as the plugin carries it;
 - the key was made in the secure hardware (a trusted environment or StrongBox), with this server's
@@ -694,7 +698,7 @@ What it shows, and what it cannot:
   attestation key not leaked and not yet revoked, and Matty's RSA signing key safe.
 - **A phone has to have a locked bootloader**, and a system that is verified or signed by a key the server accepts. A genuine Matty
   on a phone with an unlocked bootloader, or on a system signed by a key nobody listed, fails.
-- **Nothing is fetched.** Google's list of revoked attestation keys (as of 2026-11-16) and
+- **Nothing is fetched.** Google's list of revoked attestation keys (as of 2026-12-28) and
   GrapheneOS's keys (as of 2026-04-20) are copies shipped with the release; a newer copy comes with a
   newer release. The server asks Google nothing about anybody's phone.
 - The development build of the plugin, which starts only where Mattermost's Site URL is the machine

@@ -246,6 +246,23 @@ not work that way either: the Clips recorder takes media only from the addresses
 has, and those are the proxy's, which are not Broadcast Box's unless both run on one host. See
 [When clipping does not work](panel.md#when-clipping-does-not-work).
 
+### If sharing takes about five seconds
+
+A shared plan or clip, and a new clip in the main chat, carry a link made from Mattermost's **Site URL**.
+Mattermost looks at the page behind a link before it takes the message, and gives up after five
+seconds. So if sharing a plan or a clip, or publishing a clip, takes about that long every time, the
+Mattermost server cannot reach its own Site URL, and its log says "error fetching OG image data" with
+that address. Either of these helps:
+
+- Give the server a way to its own address: a line in its hosts file, or a name server of your own that
+  answers with its address on your network.
+- Lower **Link Metadata Timeout** under **System Console > Experimental > Features**
+  (`ExperimentalSettings.LinkMetadataTimeoutMilliseconds`), to 1000 for example. It counts for links to
+  other sites too, so those that answer more slowly lose their preview.
+
+Do not put your own address into **Disable website link previews from these domains**: the previews of
+linked messages would go with it.
+
 ## Name and artwork
 
 Out of the box the plugin wears no community's name or look: it is called Matty, its icon is

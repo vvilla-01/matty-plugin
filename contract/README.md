@@ -138,6 +138,12 @@ writes them checks.
 Base: `<Site URL>/plugins/ceo.villa.matty/api/v1`. Every request the client itself decides to
 make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLHttpRequest`.
 
+From 4.18.0, the long lists (`GET /streams`, `/boards`, `/banners`, `/looks`,
+`/levels`, `/accounts`, `/stream-chat`, `/clips` and `/clips/cards`) come packed with gzip, from
+1,400 bytes, to a client whose `Accept-Encoding` names it. Browsers, OkHttp and Qt ask for that and
+unpack it by themselves; a client that sets the header itself unpacks it itself. The `ETag` is the
+same either way (`Vary: Accept-Encoding`), and so is a `304`. Nothing else is packed.
+
 | Read | For | Notes |
 | --- | --- | --- |
 | `GET /access` | anybody signed in | `{access, configured, contract, version, name, artwork, release, app}`. The one read about the reader every screen needs, and the one a player repeats while it plays. `name` is what to call the plugin wherever a person reads it; `artwork` says whether to draw an emblem and a ghost; `release` is `{state, version}`, whether this plugin is a signed release (see "A signed release"); `app` is what the app check is set to and found for this session (see "The app check"), and from 4.4.0 `app.minimum` names the oldest Matty this server answers (see "A minimum Matty"); from 4.1.0, `push` says whether this server takes push registrations, with the key to register with (see "Push notifications"); from 4.3.0, while voice is on, `voice` says whether a Matty may talk in its channels (see "Voice"); from 4.4.0, for system admins only, `update` names a newer release of the plugin and says whether it can be installed from here (see "Plugin updates"); from 4.6.0, `lastSeen: true` while **Show when people were last on** is on and the reader is not a guest, and nothing otherwise (`fixtures/access-last-seen.json`): only then does `GET /people/seen` answer them; from 4.8.0, `everybody: true` and `can: ["vote", "join", "awards"]` for a reader let in by **Let everybody in** (every active account that is neither a guest nor a bot, while an admin has it on), whose `access` is still `letIn`: such a member may watch, upvote clips (`vote`), join plans (`join`) and see and choose their own awards and achievements (`awards`: `GET /awards/mine`, `GET /achievements/mine` and `POST /awards/display`), and nothing else that is for linked people; both are absent for everybody else (`fixtures/access-everybody.json`), and a client ignores a word in `can` it does not know; and from 4.8.0, `whip`, the address streaming software publishes to (WHIP, an https address), for a reader who is `linked` or `letIn` while an admin has set one, never for a locked one (`fixtures/access-whip.json`); and from 4.12.0, `pictures` while this server keeps copies of pictures from other sites (`fixtures/access-pictures.json`, see "Pictures from other sites"); and from 4.14.0, `gifSearch: true` while the GIF picker asks this server (`fixtures/access-gif-search.json`, see "The GIF picker"); and from 4.15.0, `publishKey` for a reader who may have this server make them a bearer token, or whose token it made (`fixtures/access-can-set-up.json`, `fixtures/access-set-up.json`, `fixtures/access-token-replaced.json`, see "Setting up streaming"). `access` is `linked`, `letIn`, `locked` or `unknown` (the store did not answer: take nothing away, ask again). |
@@ -357,9 +363,9 @@ Proving itself (`fixtures/app-challenge.json`, `app-attest-verified.json`,
    "development"?, "versionCode"?, "expires": <ms>}`. A body that is not such a request is `400`.
 
 What passes, in this order: the origin is the Site URL's; the chain ends in a root whose key is one
-of Google's two hardware attestation roots (by its SubjectPublicKeyInfo SHA-256: `feb2ea75...fbae`
-for the RSA root, every issue of it, and `3ee44512...07ec` for the ECDSA one) and that signed
-itself; from that root down, every certificate is signed by the next, and every one that signs is
+of Google's three hardware attestation roots (by its SubjectPublicKeyInfo SHA-256: `feb2ea75...fbae`
+for the RSA root, every issue of it, `3ee44512...07ec` for the ECDSA one and `44868304...34c1` for the
+ML-DSA one) and that signed itself; from that root down, every certificate is signed by the next, and every one that signs is
 a certificate authority (but the attestation key's own on a factory-provisioned chain, which some
 phones were given without the flag); and only the first certificate carries an attestation; no
 certificate between the first and the root has expired (on a remotely provisioned chain) or is not

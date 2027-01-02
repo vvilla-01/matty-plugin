@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -498,6 +499,32 @@ func TestDisplayNameFollowsTheNameRule(t *testing.T) {
 	api.On("GetConfig").Return(mattermost)
 	p.peopleConfigured(nil, &configuration{}, "", false)
 	require.Equal(t, "alice", displayNameOf(both))
+}
+
+// A name is one line, of no more than Mattermost takes, without what would turn
+// it round.
+func TestADisplayNameIsOneLine(t *testing.T) {
+	restoreNameRule(t)
+	setNameDisplay(nil)
+
+	for _, row := range []struct {
+		user model.User
+		want string
+	}{
+		{model.User{Nickname: " Cleo\n\n# Anna\r\n\tof  the\u2028hill "}, "Cleo # Anna of the hill"},
+		{model.User{Nickname: "Cleo" + strings.Repeat("\n", 40)}, "Cleo"},
+		{model.User{Nickname: "\u202eoelC\u202c\u2066 \x00\x1bB\u2069"}, "oelC B"},
+		{model.User{Nickname: "\n\u202e\n", FirstName: "Cleo\n", LastName: "\nExample"}, "Cleo Example"},
+		{model.User{Nickname: "\n", FirstName: "\n", LastName: "\u2029"}, "cleo"},
+
+		// What is no line break stays as it is.
+		{model.User{Nickname: "كليو · Cléo 👩‍💻"}, "كليو · Cléo 👩‍💻"},
+		{model.User{FirstName: strings.Repeat("a", 64), LastName: strings.Repeat("b", 64)}, strings.Repeat("a", 64) + " " + strings.Repeat("b", 64)},
+		{model.User{Nickname: strings.Repeat("é", 5000)}, strings.Repeat("é", maxDisplayName) + "…"},
+	} {
+		row.user.Username = "cleo"
+		require.Equal(t, row.want, displayNameOf(&row.user))
+	}
 }
 
 func TestTheWhipAddressIsCleaned(t *testing.T) {

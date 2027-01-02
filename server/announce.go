@@ -587,8 +587,18 @@ func (p *Plugin) announceIDs() ([]string, error) {
 	return ids, nil
 }
 
+// noAnnouncementID is whether id can be no announcement's. The store takes a
+// NUL in no key, and answers as if it were down.
+func noAnnouncementID(id string) bool {
+	return id == "" || strings.ContainsRune(id, 0)
+}
+
 // loadAnnouncement is one, nil when there is none.
 func (p *Plugin) loadAnnouncement(id string) (*announcement, error) {
+	if noAnnouncementID(id) {
+		return nil, nil
+	}
+
 	raw, appErr := p.API.KVGet(announceDocKey(id))
 	if appErr != nil {
 		return nil, errAnnounceStore
@@ -608,6 +618,10 @@ func (p *Plugin) loadAnnouncement(id string) (*announcement, error) {
 
 // changeAnnouncement changes a stored one, or says it is gone.
 func (p *Plugin) changeAnnouncement(id string, change func(a *announcement) error) (*announcement, error) {
+	if noAnnouncementID(id) {
+		return nil, errors.New(announceMissingText)
+	}
+
 	var changed *announcement
 
 	err := p.announceKVChange(announceDocKey(id), func(old []byte) ([]byte, error) {

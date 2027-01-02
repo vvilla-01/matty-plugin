@@ -387,11 +387,14 @@ func (s *accountsScene) accountsEvents(t *testing.T) int {
 
 func (s *accountsScene) now() time.Time { return s.clock.now() }
 
+// setSite changes Mattermost's Site URL, for which Mattermost has every plugin
+// load its settings (OnConfigurationChange).
 func (s *accountsScene) setSite(site string) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
 	s.site = site
+	s.p.settingsLoads.Add(1)
 }
 
 func (s *accountsScene) configure(change func(cfg *configuration)) {

@@ -40,7 +40,9 @@ face rather than a name.
   glance and a name has to be read. The name is still there for anybody who cannot see the picture:
   it is the picture's alt text and its tooltip. Somebody with no picture to be had gets their
   initials, never a broken-image icon. The picture comes from Mattermost's own
-  `/api/v4/users/{id}/image` on the same server, so it costs no external request.
+  `/api/v4/users/{id}/image` on the same server, so it costs no external request, and with the time
+  the person last changed it in the address, as in Mattermost's own pages: every face in the panel is
+  the new one as soon as the chat's is, and a picture the chat has loaded is not loaded twice.
 - Your own cards have an × on hover, whether you are linked or let in. A system admin can tidy up
   anyone's.
 - A streamer's planned sessions also appear **on their profile**, in the popover under their name,
@@ -132,6 +134,10 @@ Details that are easy to get wrong and are handled:
 The schedule is the only document ordinary users write, so it is a compare-and-set against the
 exact bytes read, retried when it loses. A plain write would hand the last person to click the
 document and drop everybody else's plan with a 200 OK.
+
+A plan made, changed, cancelled or joined goes to every panel at once. Who is live is read from
+Broadcast Box only after that, so one that is slow to answer, or does not, holds no plan up. While
+it is being read, changes that come within 0.15 seconds of each other are one message.
 
 Three per person, forty in all, ninety days ahead at most. An entry stays listed for three hours
 after its start — that is when it is probably on air, which is exactly when people look — and then

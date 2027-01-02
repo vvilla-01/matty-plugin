@@ -89,9 +89,12 @@ func TestStandInBuildStartsOnlyOnThisMachine(t *testing.T) {
 	p := &Plugin{}
 	p.SetAPI(api)
 
-	err := p.OnActivate()
+	// As Mattermost calls it, which takes the standard output away first.
+	read := keepStandardOutput(t)
+	err := (&served{p}).OnActivate()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "development build")
+	requireNothingPrinted(t, read)
 }
 
 // The Site URL is looked at again where the stand-in's word is taken, so a

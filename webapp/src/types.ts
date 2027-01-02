@@ -1419,6 +1419,10 @@ export type MattermostUser = {
     // account is a bot's: who may set a profile banner (bannerLogic.ts).
     roles?: string;
     is_bot?: boolean;
+
+    // When they last changed their profile picture; 0, or not there, for
+    // somebody who never did (faces.ts).
+    last_picture_update?: number;
 };
 
 export type MattermostChannel = {

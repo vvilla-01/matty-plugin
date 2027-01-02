@@ -173,13 +173,15 @@ func quoted(tag string) string {
 // when nothing a person could see has changed since, it is told so in a few
 // bytes instead of being sent the whole document to decode and compare again.
 // It reports whether the answer has been given (304), and otherwise leaves
-// the tag on the response for the next time.
+// the tag on the response for the next time. The tag is the document's, packed
+// or not (writeList): every answer given through here goes out either way.
 func unchangedSince(w http.ResponseWriter, r *http.Request, tag string) bool {
 	if tag == "" {
 		return false
 	}
 
 	w.Header().Set("ETag", quoted(tag))
+	variesByPacking(w)
 
 	for _, candidate := range strings.Split(r.Header.Get("If-None-Match"), ",") {
 		candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "W/")

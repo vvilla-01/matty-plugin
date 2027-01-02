@@ -1072,14 +1072,13 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 	if unchangedSince(w, r, hex.EncodeToString(sum[:12])) {
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	writeListRaw(w, r, body)
 }
 
-// chatWords is what somebody wrote, ready to be posted, or the refusal.
+// chatWords is what somebody wrote, ready to be posted, or the refusal. What
+// the database takes in no text, a NUL among it, is left out.
 func (p *Plugin) chatWords(userID, message string) (string, string) {
-	message = strings.TrimSpace(strings.ToValidUTF8(message, ""))
+	message = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(message, ""), "\x00", ""))
 	switch {
 	case message == "":
 		return "", chatEmptyText

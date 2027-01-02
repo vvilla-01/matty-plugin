@@ -105,7 +105,15 @@ put on a tab there: `build/check-console.mjs`, part of `make check-webapp`, fail
 when a name in `layout.ts` is not in `plugin.json`. Two rules for the texts in `plugin.json`: the first
 line of a `help_text` is what the page always shows, so it is one or two short sentences, and what
 follows it, after one line break, is what **More** opens. `"fallback": true` stays on every section, so
-that Mattermost draws the page itself while the plugin is off.
+that Mattermost draws the page itself while the plugin is off. The page is registered only in the
+browser of somebody with a role on the system beyond a member's, when they sign in or are given one:
+it is some 200 registrations, which nobody else needs at every load.
+
+**What the stylesheet may not do.** `build/check-styles.py`, part of `make check-webapp`, refuses a
+selector with `:has()` that does not end in a class or an id. One that ends in a plain `div` or `*` has
+the browser look at every such element of Mattermost again with each letter typed anywhere. It also
+holds the dots that move for as long as somebody is live to `steps()` and to `opacity`, `transform` or
+`filter`, so that the panel can stay open all evening without keeping the screen drawing.
 
 `make e2e` runs the Clips recorder for real, in real time, over loopback: a publisher made with pion
 sends the test clip, paced as it was recorded, to a small stand-in for Broadcast Box that answers WHEP

@@ -162,6 +162,40 @@ func (p *Plugin) siteURL() string {
 	return *config.ServiceSettings.SiteURL
 }
 
+// siteURLKeep is how long keptSiteURL goes on with what it was last told.
+const siteURLKeep = time.Minute
+
+// keptSite is the Site URL as read at one time, and how many settings loads
+// there had been by then.
+type keptSite struct {
+	url   string
+	at    time.Time
+	loads int64
+}
+
+// keptSiteURL is siteURL for whether Twitch, Steam and Hytale can be connected,
+// which every GET /me asks of each: Mattermost copies its whole configuration to
+// answer. It is asked at most once a minute, and afresh after a settings load,
+// which Mattermost makes for a change to any of its settings. What goes
+// anywhere with the address in it (a sign-in, the app check, a post) asks
+// siteURL.
+func (p *Plugin) keptSiteURL() string {
+	// Before the address, so that one read while the settings were being
+	// loaded counts as from before that.
+	loads := p.settingsLoads.Load()
+	if kept := p.siteKept.Load(); kept != nil && kept.loads == loads && time.Since(kept.at) < siteURLKeep {
+		return kept.url
+	}
+
+	// Having none is not kept: that can be Mattermost not answering.
+	site := p.siteURL()
+	if site != "" {
+		p.siteKept.Store(&keptSite{url: site, at: time.Now(), loads: loads})
+	}
+
+	return site
+}
+
 // interactiveSession is whether a request comes from somebody's own web or
 // desktop session, and not a bot, a personal access token or an OAuth app,
 // which Mattermost also lets into plugin routes. Only an interactive session
@@ -899,7 +933,7 @@ func (p *Plugin) meTwitchFor(userID string, cfg *configuration, admin bool) *meT
 	// available whatever the address.
 	callbackProblem := ""
 	if on {
-		_, callbackProblem = twitchCallbackURL(p.siteURL())
+		_, callbackProblem = twitchCallbackURL(p.keptSiteURL())
 	}
 
 	doc, err := p.readTwitchLinks()

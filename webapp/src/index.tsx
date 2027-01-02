@@ -17,7 +17,7 @@ import {installSessions, stopAllSessions} from './sessions';
 import {forgetSaid, getAway, installAway, windowKind} from './away';
 import {userSettings} from './userSettings';
 import type {UserSettings} from './userSettings';
-import {setMattermostStore, setPanelCloser} from './mattermost';
+import {onceMayOpenConsole, setMattermostStore, setPanelCloser} from './mattermost';
 import {answerPopout, forgetTagSearch} from './tagSearch';
 import type {PopoutListeners} from './tagSearch';
 import {registerConsole} from './console';
@@ -172,6 +172,7 @@ export default class Plugin {
     private uninstallReconciler: (() => void) | null = null;
     private uninstallAway: (() => void) | null = null;
     private unfollowSignIn: (() => void) | null = null;
+    private unfollowConsole: (() => void) | null = null;
     private uninstallAccess: (() => void) | null = null;
     private uninstallTwitch: (() => void) | null = null;
     private uninstallBoards: (() => void) | null = null;
@@ -456,8 +457,11 @@ export default class Plugin {
         registry.registerPostHeaderComponent(PostAwardBadges);
 
         // System Console → Plugins → Matty: the whole settings page, drawn
-        // from plugin.json (console/index.tsx).
-        registerConsole(registry);
+        // from plugin.json (console/index.tsx). Only in the browser of
+        // somebody who can open the System Console: it is some 200
+        // registrations, half of what starting the plugin takes, and nobody
+        // else ever sees the page.
+        this.unfollowConsole = onceMayOpenConsole(() => registerConsole(registry));
 
         registry.registerWebSocketEventHandler(WS_EVENT, (message: any) => {
             const payload = message?.data?.payload;
@@ -505,6 +509,8 @@ export default class Plugin {
         this.uninstallAway = null;
         this.unfollowSignIn?.();
         this.unfollowSignIn = null;
+        this.unfollowConsole?.();
+        this.unfollowConsole = null;
         this.uninstallAccess?.();
         this.uninstallAccess = null;
         this.uninstallReconciler?.();
