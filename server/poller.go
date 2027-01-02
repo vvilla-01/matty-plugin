@@ -90,7 +90,16 @@ func (p *Plugin) runPoller(ctx context.Context, done chan struct{}, interval tim
 	//
 	// Every one of them reads Broadcast Box through fetch, which goes on with
 	// the rest of this loop's work for as long as that takes: see readServing.
+	//
+	// A change to who is in voice that still waits when this poller is stopped
+	// is the next one's to send, as its first poll may have to wait for
+	// Broadcast Box.
 	var roster rosterTurn
+	defer func() {
+		if roster.due != nil {
+			p.publishRosterSoon()
+		}
+	}()
 	fetch := func(reqCtx context.Context, cfg *configuration) ([]bbStream, error) {
 		return p.readServing(ctx, reqCtx, cfg, &roster)
 	}

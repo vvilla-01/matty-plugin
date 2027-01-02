@@ -83,6 +83,12 @@ func (w *heldWorld) run() func() {
 	w.p.refreshCh = make(chan struct{}, 1)
 	w.p.rosterCh = make(chan struct{}, 1)
 
+	return w.runAgain()
+}
+
+// runAgain is run with what the poller before it waited on, as after a settings
+// save.
+func (w *heldWorld) runAgain() func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go w.p.runPoller(ctx, done, time.Hour)
@@ -138,14 +144,22 @@ func (w *heldWorld) shownMuted(t *testing.T) bool {
 func (w *heldWorld) click(t *testing.T, title string) {
 	t.Helper()
 
+	w.plan(t, title)
+	w.p.refreshSoon()
+	synctest.Wait()
+}
+
+// plan is click without the asking.
+func (w *heldWorld) plan(t *testing.T, title string) {
+	t.Helper()
+
 	plans := mustJSON(t, scheduleDoc{Version: communityVersion, Entries: []scheduleEntry{{
 		ID: "plan", UserID: "u-dave", Title: title, StartsAt: time.Now().Add(time.Hour).UnixMilli(),
 	}}})
 	w.faults.lock.Lock()
+	defer w.faults.lock.Unlock()
+
 	w.store[kvSchedule] = plans
-	w.faults.lock.Unlock()
-	w.p.refreshSoon()
-	synctest.Wait()
 }
 
 func (w *heldWorld) pushes() int {
@@ -264,9 +278,34 @@ func TestThePollerStopsWhileBroadcastBoxIsRead(t *testing.T) {
 	})
 }
 
+// A change to who is in voice that waits when a settings save stops the poller
+// is sent by the next one, which waits for Broadcast Box no more than any other.
+func TestAChangeInVoiceOutlivesASettingsSave(t *testing.T) {
+	w := newHeldWorld(t)
+	synctest.Test(t, func(t *testing.T) {
+		stop := w.run()
+		time.Sleep(time.Minute)
+		w.hold()
+		w.p.refreshSoon()
+		synctest.Wait()
+
+		w.mute(true)
+		time.Sleep(rosterSettle / 2)
+		stop()
+		require.False(t, w.shownMuted(t))
+
+		stop = w.runAgain()
+		defer stop()
+		time.Sleep(rosterSettle)
+		synctest.Wait()
+		require.True(t, w.shownMuted(t))
+		w.release()
+	})
+}
+
 // What a start shows before its first poll has nobody live on it, because
 // nobody has asked yet. It is never pushed: that would stop what every open
-// panel is playing. The first poll carries the roster and the plans.
+// panel is playing. The first poll carries the roster, the plans and the clips.
 func TestNothingIsPushedBeforeTheFirstPoll(t *testing.T) {
 	w := newHeldWorld(t)
 	synctest.Test(t, func(t *testing.T) {
@@ -274,9 +313,11 @@ func TestNothingIsPushedBeforeTheFirstPoll(t *testing.T) {
 		w.hold()
 		stop := w.run()
 		defer stop()
+		w.p.clips().markRunning()
 
 		w.mute(true)
 		w.click(t, "Early")
+		w.p.republishClips()
 		time.Sleep(5 * time.Second)
 		synctest.Wait()
 		require.Zero(t, w.pushes())
@@ -337,4 +378,47 @@ func TestARosterChangeWaitsOnlyForTheOneBefore(t *testing.T) {
 		synctest.Wait()
 		require.Equal(t, muted, w.shownMuted(t), "the last change is shown too")
 	})
+}
+
+// A clip change that has copied what was last published, and is a moment late
+// in publishing the copy, does not take back a plan that came in between. In
+// the clock's own time: one of the two waits at a lock.
+func TestAClipChangeTakesNoPlanBack(t *testing.T) {
+	w := newHeldWorld(t)
+	w.p.pollOnce(context.Background(), true)
+	w.plan(t, "New")
+
+	// The clips read their clock between the two.
+	s := w.p.clips()
+	s.markRunning()
+	copied, goOn := make(chan struct{}), make(chan struct{})
+	var first sync.Once
+	s.now = func() time.Time {
+		first.Do(func() {
+			close(copied)
+			<-goOn
+		})
+
+		return time.Now()
+	}
+
+	var both sync.WaitGroup
+	both.Go(w.p.republishClipsNow)
+	<-copied
+	sent := make(chan struct{})
+	both.Go(func() {
+		defer close(sent)
+		w.p.publishPlansNow()
+	})
+
+	// Time for the plan to go out meanwhile, if nothing holds it.
+	select {
+	case <-sent:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(goOn)
+	both.Wait()
+
+	require.Len(t, w.p.getSnapshot().Schedule, 1)
+	require.Equal(t, "New", w.p.getSnapshot().Schedule[0].Title)
 }

@@ -2125,6 +2125,13 @@ func (p *Plugin) republishClipsNow() {
 	defer p.republishLock.Unlock()
 
 	current := *p.getSnapshot()
+
+	// Nor before the first poll, which carries the clips itself: see
+	// publishLastWith.
+	if current.FetchedAt == 0 {
+		return
+	}
+
 	cfg := p.getConfiguration()
 	p.addFromMemory(&current, cfg, s.now())
 	p.publish(&current)
