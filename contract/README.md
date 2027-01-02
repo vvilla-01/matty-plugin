@@ -1,10 +1,10 @@
 # The Matty Plugin client contract
 
 What a client of Matty Plugin (id `ceo.villa.matty`) can rely on: the routes, the
-events and the documents it reads. Two clients exist, the web panel in this repository (`webapp/`)
-and Matty, the native Android app, in its own. The panel ships inside the plugin and is always in
-step. Matty is released on its own schedule, so the two are written to this contract and released
-as a pair.
+events and the documents it reads. Three clients exist: the web panel in this repository (`webapp/`),
+and in repositories of their own Matty, the native Android app, and Matty Plasma, the app for Fedora.
+The panel ships inside the plugin and is always in step. The two apps are released on their own
+schedules, so they and the plugin are written to this contract and released together.
 
 - `contract.json`: which contract this is (`revision`) and the first version of the plugin that
   spoke it (`since`). The server says both in `GET /api/v1/access` and `GET /api/v1/me`
@@ -199,6 +199,7 @@ Events (names after `custom_ceo.villa.matty_`):
 | `me` | one person, or everybody | `name` and `artwork`, as `GET /access` gives them; nothing about anybody | What the server holds about the reader may have changed: their access (a link, an unlink, a let-in), or one of their own connections (Twitch, Steam, Hytale); or, sent to everybody, the server's name for the plugin or its artwork, or the app check's setting or what it accepts (the certificates, the boot keys, the Site URL; a Matty then proves itself again if its verdict no longer counts), or, from 4.4.0, the oldest Matty this server answers, or, from 4.12.0, whether there are copies of pictures and for which sites, or, from 4.14.0, whether the GIF picker asks this server. Ask again: `GET /access`, and for a client that shows connections, `GET /me`. It never says what changed, so it can never be what unlocks anybody. |
 | `accounts` | everybody | nothing | If the reader may watch, `GET /accounts` again. Sent at once for the first change of a quiet ten seconds, and at most once in any ten. |
 | `sound` | each person in voice | `busyUntil`: when the next sound may start (Unix ms) | A soundboard greys its tiles until then. It names no sound and no person; a client with no soundboard ignores it. See [the soundboard](#the-soundboard). |
+| `stream_chat` | whoever asked for that stream's chat in the last 90 seconds, from 4.17.0 | `handle`, `room`, and one of `post` (a message as a JSON string) and `deleted` (an `id`) | Put it into the chat in hand. See [chatting with a stream](#chatting-with-a-stream). |
 
 Pictures and video are loaded, not asked for: a native client sends them the session token only,
 to the signed-in server's exact origin, and never `X-Requested-With` (duty 1). `v` is a version from
@@ -600,6 +601,7 @@ wants no key asks only a server whose `version` is 4.11.0 or later.
 | `alsoMember` | `true` or absent, for a linked reader | They would be a member after unlinking, because **Let everybody in** is on. |
 | `media` | for a linked reader | `{movies, games, igdb}`: which titles can be looked up here. See [titles of games, movies and shows](#titles-of-games-movies-and-shows). |
 | `clipsStreamer` | for a linked reader, while the list of clips can be read | `{allowed, downloads?}`: whether the reader's stream can be clipped, and whether people may download clips of it. `downloads` is there only while an admin allows downloads. `PUT /clips/streamer` changes both. See [clips](#clips). |
+| `streamChat` | for a linked reader, while the setting **Chat with streams** is on, from 4.17.0 | `{on}`: whether people can chat beside the reader's own streams. `PUT /me/stream-chat` changes it. See [chatting with a stream](#chatting-with-a-stream). |
 | `twitch` | while Twitch live is on, and whenever the reader has a connection or a notice | See [connecting Twitch](#connecting-twitch). |
 | `steam`, `hytale` | the same, for each | `{available, connected?, name?, url?, hidden?, blocked?, lost?, problem?}`, described in `docs/building.md`, "Native apps (Matty)". |
 | `badgeEnabled` | always | The plugin sets a live badge as somebody's custom status. |
@@ -1702,6 +1704,9 @@ server stops sending. What changes comes as the event `custom_ceo.villa.matty_st
 - `deleted`, the `id` of one that is gone.
 
 An event for another `room` than the one in hand means a chat that ended and began again: read it anew.
+
+On a server of several nodes, each node knows only the people who asked it. There a message may now and then
+have no event, and comes with the next reading.
 
 **Writing**: `POST /stream-chat` `{handle, message, pending_post_id?}` answers `201` with the message.
 `pending_post_id` is any word of the client's own, up to 64 characters, and comes back with the message, in

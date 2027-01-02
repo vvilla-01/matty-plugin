@@ -584,7 +584,10 @@ func TestAChatThatHasNotChanged(t *testing.T) {
 	first := c.serve(http.MethodGet, path, sceneLinked, "", nil)
 	tag := first.Header().Get("ETag")
 	require.NotEmpty(t, tag)
-	require.Equal(t, http.StatusNotModified, c.serve(http.MethodGet, path, sceneLinked, "", map[string]string{"If-None-Match": tag}).Code)
+	// A proxy that compresses the answer makes the tag a weak one on its way out.
+	for _, sent := range []string{tag, "W/" + tag, `"another", ` + tag} {
+		require.Equal(t, http.StatusNotModified, c.serve(http.MethodGet, path, sceneLinked, "", map[string]string{"If-None-Match": sent}).Code, sent)
+	}
 	c.say(t, sceneLinked, "videokey-dave", "more")
 	require.Equal(t, http.StatusOK, c.serve(http.MethodGet, path, sceneLinked, "", map[string]string{"If-None-Match": tag}).Code)
 }

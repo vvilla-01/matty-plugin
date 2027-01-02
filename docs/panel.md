@@ -1310,7 +1310,9 @@ folds it away, and it stays folded in this browser until you open it.
   [24/7 channel](#247-channels), which never ends, is deleted once nobody has watched it for three
   minutes. Those three minutes are longer by as much as the **Refresh interval (seconds)** is above the
   usual 15. While the plugin is off nothing is deleted. Once it is on again, a stream that went on has its
-  chat, unless it is a 24/7 channel and that was longer than an hour ago. Nor does a stream keep its chat
+  chat, unless it is a 24/7 channel and that was longer than an hour ago. So before you remove the plugin for
+  good, leave it and Broadcast Box running until nobody has streamed, or watched a 24/7 channel, for about five
+  minutes. A chat that is still there stays in the database, where no list or search shows it. Nor does a stream keep its chat
   that drops out just as Broadcast Box has not answered for some minutes. Backups of the database made
   meanwhile have what was in it, and so does the index of a server that searches with Elasticsearch or
   OpenSearch.
@@ -1318,7 +1320,7 @@ folds it away, and it stays folded in this browser until you open it.
   streamer, who need not watch their own stream. Somebody let in only to watch may write too. Two exceptions:
   to a stream that was already on when the plugin started, and on a server of several nodes, whoever may
   watch may write. The streamer is whoever linked the stream's key; a username like the stream's name is no
-  proof.
+  proof. On a server of several nodes a message may now and then show up to half a minute late.
 - **The streamer decides.** The switch at the top of the box on one's own stream, and **Chat with your
   stream** in the link key's sheet, turn the chat off for all of one's streams, and on again. It is on to
   begin with. Off, nobody sees it; what was written comes back if it is turned on before the stream is over.

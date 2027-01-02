@@ -895,7 +895,7 @@ function starting(): World {
             // (the Server name and Artwork rows switch them).
             name: 'Matty',
             artwork: {emblem: false, ghost: false},
-            release: {state: 'unsigned', version: '4.16.0'},
+            release: {state: 'unsigned', version: '4.17.0'},
             app: {check: 'report', state: 'none'},
 
             // Often, in the lab, so a ghost is seen without waiting for one
@@ -1554,7 +1554,7 @@ const LAB_MANIFEST = [
     'matty-release-manifest 1',
     `product ${PLUGIN_ID}`,
     'kind plugin',
-    'version 4.16.0',
+    'version 4.17.0',
     'platform linux-amd64',
     'files 4',
     `${'1a'.repeat(32)} 2140 assets/icon.svg`,
@@ -1569,11 +1569,11 @@ const ALTERED_REASON = 'server/dist/plugin-linux-amd64 has changed';
 export function labReleaseAnswer(): ReleaseAnswer {
     switch (labAdminNews.release) {
     case 'unsigned':
-        return {state: 'unsigned', version: '4.16.0'};
+        return {state: 'unsigned', version: '4.17.0'};
     case 'altered':
-        return {state: 'altered', version: '4.16.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
+        return {state: 'altered', version: '4.17.0', reason: ALTERED_REASON, manifest: LAB_MANIFEST};
     default:
-        return {state: 'signed', version: '4.16.0', manifest: LAB_MANIFEST};
+        return {state: 'signed', version: '4.17.0', manifest: LAB_MANIFEST};
     }
 }
 

@@ -261,7 +261,7 @@ means Matty. Some things say Matty whatever the name is, because they name the p
 your server: the System Console's own listing and page (and so the paths the panel gives, such as
 **System Console > Plugins > Matty > Broadcast Box**), the server log, and the User-Agent the server sends
 to TMDB, IGDB, Twitch, Steam, Hytale and GitHub
-(`MattyPlugin/4.16.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
+(`MattyPlugin/4.17.0 (Mattermost plugin; +https://github.com/vvilla-01/matty-plugin)`, and to push
 servers `MattyPlugin` alone). The bot and the plugin's Mumble account have
 names of their own, under **Bot account** and **Mumble > Connect as**; both are Matty until you
 change them.
@@ -711,6 +711,8 @@ pressing **Save** on that stale form would put every one of them straight back.
 - **What was done to inactive accounts.** The list lives in the plugin's store. A server set up from the
   backup resets and deactivates nobody for a day.
 - **Free times and holidays**, which each person enters. They live in the plugin's store.
+- **Who turned the chat of their own streams off.** It lives in the plugin's store. On a server set up from the
+  backup their chat is on again once they have linked their stream.
 - **The notices to ntfy**: what was sent and what still waits. They live in the plugin's store, and a file
   the access token is read from stays where it is.
 - **Everybody's XP.** It has its own **Export** under *Levels*.

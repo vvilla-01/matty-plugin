@@ -1054,11 +1054,8 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		return
 	}
 	sum := sha256.Sum256(body)
-	tag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("ETag", tag)
-	if r.Header.Get("If-None-Match") == tag {
-		w.WriteHeader(http.StatusNotModified)
+	if unchangedSince(w, r, hex.EncodeToString(sum[:12])) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
