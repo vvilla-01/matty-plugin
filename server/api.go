@@ -477,7 +477,7 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 			return
 		}
-		p.handleBoards(w, r)
+		p.handleBoards(w, r, userID)
 
 	// Profile banners: see banners.go.
 	case "/api/v1/banners":

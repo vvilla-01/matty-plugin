@@ -67,6 +67,10 @@ export function stepNameOf(kind: Omit<AchievementKind, 'names'>, tier: number): 
         return `${step} thumbs up`;
     case 'freetimes':
         return 'Added free times';
+    case 'steam':
+    case 'twitch':
+    case 'hytale':
+        return `Connected ${kind.name}`;
     case 'android':
     case 'plasma':
         return `Official ${kind.name}`;

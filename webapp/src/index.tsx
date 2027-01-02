@@ -6,7 +6,7 @@ import {APP_BAR_ICON} from './icon';
 import {nameNow, onNameChange, useName} from './name';
 import {injectCodeStyles, injectStyles, removeStyles} from './styles';
 import {refreshSnapshot, setPushedSnapshot} from './store';
-import {installBoards} from './boards';
+import {clearBoards, installBoards, loadBoards} from './boards';
 import {installLevels} from './levels';
 import {installLooks} from './looks';
 import {installGifPicker} from './gifPicker';
@@ -324,6 +324,10 @@ export default class Plugin {
             refreshSnapshot().catch(() => {
                 // The panel, or the next push, will bring it.
             });
+
+            // Asked for by name: a snapshot that is the one before the
+            // sign-out says nothing new, and so would not bring them.
+            void loadBoards();
         }, () => {
             // Nothing of theirs carries over to whoever signs in next: no
             // tiles, no small player and none of its words, nothing waiting
@@ -337,6 +341,7 @@ export default class Plugin {
             forgetStreamChat();
             forgetPlanLink();
             clearAccounts();
+            clearBoards();
             clearFreeTimes();
             setIdentity(null);
         });

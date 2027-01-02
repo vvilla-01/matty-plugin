@@ -91,7 +91,8 @@ From 4.17.0, the chat of a stream: `chat` on a stream in the snapshot, `streamCh
 `/stream-chat` routes, `PUT /me/stream-chat` and the event `stream_chat`, in
 [chatting with a stream](#chatting-with-a-stream).
 From 4.18.0, the messages of a 24/7 channel's chat can be deleted one by one, 24 hours after they were sent, while
-the chat goes on: `lasts` in `GET /stream-chat`, in the same place.
+the chat goes on: `lasts` in `GET /stream-chat`, in the same place. And three families of achievements,
+`steam`, `twitch` and `hytale`, with the unit `account`, in [awards and the boards](#awards-and-the-boards).
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -1111,8 +1112,9 @@ nothing about who holds what.
   `snooper`; `clipper`; `past` (a past month's medal, `rank` its best place); `fan`; `ach` (an
   achievement's coin, by `family` and `tier`). `label` is what it says to a screen reader.
 - The families are `streamed`, `snooped`, `podium`, `thumbs`, one `ch-` and twelve hex for each 24/7
-  channel with a line, from 4.16.0 `freetimes`, for adding one's free times, and from 4.14.0 `android` and
-  `plasma`, Matty's official apps. A client that has no coin for a family draws one it has.
+  channel with a line, from 4.16.0 `freetimes`, for adding one's free times, from 4.18.0 `steam`, `twitch`
+  and `hytale`, for connecting an account there, and from 4.14.0 `android` and `plasma`, Matty's official
+  apps. A client that has no coin for a family draws one it has.
 - The clapperboard beside "Clipped by" is drawn for whoever has a `clipper` award in
   `people[id].awards`: beside the name is beside the name.
 
@@ -1145,16 +1147,23 @@ nothing about who holds what.
   left out while its feature is off, as before.
 - `achievementKinds` is the ladder of each family that is on: `{id, name, unit, tiers, names}`, `tiers`
   lowest first in `unit`, and `names` what each step is called. `unit` is `hours`, `months`, `thumbs`,
-  from 4.16.0 `once`, something somebody has done or not, or, from 4.14.0, `app`: an official app, which
-  somebody has opened or not. The last two have one step, `1`, and no figure worth writing: a client says
-  "Added" for the step of `freetimes` and "Official" for an app's, and to a reader without it what to do
-  ("Add your free times to get it.", "Open the official app on your phone to get it."). `GET
-  /achievements/mine` gives such a family as `value` 0 and `next` 1, or 1 and 0.
+  from 4.16.0 `once`, something somebody has done or not, from 4.18.0 `account`, an account somebody has
+  connected or not, or, from 4.14.0, `app`: an official app, which somebody has opened or not. The last three
+  have one step, `1`, and no figure worth writing: a client says "Added" for the step of `freetimes`,
+  "Connected" for an account's and "Official" for an app's, and to a reader without it what to do ("Add your
+  free times to get it.", "Connect your Steam account to get it.", with the family's `name`, "Open the
+  official app on your phone to get it."). Only a linked reader can connect an account, so a client says
+  "Link your stream, then connect your Steam account to get it." to any other. `GET /achievements/mine` gives such a family as `value` 0 and
+  `next` 1, or 1 and 0.
 - `freetimes` is held by whoever has saved anything with `PUT /me/hours`, for as long as it is saved. It
   says that and no more: a client says "Added their free times" of it, and nothing about what they are.
+- `steam`, `twitch` and `hytale` are held by whoever has an account connected there, for as long as
+  `GET /accounts` has it, and are in the list only while that service is on. Each says that and never which
+  account: a client says "Connected their Steam account" of it.
 - `people[id].rows` is the whole record whatever the person shows beside their name, for everybody
-  who holds anything (at most 500 people hold achievements here: past that, some who hold only `freetimes`
-  or an official app's are left out, though `GET /achievements/mine` tells them they have it); `people` is
+  who holds anything (at most 500 people hold achievements here: past that, some who hold only
+  `freetimes`, an account's or an official app's are left out, though `GET /achievements/mine` tells them
+  they have it); `people` is
   `{}`, never absent, when nobody does. A row carries the facts of its own `kind` and nothing formatted. `rank` is the place that tints the row (0 for the
   achievements, which have none). Months are newest first.
 - **When to read it.** When a board or a profile is opened, with the tag of the copy in hand; again
@@ -1166,9 +1175,19 @@ nothing about who holds what.
   nothing from them until somebody looks, and reads nothing until then. That word moves when anything
   in the boards changes other than a board's seconds: a place, a name, a medal, a fan and their
   whole hours, a step, a vote for the Best Clipper. So nothing but seconds is ever behind in a copy,
-  and a client with nothing open asks nothing while they tick.
+  and a client with nothing open asks nothing while they tick. It is a marker and says nothing of what
+  moved (from 4.18.0 it is made with a secret of the server's, so it can't be used to check a guess), and a
+  client only ever compares it.
 - It is open to everybody signed in, as the snapshot is: a profile outside the panel shows
-  somebody's record to every reader, as it always has. Nothing in it is Steam's or Hytale's.
+  somebody's record to every reader, as it always has. Who has connected an account is for those who may
+  open the panel, as `GET /accounts` is, so somebody whose `GET /access` says `locked` is answered without
+  `steam`, `twitch` and `hytale`: not in `achievementKinds`, in `achievements` or in anybody's `rows`. The
+  `version` is the same and the tag another, so a client sends the tag it was given. It does let go of its
+  copy the moment its reader's access becomes `locked`, as it does of `GET /accounts`, and reads again then,
+  and once more when they are let in or unlock: the version won't have moved for either. Where the server
+  can't tell just then who may see them, it answers a tagged read `503 store`, and the client keeps its
+  copy. Only where somebody chose one to show beside their name does everybody see it, in the snapshot. No
+  name, status or address of an account is here for anybody.
 
 `GET /awards/mine`, for a linked reader choosing what shows beside their own name, and from 4.8.0
 for a member whose `can` holds `awards`, answers

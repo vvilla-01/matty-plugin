@@ -505,11 +505,13 @@ func (s *accountsStore) warnOnce(key, message string, pairs ...any) {
 // accountsChanged is told after every link write, once the write's result is
 // installed (rule 1): the view is built again from the cached documents, and
 // the loop is kicked, so a new Steam connection's status is read within
-// seconds.
+// seconds. A poll is asked for as well, which gives or takes the achievement
+// for having connected one (account_achievements.go).
 func (p *Plugin) accountsChanged() {
 	s := p.accounts()
 	s.rebuildView(p.getConfiguration(), s.now())
 	s.kick()
+	p.refreshSoon()
 }
 
 // twitchPeopleChanged is told whenever who has connected Twitch, or what their

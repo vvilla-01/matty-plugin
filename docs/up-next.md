@@ -466,7 +466,9 @@ keeps Twitch's own words and its warning about your Twitch hours.
 This is the privacy notice Twitch asks for.
 
 Everyone who can open the panel sees which Twitch channel is yours for as long as it is connected,
-live or not: Matty for Android and Matty Plasma show a Twitch icon on your profile that opens it.
+live or not: Matty for Android and Matty Plasma show a Twitch icon on your profile that opens it. They
+see the [achievement](awards.md#connecting-steam-twitch-or-hytale) for connecting one as well, which goes
+when you disconnect, and which everybody on this server sees if you choose to show it beside your name.
 
 While you are live on Twitch, **everyone on this server** sees your Twitch title, category, viewer
 count and preview picture in Live now, your live badge, and your Twitch login (in the Watch on Twitch
@@ -529,8 +531,9 @@ wait on Twitch.
 
 **On the card.** A Twitch card is a Live now card like any other, with three differences. It says
 **Twitch**, the plain word, as Twitch's agreement asks of whatever shows its streams, with no Twitch
-logo and no Twitch purple. (The one place the panel shows Twitch's mark is the Twitch row under
-Connected accounts, the Glitch, drawn unaltered and in the sheet's grey.) Where a Broadcast Box card shows who
+logo and no Twitch purple. (The panel shows Twitch's mark, the Glitch, in two places: on the Twitch row
+under Connected accounts, in the sheet's grey, and on the coin for connecting Twitch. It is drawn
+unaltered in both.) Where a Broadcast Box card shows who
 is watching, it shows Twitch's own count, its whole audience ("1,234 watching on Twitch"), because
 the plugin cannot see who is watching inside Twitch. And it carries the category Twitch lists the
 stream under, unless What's on? or a plan says what is on, and **Watch on Twitch ↗**, the way back
@@ -636,7 +639,9 @@ offline".
 **What everybody sees, and what the plugin keeps.** This is the privacy notice Steam's terms ask for.
 Everyone who can open the panel on this server (people who unlocked it, and people an admin let in to
 watch; never anybody locked) sees your Steam name, a link to your Steam profile, whether you are
-online, busy or away, and the game you are playing. The plugin keeps your Steam ID, your Steam name
+online, busy or away, and the game you are playing. They see the
+[achievement](awards.md#connecting-steam-twitch-or-hytale) for connecting Steam as well, which goes when you
+disconnect, and which everybody on this server sees if you choose to show it beside your name. The plugin keeps your Steam ID, your Steam name
 and when you connected, in this Mattermost server's database. While
 you are connected the server asks Steam about you once a minute; your status and game
 are held in memory only, for a few minutes at most, and never written down. The plugin never sees or
@@ -718,7 +723,9 @@ application it does not know, or a Redirect URI that does not match) are shown o
 and never come back; after a minute the sheet says that an admin needs to check the application.
 
 **What everybody sees, and what the plugin keeps.** Everyone who can open the panel on this server
-(never anybody locked) sees the username of the profile you picked. The plugin keeps that username,
+(never anybody locked) sees the username of the profile you picked, and the
+[achievement](awards.md#connecting-steam-twitch-or-hytale) for connecting Hytale, which goes when you
+disconnect, and which everybody on this server sees if you choose to show it beside your name. The plugin keeps that username,
 the profile's id and when you connected, in this server's database. The token Hytale issues is used
 once, to read the profile, and revoked at once; the plugin never keeps a Hytale password or token. Hytale's
 sign-in page is Hytale's own: it loads Cloudflare's Turnstile check and, if you accept Hytale's

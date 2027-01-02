@@ -502,15 +502,16 @@ export type FanView = {
 };
 
 // An achievement family: its id ("streamed", "snooped", "podium", "thumbs",
-// "freetimes" for having added one's free times, "android" or "plasma" for
-// Matty's official apps, or "ch-" and twelve hex for a 24/7 channel), its name
-// as an admin wrote it for a channel, what it counts ("once" is something done
-// or not, and "app" an official app, opened or not), and the steps, lowest
-// first.
+// "freetimes" for having added one's free times, "steam", "twitch" or "hytale"
+// for having connected an account there, "android" or "plasma" for Matty's
+// official apps, or "ch-" and twelve hex for a 24/7 channel), its name as an
+// admin wrote it for a channel, what it counts ("once" is something done or
+// not, "account" an account, connected or not, and "app" an official app,
+// opened or not), and the steps, lowest first.
 export type AchievementKind = {
     id: string;
     name: string;
-    unit: 'hours' | 'months' | 'thumbs' | 'once' | 'app';
+    unit: 'hours' | 'months' | 'thumbs' | 'once' | 'account' | 'app';
     tiers: number[];
 
     // What each step is called, lowest first, as the server words it:

@@ -3,6 +3,7 @@ import React from 'react';
 import {progressWords, stepName} from '../awardLogic';
 import {askAwardsMine, keptAwardsMine} from '../awardsMine';
 import {fetchMyAchievements} from '../client';
+import {useAccess} from '../identity';
 import {askOwn} from '../ownAnswers';
 import type {AchievementKind, AchievementProgress, AwardsMine} from '../types';
 import {useBoards} from '../useBoards';
@@ -111,6 +112,7 @@ const MyProgress: React.FC<{kinds: AchievementKind[]; held: Array<{id: string; t
     const [progress, setProgress] = React.useState<AchievementProgress | null>(null);
     const [failed, setFailed] = React.useState(false);
     const [asking, setAsking] = React.useState(0);
+    const linked = useAccess() === 'linked';
 
     React.useEffect(() => {
         let current = true;
@@ -147,7 +149,7 @@ const MyProgress: React.FC<{kinds: AchievementKind[]; held: Array<{id: string; t
                     // keeps its height and nothing moves when it comes.
                     let meta = '\u00a0';
                     if (known) {
-                        meta = progressWords(kind, value, next);
+                        meta = progressWords(kind, value, next, linked);
                     }
 
                     return (

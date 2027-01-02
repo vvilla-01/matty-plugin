@@ -72,6 +72,9 @@ const KINDS = [
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
     {id: 'freetimes', name: 'Free times', unit: 'once', tiers: [1]},
+    {id: 'steam', name: 'Steam', unit: 'account', tiers: [1]},
+    {id: 'twitch', name: 'Twitch', unit: 'account', tiers: [1]},
+    {id: 'hytale', name: 'Hytale', unit: 'account', tiers: [1]},
     {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
     {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ].map(lab.namedKind);
@@ -260,13 +263,28 @@ check('free times are added or not: one step, no hours, and nothing of what they
     assert.equal(awards.nobodyYet(KINDS), 'Nobody has an achievement yet. The quickest is adding your free times.');
 });
 
+check('an account is connected or not: one achievement for each service, by its name, and what to do for one that is not', () => {
+    for (const [id, name] of [['steam', 'Steam'], ['twitch', 'Twitch'], ['hytale', 'Hytale']]) {
+        const kind = KINDS.find((entry) => entry.id === id);
+        assert.equal(awards.stepName(kind, 1), `Connected ${name}`);
+        assert.equal(awards.stepShort(kind, 1), 'Connected');
+        assert.equal(awards.familyHead(kind), name);
+        assert.equal(awards.familyCounts(kind), `Connected their ${name} account`);
+        assert.equal(awards.progressWords(kind, 0, 1), `Connect your ${name} account to get it.`);
+        assert.equal(awards.progressWords(kind, 0, 1, false), `Link your stream, then connect your ${name} account to get it.`, 'a member cannot connect one');
+        assert.equal(awards.progressWords(kind, 1, 0), 'All done.');
+    }
+});
+
 check('the coins with one step are drawn as their artwork is', () => {
     const drawn = readFileSync(new URL('../webapp/src/components/badges.tsx', import.meta.url), 'utf8');
-    for (const name of ['ach_freetimes_1', 'ach_android_1', 'ach_plasma_1']) {
+    for (const name of ['ach_freetimes_1', 'ach_steam_1', 'ach_twitch_1', 'ach_hytale_1', 'ach_android_1', 'ach_plasma_1']) {
         const art = readFileSync(new URL(`../artwork/badges/${name}.svg`, import.meta.url), 'utf8');
         const paths = [...art.matchAll(/ d="([^"]+)"/g)].map((found) => found[1]);
         assert.ok(paths.length > 0, name);
         paths.forEach((path) => assert.ok(drawn.includes(`'${path}'`), `${name}: ${path.slice(0, 20)}…`));
+        const [, moved] = art.match(/ transform="([^"]+)"/) || [];
+        assert.ok(!moved || drawn.includes(`'${moved}'`), `${name}: in the same place, ${moved}`);
     }
 });
 
@@ -475,7 +493,7 @@ check('the picker while the reader’s own answer is on its way: the last one ke
 check('your achievements: no figures until yours arrive, only the steps the boards say you hold', () => {
     const you = readFileSync(new URL('../webapp/src/components/TrophiesYou.tsx', import.meta.url), 'utf8');
     assert.match(you, /const tier = known \? kind\.tiers\.filter\(\(step\) => value >= step\)\.length : \(held\.find\(\(entry\) => entry\.id === kind\.id\)\?\.tier \|\| 0\);/);
-    assert.match(you, /if \(known\) \{\n\s+meta = progressWords\(kind, value, next\);/, 'never "0 of 10 hours" before they are known');
+    assert.match(you, /if \(known\) \{\n\s+meta = progressWords\(kind, value, next, linked\);/, 'never "0 of 10 hours" before they are known');
 });
 
 // ---- A shared plan's card (planLogic.ts) ----

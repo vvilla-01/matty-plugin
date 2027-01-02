@@ -514,7 +514,7 @@ func TestAStreamIsKnownByItsExactNameAlone(t *testing.T) {
 func TestEverythingTheHandleSecretSignsBeginsInItsOwnWay(t *testing.T) {
 	seen := map[string]bool{}
 	for _, begins := range []string{
-		twitchHandleDomain, twitchWatchDomain, clipsTagDomain, clipAddressDomain, clipsVersionDomain, channelAchievementDomain,
+		twitchHandleDomain, twitchWatchDomain, clipsTagDomain, clipAddressDomain, clipsVersionDomain, boardsVersionDomain, channelAchievementDomain,
 	} {
 		require.Equal(t, len(begins)-1, strings.IndexByte(begins, 0), "%q", begins)
 		require.False(t, usableStreamKey(begins), "%q", begins)

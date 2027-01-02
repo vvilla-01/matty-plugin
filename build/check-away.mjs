@@ -3685,6 +3685,8 @@ check('index.tsx registers the accounts event and the one "me" event, empties th
     const signedOut = index.match(/followSignIn\(store, \(\) => \{[\s\S]*?\}, \(\) => \{([\s\S]*?)\}\);/);
     assert.ok(signedOut, 'the onSignedOut callback given to followSignIn');
     assert.match(signedOut[1], /^\s*clearAccounts\(\);$/m, 'clearAccounts at sign-out');
+    assert.match(signedOut[1], /^\s*clearBoards\(\);$/m, 'the boards, which say who has connected an account, at sign-out too');
+    assert.match(signedOut[0], /void loadBoards\(\);\n\s+\}, \(\) => \{/, 'and read for whoever signs in next');
     const uninitialize = index.slice(index.indexOf('public uninitialize('));
     assert.match(uninitialize, /^\s*clearAccounts\(\);$/m, 'clearAccounts at uninitialize');
     assert.match(uninitialize, /this\.unfollowAccounts\?\.\(\);/);

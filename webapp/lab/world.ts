@@ -992,7 +992,8 @@ function starting(): World {
 // The catalogue as the server sends it: the four built-in families, the
 // Lo-fi radio channel (a ChannelAchievements line, "radio = Lo-fi radio = 1,
 // 10, 50, 100, 250"), whose id is a hash of its key, the one for adding free
-// times and Matty's two official apps, which are held or not.
+// times, the ones for a connected account and Matty's two official apps, which
+// are held or not.
 export const LAB_ACHIEVEMENT_KINDS: AchievementKind[] = ([
     {id: 'streamed', name: 'Streamed', unit: 'hours', tiers: [10, 50, 100, 250, 500, 1000]},
     {id: 'snooped', name: 'Snooped', unit: 'hours', tiers: [10, 50, 100, 250, 500]},
@@ -1000,9 +1001,20 @@ export const LAB_ACHIEVEMENT_KINDS: AchievementKind[] = ([
     {id: 'thumbs', name: 'Thumbs up', unit: 'thumbs', tiers: [10, 50, 100, 250]},
     {id: 'ch-1a2b3c4d5e6f', name: 'Lo-fi radio', unit: 'hours', tiers: [1, 10, 50, 100, 250]},
     {id: 'freetimes', name: 'Free times', unit: 'once', tiers: [1]},
+    {id: 'steam', name: 'Steam', unit: 'account', tiers: [1]},
+    {id: 'twitch', name: 'Twitch', unit: 'account', tiers: [1]},
+    {id: 'hytale', name: 'Hytale', unit: 'account', tiers: [1]},
     {id: 'android', name: 'Matty for Android', unit: 'app', tiers: [1]},
     {id: 'plasma', name: 'Matty Plasma', unit: 'app', tiers: [1]},
 ] as Array<Omit<AchievementKind, 'names'>>).map(namedKind);
+
+// The part of it this world's server sends: a service that is off has no
+// achievement.
+export function achievementKindsOf(current: World): AchievementKind[] {
+    const off: Record<string, boolean> = {steam: !labSteamOn(current), twitch: !labTwitchOn(current), hytale: !labHytaleOn(current)};
+
+    return current.achievementsOn ? LAB_ACHIEVEMENT_KINDS.filter((kind) => !off[kind.id]) : [];
+}
 
 // How many steps of a family a figure reaches.
 export function tierOf(kind: AchievementKind, value: number): number {
@@ -1038,12 +1050,16 @@ export function startingAchievementValues(): World['achievementValues'] {
     };
 }
 
-// Everybody's figures as the server has them: the ones above, and whoever has
-// their free times in Plans, for as long as they are there.
-export function achievementFigures(current: Pick<World, 'achievementValues' | 'hours'>): World['achievementValues'] {
+// Everybody's figures as the server has them: the ones above, whoever has
+// their free times in Plans, and whoever has connected an account that shows
+// now, each for as long as it is there.
+export function achievementFigures(current: World): World['achievementValues'] {
     const values = {...current.achievementValues};
     Object.keys(current.hours).forEach((userId) => {
         values[userId] = {...values[userId], freetimes: 1};
+    });
+    Object.entries(accountsViewOf(current).people).forEach(([userId, {steam, twitch, hytale}]) => {
+        values[userId] = {...values[userId], ...(steam ? {steam: 1} : {}), ...(twitch ? {twitch: 1} : {}), ...(hytale ? {hytale: 1} : {})};
     });
 
     return values;
@@ -1135,7 +1151,7 @@ function gathered320(current: World): {fans: FanView[]; fansOn: boolean; kinds: 
         })).
         sort((a, b) => (a.streamerId < b.streamerId ? -1 : 1)) : [];
 
-    const kinds = current.achievementsOn ? LAB_ACHIEVEMENT_KINDS : [];
+    const kinds = achievementKindsOf(current);
     const achievements: AchievementHolder[] = Object.entries(achievementFigures(current)).
         filter(([userId]) => linked(userId)).
         map(([userId, values]) => {
@@ -2826,6 +2842,30 @@ export function boardsOf(): Boards {
     boards.version = sumOf(JSON.stringify(boards, (key, value) => (key === 'seconds' || key === 'twitchSeconds' ? 0 : value)));
 
     return boards;
+}
+
+// The boards as a locked reader is sent them: with nothing of the achievements
+// for connected accounts (the server's withoutAccounts).
+export function withoutAccounts(boards: Boards): Boards {
+    const other = (id: string) => !['steam', 'twitch', 'hytale'].includes(id);
+    const people: Boards['people'] = {};
+    Object.entries(boards.people).forEach(([userId, person]) => {
+        const rows = person.rows.
+            map((row) => (row.kind === 'achievements' ? {...row, steps: row.steps?.filter((step) => other(step.id))} : row)).
+            filter((row) => row.kind !== 'achievements' || row.steps?.length);
+        if (rows.length > 0) {
+            people[userId] = {rows};
+        }
+    });
+
+    return {
+        ...boards,
+        achievementKinds: boards.achievementKinds?.filter((kind) => other(kind.id)),
+        achievements: boards.achievements?.
+            map((holder) => ({...holder, have: holder.have.filter((step) => other(step.id))})).
+            filter((holder) => holder.have.length > 0),
+        people,
+    };
 }
 
 // The tag GET /api/v1/boards answers under: it moves with every second.

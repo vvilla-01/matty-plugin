@@ -163,6 +163,12 @@ What that produced, beyond the fixes themselves:
   open the panel**: they are served by their own route behind the access gate, never in the stream
   list, which every signed-in browser receives. That list names somebody's Twitch channel only while
   they are live there. Nobody's Steam status is shown in the System Console, which works for a locked admin.
+  The [achievements](awards.md#connecting-steam-twitch-or-hytale) for connecting one (4.18.0) keep to that:
+  they say that an account is connected and never which, and the boards, which every signed-in browser may
+  read, are sent to a locked reader without them. The word that tells every browser to read the boards again
+  is made with a secret of the server's, so nobody can use it to check a guess at who has connected one. The
+  panel and both apps let go of the boards they hold the moment somebody is locked or signs out. Everybody
+  sees one only where its owner chose to show it beside their own name.
 - **Twitch's player, when an admin allows it, runs in a frame with Twitch's own permissions:** it can
   play sound, autoplay, go fullscreen, show browser dialogs, and open windows that are not sandboxed
   (in the desktop app, including the app's built-in window for plugin pages, which carries the
@@ -411,7 +417,8 @@ What that produced, beyond the fixes themselves:
 - **Choices, fans and achievements carry nothing private.** The choices beside names are award names
   only; the biggest fans and achievements are figures already on the boards, or worked out from them. The
   achievements for Matty's official apps (4.14.0) say that somebody has used the app on a phone or on a
-  computer, and not which phone or computer, how often or when they last did.
+  computer, and not which phone or computer, how often or when they last did. Those for a connected Steam,
+  Twitch or Hytale account (4.18.0) are not sent to somebody who is locked.
   Every answer that is per reader is sent `no-store`, and what the panel was told in somebody's name
   (their choices, their progress, their soundboard, what their popover may take back, and the cards'
   votes) is forgotten when they sign out.

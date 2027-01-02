@@ -20,7 +20,7 @@ A system admin can also **let people in** without a token, in System Console > P
 **Access**. They can watch streams and clips, and nothing more.
 
 Outside the panel nothing is hidden but people's Steam status, Hytale names and connected Twitch
-channels, which only people who can open the panel see. Live badges, medals, the profile popover and shared clip cards show for
+channels, and from 4.18.0 the achievements for connecting one, which only people who can open the panel see. Live badges, medals, the profile popover and shared clip cards show for
 everyone, and their Watch buttons open the lock. The server holds to every part of this,
 whatever a browser does.
 
@@ -519,7 +519,9 @@ and plan cards. What changes for somebody locked is what their buttons do:
 **The one exception is Steam status and Hytale names**, from 3.4.0: only people who can open the
 panel see them, in the profile popover as inside it. A locked reader's popover has no Steam or
 Hytale row, and their browser never asks for them. From 4.14.0 the Twitch channel somebody connected
-is with them, for profiles in Matty for Android and Matty Plasma. When they change, every signed-in session, locked
+is with them, for profiles in Matty for Android and Matty Plasma. From 4.18.0 so are the
+[achievements for connecting one](awards.md#connecting-steam-twitch-or-hytale): a locked reader's popovers
+leave them out, except one its owner chose to show beside their name. When they change, every signed-in session, locked
 ones included, gets a signal that carries nothing but "something changed", so a locked reader can
 tell only that, never who or what. See [Steam (optional)](up-next.md#steam-optional).
 
@@ -614,7 +616,7 @@ so nobody can make the server read its store with every request. The preview and
   anything. (Until 3.6.0 it carried the boards themselves too. They are a request of their own now,
   `GET /api/v1/boards`, which a browser makes as the page starts, again when the list says they have
   changed, and when somebody opens a profile or the Trophies card; it is open to every signed-in reader, as the list is, because a profile shows somebody's awards
-  to everybody.)
+  to everybody. From 4.18.0 a locked reader is answered without the achievements for connected accounts.)
 - **A stream already playing keeps playing.** The plugin only relays the start of a session, and
   nothing can end one at Broadcast Box from outside. A browser that follows the lock stops within
   about a minute. One that does not keeps its stream until the stream ends, which for a 24/7 channel

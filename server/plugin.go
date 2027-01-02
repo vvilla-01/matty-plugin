@@ -717,6 +717,12 @@ type Plugin struct {
 	boardsJSON []byte
 	boardsTag  string
 
+	// The same for a locked reader, without the achievements for connected
+	// accounts (withoutAccounts): the very same bytes and tag on a server
+	// that has none. Guarded by snapshotLock.
+	boardsLockedJSON []byte
+	boardsLockedTag  string
+
 	// Who is wearing one of the plugin's badges, and which kind, as of the
 	// last reconcileBadges: see people.go.
 	badgeLock sync.RWMutex

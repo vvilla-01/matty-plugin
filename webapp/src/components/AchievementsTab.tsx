@@ -12,7 +12,8 @@ import {AchievementBadge, glyphOf} from './badges';
 // of steps, highest first, with the people standing on each. A step nobody
 // has reached yet stays, quieter, so the ladder says how far it goes. The
 // reader's own rows are lit, as on the boards; the 24/7 channels' families say
-// they count hours watching, and the free times' and the apps' what was done.
+// they count hours watching, and the free times', the accounts' and the apps'
+// what was done.
 
 // Somebody's name as the server named them with the boards (an approved
 // departure from 5.3: the holders carry their names), else from Mattermost's

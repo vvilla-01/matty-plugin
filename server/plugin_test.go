@@ -571,7 +571,7 @@ func TestBoardSecondsThatOnlyTickPublishNothing(t *testing.T) {
 	api := &plugintest.API{}
 	api.On("PublishWebSocketEvent", mock.Anything, mock.Anything, mock.Anything).Return()
 
-	p := &Plugin{}
+	p := &Plugin{handleSecret: testHandleSecret}
 	p.SetAPI(api)
 
 	pushes := func() int {

@@ -1,5 +1,6 @@
 import {fetchBoardsIfChanged} from './client';
 import {now as clockNow} from './clock';
+import {accessNow, onIdentityChange} from './identity';
 import {getSnapshot, subscribe as onSnapshot} from './store';
 import type {Boards} from './types';
 
@@ -21,7 +22,12 @@ import type {Boards} from './types';
 //   - when a profile or the Trophies card opens, if the copy is a minute old;
 //   - once a minute while the Trophies card stays open, since nothing says
 //     that a second has passed on a board, and as its tab is looked at again
-//     if the copy is a minute old by then.
+//     if the copy is a minute old by then;
+//   - when the reader is locked, or no longer is. Who has connected a Steam,
+//     Twitch or Hytale account is not for a locked reader, so the server
+//     answers them without those achievements, under the same version
+//     (handleBoards in server/boards.go). The copy in hand goes the moment
+//     their access does, and the moment they sign out (clearBoards).
 //
 // Every read sends the tag of the copy in hand, so most of them are answered
 // "that one still". Nothing here decides anything about who holds what: what
@@ -243,27 +249,54 @@ function chase(wanted: string): void {
     });
 }
 
+// Empties the store: no copy in hand, none on its way, and no word read for.
+// At uninitialize, and as somebody signs out: whoever signs in next in this
+// page may be told less than they were.
+export function clearBoards(): void {
+    window.clearTimeout(followTimer);
+    followTimer = 0;
+    generation++;
+    reading = null;
+    boards = NOTHING;
+    boardsTag = '';
+    readAt = 0;
+    chased = '';
+    missed = '';
+    missedAt = 0;
+    notify();
+}
+
+// The reader's access as it now stands. Locked, or no longer, the boards are
+// another document for them: the copy in hand goes and theirs is read. While
+// it is not known (before "me" has come, after a sign-out) the server has
+// answered for whoever asked, and nothing is read again.
+function followAccess(): () => void {
+    let last = accessNow();
+
+    return onIdentityChange(() => {
+        const next = accessNow();
+        const turned = last !== 'unknown' && next !== 'unknown' && (last === 'locked') !== (next === 'locked');
+        last = next;
+        if (turned) {
+            clearBoards();
+            void loadBoards();
+        }
+    });
+}
+
 // Wires the store to the snapshot for one window; returns what undoes it,
 // which also empties the store. The first read goes at once, as the page
 // starts, beside the first read of the snapshot: the snapshot saying the
 // same version meanwhile waits for this read rather than making another.
 export function installBoards(): () => void {
     const unfollow = onSnapshot(followSnapshot);
+    const unfollowAccess = followAccess();
     void loadBoards();
     followSnapshot();
 
     return () => {
         unfollow();
-        window.clearTimeout(followTimer);
-        followTimer = 0;
-        generation++;
-        reading = null;
-        boards = NOTHING;
-        boardsTag = '';
-        readAt = 0;
-        chased = '';
-        missed = '';
-        missedAt = 0;
-        notify();
+        unfollowAccess();
+        clearBoards();
     };
 }
