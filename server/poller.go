@@ -45,6 +45,12 @@ func (p *Plugin) restartPoller() {
 	p.twitchCovers = nil
 	p.twitchCoverLock.Unlock()
 
+	// A save may have changed the very setting that keeps the status from
+	// being read, so the log says again when it still cannot be.
+	p.pollFailLock.Lock()
+	p.pollFailSaid = nil
+	p.pollFailLock.Unlock()
+
 	go p.runPoller(ctx, done, time.Duration(cfg.PollIntervalSeconds)*time.Second)
 }
 
@@ -383,7 +389,9 @@ func (p *Plugin) poll(ctx context.Context, ticked bool, fetch statusReader) {
 		if ctx.Err() != nil {
 			return
 		}
-		p.API.LogWarn("Could not read the Broadcast Box status", "error", err.Error())
+		p.warnStatus(err)
+	} else {
+		p.statusReadAgain()
 	}
 
 	// A list that was not read to its end (errStatusUnfinished) says what a
@@ -1520,6 +1528,46 @@ func (p *Plugin) resetPollFailures() {
 	p.pollFailLock.Lock()
 	p.pollFails = 0
 	p.pollFailLock.Unlock()
+}
+
+// statusWarnEvery is how often the log says again that the status cannot be
+// read, while the same is wrong.
+const statusWarnEvery = 10 * time.Minute
+
+// warnStatus tells the admin that Broadcast Box's status could not be read: at
+// once, and after that only every statusWarnEvery, not at every poll. What is
+// wrong is told apart by clientSafeError, since err's own words can count what
+// was read, and would differ at every poll.
+func (p *Plugin) warnStatus(err error) {
+	wrong, now := clientSafeError(err), time.Now()
+
+	p.pollFailLock.Lock()
+	last, said := p.pollFailSaid[wrong]
+	say := !said || now.Sub(last) >= statusWarnEvery
+	if say {
+		if p.pollFailSaid == nil {
+			p.pollFailSaid = map[string]time.Time{}
+		}
+		p.pollFailSaid[wrong], p.pollFailTold = now, true
+	}
+	p.pollFailLock.Unlock()
+
+	if say {
+		p.API.LogWarn("Could not read the Broadcast Box status", "error", err.Error())
+	}
+}
+
+// statusReadAgain is a good read, which the log is told of when it was told
+// that there was none.
+func (p *Plugin) statusReadAgain() {
+	p.pollFailLock.Lock()
+	told := p.pollFailTold
+	p.pollFailTold = false
+	p.pollFailLock.Unlock()
+
+	if told {
+		p.API.LogInfo("The Broadcast Box status can be read again")
+	}
 }
 
 // addCommunity attaches the schedule to a snapshot.

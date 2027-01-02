@@ -880,6 +880,12 @@ type Plugin struct {
 	pollFailLock sync.Mutex
 	pollFails    int
 
+	// When the log last said that the status could not be read, by what was
+	// wrong, and whether it has since the last good read: see warnStatus.
+	// Guarded by pollFailLock.
+	pollFailSaid map[string]time.Time
+	pollFailTold bool
+
 	// 3.2.0's meters, made on first use. See limiters.
 	limitersOnce  sync.Once
 	limitersState *featureLimiters
