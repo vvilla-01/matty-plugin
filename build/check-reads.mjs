@@ -3,7 +3,8 @@
 // refreshAccess), when a page asks who is reading again by itself (access.ts), re-reads that say
 // which copy is in hand (store.ts refreshSnapshot), and the requests themselves (client.ts), and
 // the boards, which are read only when somebody looks or the snapshot says they have changed
-// (boards.ts), and who the settings page is registered for (mattermost.ts). Each module is run here as it is written, with the server, the clock and Mattermost
+// (boards.ts), the address of a person's picture (faces.ts), and who the settings page is
+// registered for (mattermost.ts). Each module is run here as it is written, with the server, the clock and Mattermost
 // played from here.
 //
 //   node build/check-reads.mjs
@@ -1197,7 +1198,7 @@ await check('the reader’s own awards are kept for them and for the boards they
     assert.equal(awardsMine.keptAwardsMine('u-bob', 'v2'), null);
 });
 
-// ---- Who gets the settings page (mattermost.ts) ----
+// ---- People's pictures, and who gets the settings page (faces.ts, mattermost.ts) ----
 
 // Mattermost's store, played: its people, and whoever listens to it.
 const page = {
@@ -1224,6 +1225,88 @@ const mattermostModule = wired('mattermost.ts', {
 });
 const mattermost = await import(dataURL(mattermostModule));
 mattermost.setMattermostStore(page);
+
+const faces = await load('faces.ts', {
+    react: `
+        const world = globalThis.villanetReadsWorld;
+        export default {
+            useEffect: (run) => run(),
+            useSyncExternalStore: (subscribe, read) => {
+                world.follow = subscribe;
+                return read();
+            },
+        };
+    `,
+    './client': 'export const fetchUsersByIds = (ids) => globalThis.villanetReadsWorld.next(\'/users/ids\', ids.join(\' \'));',
+    './mattermost': mattermostModule,
+});
+const later = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+await check('a picture\'s address is the one the chat uses, and moves when the person changes the picture', () => {
+    world.asked.length = 0;
+    page.change({profiles: {'u-bob': person('u-bob'), 'u-mia': person('u-mia', {last_picture_update: 1700000000000})}});
+    assert.equal(faces.pictureOf('u-bob'), '/api/v4/users/u-bob/image?_=0', 'nobody\'s own picture: 0, as Mattermost writes it');
+    assert.equal(faces.usePicture('u-mia'), '/api/v4/users/u-mia/image?_=1700000000000');
+    assert.equal(faces.usePicture(''), '');
+    assert.equal(faces.usePicture(undefined), '');
+
+    // What a face follows: told once for people who changed, and of nothing else.
+    let told = 0;
+    const stop = world.follow(() => told++);
+    const stopAnother = world.follow(() => undefined);
+    assert.equal(page.listeners.size, 1, 'one look at the store for all the faces');
+    page.change({currentUserId: ''});
+    assert.equal(told, 0, 'the store changed, and its people did not');
+    page.change({profiles: {...page.state.entities.users.profiles, 'u-mia': person('u-mia', {last_picture_update: 1700000009999})}});
+    assert.equal(told, 1);
+    assert.equal(faces.pictureOf('u-mia'), '/api/v4/users/u-mia/image?_=1700000009999');
+    stop();
+    stopAnother();
+    assert.equal(page.listeners.size, 0);
+    assert.deepEqual(world.asked, [], 'and nobody was asked about');
+});
+
+await check('people Mattermost has not loaded are asked about once, all of one drawing together', async () => {
+    let told = 0;
+    const stop = world.follow(() => told++);
+    world.asked.length = 0;
+    world.answers.push([person('u-eve', {last_picture_update: 1600000000000}), person('u-fay')]);
+    assert.equal(faces.usePicture('u-eve'), '/api/v4/users/u-eve/image', 'without a time until it is known');
+    faces.usePicture('u-fay');
+    faces.usePicture('u-gone');
+    faces.usePicture('u-eve');
+    await later();
+    assert.deepEqual(world.asked, ['/users/ids u-eve u-fay u-gone']);
+    assert.equal(told, 1, 'the faces are drawn again');
+    assert.equal(faces.usePicture('u-eve'), '/api/v4/users/u-eve/image?_=1600000000000');
+    assert.equal(faces.usePicture('u-fay'), '/api/v4/users/u-fay/image?_=0');
+    assert.equal(faces.usePicture('u-gone'), '/api/v4/users/u-gone/image');
+    await later();
+    assert.equal(world.asked.length, 1, 'never again');
+
+    // Mattermost tells the page of a picture changed since, and is right.
+    page.change({profiles: {...page.state.entities.users.profiles, 'u-eve': person('u-eve', {last_picture_update: 1800000000000})}});
+    assert.equal(faces.usePicture('u-eve'), '/api/v4/users/u-eve/image?_=1800000000000');
+
+    // A question that was not answered is asked with the next face of theirs.
+    world.answers.push(new Error('offline'));
+    faces.usePicture('u-hal');
+    await later();
+    world.answers.push([person('u-hal', {last_picture_update: 5})]);
+    faces.usePicture('u-hal');
+    await later();
+    assert.deepEqual(world.asked.slice(1), ['/users/ids u-hal', '/users/ids u-hal']);
+    assert.equal(faces.usePicture('u-hal'), '/api/v4/users/u-hal/image?_=5');
+    stop();
+});
+
+await check('every face of the panel has its address from faces.ts', () => {
+    const source = (file) => readFileSync(new URL(`../webapp/src/components/${file}`, import.meta.url), 'utf8');
+    for (const file of ['Avatar.tsx', 'LiveCard.tsx']) {
+        assert.match(source(file), /= usePicture\(\w+ \? '' : userId\);/, file);
+        assert.ok(!source(file).includes('/api/v4/users/'), file);
+    }
+});
 
 await check('the settings page is registered for whoever can open the System Console, and for nobody else', () => {
     const as = (roles) => page.change({currentUserId: 'u-me', profiles: roles === null ? {} : {'u-me': person('u-me', {roles})}});
