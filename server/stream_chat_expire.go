@@ -162,7 +162,11 @@ func (p *Plugin) expireChat(ctx context.Context, room chatRoom, now time.Time) (
 		return time.Time{}, fmt.Errorf("finding the next one: %w", err)
 	}
 	wait := chatExpireMost
-	if oldest > 0 {
+	switch {
+	case len(ids) > 0:
+		// A change that was under way just then may have put one of them back.
+		wait = chatExpireLeast
+	case oldest > 0:
 		wait = time.UnixMilli(oldest).Add(chatLasts).Sub(now)
 	}
 

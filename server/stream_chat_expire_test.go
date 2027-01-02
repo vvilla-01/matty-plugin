@@ -180,8 +180,19 @@ func TestEachMessageOfAChannelGoesADayAfterItWasSent(t *testing.T) {
 	require.Equal(t, 2, c.inDatabase(room), "both rows of the first are gone")
 	require.Equal(t, []string{"hello"}, texts(c.chatOf(t, sceneLetIn, lastingKey)))
 
+	// A change that was under way just then puts it back, and it goes at the next look.
+	c.lock.Lock()
+	back := &model.Post{Id: room.postID(first.ID), ChannelId: room.ChannelID, Type: chatPostType, Message: "again", CreateAt: first.CreateAt}
+	c.posts[back.Id] = back
+	c.order = append(c.order, back.Id)
+	c.lock.Unlock()
+	require.Equal(t, 3, c.inDatabase(room))
+	require.Equal(t, []string{"hello"}, texts(c.chatOf(t, sceneLetIn, lastingKey)))
+	look(time.Minute, 1)
+	require.Equal(t, 2, c.inDatabase(room))
+
 	// The other two an hour after it, by themselves, and the chat stays.
-	look(58*time.Minute, 0)
+	look(57*time.Minute, 0)
 	require.Equal(t, 2, c.inDatabase(room))
 	look(2*time.Minute, 0)
 	require.Zero(t, c.inDatabase(room))
