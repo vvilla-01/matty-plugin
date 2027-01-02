@@ -90,8 +90,8 @@ connecting Twitch, Steam and Hytale in the person's own browser: `returnTo` in t
 From 4.17.0, the chat of a stream: `chat` on a stream in the snapshot, `streamChat` in `GET /me`, the
 `/stream-chat` routes, `PUT /me/stream-chat` and the event `stream_chat`, in
 [chatting with a stream](#chatting-with-a-stream).
-From 4.18.0, the chat of a 24/7 channel can be deleted once a day while the channel goes on: `clears` in
-`GET /stream-chat`, and a `deleted` that takes a whole chat in `stream_chat`, in the same place.
+From 4.18.0, the messages of a 24/7 channel's chat can be deleted one by one, 24 hours after they were sent, while
+the chat goes on: `lasts` in `GET /stream-chat`, in the same place.
 
 These were there before 4.10.0, and are written down here for the clients that now use them: making
 [clips](#clips) and the ends of streams still held, [the soundboard](#the-soundboard), looking
@@ -207,7 +207,7 @@ Events (names after `custom_ceo.villa.matty_`):
 | `me` | one person, or everybody | `name` and `artwork`, as `GET /access` gives them; nothing about anybody | What the server holds about the reader may have changed: their access (a link, an unlink, a let-in), or one of their own connections (Twitch, Steam, Hytale); or, sent to everybody, the server's name for the plugin or its artwork, or the app check's setting or what it accepts (the certificates, the boot keys, the Site URL; a Matty then proves itself again if its verdict no longer counts), or, from 4.4.0, the oldest Matty this server answers, or, from 4.12.0, whether there are copies of pictures and for which sites, or, from 4.14.0, whether the GIF picker asks this server. Ask again: `GET /access`, and for a client that shows connections, `GET /me`. It never says what changed, so it can never be what unlocks anybody. |
 | `accounts` | everybody | nothing | If the reader may watch, `GET /accounts` again. Sent at once for the first change of a quiet ten seconds, and at most once in any ten. |
 | `sound` | each person in voice | `busyUntil`: when the next sound may start (Unix ms) | A soundboard greys its tiles until then. It names no sound and no person; a client with no soundboard ignores it. See [the soundboard](#the-soundboard). |
-| `stream_chat` | whoever asked for that stream's chat in the last 90 seconds, from 4.17.0 | `handle`, `room`, and one of `post` (a message as a JSON string) and `deleted` (an `id`, or the chat itself) | Put it into the chat in hand. See [chatting with a stream](#chatting-with-a-stream). |
+| `stream_chat` | whoever asked for that stream's chat in the last 90 seconds, from 4.17.0 | `handle`, `room`, and one of `post` (a message as a JSON string) and `deleted` (an `id`) | Put it into the chat in hand. See [chatting with a stream](#chatting-with-a-stream). |
 
 Pictures and video are loaded, not asked for: a native client sends them the session token only,
 to the signed-in server's exact origin, and never `X-Requested-With` (duty 1). `v` is a version from
@@ -1686,7 +1686,7 @@ Everybody who may watch the stream may read its chat, also without watching.
   "handle": "8f0c…",
   "room": "50ef3bdb2245314f",   // which chat this is; "" while nobody has written anything
   "moderate": false,            // whether the caller may delete anybody's message
-  "clears": 1791255600000,      // from 4.18.0, only where a 24/7 channel's chat is deleted once a day: when next
+  "lasts": 86400000,            // from 4.18.0, only where messages are deleted one by one: how long after they were sent, in ms
   "posts": [ … ]                // the latest 200, oldest first
 }
 ```
@@ -1713,12 +1713,10 @@ server stops sending. What changes comes as the event `custom_ceo.villa.matty_st
 - `deleted`, the `id` of one that is gone.
 
 An event for another `room` than the one in hand means a chat that ended and began again: read it anew.
-When the chat of a 24/7 channel that is deleted once a day is over, `room` is `""`, `deleted` is the chat that is
-gone and `clears` is when the next one is (`fixtures/event-stream-chat-over.json`). An answer or an event of a
-chat that is gone can still come after that: a client leaves it.
 
 On a server of several nodes, each node knows only the people who asked it. There a message may now and then
-have no event, and comes with the next reading.
+have no event, and comes with the next reading. So may one that is gone, which the next reading is without; of
+one that is older than all in there it says nothing.
 
 **Writing**: `POST /stream-chat` `{handle, message, pending_post_id?}` answers `201` with the message.
 `pending_post_id` is any word of the client's own, up to 64 characters, and comes back with the message, in
@@ -1748,15 +1746,18 @@ if it is turned on again before the stream is over.
 drops and comes back finds the chat as it was. A 24/7 channel's chat is over when nobody has watched it for
 as long. Where the list is read less often than every 15 seconds, it takes as much longer. The plugin being
 updated or switched off in between changes nothing about it: a stream that went on has its chat, and another
-one does not get it. Only a 24/7 channel's does not outlast an hour of that.
+one does not get it. Only a 24/7 channel's does not outlast an hour of that, unless its messages go one by one.
 
-**Once a day.** From 4.18.0 an admin can have the chats of 24/7 channels deleted once a day instead
-(`fixtures/stream-chat-daily.json`). `clears` is there for as long as that is so: when the chat is deleted next,
-in milliseconds, whether anybody has written yet or not. Until then the chat stays, also while nobody watches.
-Then it is over like any other, while its stream goes on and people look at it, and the next message is in
-another `room`. It is the same channel with the same people, so with `clears` there a client keeps what
-somebody was writing when `room` changes, which it lets go of otherwise. An empty chat says when it is
-deleted: every day at that time, in the reader's own, instead of when the stream ends.
+**One by one.** From 4.18.0 an admin can have each message in a 24/7 channel's chat deleted 24 hours after it was
+sent instead (`fixtures/stream-chat-lasts.json`). `lasts` is there for as long as that is so, whether anybody has
+written yet or not. From then on the answers are without the message, changing it or reacting to it is `404
+gone`, and within about a minute comes the same `deleted` as for any other, or later where the list is read less
+often than that. The chat goes on in the same `room`, also while nobody watches, the channel is off the air or
+the plugin is off, and is over only once the last of its messages has gone there. So a client needs little for
+it: the words of an empty chat, which say how long a message stays instead of that it goes when the stream
+ends; the day above each day's first message, as there are two most of the time; and, where it keeps messages
+from before the oldest one in an answer, to let go of those that were sent `lasts` or longer before the newest
+in that answer, in case it was not told.
 
 ## The soundboard
 

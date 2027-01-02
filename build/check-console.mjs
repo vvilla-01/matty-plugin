@@ -227,17 +227,8 @@ check('a section whose switch is off is its switch, until it is opened', () => {
     const talk = sectionOf('voicetalk');
     assert.deepEqual(page.viewOf(talk, values(), false).plain, ['EnableVoiceTalk']);
     assert.deepEqual(page.viewOf(talk, values({EnableVoice: true}), false).plain, ['EnableVoiceTalk', 'VoiceTalkStatus']);
-    for (const [key, others] of Object.entries(page.KEPT)) {
-        assert.ok(home.has(key) && others.every((other) => home.has(other)), `KEPT names ${key} and ${others}`);
-    }
-
-    // The hour that the chats of 24/7 streams are deleted at is History cleanup's.
-    const cleanup = sectionOf('history');
-    assert.ok(!page.viewOf(cleanup, values(), false).plain.includes('HistoryHour'));
-    for (const on of ['EnableDatabaseCleanup', 'AlwaysOnChatDaily']) {
-        const {plain} = page.viewOf(cleanup, values({[on]: true}), false);
-        assert.ok(plain.includes('HistoryHour') && plain.includes('HistoryZone'), on);
-        assert.equal(plain.includes('HistoryFiles'), on === 'EnableDatabaseCleanup');
+    for (const [key, other] of Object.entries(page.KEPT)) {
+        assert.ok(home.has(key) && home.has(other), `KEPT names ${key} and ${other}`);
     }
 
     // A section without a switch folds nothing.

@@ -135,10 +135,11 @@ with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 
 The plugin API has no call that removes a message for good, so this part of the plugin changes Mattermost's
 tables with SQL, through Mattermost's own connection to the database. It writes only while it is switched on.
-One other part does the same and has nothing to do with this switch: the end of a stream's chat, described
-[below](#the-chat-of-a-stream). A removal is given up after a minute, and after 0.4 seconds of waiting for somebody
-else's lock, so that it holds nobody up; a message that somebody else has locked it does not wait for at all.
-It reads ids, times and file paths, never the text of a message.
+One other part does the same and has nothing to do with this switch: what removes the chat of a stream, or
+messages in that of a 24/7 channel, described [below](#the-chat-of-a-stream). A removal is given up after a
+minute, and after 0.4 seconds of waiting for somebody else's lock, so that it holds nobody up; a message that
+somebody else has locked it does not wait for at all. It reads ids, times and file paths, never the text of a
+message.
 
 That connection is one that Mattermost lends the plugin and uses again itself. So the plugin never opens a
 transaction on it, which would stay open if the plugin ended there: each step is a single message to the
@@ -154,8 +155,7 @@ and ChannelBookmarks.
 
 ### The chat of a stream
 
-When a stream is over, its [chat](panel.md#chatting-with-a-stream) is removed the same way, and so is that of a
-24/7 channel [once a day](panel.md#the-chat-of-a-247-channel) where you chose that, whether Database
+When a stream is over, its [chat](panel.md#chatting-with-a-stream) is removed the same way, whether Database
 cleanup is on or off: first the messages with everything in the tables above that hangs on them, then the
 channel. That is one channel, which the plugin made itself for that stream and wrote down before it made it.
 Each statement asks for its id, its random name, who made it and that it is archived, and removes nothing when
@@ -165,6 +165,11 @@ RetentionPoliciesChannels, PostDeliveryTrackingChannels, RecapChannels, Views, I
 OutgoingWebhooks and PublicChannels, the ones that this version of Mattermost has, and in each only the rows
 about that one channel.
 
+Where [the messages of 24/7 channels' chats are deleted after 24 hours](panel.md#the-chat-of-a-247-channel), each
+goes the same way by itself: Mattermost marks it deleted, and then every message of that chat that is marked so
+and was sent more than 24 hours ago goes with all that hangs on it. The channel stays. Those statements ask for
+the same id, random name and maker, and not that the channel is archived.
+
 It removes nothing where nobody has written beside a stream. To have none of it, switch **Chat with streams**
 off, in **System Console > Plugins > Matty > Panel**: no new chat begins, and the ones that are there go when
-their streams end.
+their streams end, or message by message.

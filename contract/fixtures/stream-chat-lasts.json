@@ -2,12 +2,12 @@
   "handle": "7e15894e897f765d13552f0d655ca03d",
   "room": "50ef3bdb2245314f",
   "moderate": false,
-  "clears": 1791255600000,
+  "lasts": 86400000,
   "posts": [
     {
       "id": "aaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "create_at": 1,
-      "update_at": 1,
+      "create_at": 1791226800001,
+      "update_at": 1791226800001,
       "edit_at": 0,
       "user_id": "uid-erin",
       "username": "erin",
