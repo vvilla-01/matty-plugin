@@ -831,6 +831,29 @@ func TestTheLevelUpMessage(t *testing.T) {
 	require.Equal(t, "Dave reached level 12.", levelUpText("Dave", 12))
 }
 
+// The name that the message begins with is a name and nothing else: no lines of
+// its own, no heading, no quote, no mention.
+func TestTheLevelUpMessageIsOneLine(t *testing.T) {
+	s := newLevelScene(t, true)
+	s.p.levels().roll = func(_, _ int) int { return 120 }
+	s.configure(func(cfg *configuration) { cfg.LevelAnnounce = levelAnnounceHere })
+	s.lock.Lock()
+	s.users[lvAlice].Nickname = "# Alice\n\n> of the hill\n@all others"
+	s.lock.Unlock()
+
+	s.post(lvAlice, lvTown, "hello there everybody")
+	require.Eventually(t, func() bool {
+		s.postLock.Lock()
+		defer s.postLock.Unlock()
+
+		return len(s.posted) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	s.postLock.Lock()
+	defer s.postLock.Unlock()
+	require.Equal(t, "\\# Alice \\> of the hill @"+zeroWidthSpace+"all others reached level 1.", s.posted[0].Message)
+}
+
 // A level reached with a reply is said in that reply's thread.
 func TestALevelReachedInAThreadIsSaidThere(t *testing.T) {
 	s := newLevelScene(t, true)

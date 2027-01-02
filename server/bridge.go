@@ -797,12 +797,14 @@ func oneLine(value string) string {
 	}), " \u23ce ")
 }
 
-// escapeMarkdown keeps a Mumble name from becoming formatting. Only the name is
-// escaped: a message is somebody talking, and people write asterisks.
+// escapeMarkdown keeps a Mumble name from becoming formatting, and a name that
+// a message of the bot's begins with from becoming a heading or a quote. Only the
+// name is escaped: a message is somebody talking, and people write asterisks.
 func escapeMarkdown(value string) string {
 	replacer := strings.NewReplacer(
 		"\\", "\\\\", "*", "\\*", "_", "\\_", "`", "\\`",
 		"~", "\\~", "|", "\\|", "[", "\\[", "]", "\\]",
+		"#", "\\#", ">", "\\>",
 	)
 
 	return replacer.Replace(value)

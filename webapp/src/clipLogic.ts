@@ -542,6 +542,15 @@ export function votedNow(votes: {upvotes: number; voted: boolean}, up: boolean):
     return {voted: up, upvotes: Math.max(0, votes.upvotes + (up ? 1 : -1))};
 }
 
+// What the flags on each clip in the list follow about its reader, as one
+// string to compare (server/clips.go, clipViewOf): whether they are linked,
+// which stream is theirs, whether they are a system admin, and whether they
+// are a member who may upvote. A list that was read for another is out of
+// date, whatever its version says.
+export function clipRights(reader: {linked: boolean; streamKey: string; isAdmin: boolean; mayVote: boolean}): string {
+    return [reader.linked, reader.isAdmin, reader.mayVote, reader.streamKey].join(' ');
+}
+
 // ---- The scissors on a stream (spec 3.4, addendum 3.8) ----
 
 // The tile the scissors sit on: a live one, from its stream in the snapshot,

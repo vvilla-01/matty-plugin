@@ -13,6 +13,10 @@ import {isUnsaved, sections as schemaSections, shownValue, useSecrets, useSettin
 
 const START = 'BroadcastBoxURL';
 
+// On <body> while the page is open. The stylesheet goes by it to take out the
+// empty places of the sections the page is not drawn in.
+const OPEN_CLASS = 'vntv-console-open';
+
 // What the System Console's own Find settings holds, when it is what brought
 // somebody here: the same search, then, over this page. Not when it is only
 // the beginning of the plugin's name, or finds nothing here.
@@ -76,6 +80,13 @@ const Needs: React.FC<NeedsProps> = ({feature, values, settingOf, go}) => {
 };
 
 export const ConsolePage: React.FC = () => {
+    // Before the browser paints, so that the empty places are never seen.
+    React.useLayoutEffect(() => {
+        document.body.classList.add(OPEN_CLASS);
+
+        return () => document.body.classList.remove(OPEN_CLASS);
+    }, []);
+
     const settings = useSettings();
     useSecrets();
     const schema = schemaSections();

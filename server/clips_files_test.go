@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -661,6 +662,36 @@ func TestClipVideoServesRanges(t *testing.T) {
 	requireClipError(t, response, http.StatusGone, clipErrClipGone, "expired")
 }
 
+// A clip goes out whole and in pieces, as large as an image's, so that an answer
+// under way holds a piece of it in memory and no more.
+func TestAClipIsWrittenInPieces(t *testing.T) {
+	video := bytes.Repeat([]byte("0123456789"), imageWriteBytes/3)
+	path := filepath.Join(t.TempDir(), "clip.mp4")
+	require.NoError(t, os.WriteFile(path, video, clipsFileMode))
+
+	for _, part := range []struct {
+		asked string
+		code  int
+		want  []byte
+		most  int
+	}{
+		{"", http.StatusOK, video, imageWriteBytes},
+		{"bytes=7-", http.StatusPartialContent, video[7:], imageWriteBytes},
+		{"bytes=100-149", http.StatusPartialContent, video[100:150], 50},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		if part.asked != "" {
+			request.Header.Set("Range", part.asked)
+		}
+		answer := &pieces{ResponseRecorder: httptest.NewRecorder()}
+		serveClipFile(answer, request, path, "clip.mp4")
+
+		require.Equal(t, part.code, answer.Code, part.asked)
+		require.True(t, bytes.Equal(part.want, answer.Body.Bytes()), "%q: every byte, once", part.asked)
+		require.Equal(t, part.most, answer.most, part.asked)
+	}
+}
+
 // One person's clips may take a fifth of the space for clips, and never less
 // than a gigabyte. What each person and everybody take is counted as clips
 // come and go, and counted again from the disk by every sweep; past either
@@ -779,8 +810,9 @@ func TestSweepExpiresBanksAndDeletesFiles(t *testing.T) {
 	require.Zero(t, report.Expired)
 	require.Equal(t, before, w.kvGet(kvClips))
 
-	// The republish the sweep armed shows one clip left.
+	// The republish the sweep armed shows one clip left, once a poll has been.
 	w.api.On("PublishWebSocketEvent", mock.Anything, mock.Anything, mock.Anything).Return()
+	w.p.publish(&snapshot{FetchedAt: 1})
 	h.timers.fire(t)
 	require.Equal(t, 1, w.p.getSnapshot().Clips.Count)
 }

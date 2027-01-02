@@ -1933,7 +1933,11 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     height: 6px;
     border-radius: 50%;
     background: #ffffff;
-    animation: vntv-live-beat 1.6s ease-in-out infinite;
+
+    /* In steps, so that the browser draws the window again 7 or 8 times a
+       second for as long as somebody is live, and not at the screen's own
+       rate. On a dot this small the fade looks the same. */
+    animation: vntv-live-beat 1.6s steps(6) infinite;
 }
 
 @keyframes vntv-live-beat {
@@ -2974,7 +2978,9 @@ button.vntv-onnow.vntv-player-onnow[data-open="true"] {
     height: 7px;
     border-radius: 50%;
     background: currentColor;
-    animation: vntv-pulse 2s ease-in-out infinite;
+
+    /* In steps, as the dot on the LIVE tags (.vntv-live-pulse). */
+    animation: vntv-pulse 2s steps(6) infinite;
 }
 
 /* A row, not a line of text: the category icon holds its width and the words
@@ -5686,19 +5692,26 @@ button.vntv-pill.vntv-pill-on {
 
 /* Kept this minute: the dot breathes, as a recording light does.
    A small breath (3px, faint) from the dot's own edge, so it never
-   reads as a smudge behind the scissors; none under less motion. */
+   reads as a smudge behind the scissors; none under less motion.
+
+   A disc that grows and fades, in steps: only opacity and transform, which
+   the browser moves without working out styles or painting again, where a
+   box-shadow that grows has it do both 60 times a second, on the computer
+   that is streaming. The size at 0% is the dot's own inside its ring; 20%
+   is where the breath slows down. */
 .vntv-bar-clips[data-state="live"] .vntv-bar-dot::after {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: -3px;
     border-radius: 50%;
-    box-shadow: 0 0 0 0 rgba(var(--vntv-live-rgb), 0.35);
-    animation: vntv-bar-breathe 2.4s ease-out infinite;
+    background: rgb(var(--vntv-live-rgb));
+    animation: vntv-bar-breathe 2.4s steps(4) infinite;
 }
 
 @keyframes vntv-bar-breathe {
-    0% { box-shadow: 0 0 0 0 rgba(var(--vntv-live-rgb), 0.35); }
-    70%, 100% { box-shadow: 0 0 0 3px rgba(var(--vntv-live-rgb), 0); }
+    0% { opacity: 0.35; transform: scale(0.45); }
+    20% { opacity: 0.17; transform: scale(0.74); }
+    55%, 100% { opacity: 0; transform: scale(1); }
 }
 
 /* A narrow bar: What's on? keeps its picture and gives its words up to the
@@ -11370,8 +11383,11 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
    place of Mattermost's form: a search and tabs that stay at the top, and a
    white block for each section, like Mattermost's own panel over it. It is
    drawn in the place of the first section; the empty places of the others
-   are taken out, with the gaps between them. */
-.admin-console__schema-sections:has(> div > .vntv-console) > div:empty {
+   are taken out, with the gaps between them. By a class the page puts on
+   <body> while it is open, and not by :has(): a rule with :has() that ends in
+   a plain div has the browser look at every div of Mattermost again with each
+   letter typed (build/check-styles.py refuses one). */
+.vntv-console-open .admin-console__schema-sections > div:empty {
     display: none;
 }
 

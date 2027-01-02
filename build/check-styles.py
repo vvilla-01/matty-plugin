@@ -73,6 +73,72 @@ for css in literals:
         if parts:
             heads.append(tuple(parts))
 
+# A selector with :has() must end in a class or an id. Where its last part is a
+# bare element (`> div:empty`) or `*`, the browser cannot tell from a change
+# which of those the rule could be about, so it works out the style of every
+# one of them in the whole of Mattermost again, with each letter typed
+# anywhere: 1,300 elements a letter in a channel of 30 messages, for one rule
+# that ends in a div. One that ends in a class costs nothing that can be
+# measured. Inside @media and @container as well, so not from heads above.
+def outside_brackets(selector):
+    kept, depth = '', 0
+    for letter in selector:
+        if letter in '([':
+            depth += 1
+        elif letter in ')]':
+            depth -= 1
+        elif depth == 0:
+            kept += letter
+    return kept
+
+
+def selectors_of(head):
+    parts, depth = [''], 0
+    for letter in head:
+        if letter in '([':
+            depth += 1
+        elif letter in ')]':
+            depth -= 1
+        if letter == ',' and depth == 0:
+            parts.append('')
+        else:
+            parts[-1] += letter
+    return [' '.join(part.split()) for part in parts]
+
+
+bare = []
+for css in literals:
+    plain = uninterpolated(re.sub(r'/\*.*?\*/', '', css, flags=re.S))
+    for head in re.findall(r'([^{};]+)\{', plain):
+        if head.strip().startswith('@'):
+            continue
+        for selector in selectors_of(head):
+            last = re.split(r'[\s>+~]+', outside_brackets(selector).strip())[-1]
+            if ':has(' in selector and '.' not in last and '#' not in last:
+                bare.append(selector)
+
+if bare:
+    print(f'{path}: :has() in a selector that does not end in a class or an id, so every letter typed is slow:',
+          file=sys.stderr)
+    for selector in bare:
+        print(f'  {selector}', file=sys.stderr)
+    sys.exit(1)
+
+# The dots that move for as long as somebody is live, with the panel open beside
+# the chat all evening: in steps, so that the browser draws a few pictures a
+# second for them and not one for each of the screen's, and by nothing but what
+# it can move without working out styles and painting again.
+LIVE_DOTS = ('.vntv-live-pulse', '.vntv-upnext-dot', '.vntv-bar-clips[data-state="live"] .vntv-bar-dot::after')
+whole = '\n'.join(re.sub(r'/\*.*?\*/', '', css, flags=re.S) for css in literals)
+for selector in LIVE_DOTS:
+    rule = re.search(r'(?m)^' + re.escape(selector) + r' \{([^}]*)\}', whole)
+    moved = re.search(r'animation: ([a-z-]+) [\d.]+s steps\(\d+\) infinite;', rule.group(1)) if rule else None
+    frames = re.search(r'(?m)^@keyframes ' + moved.group(1) + r' \{\n(.*?)^\}', whole, re.S) if moved else None
+    if not frames or set(re.findall(r'([a-z-]+):', frames.group(1))) - {'opacity', 'transform', 'filter'}:
+        print(f'{path}: {selector} moves all evening: in steps(), and only by opacity, transform or filter',
+              file=sys.stderr)
+        sys.exit(1)
+
 counts = collections.Counter(heads)
 duplicates = {h: n for h, n in counts.items() if n > 1}
 

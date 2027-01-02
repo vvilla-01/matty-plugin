@@ -490,6 +490,10 @@ func TestAdminClipWrites(t *testing.T) {
 	requireClipError(t, admin(http.MethodPost, adminClipsPath+"/block", `{"userId":"uid-nobody"}`), http.StatusBadRequest, clipErrBadRequest, "nobody")
 	requireClipError(t, admin(http.MethodPost, adminClipsPath+"/block", `{}`), http.StatusBadRequest, clipErrBadRequest, "no id")
 
+	// The store takes a NUL in no id, so it is not asked about one.
+	requireClipError(t, admin(http.MethodPost, adminClipsPath+"/block", `{"userId":"uid-\u0000bob"}`), http.StatusBadRequest, clipErrBadRequest, "a NUL")
+	w.api.AssertNotCalled(t, "GetUser", "uid-\x00bob")
+
 	response = admin(http.MethodDelete, adminClipsPath+"/block?userId=uid-bob", "")
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Empty(t, w.stored(t).Blocked)

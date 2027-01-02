@@ -160,7 +160,7 @@ Precedence: Victor's answers, then this document, then everything else.
 
 **Notation.**
 
-- `B file:line` is the untouched 2.11.0 tree (`/home/vvilla/Documents/Broadcast Box Plugin.baseline-2.11.0`).
+- `B file:line` is the untouched 2.11.0 tree (`/home/user/Documents/Broadcast Box Plugin.baseline-2.11.0`).
 - `M file:line` is the main tree as it stood on 2026-10-02, with Clips partly built. Line numbers in
   `M` will move as Clips lands, so builders find each place by the symbol named beside it.
 - `[MM v9 …]`, `[MM master …]` and `[desktop …]` cite Mattermost and Mattermost Desktop source (§1.2).
@@ -195,7 +195,7 @@ Precedence: Victor's answers, then this document, then everything else.
 ## 1. Evidence this rests on
 
 Everything below was checked on 2026-10-02. Full page copies were saved in
-`/tmp/claude-1000/-home-vvilla-Documents-Broadcast-Box-Plugin/7553f2d7-302c-4aee-b0c9-4cacc3c4eaa9/scratchpad/twitch/`.
+`/tmp/claude-1000/-home-user-Documents-Broadcast-Box-Plugin/7553f2d7-302c-4aee-b0c9-4cacc3c4eaa9/scratchpad/twitch/`.
 **That folder can vanish**, so everything a builder needs is restated here.
 
 ### 1.1 Twitch

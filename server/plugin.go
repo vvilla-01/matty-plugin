@@ -568,6 +568,11 @@ type Plugin struct {
 	accountsOnce  sync.Once
 	accountsState *accountsStore
 
+	// The Site URL as last read, and how many times the settings have been
+	// loaded: see keptSiteURL.
+	siteKept      atomic.Pointer[keptSite]
+	settingsLoads atomic.Int64
+
 	// refreshCh coalesces user-triggered refreshes: at most one poll is ever
 	// queued, however many requests ask for one.
 	refreshCh chan struct{}
@@ -684,6 +689,12 @@ type Plugin struct {
 	snapshotLock  sync.RWMutex
 	snapshot      *snapshot
 	lastPublished string
+
+	// Held from copying the published snapshot to publishing the copy, by
+	// whatever republishes it between polls: who is in voice, a plan, a clip.
+	// Each puts only its own change on, and would take back one published in
+	// between. Never taken by a poll, whose snapshot is its own.
+	republishLock sync.Mutex
 
 	// The count each airtime board was last logged as cut at, by board, so
 	// that a cut is said once and not on every poll (leaderboard).
@@ -873,6 +884,12 @@ type Plugin struct {
 	// panel.
 	pollFailLock sync.Mutex
 	pollFails    int
+
+	// When the log last said that the status could not be read, by what was
+	// wrong, and whether it has since the last good read: see warnStatus.
+	// Guarded by pollFailLock.
+	pollFailSaid map[string]time.Time
+	pollFailTold bool
 
 	// 3.2.0's meters, made on first use. See limiters.
 	limitersOnce  sync.Once
@@ -1368,6 +1385,10 @@ func (p *Plugin) stopUsual() {
 }
 
 func (p *Plugin) OnConfigurationChange() error {
+	// First, before anything can return: it is called for Mattermost's own
+	// settings too, and the Site URL is one of them (keptSiteURL).
+	p.settingsLoads.Add(1)
+
 	var cfg configuration
 
 	if err := p.API.LoadPluginConfiguration(&cfg); err != nil {

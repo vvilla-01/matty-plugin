@@ -1,5 +1,7 @@
 import React from 'react';
 
+import {usePicture} from '../faces';
+
 type Props = {
     userId?: string;
 
@@ -19,7 +21,8 @@ type Props = {
 };
 
 // A person's profile picture, from Mattermost's own avatar endpoint — the same
-// origin as everything else the panel loads, so no request leaves the server.
+// origin as everything else the panel loads, so no request leaves the server —
+// at an address that changes with the picture (faces.ts).
 //
 // Initials when there is no picture to be had: a stream with no linked account
 // behind it, or an image that will not load. A broken-image icon in a row of
@@ -28,7 +31,8 @@ type Props = {
 export const Avatar: React.FC<Props> = ({userId, src, name, className, decorative}) => {
     const [failed, setFailed] = React.useState(false);
 
-    const url = src || (userId ? `/api/v4/users/${encodeURIComponent(userId)}/image` : '');
+    const picture = usePicture(src ? '' : userId);
+    const url = src || picture;
 
     // A different person, or a new picture, in the same slot gets a fresh try.
     React.useEffect(() => setFailed(false), [url]);

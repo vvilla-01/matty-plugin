@@ -1525,7 +1525,7 @@ func (p *Plugin) handleLevels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, view)
+	writeList(w, r, view)
 }
 
 // levelPersonOf is somebody's rank card. A deactivated account has the card

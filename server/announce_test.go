@@ -440,6 +440,22 @@ func TestMovingTheTimeAfterTodaysCopyPostsNoSecond(t *testing.T) {
 	require.Equal(t, before.DueFrom, after.DueFrom)
 }
 
+// The store takes a NUL in no key and answers as if it were down, so it is not
+// asked: an id with one in it is no announcement's.
+func TestAnIDWithANULIsNoAnnouncements(t *testing.T) {
+	w := newAnnounceWorld()
+	p := w.node(t, true)
+	const id = "a\x00"
+	w.faults.failRead(announceDocKey(id))
+	w.faults.failRead(announceHistoryKey(id))
+
+	body := map[string]any{"id": id, "paused": true}
+	require.Equal(t, http.StatusNotFound, announceCall(t, p.handleAnnouncementPause, http.MethodPost, "/api/v1/admin/announcements/pause", announceAdmin, body).Code)
+	require.Equal(t, http.StatusNotFound, announceCall(t, p.handleAnnouncementNow, http.MethodPost, "/api/v1/admin/announcements/now", announceAdmin, body).Code)
+	require.Equal(t, http.StatusBadRequest, announceCall(t, p.handleAnnouncementHistory, http.MethodGet, "/api/v1/admin/announcements/history?id=a%00", announceAdmin, nil).Code)
+	require.Equal(t, http.StatusBadRequest, announceCall(t, p.handleAnnouncements, http.MethodDelete, "/api/v1/admin/announcements?id=a%00", announceAdmin, nil).Code)
+}
+
 func TestResumingPostsNothingForTheTimePaused(t *testing.T) {
 	w := newAnnounceWorld()
 	p := w.node(t, true)

@@ -124,13 +124,18 @@ func (g *graceWorld) tick(t *testing.T)    { g.p.pollOnce(t.Context(), true) }
 func (g *graceWorld) refresh(t *testing.T) { g.p.pollOnce(t.Context(), false) }
 
 // polled has the running poller poll, by trigger, and waits until that poll
-// has published, which every successful poll does last.
+// has published, which every successful poll does last. A poll is told by its
+// own time: what a click changed goes out before the poll does
+// (publishPlansNow), on a copy of the snapshot there was.
 func (g *graceWorld) polled(t *testing.T, trigger func()) {
 	t.Helper()
 
-	before := g.p.getSnapshot()
+	before := g.p.getSnapshot().FetchedAt
+	for nowMillis() <= before {
+		time.Sleep(time.Millisecond)
+	}
 	trigger()
-	require.Eventually(t, func() bool { return g.p.getSnapshot() != before }, 10*time.Second, 2*time.Millisecond)
+	require.Eventually(t, func() bool { return g.p.getSnapshot().FetchedAt > before }, 10*time.Second, 2*time.Millisecond)
 }
 
 func (g *graceWorld) set(onAir, down bool) {

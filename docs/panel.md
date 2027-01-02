@@ -502,7 +502,9 @@ which can be pressed right there on the card — newest first, or **Top** for th
 that are of your stream. For somebody let in it is only the list, with no Just ended, drafts or
 Yours, and an empty one says "No clips yet." with no invitation to make one. A card says when its
 clip goes once that is less than three days away; a kept clip's card says "Top 1" to "Top 3"
-instead.
+instead. The list is fetched again only when a clip, a count, the stream you linked or what you may do
+with clips has changed since it was last fetched, and at most once every three seconds while it is
+open.
 
 A clip plays in the same dialog, in the **same player as a live stream** (from 3.3.0): the stream
 tile's layout, with whose stream it was and the time ("0:12 / 0:45") on the line under the picture.

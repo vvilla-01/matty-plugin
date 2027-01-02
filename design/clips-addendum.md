@@ -993,7 +993,7 @@ Victor asked: "When a user clips a video and the stream is tagged with a game/et
   - and `check` becomes `check-server check-webapp`, unchanged in effect.
   Until those targets exist, the webapp agent runs the same four commands by hand.
 - **Each phase ends** with the agent's own target passing (`TZ=UTC make check-server`, or `make check-webapp`), after `export PATH="$HOME/.local/opt/go/bin:$HOME/.local/opt/node/bin:$PATH"`, and, for the webapp, with the lab opened and looked at (A§2.3). The full `TZ=UTC make check` runs at **join points**: after both agents have finished Phases 1, 3 and 5. Each agent's pre-phase baseline copy covers only the files it owns.
-- **Builders stop after Phase 6 (docs) and hand over the bundle.** Deploying to 192.168.0.101 and testing against Broadcast Box on 192.168.0.106 (Phase 7) happen only after Victor says go, and with him present. Every release so far was tested in the lab only (`design/STATUS.md`).
+- **Builders stop after Phase 6 (docs) and hand over the bundle.** Deploying to 192.168.1.10 and testing against Broadcast Box on 192.168.1.20 (Phase 7) happen only after Victor says go, and with him present. Every release so far was tested in the lab only (`design/STATUS.md`).
 - **Every build prompt carries the owner rules (A§1) verbatim.**
 
 ### 5.2 Phases
@@ -1007,7 +1007,7 @@ Victor asked: "When a user clips a video and the stream is tagged with a game/et
 | **4. Recording** | §5 Phase 3 as written, with the A§2.1 placements (`noteSessions`/`reconcile` after `:181`, `withoutOwn` at `:282`, the `noteViewer` block after `api.go:703`), the opt-out by `streamTag`, the streamer endpoints on the current link, and the admin wipe. `make e2e` tests. | §5 Phase 3 as written, plus the username-attributed notice and the per-stream opt-out copy. |
 | **5. Finish** | `TZ=UTC make check-server`, `make e2e`, `make dist-linux` | `make check-webapp`, `make lab`; a visual pass at 320 px, 400 px, popped out and phone width, with the post card in Denim and in Onyx. Then the join point: `TZ=UTC make check` |
 | **6. Docs** | README and LOCKDOWN (§4, as amended by A§3.10): the plugin now posts, edits and may withdraw posts on people's behalf (Share), and both hooks check every post and edit, while it runs. Update `design/STATUS.md` ("tested in the lab only"). Then **stop and hand over** the bundle. | — |
-| **7. The real host (only after Victor says go, with him present)** | Deploy to 192.168.0.101 and run §6 plus A§5.3 against Broadcast Box on 192.168.0.106. | Chromium (desktop app), Firefox, and the Mattermost mobile app for the shared-post message and link. Safari if available (expect no sound). |
+| **7. The real host (only after Victor says go, with him present)** | Deploy to 192.168.1.10 and run §6 plus A§5.3 against Broadcast Box on 192.168.1.20. | Chromium (desktop app), Firefox, and the Mattermost mobile app for the shared-post message and link. Safari if available (expect no sound). |
 
 Phase 3 depends only on Phase 1's clips and Phase 2's editor, so it can come before the recorder: pion and the end-to-end tests are the long pole. Webapp phase N may run against mocks before server phase N lands; the join points (A§5.1) are where the two halves meet.
 

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/vvilla-01/matty-plugin/server/appcheck"
 )
 
 // Twitch live changed VillaNET's oldest promise: with either Twitch switch on,
@@ -181,6 +183,63 @@ func TestNoDocSaysThePluginNeverReceivesAudio(t *testing.T) {
 		document, err := os.ReadFile(name)
 		require.NoError(t, err)
 		require.NotContains(t, strings.Join(strings.Fields(string(document)), " "), "never receives a byte", name)
+	}
+}
+
+// Addresses on a home network and home folders in the manual and the notes are
+// made up: those LOCKDOWN.md uses, and /home/user.
+func TestTheNotesUseExampleAddresses(t *testing.T) {
+	private := regexp.MustCompile(`\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b`)
+	home := regexp.MustCompile("(?m)(?:^|[\\s\"'`(])/home/\\w+")
+
+	names := documents(t)
+	for _, pattern := range []string{"../design/*.md", "../design/*.json", "../contract/*.md"} {
+		found, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		require.NotEmpty(t, found, pattern)
+		names = append(names, found...)
+	}
+
+	for _, name := range names {
+		document, err := os.ReadFile(name)
+		require.NoError(t, err)
+		for _, address := range private.FindAllString(string(document), -1) {
+			// A whole range is nobody's, and 10.0.2.2 is every emulator's.
+			if !strings.HasSuffix(address, ".0") && address != "10.0.2.2" {
+				require.True(t, strings.HasPrefix(address, "192.168.1."), "%s: %s", name, address)
+			}
+		}
+		for _, folder := range home.FindAllString(string(document), -1) {
+			require.True(t, strings.HasSuffix(folder, "/home/user"), "%s: %s", name, folder)
+		}
+	}
+}
+
+// What the app check goes by is built in, and the words on it say as of when and
+// how many roots there are. They go along with every newer copy.
+func TestTheWordsOnTheAppCheckGoWithWhatIsBuiltIn(t *testing.T) {
+	flat := func(name string) string {
+		document, err := os.ReadFile(name)
+		require.NoError(t, err)
+
+		return strings.Join(strings.Fields(string(document)), " ")
+	}
+
+	security, console := flat("../docs/security.md"), flat("../plugin.json")
+	require.Contains(t, security, "list of revoked attestation keys (as of "+appcheck.RevocationListDate+")")
+	require.Contains(t, security, "GrapheneOS's keys (as of "+appcheck.GrapheneOSListDate+")")
+	require.Contains(t, console, "list of revoked attestation keys as of "+appcheck.RevocationListDate+",")
+	require.Contains(t, console, "GrapheneOS's keys as of "+appcheck.GrapheneOSListDate+")")
+
+	roots, err := appcheck.GoogleRoots()
+	require.NoError(t, err)
+	require.Len(t, roots, 3, "write another number here and below")
+	contract := flat("../contract/README.md")
+	for _, document := range []string{security, contract} {
+		require.Contains(t, document, "one of Google's three hardware attestation roots")
+	}
+	for root := range roots {
+		require.Contains(t, contract, "`"+root[:8]+"..."+root[len(root)-4:]+"`")
 	}
 }
 

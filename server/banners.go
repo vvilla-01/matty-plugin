@@ -1422,7 +1422,7 @@ func (p *Plugin) handleBanners(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, list)
+	writeList(w, r, list)
 }
 
 // handleBanner answers GET /api/v1/banner?user=…&v=…: the picture, as it was
