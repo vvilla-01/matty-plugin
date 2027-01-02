@@ -3250,7 +3250,18 @@ await checkAsync('the clips list is read again when the clips or the reader’s 
     }
 
     const dialog = readFileSync(new URL('../webapp/src/components/ClipsModal.tsx', import.meta.url), 'utf8');
-    assert.match(dialog, /const rights = `\$\{linked\} \$\{me\.isAdmin\}`;\n\s+React\.useEffect\(\(\) => keepClips\(rights, version\), \[rights, version\]\);/);
+    assert.match(dialog, /const rights = clipRights\(\{linked, streamKey: me\.streamKey, isAdmin: me\.isAdmin, mayVote: memberCan\(me, 'vote'\)\}\);\n\s+React\.useEffect\(\(\) => keepClips\(rights, version\), \[rights, version\]\);/);
+});
+
+check('the rights a clips list was read for are others with a link, another stream, a system admin’s role or a member’s vote', () => {
+    const reader = {linked: true, streamKey: 'one', isAdmin: false, mayVote: false};
+    const before = clips.clipRights(reader);
+    assert.equal(clips.clipRights({...reader}), before);
+    assert.notEqual(clips.clipRights({...reader, streamKey: 'two'}), before, 'another stream: which clips are of it, and may be deleted');
+    assert.notEqual(clips.clipRights({...reader, isAdmin: true}), before);
+    assert.notEqual(clips.clipRights({...reader, linked: false, streamKey: ''}), before);
+    const letIn = {linked: false, streamKey: '', isAdmin: false, mayVote: false};
+    assert.notEqual(clips.clipRights({...letIn, mayVote: true}), clips.clipRights(letIn), 'let in, and now a member who may upvote');
 });
 
 await checkAsync('downloadClip saves from the plugin’s own download address, and from nowhere else', async () => {

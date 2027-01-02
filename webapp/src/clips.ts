@@ -808,8 +808,9 @@ function keepPending(clip: Clip): Clip {
 }
 
 // What the list in hand was read for: the reader's rights, which the flags on
-// each clip follow, and the snapshot's word for the clips (clips.version).
-// null while there is none, or it was read for neither, as after a deletion.
+// each clip follow (clipRights), and the snapshot's word for the clips
+// (clips.version). null while there is none, or it was read for neither, as
+// after a deletion.
 type ListFor = {rights: string; version: string};
 let listFor: ListFor | null = null;
 

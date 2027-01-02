@@ -2,7 +2,7 @@ import React from 'react';
 import {createPortal} from 'react-dom';
 
 import {clapperBeside} from '../awardLogic';
-import {TOP_KEPT_LIST, clipErrorCopy, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
+import {TOP_KEPT_LIST, clipErrorCopy, clipRights, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
 import {
     backToList,
     clipErrorCodeOf,
@@ -29,6 +29,7 @@ import {
 } from '../clips';
 import type {ClipFilter, ClipSort, DialogState} from '../clips';
 import {catchStrayKey, keepKeysInside, trapTab} from '../focusTrap';
+import {memberCan} from '../memberLogic';
 import {nameNow} from '../name';
 import {useSnapshot} from '../store';
 import {useTwoClicks} from '../twoClicks';
@@ -583,7 +584,7 @@ export const ClipsModal: React.FC<Props> = ({state, linked, me}) => {
     // change, so the flags on each clip are theirs; the drafts only for
     // somebody linked.
     const version = snapshot.clips?.version;
-    const rights = `${linked} ${me.isAdmin}`;
+    const rights = clipRights({linked, streamKey: me.streamKey, isAdmin: me.isAdmin, mayVote: memberCan(me, 'vote')});
     React.useEffect(() => keepClips(rights, version), [rights, version]);
     React.useEffect(() => {
         if (linked) {
