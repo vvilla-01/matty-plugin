@@ -60,9 +60,11 @@ const (
 	maxClipThumbBytes = 200 << 10
 
 	// How much of a video goes into one write to Mattermost. Each write
-	// through the plugin RPC is two calls, so a player's range request in
-	// small writes would be thousands of them.
-	clipServeBuffer = 512 << 10
+	// through the plugin RPC is two calls, so in small ones a video would be
+	// many thousands of them. But every piece is copied several times on its
+	// way and stays in memory until it is read, so it is as large as an
+	// image's (imageWriteBytes) and no larger.
+	clipServeBuffer = 64 << 10
 )
 
 const (
@@ -484,7 +486,7 @@ func readClipThumb(path string) ([]byte, error) {
 	return data, nil
 }
 
-// bufferedResponse gathers what is written to a response into large writes;
+// bufferedResponse gathers what is written to a response into larger writes;
 // see clipServeBuffer.
 type bufferedResponse struct {
 	http.ResponseWriter
