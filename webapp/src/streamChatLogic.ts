@@ -129,14 +129,16 @@ export const isGone = (chat: Chat, post: ChatPost, told: boolean): boolean => (
 );
 
 // What the event says, or null for anything else than the contract has.
-export function chatEvent(data: unknown): {handle: string; room: string; post?: ChatPost; deleted?: string} | null {
-    const event = data as {handle?: unknown; room?: unknown; post?: unknown; deleted?: unknown} | null | undefined;
+// A room of '' with something deleted is a whole chat that is gone, and clears when
+// the next one is.
+export function chatEvent(data: unknown): {handle: string; room: string; post?: ChatPost; deleted?: string; clears?: number} | null {
+    const event = data as {handle?: unknown; room?: unknown; post?: unknown; deleted?: unknown; clears?: unknown} | null | undefined;
     if (!event || typeof event.handle !== 'string' || typeof event.room !== 'string') {
         return null;
     }
     const {handle, room} = event;
     if (typeof event.deleted === 'string' && event.deleted !== '') {
-        return {handle, room, deleted: event.deleted};
+        return {handle, room, deleted: event.deleted, ...(Number(event.clears) > 0 ? {clears: Number(event.clears)} : {})};
     }
     if (typeof event.post !== 'string') {
         return null;

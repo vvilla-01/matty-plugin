@@ -32,7 +32,7 @@ type chatScene struct {
 	reactions map[string][]*model.Reaction
 	told      []chatTold
 	refuse    map[string]bool
-	posting   func() // While Mattermost saves a message.
+	posting   func() // While Mattermost saves a message, a change or a reaction.
 	removed   []chatRoom
 	calls     map[string]int
 }
@@ -92,6 +92,13 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 
 		return nil
 	}
+	meanwhile := func() {
+		if c.posting != nil {
+			c.lock.Unlock()
+			c.posting()
+			c.lock.Lock()
+		}
+	}
 	api.On("GetChannelByName", mock.Anything, mock.Anything, mock.Anything).Return(func(teamID, name string, _ bool) (*model.Channel, *model.AppError) {
 		c.lock.Lock()
 		defer c.lock.Unlock()
@@ -124,11 +131,7 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 		if channel := c.channels[post.ChannelId]; channel == nil || channel.DeleteAt != 0 {
 			return nil, chatRefused("CreatePost")
 		}
-		if c.posting != nil {
-			c.lock.Unlock()
-			c.posting()
-			c.lock.Lock()
-		}
+		meanwhile()
 		c.tick++
 		made := post.Clone()
 		made.Id, made.CreateAt, made.UpdateAt = model.NewId(), c.tick, c.tick
@@ -149,6 +152,7 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 	api.On("UpdatePost", mock.Anything).Return(func(post *model.Post) (*model.Post, *model.AppError) {
 		c.lock.Lock()
 		defer c.lock.Unlock()
+		meanwhile()
 		c.tick++
 		kept := c.posts[post.Id]
 		kept.Message, kept.EditAt, kept.UpdateAt = post.Message, c.tick, c.tick
@@ -184,6 +188,7 @@ func newChatSceneOn(t *testing.T, access *accessScene) *chatScene {
 		if err := failing("AddReaction"); err != nil {
 			return nil, err
 		}
+		meanwhile()
 		c.tick++
 		reaction.CreateAt = c.tick
 		c.reactions[reaction.PostId] = append(c.reactions[reaction.PostId], reaction)
@@ -1227,7 +1232,9 @@ func TestAChannelsChatIsDeletedEveryDay(t *testing.T) {
 
 	look(time.Minute, 2)
 	require.Empty(t, c.doc(t).Rooms)
-	require.Equal(t, []chatTold{{to: sceneLetIn, what: map[string]any{"handle": c.handle(key), "room": "", "deleted": room.Word}}}, c.hear(), "whoever looks is told at once")
+	require.Equal(t, []chatTold{{to: sceneLetIn, what: map[string]any{
+		"handle": c.handle(key), "room": "", "deleted": room.Word, "clears": time.Date(2026, 10, 7, 3, 0, 0, 0, time.UTC).UnixMilli(),
+	}}}, c.hear(), "whoever looks is told at once")
 	chat = c.chatOf(t, sceneLetIn, key)
 	require.Empty(t, chat.Room)
 	require.Empty(t, chat.Posts)
@@ -1271,6 +1278,65 @@ func TestNobodyGetsYesterdaysChatOfAChannel(t *testing.T) {
 	require.Len(t, chat.Posts, 1)
 	require.Equal(t, "today", chat.Posts[0].Message)
 	require.Len(t, c.removed, 1)
+}
+
+// What was on its way at three goes with the day before, and nobody is told of it
+// as if it stayed. A new message is in the new chat.
+func TestWhatIsWrittenAcrossTheHour(t *testing.T) {
+	const key = "videokey-watts"
+	across := func() (*chatScene, func(time.Duration, int), chatPost, chatRoom) {
+		c, look := channelScene(t)
+		old := c.say(t, sceneLetIn, key, "yesterday")
+		room := c.doc(t).Rooms[c.handle(key)]
+		look(7*time.Hour-time.Minute, 1)
+		c.watch(sceneLetIn, key)
+		c.chatOf(t, sceneLetIn, key)
+		c.hear()
+		c.posting = func() {
+			c.posting = nil
+			look(time.Minute, 1)
+		}
+
+		return c, look, old, room
+	}
+
+	c, look, _, room := across()
+	said := c.say(t, sceneLetIn, key, "good morning")
+	chat := c.chatOf(t, sceneLetIn, key)
+	require.Len(t, chat.Posts, 1)
+	require.Equal(t, said.ID, chat.Posts[0].ID)
+	require.NotEqual(t, room.Word, chat.Room)
+	told := c.hear()
+	require.Len(t, told, 2)
+	require.Equal(t, room.Word, told[0].what["deleted"])
+	require.Equal(t, chat.Room, told[1].what["room"])
+	look(2*time.Minute, 1)
+	require.Len(t, c.removed, 1)
+	require.Equal(t, room.ChannelID, c.removed[0].ChannelID)
+
+	c, _, old, _ := across()
+	c.ask(t, http.MethodPut, "/api/v1/stream-chat", sceneLetIn, chatEditRequest{Handle: c.handle(key), ID: old.ID, Message: "changed"}, http.StatusNotFound)
+	require.Len(t, c.hear(), 1, "that the chat is gone, and no more")
+	c, _, old, _ = across()
+	c.ask(t, http.MethodPost, "/api/v1/stream-chat/reaction", sceneLetIn, chatReactionRequest{Handle: c.handle(key), ID: old.ID, EmojiName: "tada", On: true}, http.StatusNotFound)
+	require.Len(t, c.hear(), 1)
+
+	// Somebody began the next chat before this look at the list: they know already.
+	c, look, _, _ = across()
+	c.posting = nil
+	c.advance(time.Minute)
+	stale, err := c.p.chatDocument(0)
+	require.NoError(t, err)
+	c.say(t, sceneLetIn, key, "good morning")
+	c.hear()
+	s := c.p.chats()
+	s.lock.Lock()
+	s.doc, s.read = stale, s.now()
+	s.lock.Unlock()
+	c.advance(-time.Minute)
+	look(time.Minute, 1)
+	require.Empty(t, c.hear())
+	require.Len(t, c.chatOf(t, sceneLetIn, key).Posts, 1)
 }
 
 // The switch is for 24/7 channels alone, and it moves nothing else.
@@ -1337,13 +1403,18 @@ func TestAChannelsChatOutlivesAStopUntilTheNight(t *testing.T) {
 	look(time.Minute, 1)
 	require.Empty(t, c.doc(t).Rooms)
 
-	// One that was made by a clock that was days ahead doesn't stay for those.
-	c.advance(72 * time.Hour)
-	c.watch(sceneLetIn, key)
-	c.say(t, sceneLetIn, key, "hello")
-	c.advance(-72 * time.Hour)
-	look(time.Minute, 1)
-	require.Empty(t, c.doc(t).Rooms)
+	// One that was made by a clock that was ahead goes the next night all the same.
+	for _, ahead := range []time.Duration{20 * time.Hour, 72 * time.Hour} {
+		c, look = channelScene(t)
+		c.advance(ahead)
+		c.watch(sceneLetIn, key)
+		c.say(t, sceneLetIn, key, "hello")
+		c.advance(-ahead)
+		look(7*time.Hour-time.Minute, 1)
+		require.Len(t, c.doc(t).Rooms, 1)
+		look(time.Minute, 1)
+		require.Empty(t, c.doc(t).Rooms, ahead)
+	}
 }
 
 // That the chat stays does not say that anybody watches: who was there when the
@@ -1380,6 +1451,9 @@ func TestTheNightsAroundNow(t *testing.T) {
 		// The nights with an hour less and one more.
 		{"Europe/Berlin", 3, "2026-03-28T12:00:00Z", "2026-03-28T02:00:00Z", "2026-03-29T01:00:00Z"},
 		{"Europe/Berlin", 3, "2026-10-24T12:00:00Z", "2026-10-24T01:00:00Z", "2026-10-25T02:00:00Z"},
+		// A midnight that isn't there: the clocks go from 23:59 to 01:00.
+		{"Atlantic/Azores", 0, "2026-03-29T00:30:00Z", "2026-03-29T00:00:00Z", "2026-03-30T00:00:00Z"},
+		{"America/Havana", 0, "2026-03-08T04:30:00Z", "2026-03-08T04:00:00Z", "2026-03-09T04:00:00Z"},
 	} {
 		cfg := &configuration{HistoryHour: one.hour, HistoryZone: one.zone}
 		now, err := time.Parse(time.RFC3339, one.now)
@@ -1391,7 +1465,7 @@ func TestTheNightsAroundNow(t *testing.T) {
 
 	// Whatever the zone does to its clocks, they never lie more than a day and an
 	// hour apart, and now is between them.
-	for _, zone := range []string{"America/New_York", "Europe/London", "Australia/Lord_Howe", "America/Sao_Paulo"} {
+	for _, zone := range []string{"America/New_York", "Europe/London", "Australia/Lord_Howe", "America/Sao_Paulo", "Atlantic/Azores", "America/Havana", "America/Santiago"} {
 		for hour := range 24 {
 			cfg := &configuration{HistoryHour: hour, HistoryZone: zone}
 			for now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); now.Year() == 2026; now = now.Add(41 * time.Minute) {

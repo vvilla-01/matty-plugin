@@ -499,6 +499,11 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         onEdit(null);
     };
 
+    // When words came back into the field: those that were begun before a change that was
+    // saved, or those of a change whose message was deleted. A press that was meant for
+    // what stood there before is not for them.
+    const back = React.useRef(-TWICE_MS);
+
     // The message being changed was deleted, by somebody else or on another
     // device. What it was being changed to is now what is being written; what it
     // said before stays deleted.
@@ -509,6 +514,7 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
             if (changed) {
                 keepDraft(handle, [draftOf(handle), text].filter(Boolean).join(' '));
             }
+            back.current = draftOf(handle) === '' ? -TWICE_MS : performance.now();
             keepChange(handle, editing.id, null);
             onEdit(null);
             setNews(`The message you were changing was deleted.${changed ? ' This would be a new one.' : ''}`);
@@ -578,9 +584,6 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [insert.n]);
 
-    // When a change was saved and the words that were begun before it came back. A second
-    // press of the same button or key is not for them.
-    const back = React.useRef(-TWICE_MS);
     const held = React.useRef(false);
 
     const send = () => {

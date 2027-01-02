@@ -52,10 +52,6 @@ const (
 	// anybody who watches: after a stop of the plugin nobody knows who did.
 	chatEndUnwatched = time.Hour
 
-	// chatFarAhead is how far ahead of the clock a chat can have been made before it
-	// is taken for one of a clock that was wrong.
-	chatFarAhead = 24 * time.Hour
-
 	// chatTickMost is the most that one look at the list counts for, unless they
 	// are further apart (PollIntervalSeconds).
 	chatTickMost = time.Minute
@@ -149,9 +145,11 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	s := p.chats()
 	terms := p.chatTerms(now)
 
-	// The streams whose chat stays, those that somebody can be watching, and those
-	// whose chat is over though they go on.
-	here, watched, ending := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	// The streams whose chat stays, those that somebody can be watching, those whose
+	// chat is over though they are there, and of these the 24/7 channels whose chat's
+	// day is over.
+	here, watched := map[string]bool{}, map[string]bool{}
+	ending, daily := map[string]bool{}, map[string]bool{}
 	there := map[string]string{}
 	var over []chatRoom
 	for i := range streams {
@@ -162,6 +160,7 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		room, found := doc.Rooms[stream.Handle]
 		if found && room.isPast(stream, terms) {
 			over, ending[stream.Handle] = append(over, room), true
+			daily[stream.Handle] = stream.AlwaysOn && terms.daily
 		}
 		watched[stream.Handle] = !stream.AlwaysOn || stream.Viewers > 0
 		if !watched[stream.Handle] && !terms.daily {
@@ -232,12 +231,8 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	for _, room := range over {
 		if err := p.endChat(room); err != nil {
 			p.API.LogWarn("Could not end the chat of a stream that is over; trying again", "error", err.Error())
-
-			continue
-		}
-		if ending[room.Handle] {
-			// Its stream goes on, and somebody may be looking at what is no longer there.
-			p.tellChat(chatRoom{Handle: room.Handle}, map[string]any{"deleted": room.Word})
+		} else if daily[room.Handle] {
+			p.tellChatOver(room, terms)
 		}
 	}
 	if len(over) > 0 || len(doc.Ended) > 0 {
@@ -270,18 +265,20 @@ func (p *Plugin) chatTerms(now time.Time) chatTerms {
 }
 
 // nightsAround is when the nightly cleanups' hour (HistoryHour, in HistoryZone) last
-// came, which may be now, and when it comes next.
+// came, which may be now, and when it comes next. Where the clocks go forward at
+// midnight, one midnight a year is an hour early, on the day before.
 func (c *configuration) nightsAround(now time.Time) (last, next time.Time) {
 	zone, _ := c.historyZone()
 	today := now.In(zone)
 	at := func(days int) time.Time {
 		return time.Date(today.Year(), today.Month(), today.Day()+days, c.historyHour(), 0, 0, 0, zone)
 	}
-	if night := at(0); night.After(now) {
-		return at(-1), night
+	last, next = at(-1), at(0)
+	for day := 1; !next.After(now); day++ {
+		last, next = next, at(day)
 	}
 
-	return at(0), at(1)
+	return last, next
 }
 
 // isPast is whether a chat is over although a stream with its handle is on the air:
@@ -289,12 +286,21 @@ func (c *configuration) nightsAround(now time.Time) (last, next time.Time) {
 func (room chatRoom) isPast(stream *apiStream, terms chatTerms) bool {
 	if stream.AlwaysOn && terms.daily {
 		made := time.UnixMilli(room.At)
-		if made.Before(terms.last) || made.Sub(terms.now) > chatFarAhead {
+		if made.After(terms.now) {
+			// The clock was ahead. When its stream was seen last is right again by now.
+			made = time.UnixMilli(room.Seen)
+		}
+		if made.Before(terms.last) {
 			return true
 		}
 	}
 
 	return room.begunAnew(stream, terms)
+}
+
+// chatIsPast is isPast by now.
+func (p *Plugin) chatIsPast(stream *apiStream, room chatRoom) bool {
+	return room.isPast(stream, p.chatTerms(p.chats().now()))
 }
 
 // begunAnew is whether a stream that is on the air is another one than that of this
@@ -331,7 +337,7 @@ func (p *Plugin) chatSlack() time.Duration {
 // write nothing down.
 func (p *Plugin) chatRoomIn(doc *chatDoc, stream *apiStream) (chatRoom, bool) {
 	room, found := doc.Rooms[stream.Handle]
-	if !found || room.isPast(stream, p.chatTerms(p.chats().now())) {
+	if !found || p.chatIsPast(stream, room) {
 		return chatRoom{}, false
 	}
 
@@ -387,6 +393,14 @@ func (p *Plugin) endChat(room chatRoom) error {
 
 		return true, nil
 	})
+}
+
+// tellChatOver tells whoever looks at a 24/7 channel's chat that its day is over,
+// unless somebody has begun the next one by now: that they have been told of.
+func (p *Plugin) tellChatOver(room chatRoom, terms chatTerms) {
+	if doc, err := p.chatDocument(0); err == nil && doc.Rooms[room.Handle].Word == "" {
+		p.tellChat(chatRoom{Handle: room.Handle}, map[string]any{"deleted": room.Word, "clears": terms.next.UnixMilli()})
+	}
 }
 
 // removeEndedChats starts a pass over the chats that are to be removed, unless

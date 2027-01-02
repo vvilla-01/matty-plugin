@@ -633,7 +633,7 @@ await check('a chat that is deleted every day takes nothing of what its readers 
         const next = {...DAILY, room: '', posts: [], clears: DAILY.clears + 86400000};
         if (how === 'told') {
             held.streamChatHeard(over);
-            assert.deepEqual([view.chat().loaded, view.chat().room, said(view.chat()), view.chat().clears], [true, '', [], DAILY.clears]);
+            assert.deepEqual([view.chat().loaded, view.chat().room, said(view.chat()), view.chat().clears], [true, '', [], over.clears]);
         } else {
             beat();
         }
@@ -654,6 +654,85 @@ await check('a chat that is deleted every day takes nothing of what its readers 
     }
     assert.equal(withPage(NO_CHAT, {...DAILY, clears: 'x'}, nothingMeanwhile()).clears, 0);
     assert.equal(withPage(NO_CHAT, PAGE, nothingMeanwhile()).clears, 0);
+});
+
+await check('a chat whose day is over stays away, and the next one stays', async () => {
+    const DAILY = fixture('stream-chat-daily');
+    const over = fixture('event-stream-chat-over');
+    const of = DAILY.handle;
+    const next = {...DAILY, room: '', posts: [], clears: over.clears};
+    const today = {...next, room: 'next', posts: [post('n', 'good morning', 20)]};
+    const old = {handle: of, room: over.deleted, post: JSON.stringify(post('o', 'yesterday', 9))};
+    const state = (view) => [view.chat().room, said(view.chat()), held.draftOf(of), held.draftIsOld(of, view.chat())];
+
+    // It was switched on while the page was there: nothing but the event says so.
+    let view = show(of);
+    await answer('read', {...DAILY, clears: undefined});
+    held.keepDraft(of, 'half a sent');
+    held.sayInChat('refused', 1000);
+    await answer('send', new ClipRequestError(0, 'network'));
+    held.streamChatHeard(over);
+    assert.deepEqual([...state(view), view.chat().clears, view.chat().waiting.length], ['', [], 'half a sent', false, over.clears, 1]);
+    await answer('read', next);
+    assert.deepEqual([...state(view), view.chat().waiting.length], ['', [], 'half a sent', false, 1]);
+
+    // And off again, before anybody wrote.
+    beat();
+    await answer('read', {...next, clears: undefined});
+    assert.deepEqual(state(view), ['', [], 'half a sent', false]);
+    view.hide();
+    held.forgetStreamChat();
+
+    // What was asked before comes after it: a read, a reaction, a change, a message and an event.
+    view = show(of);
+    await answer('read', DAILY);
+    beat();
+    void held.reactInChat(DAILY.posts[0].id, 'tada', true);
+    const change = held.editInChat(DAILY.posts[0].id, 'changed');
+    held.sayInChat('across', 1000);
+    held.streamChatHeard(over);
+    held.streamChatHeard(old);
+    await answer('read', DAILY);
+    await answer('react', {...DAILY.posts[0], update_at: DAILY.posts[0].update_at + 1});
+    await answer('edit', {...DAILY.posts[0], message: 'changed', update_at: DAILY.posts[0].update_at + 2});
+    await change;
+    assert.deepEqual(state(view), ['', [], '', false]);
+    const [, , , key] = world.asked[0].what;
+    const mine = post('m', 'across', 21, {pending_post_id: key});
+    await answer('send', mine);
+    assert.deepEqual(await answer('read', {...today, posts: [mine]}), ['read', of, '']);
+    await answer('read', {...today, posts: [mine]});
+    assert.deepEqual([...state(view), view.chat().waiting.length], ['next', ['across'], '', false, 0]);
+
+    // A read that was asked before somebody began a chat knows nothing of it.
+    held.keepDraft(of, 'half a sent');
+    held.streamChatHeard({handle: of, room: '', deleted: 'next', clears: over.clears});
+    beat();
+    held.streamChatHeard({handle: of, room: 'third', post: JSON.stringify(post('t', 'first', 22))});
+    await answer('read', {...next, clears: undefined});
+    assert.deepEqual(state(view), ['third', ['first'], 'half a sent', false]);
+    const third = {...today, room: 'third', posts: [post('t', 'first', 22)]};
+    assert.deepEqual(await answer('read', third), ['read', of, '']);
+    held.keepDraft(of, '');
+
+    // The word that it is over may come after the first message of the next one.
+    held.streamChatHeard(over);
+    held.streamChatHeard(old);
+    assert.deepEqual(state(view), ['third', ['first'], '', false]);
+    await answer('read', null);
+    view.hide();
+    held.forgetStreamChat();
+
+    // A message that was only opened is gone too, though many new ones came without a word.
+    view = show(of);
+    await answer('read', DAILY);
+    held.openedInChat(DAILY.posts[0].id);
+    held.streamChatReconnected();
+    await answer('read', {...today, posts: Array.from({length: CHAT_PAGE}, (_, i) => post(`n${i}`, 'hi', DAILY.posts[0].create_at + 1 + i))});
+    assert.equal(isGone(view.chat(), DAILY.posts[0], held.wasDeleted(DAILY.posts[0].id)), true);
+    held.openedInChat('');
+    view.hide();
+    held.forgetStreamChat();
 });
 
 await check('another stream has nothing of the one before, nor its late answers', async () => {

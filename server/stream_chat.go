@@ -1127,7 +1127,8 @@ func (p *Plugin) handleChatSend(w http.ResponseWriter, r *http.Request, userID s
 }
 
 // sendToChat posts a message, as the person who wrote it. Once more in a new
-// chat when the one there was ended in between.
+// chat when the one there was ended in between, or its day was over by the time the
+// message was in it, which goes with it.
 func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom, *model.Post, error) {
 	for again := false; ; again = true {
 		room, err := p.chatRoomOf(stream)
@@ -1145,11 +1146,12 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 			var made *model.Post
 			var appErr *model.AppError
 			p.chats().writing(room, func() { made, appErr = p.API.CreatePost(post) })
-			if appErr == nil && made != nil {
-				return room, made, nil
-			}
-			if err = errors.New("Mattermost made no post"); appErr != nil {
+			if appErr != nil {
 				err = appErr
+			} else if made == nil {
+				err = errors.New("Mattermost made no post")
+			} else if again || !p.chatIsPast(stream, room) {
+				return room, made, nil
 			}
 		}
 		if again || errors.Is(err, errStore) || errors.Is(err, errChatsFull) {
@@ -1231,6 +1233,10 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 			return
 		}
 		post = changed
+	}
+	if p.chatIsPast(stream, room) {
+		writeCodedError(w, http.StatusNotFound, chatGoneText, chatCodeGone)
+		return
 	}
 
 	shown := p.chatPost(room, post, p.newChatLook())

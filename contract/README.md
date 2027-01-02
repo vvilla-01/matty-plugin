@@ -1707,8 +1707,9 @@ server stops sending. What changes comes as the event `custom_ceo.villa.matty_st
 - `deleted`, the `id` of one that is gone.
 
 An event for another `room` than the one in hand means a chat that ended and began again: read it anew.
-When a chat is over and its stream goes on, as a 24/7 channel's that is deleted once a day, `room` is `""` and
-`deleted` is the chat that is gone (`fixtures/event-stream-chat-over.json`).
+When the chat of a 24/7 channel that is deleted once a day is over, `room` is `""`, `deleted` is the chat that is
+gone and `clears` is when the next one is (`fixtures/event-stream-chat-over.json`). An answer or an event of a
+chat that is gone can still come after that: a client leaves it.
 
 On a server of several nodes, each node knows only the people who asked it. There a message may now and then
 have no event, and comes with the next reading.

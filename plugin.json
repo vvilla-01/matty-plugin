@@ -837,7 +837,7 @@
                         "key": "HistoryHour",
                         "display_name": "Hour to run (0 to 23)",
                         "type": "number",
-                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour, and 24/7 stream chats are deleted at it where that is switched on.",
+                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour, and 24/7 stream chats are deleted at it where that is switched on: after a change, those that began before the new hour last came go at once.",
                         "default": 3
                     },
                     {
