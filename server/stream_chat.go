@@ -261,6 +261,8 @@ type chatReactionRequest struct {
 
 // chatReactions are a post's, as they were when it was last changed.
 type chatReactions struct {
+	room      string
+	sent      int64
 	updateAt  int64
 	reactions []chatReaction
 }
@@ -269,6 +271,7 @@ type chatReactions struct {
 // this site, as they were when it was last changed, or "" where that changes nothing.
 type chatProxied struct {
 	room     string
+	sent     int64
 	updateAt int64
 	site     string
 	words    string
@@ -767,7 +770,7 @@ func (p *Plugin) chatPost(room chatRoom, post *model.Post, look chatLook) chatPo
 		shown.Message, shown.MessageSource = proxied, post.Message
 	}
 	if post.HasReactions {
-		shown.Metadata.Reactions = p.chatReactionsOf(post)
+		shown.Metadata.Reactions = p.chatReactionsOf(room, post)
 	}
 
 	return shown
@@ -804,7 +807,7 @@ func (p *Plugin) proxiedWords(room chatRoom, post *model.Post, proxy func() stri
 	}
 
 	words := proxiedPictures(post.Message, proxy)
-	fresh := chatProxied{room: room.Word, updateAt: post.UpdateAt, site: proxy()}
+	fresh := chatProxied{room: room.Word, sent: post.CreateAt, updateAt: post.UpdateAt, site: proxy()}
 	if words != post.Message {
 		fresh.words = words
 	}
@@ -825,6 +828,21 @@ func (p *Plugin) proxiedWords(room chatRoom, post *model.Post, proxy func() stri
 func (s *streamChats) dropWords(id string) {
 	s.wordsSize -= len(s.words[id].words)
 	delete(s.words, id)
+}
+
+// forgetPosts forgets what is held of a chat's messages that were sent by then, with
+// the lock held.
+func (s *streamChats) forgetPosts(room string, sent int64) {
+	for id, kept := range s.words {
+		if kept.room == room && kept.sent <= sent {
+			s.dropWords(id)
+		}
+	}
+	for id, kept := range s.reactions {
+		if kept.room == room && kept.sent <= sent {
+			delete(s.reactions, id)
+		}
+	}
 }
 
 // proxiedPictures is a message with its pictures going through Mattermost's own
@@ -870,7 +888,7 @@ func proxiedPicture(site, address string) string {
 
 // chatReactionsOf are the reactions to a post that has any. They change its
 // UpdateAt, so they are read once for each.
-func (p *Plugin) chatReactionsOf(post *model.Post) []chatReaction {
+func (p *Plugin) chatReactionsOf(room chatRoom, post *model.Post) []chatReaction {
 	s := p.chats()
 	s.lock.Lock()
 	kept, found := s.reactions[post.Id]
@@ -897,7 +915,7 @@ func (p *Plugin) chatReactionsOf(post *model.Post) []chatReaction {
 	if len(s.reactions) >= maxChatReactions {
 		clear(s.reactions)
 	}
-	s.reactions[post.Id] = chatReactions{updateAt: post.UpdateAt, reactions: reactions}
+	s.reactions[post.Id] = chatReactions{room: room.Word, sent: post.CreateAt, updateAt: post.UpdateAt, reactions: reactions}
 	s.lock.Unlock()
 
 	return reactions
@@ -1268,6 +1286,11 @@ func (p *Plugin) handleChatDelete(w http.ResponseWriter, r *http.Request, userID
 		writeCodedError(w, http.StatusServiceUnavailable, chatChangeText, accessCodeStore)
 		return
 	}
+
+	s.lock.Lock()
+	s.dropWords(post.Id)
+	delete(s.reactions, post.Id)
+	s.lock.Unlock()
 
 	shown := room.shownID(post.Id)
 	p.tellChat(room, map[string]any{"deleted": shown})

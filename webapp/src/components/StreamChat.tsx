@@ -15,7 +15,7 @@ import {
 } from '../streamChat';
 import {CHAT_MOST, chatHandle, follows, isGone, reactedOf, reactedWords, tooLong} from '../streamChatLogic';
 import type {Chat, Waiting} from '../streamChatLogic';
-import {clockTime, pastDay, postedAt, viewerZone} from '../time';
+import {clockTime, dateOf, pastDay, postedAt, viewerZone} from '../time';
 import {useTwoClicks} from '../twoClicks';
 import type {ChatPost, SoundEmoji, Stream} from '../types';
 import {useNameColor} from '../useLooks';
@@ -179,6 +179,7 @@ const Message: React.FC<MessageProps> = ({post, joined, me, moderate, onEdit, on
                 <span
                     className='vntv-chat-when'
                     title={postedAt(post.create_at, zone)}
+                    aria-hidden='true'
                 >{clockTime(post.create_at, zone)}</span>
             ) : (
                 <Avatar
@@ -189,19 +190,19 @@ const Message: React.FC<MessageProps> = ({post, joined, me, moderate, onEdit, on
                 />
             )}
             <div className='vntv-chat-main'>
-                {joined ? null : (
-                    <div className='vntv-chat-head'>
-                        <span
-                            className='vntv-chat-name'
-                            style={color ? {color} : undefined}
-                            title={`@${post.username}`}
-                        >{name}</span>
-                        <span
-                            className='vntv-chat-time'
-                            title={postedAt(post.create_at, zone)}
-                        >{clockTime(post.create_at, zone)}</span>
-                    </div>
-                )}
+                {/* A screen reader has it above every message. So none is read out anew
+                    when the one above, which had it for both, is deleted. */}
+                <div className={joined ? 'vntv-chat-head vntv-sr-only' : 'vntv-chat-head'}>
+                    <span
+                        className='vntv-chat-name'
+                        style={color ? {color} : undefined}
+                        title={`@${post.username}`}
+                    >{name}</span>
+                    <span
+                        className='vntv-chat-time'
+                        title={postedAt(post.create_at, zone)}
+                    >{clockTime(post.create_at, zone)}</span>
+                </div>
                 <Words
                     text={post.message}
                     username={me.username}
@@ -305,6 +306,20 @@ const OwnWaiting: React.FC<{one: Waiting; me: {id: string; username: string}; na
 
 // When what is written is deleted.
 const goes = (lasts: number): string => (lasts > 0 ? `Messages are deleted after ${Math.round(lasts / 3600000)} hours.` : 'It’s deleted when the stream ends.');
+
+// The day it is, for a page that is open when the next one begins.
+const dayNow = (): string => dateOf(Date.now(), viewerZone());
+
+function useToday(): string {
+    const [today, setToday] = React.useState(dayNow);
+    React.useEffect(() => {
+        const timer = window.setInterval(() => setToday(dayNow()), 30000);
+
+        return () => window.clearInterval(timer);
+    }, []);
+
+    return today;
+}
 
 // The day above each message that is the first of it, '' above the others. A chat of
 // today says nothing of that.
@@ -772,7 +787,10 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
     const [trouble, setTrouble] = React.useState('');
     const list = React.useRef<HTMLDivElement | null>(null);
     const lines = React.useRef<HTMLUListElement | null>(null);
-    const days = React.useMemo(() => daysOf(chat.posts), [chat.posts]);
+    const today = useToday();
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const days = React.useMemo(() => daysOf(chat.posts), [chat.posts, today]);
     const atEnd = React.useRef(true);
     const top = React.useRef(0);
     const seen = React.useRef(0);
@@ -789,12 +807,22 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
         }
     };
 
+    const nearEnd = (element: HTMLElement) => element.scrollHeight - element.scrollTop - element.clientHeight < NEAR;
+
     // The newest message stays in view for whoever is there, the reader's own
     // comes into view wherever they were, and everybody further up is left
-    // alone and told how many more there are.
+    // alone and told how many more there are. Where only messages went, somebody
+    // further up may be at the end of what is left.
     const waiting = chat.waiting.length;
+    const drawn = React.useRef({newest: 0, waiting: 0});
     React.useLayoutEffect(() => {
-        if (atEnd.current || waiting > 0) {
+        const newest = last?.create_at || 0;
+        if (newest <= drawn.current.newest && waiting <= drawn.current.waiting && list.current && nearEnd(list.current)) {
+            atEnd.current = true;
+        }
+        const own = waiting > drawn.current.waiting;
+        drawn.current = {newest, waiting};
+        if (atEnd.current || own) {
             toEnd();
         } else {
             setUnread(chat.posts.filter((post) => post.create_at > seen.current && post.user_id !== me.id).length);
@@ -847,8 +875,8 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                     onScroll={(event) => {
                         // Only somebody going up leaves the end: messages and
                         // pictures that come in move it away from under them.
-                        const {scrollHeight, scrollTop, clientHeight} = event.currentTarget;
-                        if (scrollHeight - scrollTop - clientHeight < NEAR) {
+                        const {scrollTop} = event.currentTarget;
+                        if (nearEnd(event.currentTarget)) {
                             atEnd.current = true;
                             seen.current = last?.create_at || 0;
                             setUnread(0);
@@ -865,7 +893,7 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                         {chat.posts.flatMap((post, index) => [
                             days[index] ? (
                                 <li
-                                    key={`${post.id} day`}
+                                    key={dateOf(post.create_at, viewerZone())}
                                     className='vntv-chat-day'
                                 >{days[index]}</li>
                             ) : null,

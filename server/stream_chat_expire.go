@@ -156,6 +156,10 @@ func (p *Plugin) expireChat(ctx context.Context, room chatRoom, now time.Time) (
 	if left != nil {
 		return time.Time{}, left
 	}
+	s := p.chats()
+	s.lock.Lock()
+	s.forgetPosts(room.Word, sent)
+	s.lock.Unlock()
 
 	oldest, err := store.oldestInChat(ctx, room)
 	if err != nil {
@@ -181,11 +185,6 @@ func (p *Plugin) expirePost(room chatRoom, id string) error {
 			return appErr
 		}
 	}
-	s := p.chats()
-	s.lock.Lock()
-	s.dropWords(id)
-	delete(s.reactions, id)
-	s.lock.Unlock()
 	p.tellChat(room, map[string]any{"deleted": room.shownID(id)})
 
 	return nil
@@ -210,19 +209,19 @@ const chatRowHeld = `
 
 func chatDueSQL(room chatRoom, sent int64) string {
 	return chatRow(room, "") + `
-SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat) AND p.DeleteAt = 0 AND p.CreateAt <= ` + strconv.FormatInt(sent, 10) + `
+SELECT p.Id FROM Posts p WHERE ` + inChat("p", room) + ` AND p.DeleteAt = 0 AND p.CreateAt <= ` + strconv.FormatInt(sent, 10) + `
 ORDER BY p.CreateAt
 LIMIT ` + strconv.Itoa(chatPostsAtOnce)
 }
 
 // chatEraseSQL is chatPostsSQL for some of the messages.
 func (s *purgeSQL) chatEraseSQL(room chatRoom, sent int64) string {
-	return s.chatPostsSQL(chatRow(room, chatRowHeld), ` AND p.DeleteAt > 0 AND p.CreateAt <= `+strconv.FormatInt(sent, 10))
+	return s.chatPostsSQL(room, chatRowHeld, ` AND p.DeleteAt > 0 AND p.CreateAt <= `+strconv.FormatInt(sent, 10))
 }
 
 func chatOldestSQL(room chatRoom) string {
 	return chatRow(room, "") + `
-SELECT COALESCE(MIN(p.CreateAt), 0) FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)`
+SELECT COALESCE(MIN(p.CreateAt), 0) FROM Posts p WHERE ` + inChat("p", room)
 }
 
 func (s *purgeSQL) dueInChat(ctx context.Context, room chatRoom, sent int64) ([]string, error) {
@@ -249,8 +248,12 @@ func (s *purgeSQL) eraseInChat(ctx context.Context, room chatRoom, sent int64) e
 		return err
 	}
 	for {
-		if gone, err := s.change(ctx, s.chatEraseSQL(room, sent)); err != nil || gone == 0 {
+		gone, err := s.change(ctx, s.chatEraseSQL(room, sent))
+		if err != nil {
 			return err
+		}
+		if gone == 0 {
+			return s.removeChatReactions(ctx, room, chatRowHeld)
 		}
 	}
 }

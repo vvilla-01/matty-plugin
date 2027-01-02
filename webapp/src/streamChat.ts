@@ -9,8 +9,9 @@ import type {ChatPost} from './types';
 // The chat of the stream being watched, while the panel shows it
 // (components/StreamChat.tsx). One at a time, held in this window's memory
 // only: the server deletes all of it when the stream is over, or each message a day
-// after it was sent where a stream never is, so nothing here may outlive that either. It has no channel the reader is in, so Mattermost's
-// own store never hears of it, and everything goes through the plugin.
+// after it was sent where a stream never is, so nothing here may outlive that either.
+// It has no channel the reader is in, so Mattermost's own store never hears of it, and
+// everything goes through the plugin.
 //
 // Asking is also how the server knows that somebody is looking, and only they
 // are told what changes: so it is asked as the chat comes into view, every
@@ -53,8 +54,8 @@ let sent = 0;
 // stream's is shown, and no longer than that chat can be there: what was being
 // written, what messages were being changed to, by their ids, and the messages
 // without an answer or with a refusal. room is the chat they are for, '' while that
-// had no message yet.
-type Kept = {room: string; text: string; changes: Record<string, string>; waiting: Waiting[]};
+// had no message yet, and lasts as in Chat.
+type Kept = {room: string; lasts: number; text: string; changes: Record<string, string>; waiting: Waiting[]};
 const kept = new Map<string, Kept>();
 
 // The streams that were on the panel's screen: when each began, when it was there
@@ -62,8 +63,10 @@ const kept = new Map<string, Kept>();
 const known = new Map<string, {start: string; seen: number; missing: number}>();
 let wroteTo = '';
 
-// As long as the server keeps the chat of a stream that is gone.
+// As long as the server keeps the chat of a stream that is gone. One whose messages go
+// one by one is there until the last of them has gone.
 const AWAY_MS = 3 * 60 * 1000;
+const awayFor = (stream: string): number => Math.max(AWAY_MS, kept.get(stream)?.lasts || 0);
 
 // The last change of each message that is on its way, with its number.
 const changing = new Map<string, {number: number; message: string}>();
@@ -83,8 +86,9 @@ function set(next: Chat): void {
 }
 
 function keep(stream: string, change: Partial<Kept>): void {
-    const before = kept.get(stream) || {room: '', text: '', changes: {}, waiting: []};
-    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room};
+    const before = kept.get(stream) || {room: '', lasts: 0, text: '', changes: {}, waiting: []};
+    const here = stream === handle && chat.loaded;
+    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room, lasts: here ? chat.lasts : before.lasts};
     if (now.text === '' && now.waiting.length === 0 && Object.keys(now.changes).length === 0) {
         kept.delete(stream);
     } else {
@@ -146,6 +150,7 @@ function ask(): void {
             nowIn(answer.value.room);
             tag = meanwhile.told.size + meanwhile.deleted.size > 0 ? '' : answer.tag;
             set(withPage(chat, answer.value, meanwhile, whole));
+            missing();
         } else if (asked === handle && chat.problem !== '') {
             set({...chat, problem: ''});
         }
@@ -207,6 +212,17 @@ function drop(id: string): void {
     if (!changing.has(id)) {
         changeAlone(id, Date.now());
     }
+}
+
+// What a message was being changed to while something else covered the panel, and nobody
+// told that the message was deleted meanwhile. Where nothing older may be out of sight,
+// one that isn't there is gone.
+function missing(): void {
+    Object.keys(kept.get(handle)?.changes || {}).forEach((id) => {
+        if (chat.since === -Infinity && !chat.posts.some((one) => one.id === id)) {
+            drop(id);
+        }
+    });
 }
 
 // The event, from the page's own connection to Mattermost.
@@ -301,7 +317,7 @@ export function chatStreams(streams: Array<{handle: string; streamStart?: string
     here.forEach((start, stream) => {
         const before = known.get(stream);
         const room = (stream === handle && chat.room) || kept.get(stream)?.room || '';
-        if (before && before.start !== start && now - before.seen > AWAY_MS && room === '') {
+        if (before && before.start !== start && now - before.seen > awayFor(stream) && room === '') {
             letGo(stream);
         }
         known.set(stream, {start, seen: now, missing: 0});
@@ -310,7 +326,7 @@ export function chatStreams(streams: Array<{handle: string; streamStart?: string
         if (!here.has(stream)) {
             // The first look after the panel was covered may come before all are there.
             one.missing = one.missing || now;
-            if (now - one.missing > AWAY_MS) {
+            if (now - one.missing > awayFor(stream)) {
                 letGo(stream);
                 known.delete(stream);
             }

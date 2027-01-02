@@ -287,7 +287,10 @@ What that produced, beyond the fixes themselves:
   only delete, and only on PostgreSQL. The second is on from the start, until an admin switches **Chat with
   streams** off and the last chat has ended. It removes one channel at a time with what is in it, and only
   one that the plugin wrote down as its own before it made it. Each statement asks for that channel's id, its
-  random name, who made it and that it is archived, and removes nothing when one of them is different.
+  random name, who made it and that it is archived, and removes nothing when one of them is different. While
+  [Delete 24/7 stream chat messages after 24 hours](panel.md#the-chat-of-a-247-channel) is on, which it isn't
+  from the start, single messages also go from a 24/7 channel's chat, which stays and so isn't archived: only
+  ones that are marked deleted and were sent more than 24 hours ago, by the same id, random name and maker.
 - **Deleted messages are removed from Mattermost's database only while an admin has that switched on.**
   Database cleanup is off by default. It removes only messages
   already marked deleted, for some days at least, and never a pinned one. Each batch is a single statement

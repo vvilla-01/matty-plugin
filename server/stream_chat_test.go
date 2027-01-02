@@ -1263,7 +1263,7 @@ func TestTheStatementsThatRemoveAChat(t *testing.T) {
 	AND c.Type IN ('P', 'O') AND c.CreatorId = 'bbbbbbbbbbbbbbbbbbbbbbbbbb' AND c.DeleteAt > 0
 	FOR UPDATE OF c
 ), may AS MATERIALIZED (
-	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)
+	SELECT p.Id FROM Posts p WHERE p.ChannelId = 'cccccccccccccccccccccccccc' AND EXISTS (SELECT 1 FROM chat)
 	LIMIT 500
 	FOR UPDATE OF p
 ), hanging2 AS (
@@ -1273,7 +1273,7 @@ func TestTheStatementsThatRemoveAChat(t *testing.T) {
 ), records AS (
 	UPDATE FileInfo SET DeleteAt = 1 WHERE PostId IN (SELECT Id FROM may)
 )
-DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELECT Id FROM chat)`, store.chatPostsSQL(chatRow(room, chatRowEnded), ""))
+DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELECT Id FROM chat)`, store.chatPostsSQL(room, chatRowEnded, ""))
 
 	require.Contains(t, store.chatChannelSQL(room), `), may AS MATERIALIZED (
 	SELECT Id FROM chat WHERE NOT EXISTS (SELECT 1 FROM Posts p WHERE p.ChannelId = chat.Id)

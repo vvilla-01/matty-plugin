@@ -1312,13 +1312,13 @@ folds it away, and it stays folded in this browser until you open it.
   [24/7 channel](#247-channels), which never ends, is deleted once nobody has watched it for three
   minutes, or message by message ([below](#the-chat-of-a-247-channel)). Those three minutes are longer by as
   much as the **Refresh interval (seconds)** is above the usual 15. While the plugin is off nothing is deleted.
-  Once it is on again, a stream that went on has its chat, unless it is a 24/7 channel and that was longer than
-  an hour ago. So before you remove the plugin for good, switch **Delete 24/7 stream chat messages after 24
-  hours** off, and leave the plugin and Broadcast Box running until nobody has streamed, or watched a 24/7
-  channel, for about five minutes. A chat that is still there stays in the database, where no list or search
-  shows it. Nor does a stream keep its chat that drops out just as Broadcast Box has not answered for some
-  minutes. Backups of the database made meanwhile have what was in it, and so does the index of a server that
-  searches with Elasticsearch or OpenSearch.
+  Once it is on again, a stream that went on has its chat. The chat of a 24/7 channel is then deleted if the
+  plugin was off for more than an hour, unless its messages go one by one. So before you remove the plugin for
+  good, switch **Delete 24/7 stream chat messages after 24 hours** off, and leave the plugin and Broadcast Box
+  running until nobody has streamed, or watched a 24/7 channel, for about five minutes. A chat that is still
+  there stays in the database, where no list or search shows it. Nor does a stream keep its chat that drops out
+  just as Broadcast Box has not answered for some minutes. Backups of the database made meanwhile have what was
+  in it, and so does the index of a server that searches with Elasticsearch or OpenSearch.
 - **Who may write**: whoever is watching, for as long as Broadcast Box lists them as a viewer, and the
   streamer, who need not watch their own stream. Somebody let in only to watch may write too. Two exceptions:
   to a stream that was already on when the plugin started, and on a server of several nodes, whoever may
@@ -1345,10 +1345,12 @@ under **Chat with streams** and off by default, goes by the messages instead:
   and what it said before it was changed. Changing a message gives it no more time. Newer messages stay where
   they are.
 - **From that moment nobody is given it any more.** Whoever has the chat open sees it go within about a minute,
-  and it leaves the database then. Of a great many at once, as after the plugin was off, 500 a minute do.
+  and it leaves the database then. Of a great many at once, as after the plugin was off, 500 a minute do. With
+  a **Refresh interval (seconds)** above 60, read that interval for "a minute".
 - **The chat itself goes on**, also while nobody watches: whoever comes by in the evening can read what was
-  written at noon. So it does while the channel is off the air, until the last of its messages has gone.
-- The empty box says so: "Messages are deleted after 24 hours."
+  written at noon. So it does while the channel is off the air or the plugin is off, until the last of its
+  messages has gone.
+- While there is no message, the box says "Messages are deleted after 24 hours."
 
 When you switch it on, what is older than 24 hours goes at once. When you switch it off, the whole chat goes as
 soon as nobody has watched for three minutes.

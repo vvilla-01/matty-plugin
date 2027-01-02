@@ -1715,7 +1715,8 @@ server stops sending. What changes comes as the event `custom_ceo.villa.matty_st
 An event for another `room` than the one in hand means a chat that ended and began again: read it anew.
 
 On a server of several nodes, each node knows only the people who asked it. There a message may now and then
-have no event, and comes with the next reading.
+have no event, and comes with the next reading. So may one that is gone, which the next reading is without; of
+one that is older than all in there it says nothing.
 
 **Writing**: `POST /stream-chat` `{handle, message, pending_post_id?}` answers `201` with the message.
 `pending_post_id` is any word of the client's own, up to 64 characters, and comes back with the message, in
@@ -1745,15 +1746,18 @@ if it is turned on again before the stream is over.
 drops and comes back finds the chat as it was. A 24/7 channel's chat is over when nobody has watched it for
 as long. Where the list is read less often than every 15 seconds, it takes as much longer. The plugin being
 updated or switched off in between changes nothing about it: a stream that went on has its chat, and another
-one does not get it. Only a 24/7 channel's does not outlast an hour of that.
+one does not get it. Only a 24/7 channel's does not outlast an hour of that, unless its messages go one by one.
 
 **One by one.** From 4.18.0 an admin can have each message in a 24/7 channel's chat deleted 24 hours after it was
 sent instead (`fixtures/stream-chat-lasts.json`). `lasts` is there for as long as that is so, whether anybody has
 written yet or not. From then on the answers are without the message, changing it or reacting to it is `404
-gone`, and within about a minute comes the same `deleted` as for any other. The chat goes on in the same `room`,
-also while nobody watches or the channel is off the air, and is over only once the last of its messages has gone
-there. So a client needs nothing for it but the words of an empty chat, which say how long a message stays
-instead of that it goes when the stream ends.
+gone`, and within about a minute comes the same `deleted` as for any other, or later where the list is read less
+often than that. The chat goes on in the same `room`, also while nobody watches, the channel is off the air or
+the plugin is off, and is over only once the last of its messages has gone there. So a client needs little for
+it: the words of an empty chat, which say how long a message stays instead of that it goes when the stream
+ends; the day above each day's first message, as there are two most of the time; and, where it keeps messages
+from before the oldest one in an answer, to let go of those that were sent `lasts` or longer before the newest
+in that answer, in case it was not told.
 
 ## The soundboard
 

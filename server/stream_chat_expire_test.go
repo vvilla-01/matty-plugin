@@ -420,7 +420,7 @@ func TestTheStatementsThatRemoveOldMessages(t *testing.T) {
 	require.Equal(t, chat+`
 	FOR KEY SHARE OF c
 ), may AS MATERIALIZED (
-	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat) AND p.DeleteAt > 0 AND p.CreateAt <= 1234
+	SELECT p.Id FROM Posts p WHERE p.ChannelId = 'cccccccccccccccccccccccccc' AND EXISTS (SELECT 1 FROM chat) AND p.DeleteAt > 0 AND p.CreateAt <= 1234
 	LIMIT 500
 	FOR UPDATE OF p
 ), hanging2 AS (
@@ -430,11 +430,93 @@ func TestTheStatementsThatRemoveOldMessages(t *testing.T) {
 )
 DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELECT Id FROM chat)`, store.chatEraseSQL(room, 1234))
 
+	// A reaction that was being written as its message went stays with no message.
+	require.Equal(t, chat+`
+	FOR KEY SHARE OF c
+)
+DELETE FROM Reactions r WHERE r.ChannelId = 'cccccccccccccccccccccccccc' AND EXISTS (SELECT 1 FROM chat) AND NOT EXISTS (SELECT 1 FROM Posts p WHERE p.Id = r.PostId)`, chatReactionsSQL(room, chatRowHeld))
+
 	// Those that only read may lock nothing.
 	require.Equal(t, chat+`
 )
-SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat) AND p.DeleteAt = 0 AND p.CreateAt <= 1234
+SELECT p.Id FROM Posts p WHERE p.ChannelId = 'cccccccccccccccccccccccccc' AND EXISTS (SELECT 1 FROM chat) AND p.DeleteAt = 0 AND p.CreateAt <= 1234
 ORDER BY p.CreateAt
 LIMIT 500`, chatDueSQL(room, 1234))
-	require.True(t, strings.HasPrefix(chatOldestSQL(room), chat+"\n)\nSELECT COALESCE(MIN(p.CreateAt), 0) FROM Posts p WHERE p.ChannelId IN"))
+	require.True(t, strings.HasPrefix(chatOldestSQL(room), chat+"\n)\nSELECT COALESCE(MIN(p.CreateAt), 0) FROM Posts p WHERE p.ChannelId = "))
+}
+
+// What an ordinary stream's people wrote is not handed to those of a 24/7 channel that
+// runs under the same key later on.
+func TestAnOrdinaryStreamsChatIsNotGivenToAChannel(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		c, _ := lastingScene(t)
+		handle, began := c.handle(lastingKey), c.now
+		list := func(always bool) []apiStream {
+			return []apiStream{{StreamKey: lastingKey, Handle: handle, AlwaysOn: always, Viewers: 1, StreamStart: began.Format(time.RFC3339Nano)}}
+		}
+		c.p.setSnapshot(&snapshot{Streams: list(false), Configured: true})
+		c.p.followChats(list(false), c.now, true, true)
+		c.watch(sceneLetIn, lastingKey)
+		c.say(t, sceneLetIn, lastingKey, "beside the ordinary stream")
+		room := c.doc(t).Rooms[handle]
+
+		// It ends while Broadcast Box doesn't answer, or while the plugin is off.
+		for range 2 * 60 {
+			c.advance(time.Minute)
+			if !off {
+				c.p.followChats(nil, c.now, true, false)
+			}
+		}
+		if off {
+			c.p.stopStreamChats()
+			c.p.startStreamChats()
+		}
+		began = c.now.Add(-time.Minute)
+		c.p.followChats(list(true), c.now, true, true)
+		c.settle()
+		c.p.setSnapshot(&snapshot{Streams: list(true), Configured: true})
+		chat := c.chatOf(t, sceneLetIn, lastingKey)
+		require.NotEqual(t, room.Word, chat.Room, off)
+		require.Empty(t, chat.Posts, off)
+	}
+}
+
+// What is held in memory of a message goes with it, in a chat that never ends too,
+// whoever deleted it.
+func TestNothingIsHeldOfMessagesThatAreGone(t *testing.T) {
+	c, look := lastingScene(t)
+	for i, call := range c.api.ExpectedCalls {
+		if call.Method == "GetConfig" {
+			c.api.ExpectedCalls = slices.Delete(c.api.ExpectedCalls, i, i+1)
+			break
+		}
+	}
+	on, site := true, "https://chat.example.com"
+	c.api.On("GetConfig").Return(&model.Config{ImageProxySettings: model.ImageProxySettings{Enable: &on}, ServiceSettings: model.ServiceSettings{SiteURL: &site}})
+
+	var ids []string
+	for _, words := range []string{"by hand", "by another node", "by itself"} {
+		post := c.say(t, sceneLetIn, lastingKey, words+" ![x](https://elsewhere.example/a.png)")
+		ids = append(ids, post.ID)
+	}
+	room := c.doc(t).Rooms[c.handle(lastingKey)]
+	s := c.p.chats()
+	held := func() []int {
+		s.lock.Lock()
+		defer s.lock.Unlock()
+		return []int{len(s.words), len(s.reactions)}
+	}
+	for _, id := range ids {
+		c.ask(t, http.MethodPost, "/api/v1/stream-chat/reaction", sceneLetIn, chatReactionRequest{Handle: room.Handle, ID: id, EmojiName: "tada", On: true}, http.StatusOK)
+	}
+	require.Equal(t, []int{3, 3}, held())
+
+	c.ask(t, http.MethodDelete, "/api/v1/stream-chat?handle="+room.Handle+"&id="+ids[0], sceneLetIn, nil, http.StatusOK)
+	require.Equal(t, []int{2, 2}, held())
+	c.p.API.DeletePost(room.postID(ids[1]))
+	look(23*time.Hour+50*time.Minute, 0)
+	require.Equal(t, []int{2, 2}, held())
+	look(15*time.Minute, 0)
+	require.Equal(t, []int{0, 0}, held())
+	require.Zero(t, s.wordsSize)
 }

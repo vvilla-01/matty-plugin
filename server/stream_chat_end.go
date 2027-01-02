@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -20,7 +21,7 @@ import (
 // comes from the plugin's own document, which nothing but chatRoomOf writes it
 // to, and the database is asked to remove it only if the row with that id still
 // is what was made: a channel of that exact random name, created by the
-// plugin's bot, and archived. That is part of each statement that
+// plugin's bot, and archived unless the chat goes on (chatRowHeld). That is part of each statement that
 // removes anything (chatRow), not a look taken before it. A row that is
 // anything else stays, and so does all that hangs on it. Whether the channel is
 // private is not asked: made public by an admin it is the same one, and what is in
@@ -257,9 +258,10 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 // chat: it began longer after the chat's own was last there than that may be gone.
 // A 24/7 channel's may have gone on all the while, so there it is enough that
 // nobody is known to have watched for far longer. Where the messages of its chat go
-// one by one it is the same one, whatever was in between.
+// one by one it is the same one, whatever was in between, unless the chat is that of
+// an ordinary stream from before.
 func (room chatRoom) begunAnew(stream *apiStream, now time.Time, terms chatTerms) bool {
-	if terms.oneByOne(stream) {
+	if terms.oneByOne(stream) && room.Always {
 		return false
 	}
 	last := time.UnixMilli(room.Seen)
@@ -423,11 +425,7 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 			s.lock.Lock()
 			delete(s.removal.tries, room.Word)
 			delete(s.removal.again, room.Word)
-			for id, kept := range s.words {
-				if kept.room == room.Word {
-					s.dropWords(id)
-				}
-			}
+			s.forgetPosts(room.Word, math.MaxInt64)
 			s.lock.Unlock()
 
 			continue
@@ -562,15 +560,22 @@ func chatRow(room chatRoom, rest string) string {
 const chatRowEnded = ` AND c.DeleteAt > 0
 	FOR UPDATE OF c`
 
+// inChat asks of a row that it is this chat's, and that the chat is as it was made.
+// The channel's id is there in so many words: with "in what the other part found", the
+// database can't tell how few rows it has to look through, and may take them all.
+func inChat(alias string, room chatRoom) string {
+	return alias + `.ChannelId = ` + purgeList([]string{room.ChannelID}) + ` AND EXISTS (SELECT 1 FROM chat)`
+}
+
 // chatPostsSQL removes some of a chat's messages, their older versions among
 // them, with all that hangs on them, and answers with a row for each. No message
 // of Matty's has a file there; the records of one that an admin put in by other
 // means are marked as removeSQL marks them, and Database cleanup takes the file.
 //
-// row is the chat (chatRow), and only what else is asked of a message.
-func (s *purgeSQL) chatPostsSQL(row, only string) string {
-	return row + `, may AS MATERIALIZED (
-	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)` + only + `
+// rest is what else is asked of the chat (chatRow), and only of a message.
+func (s *purgeSQL) chatPostsSQL(room chatRoom, rest, only string) string {
+	return chatRow(room, rest) + `, may AS MATERIALIZED (
+	SELECT p.Id FROM Posts p WHERE ` + inChat("p", room) + only + `
 	LIMIT ` + strconv.Itoa(chatPostsAtOnce) + `
 	FOR UPDATE OF p
 ` + s.hangingSQL(purgeByPost) + `), records AS (
@@ -615,13 +620,16 @@ func (s *purgeSQL) removeChat(ctx context.Context, room chatRoom) error {
 	}
 
 	for {
-		gone, err := s.change(ctx, s.chatPostsSQL(chatRow(room, chatRowEnded), ""))
+		gone, err := s.change(ctx, s.chatPostsSQL(room, chatRowEnded, ""))
 		if err != nil {
 			return fmt.Errorf("the chat's messages: %w", err)
 		}
 		if gone == 0 {
 			break
 		}
+	}
+	if err := s.removeChatReactions(ctx, room, chatRowEnded); err != nil {
+		return err
 	}
 	if _, err := s.change(ctx, s.chatChannelSQL(room)); err != nil {
 		return fmt.Errorf("the chat's channel: %w", err)
@@ -633,6 +641,24 @@ func (s *purgeSQL) removeChat(ctx context.Context, room chatRoom) error {
 	}
 
 	return err
+}
+
+// chatReactionsSQL removes the reactions in a chat whose message is gone. They go
+// with it, except one that was being written just then.
+func chatReactionsSQL(room chatRoom, rest string) string {
+	return chatRow(room, rest) + `
+DELETE FROM Reactions r WHERE ` + inChat("r", room) + ` AND NOT EXISTS (SELECT 1 FROM Posts p WHERE p.Id = r.PostId)`
+}
+
+func (s *purgeSQL) removeChatReactions(ctx context.Context, room chatRoom, rest string) error {
+	if !s.have["Reactions"] {
+		return nil
+	}
+	if _, err := s.change(ctx, chatReactionsSQL(room, rest)); err != nil {
+		return fmt.Errorf("the reactions to what is gone: %w", err)
+	}
+
+	return nil
 }
 
 // chatLeft is whether the chat's channel is still there.

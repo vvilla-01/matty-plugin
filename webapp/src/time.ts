@@ -190,8 +190,9 @@ export function dayWord(at: number, zone: string | undefined, now: number = Date
 }
 
 // pastDay names a day that is over, or this one: "Today", "Yesterday", or "Sat 27 Sep".
+// What the server wrote is not of tomorrow: this clock is behind.
 export function pastDay(at: number, zone: string | undefined, now: number = Date.now()): string {
-    return dayNumber(now, zone) - dayNumber(at, zone) === 1 ? 'Yesterday' : dayWord(at, zone, now);
+    return dayNumber(now, zone) - dayNumber(at, zone) === 1 ? 'Yesterday' : dayWord(Math.min(at, now), zone, now);
 }
 
 // The day itself, never "Today": "Fri 17 Oct". What a shared plan's card

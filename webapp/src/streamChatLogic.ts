@@ -72,14 +72,17 @@ export const nothingMeanwhile = (): Meanwhile => ({told: new Set(), deleted: new
 // The chat after a read. The answer is the latest two hundred messages, so
 // what is older than all of them stays, unless the answer stands for the whole
 // chat: older ones may have been deleted without a word. What it lacks otherwise
-// is gone, unless it was told while the read was on its way.
+// is gone, unless it was told while the read was on its way. So is what is over by the
+// server's own times, where messages go one by one and nobody told of it.
 export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile, whole = false): Chat {
     const read = (Array.isArray(page.posts) ? page.posts : []).filter(isPost);
     const same = page.room === chat.room;
     const held = new Map((same ? chat.posts : []).map((post) => [post.id, post]));
     const since = read.length < CHAT_PAGE ? -Infinity : Math.min(...read.map((post) => post.create_at));
+    const lasts = Number(page.lasts) > 0 ? Number(page.lasts) : 0;
+    const over = lasts > 0 ? Math.max(...read.map((post) => post.create_at)) - lasts : -Infinity;
     const posts = new Map(chat.posts.
-        filter((post) => same && ((!whole && post.create_at < since) || meanwhile.told.has(post.id))).
+        filter((post) => same && post.create_at > over && ((!whole && post.create_at < since) || meanwhile.told.has(post.id))).
         map((post) => [post.id, post]));
 
     read.forEach((post) => {
@@ -93,7 +96,7 @@ export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile, whole
     return {
         room: String(page.room || ''),
         moderate: page.moderate === true,
-        lasts: Number(page.lasts) > 0 ? Number(page.lasts) : 0,
+        lasts,
         loaded: true,
         problem: '',
         ...list,

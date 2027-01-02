@@ -547,6 +547,7 @@ await check('a change of a message that is gone by then waits as a message of it
     heard({deleted: 'b'});
     assert.deepEqual([said(view.chat()), waits(), held.changeOf(HANDLE, 'b')], [['a long correction'], [], 'two more']);
     held.openedInChat('');
+    held.keepChange(HANDLE, 'b', null);
     heard({post: JSON.stringify(post('d', 'three', 4))});
     held.keepChange(HANDLE, 'd', 'three more');
     heard({deleted: 'd'});
@@ -650,6 +651,68 @@ await check('a chat whose messages go one by one says how long they last, and lo
 
     assert.equal(withPage(NO_CHAT, {...LASTS, lasts: 'x'}, nothingMeanwhile()).lasts, 0);
     assert.equal(withPage(NO_CHAT, PAGE, nothingMeanwhile()).lasts, 0);
+});
+
+await check('what is over goes by the server\'s own times where nobody told of it', () => {
+    const lasts = 1000 * CHAT_PAGE;
+    const all = Array.from({length: CHAT_PAGE + 50}, (_, index) => post(`p${index}`, `${index}`, index * 1000));
+    const chat = withPage(read(all), page(all.slice(50), {lasts}), nothingMeanwhile());
+    assert.equal(chat.posts.length, CHAT_PAGE);
+    assert.equal(chat.posts[0].id, 'p50');
+    const younger = withPage(read(all), page(all.slice(50), {lasts: lasts + 20000}), nothingMeanwhile());
+    assert.equal(younger.posts[0].id, 'p30', 'older than the answer, and not over');
+    assert.equal(withPage(read(all), page(all.slice(50)), nothingMeanwhile()).posts.length, all.length, 'nothing goes by itself elsewhere');
+    assert.deepEqual(said(withPage(read(all.slice(0, 2)), page([], {lasts}), nothingMeanwhile())), []);
+});
+
+await check('words for a chat that goes on are kept while its channel is off the air', async () => {
+    const LASTS = fixture('stream-chat-lasts');
+    const of = LASTS.handle;
+    let now = Date.now();
+    const look = (streams, minutes) => held.chatStreams(streams, now += minutes * 60000);
+    const channel = [{handle: of, streamStart: '1'}];
+    look(channel, 0);
+    const view = show(of);
+    await answer('read', LASTS);
+    held.keepDraft(of, 'half a sent');
+    view.hide();
+    look([], 1);
+    look([], 60);
+    look([{handle: of, streamStart: '2'}], 1);
+    assert.equal(held.draftOf(of), 'half a sent');
+    look([], 1);
+    look([], 24 * 60 + 1);
+    assert.equal(held.draftOf(of), '', 'until nothing of it can be left');
+    held.forgetStreamChat();
+});
+
+await check('a change of a message that went while the panel was covered waits below', async () => {
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1), post('b', 'two', 2)]));
+    held.openedInChat('a');
+    held.keepChange(HANDLE, 'a', 'one and a half');
+    held.openedInChat('');
+    held.keepChange(HANDLE, 'b', 'two and a half');
+    view.hide();
+
+    const back = show(HANDLE);
+    const waits = () => back.chat().waiting.map((each) => each.message);
+    await answer('read', page([post('b', 'two', 2)]));
+    assert.deepEqual([waits(), held.changeOf(HANDLE, 'a'), held.changeOf(HANDLE, 'b')], [['one and a half'], null, 'two and a half']);
+    beat();
+    const many = Array.from({length: CHAT_PAGE}, (_, index) => post(`p${index}`, 'x', 10 + index));
+    await answer('read', page(many));
+    assert.deepEqual([waits(), held.changeOf(HANDLE, 'b')], [['one and a half'], 'two and a half'], 'that one may only be older than the answer');
+    back.hide();
+    held.forgetStreamChat();
+});
+
+await check('the days', async () => {
+    const {pastDay} = await import(dataURL(transpiled('time.ts')));
+    const now = Date.parse('2026-10-05T23:58:47Z');
+    const words = ['2026-10-03T12:00:00Z', '2026-10-04T00:00:00Z', '2026-10-05T00:00:00Z', '2026-10-06T00:00:10Z'].map((at) => pastDay(Date.parse(at), 'UTC', now));
+    assert.deepEqual(words.slice(1), ['Yesterday', 'Today', 'Today'], 'a clock that is behind knows no tomorrow');
+    assert.ok(words[0].includes('3'));
 });
 
 await check('what was asked about the chat before says nothing of the one there is now', async () => {

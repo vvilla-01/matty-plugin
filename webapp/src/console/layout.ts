@@ -136,7 +136,6 @@ export const KEPT: Record<string, string> = {
 export type Condition = {setting: string; values?: string[]};
 
 export const CONDITIONS: Record<string, Condition> = {
-    AlwaysOnChatExpires: {setting: 'EnableStreamChat'},
     AppCheckComputers: {setting: 'DesktopAppCheck', values: ['approved']},
     AppCheckOthers: {setting: 'AppCheck', values: ['require']},
     BannerColor: {setting: 'BannerText'},
