@@ -226,10 +226,8 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	s.lock.Unlock()
 
 	for _, room := range over {
-		if err := p.endChat(room); err != nil {
+		if err := p.endAndTell(room, ending[room.Handle]); err != nil {
 			p.API.LogWarn("Could not end the chat of a stream that is over; trying again", "error", err.Error())
-		} else if stream := ending[room.Handle]; stream != nil {
-			p.tellChatOver(stream, room)
 		}
 	}
 	if len(over) > 0 || len(doc.Ended) > 0 {
@@ -390,6 +388,21 @@ func (p *Plugin) endChat(room chatRoom) error {
 
 		return true, nil
 	})
+}
+
+// endAndTell ends a chat, and where its stream goes on whoever looks at it hears of
+// that before anybody begins the next one.
+func (p *Plugin) endAndTell(room chatRoom, stream *apiStream) error {
+	s := p.chats()
+	s.making.Lock()
+	defer s.making.Unlock()
+
+	err := p.endChat(room)
+	if err == nil && stream != nil {
+		p.tellChatOver(stream, room)
+	}
+
+	return err
 }
 
 // tellChatOver tells whoever looks at a 24/7 channel's chat that its day is over,

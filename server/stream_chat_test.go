@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1342,6 +1343,37 @@ func TestWhatIsWrittenAcrossTheHour(t *testing.T) {
 	look(time.Minute, 1)
 	require.Empty(t, c.hear())
 	require.Len(t, c.chatOf(t, sceneLetIn, key).Posts, 1)
+
+	// Somebody who writes while that look is at it waits until everybody has been told.
+	c, look, _, room = across()
+	c.posting = nil
+	s = c.p.chats()
+	wrote, now := make(chan struct{}), s.now
+	var begun atomic.Bool
+	s.now = func() time.Time {
+		// The list was written just now, without the old chat, and nobody has been told.
+		s.lock.Lock()
+		written := s.doc == nil
+		s.lock.Unlock()
+		if written && begun.CompareAndSwap(false, true) {
+			go func() {
+				defer close(wrote)
+				c.say(t, sceneLetIn, key, "good morning")
+			}()
+			select {
+			case <-wrote:
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+
+		return now()
+	}
+	look(time.Minute, 1)
+	<-wrote
+	told = c.hear()
+	require.Len(t, told, 2)
+	require.Equal(t, room.Word, told[0].what["deleted"])
+	require.NotNil(t, told[1].what["post"])
 }
 
 // The switch is for 24/7 channels alone, and it moves nothing else.

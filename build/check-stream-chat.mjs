@@ -758,6 +758,37 @@ await check('a chat whose day is over stays away, and the next one stays', async
         }
     }
 
+    // A message that began its chat, and whose answer, or that to a reaction, comes when that one is over.
+    view = show(of);
+    await answer('read', next);
+    held.sayInChat('good night', 1000);
+    const late = post('l', 'good night', 30, {user_id: 'me', pending_post_id: world.asked[0].what[3]});
+    held.streamChatHeard({handle: of, room: 'brief', post: JSON.stringify(late)});
+    held.streamChatHeard({handle: of, room: '', deleted: 'brief', clears: over.clears});
+    assert.deepEqual(said(view.chat()), []);
+    await answer('send', late);
+    assert.deepEqual([said(view.chat()), view.chat().waiting.length], [[], 0]);
+    while (world.asked.length > 0) {
+        await answer('read', next);
+    }
+    assert.deepEqual(said(view.chat()), []);
+    view.hide();
+    held.forgetStreamChat();
+
+    // And what was told of before anything could be read.
+    view = show(of);
+    held.streamChatHeard(old);
+    held.streamChatHeard(over);
+    assert.deepEqual(said(view.chat()), []);
+    held.streamChatHeard({handle: of, room: 'next', post: JSON.stringify(today.posts[0])});
+    assert.deepEqual(said(view.chat()), ['good morning']);
+    while (world.asked.length > 0) {
+        await answer('read', today);
+    }
+    assert.deepEqual(said(view.chat()), ['good morning']);
+    view.hide();
+    held.forgetStreamChat();
+
     // The channel's stream can begin anew in the quiet after it. It is the same channel.
     for (const hidden of [false, true]) {
         view = show(of);

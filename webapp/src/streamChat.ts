@@ -32,6 +32,9 @@ let meanwhile = nothingMeanwhile();
 // stream's: an answer that was on its way for longer does not bring it back.
 const gone = new Set<string>();
 
+// How many whole chats the server said are over.
+let days = 0;
+
 // Of the last answer, while the chat in hand is that answer and nothing else,
 // and '' otherwise. A message can come and go while only its coming is told of.
 // With the tag of the answer before it the server would say that nothing has
@@ -249,8 +252,12 @@ export function streamChatHeard(data: unknown): void {
     if (event.room === '' && event.deleted) {
         // All of it. Another chat may have begun by now, and that one stays.
         gone.add(event.deleted);
+        days += 1;
         if (chat.loaded && event.deleted === chat.room) {
             emptied(event.clears || chat.clears);
+        } else if (!chat.loaded) {
+            // What came before the first answer may be of either, and that answer is still to come.
+            set({...chat, posts: []});
         }
         tag = '';
         ask();
@@ -423,7 +430,7 @@ export const draftIsOld = (stream: string, now: Chat): boolean => {
 export const wasDeleted = (id: string): boolean => gone.has(id);
 
 function post(stream: string, key: string, message: string): void {
-    const {room} = chat;
+    const day = days;
     const settle = (change: (waiting: Waiting[]) => Waiting[]) => {
         if (stream === handle) {
             set({...chat, waiting: change(chat.waiting)});
@@ -433,7 +440,7 @@ function post(stream: string, key: string, message: string): void {
     };
     sendStreamChat(stream, message, key).then((answer) => {
         settle((waiting) => waiting.filter((one) => one.key !== key));
-        if (stream === handle && gone.has(room)) {
+        if (stream === handle && day !== days) {
             // It may be in the chat that is over, or in the one after it.
             ask();
         } else if (stream === handle) {
@@ -469,9 +476,10 @@ export function settleWaiting(key: string, retry: boolean): void {
 // it in another one.
 const taking = (stream: string) => {
     const {room} = chat;
+    const day = days;
 
     return (answer: ChatPost) => {
-        const over = gone.has(room) || (room !== '' && chat.room !== '' && room !== chat.room);
+        const over = day !== days || (room !== '' && chat.room !== '' && room !== chat.room);
         if (stream === handle && !over) {
             put(answer);
         }
