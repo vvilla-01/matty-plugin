@@ -107,6 +107,10 @@ line of a `help_text` is what the page always shows, so it is one or two short s
 follows it, after one line break, is what **More** opens. `"fallback": true` stays on every section, so
 that Mattermost draws the page itself while the plugin is off.
 
+**What the stylesheet may not do.** `build/check-styles.py`, part of `make check-webapp`, refuses a
+selector with `:has()` that does not end in a class or an id. One that ends in a plain `div` or `*` has
+the browser look at every such element of Mattermost again with each letter typed anywhere.
+
 `make e2e` runs the Clips recorder for real, in real time, over loopback: a publisher made with pion
 sends the test clip, paced as it was recorded, to a small stand-in for Broadcast Box that answers WHEP
 the way v2.0.2 does, and the real recorder records it, reconnects, and has a draft cut from it.

@@ -11370,8 +11370,11 @@ button.vntv-onnow.vntv-clipview-tag-chip[data-open="true"] {
    place of Mattermost's form: a search and tabs that stay at the top, and a
    white block for each section, like Mattermost's own panel over it. It is
    drawn in the place of the first section; the empty places of the others
-   are taken out, with the gaps between them. */
-.admin-console__schema-sections:has(> div > .vntv-console) > div:empty {
+   are taken out, with the gaps between them. By a class the page puts on
+   <body> while it is open, and not by :has(): a rule with :has() that ends in
+   a plain div has the browser look at every div of Mattermost again with each
+   letter typed (build/check-styles.py refuses one). */
+.vntv-console-open .admin-console__schema-sections > div:empty {
     display: none;
 }
 
