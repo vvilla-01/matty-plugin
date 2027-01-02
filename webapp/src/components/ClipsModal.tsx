@@ -12,6 +12,7 @@ import {
     discardDraft,
     editDraft,
     getClip,
+    keepClips,
     loadClips,
     markClipsSeen,
     refreshDrafts,
@@ -577,13 +578,13 @@ export const ClipsModal: React.FC<Props> = ({state, linked, me}) => {
         }
     }, [view, newest]);
 
-    // The list, fetched when the dialog opens and whenever any clip changes,
-    // and again when the reader's rights change, so the flags on each clip
-    // are theirs; the drafts only for somebody linked.
+    // The list, fetched when the dialog opens, unless the one in hand is still
+    // right, and whenever any clip changes, and again when the reader's rights
+    // change, so the flags on each clip are theirs; the drafts only for
+    // somebody linked.
     const version = snapshot.clips?.version;
-    React.useEffect(() => {
-        loadClips();
-    }, [linked, version]);
+    const rights = `${linked} ${me.isAdmin}`;
+    React.useEffect(() => keepClips(rights, version), [rights, version]);
     React.useEffect(() => {
         if (linked) {
             refreshDrafts();

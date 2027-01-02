@@ -423,8 +423,10 @@ function stopChecking(): void {
 function published(ticket: number, clip: Clip): void {
     edits.delete(clip.id);
 
-    // Known at once, so Watch it opens it without a wait.
+    // Known at once, so Watch it opens it without a wait. The list in hand is
+    // without it, and the snapshot says so only a moment later.
     byId.set(clip.id, clip);
+    listFor = null;
     changed();
     updateEditor(ticket, {phase: 'published', clip, error: undefined, errorText: undefined, failed: undefined, checking: false});
 }
@@ -805,15 +807,52 @@ function keepPending(clip: Clip): Clip {
     return {...clip, upvotes: shown.upvotes, voted: shown.voted};
 }
 
+// What the list in hand was read for: the reader's rights, which the flags on
+// each clip follow, and the snapshot's word for the clips (clips.version).
+// null while there is none, or it was read for neither, as after a deletion.
+type ListFor = {rights: string; version: string};
+let listFor: ListFor | null = null;
+
+// When the list was last asked for, and how soon it is asked for again when
+// the clips change: thumbs up that come one after another are one read, not
+// one each.
+let listAskedAt = 0;
+const LIST_AGAIN_MS = 3000;
+
+// The list, kept as new as the snapshot says it has to be, for the dialog: as
+// it opens, when any clip changes and when the reader's rights do. A list
+// that was read for the same is not read again: a client keeps the one it has
+// until the version moves (contract/README.md, GET /clips). Returns what
+// calls off a read that is still to come.
+export function keepClips(rights: string, version = ''): () => void {
+    const held = list.status === 'ready' && listFor?.rights === rights ? listFor : null;
+    if (held && version !== '' && held.version === version) {
+        return () => undefined;
+    }
+
+    const since = Date.now() - listAskedAt;
+    const wait = held && since >= 0 && since < LIST_AGAIN_MS ? LIST_AGAIN_MS - since : 0;
+    if (wait === 0) {
+        loadClips({rights, version});
+
+        return () => undefined;
+    }
+
+    const timer = window.setTimeout(() => loadClips({rights, version}), wait);
+
+    return () => window.clearTimeout(timer);
+}
+
 // Fetches the list, while the reader is linked. A list already on screen stays
 // there while a newer one is fetched, and stays if that fails: only the first
 // fetch shows the loading cards, and only its failure the error.
-export function loadClips(): Promise<void> {
+export function loadClips(readFor: ListFor | null = null): Promise<void> {
     if (!mayWatchClipsNow()) {
         return Promise.resolve();
     }
 
     const ticket = ++listTicket;
+    listAskedAt = Date.now();
     if (list.status !== 'ready') {
         list = {status: 'loading', ids: []};
         changed();
@@ -838,6 +877,7 @@ export function loadClips(): Promise<void> {
 
         byId = next;
         list = {status: 'ready', ids: clips.map((clip) => clip.id)};
+        listFor = readFor;
         changed();
         givePictures(clips);
     }).catch((reason: unknown) => {
@@ -1150,6 +1190,7 @@ export function dropClipCaches(): void {
     tailReasons.clear();
     const had = list.status !== 'idle' || byId.size > 0 || drafts.length > 0;
     list = {status: 'idle', ids: []};
+    listFor = null;
     byId = new Map();
     drafts = [];
     dropSharedCards();

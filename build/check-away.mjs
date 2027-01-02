@@ -3020,7 +3020,7 @@ check('a thumbs up shown at once moves the count by one, never below nothing', (
 
 // clips.ts itself, with every module it asks for played by a stand-in and the
 // cards route and the vote route answered from here.
-const voteWorld = {voteFails: false, voteCode: 'store', votes: 0, downloadURL: '', saved: []};
+const voteWorld = {voteFails: false, voteCode: 'store', votes: 0, downloadURL: '', saved: [], lists: 0, listFails: false};
 globalThis.villanetVoteWorld = voteWorld;
 globalThis.window = globalThis.window || globalThis;
 const CLIP = '0123456789abcdef';
@@ -3052,11 +3052,18 @@ const clipStore = await (async () => {
                 }
                 return {upvotes: up ? 31 : 30, voted: up};
             };
+            export const fetchClips = async () => {
+                world.lists++;
+                if (world.listFails) {
+                    throw new ClipRequestError(500, 'store');
+                }
+                return {clips: [{...card, id: '0123456789abcdef'}]};
+            };
             export const fetchClipDownload = async () => ({url: world.downloadURL});
             export const saveClipFrom = (url) => { world.saved.push(url); };
             const unused = async () => { throw new Error('not in this check'); };
             export const checkDraftVideo = unused, createDraft = unused, deleteClip = unused, deleteDraft = unused,
-                fetchClips = unused, fetchDrafts = unused, publishDraft = unused, reportClip = unused,
+                fetchDrafts = unused, publishDraft = unused, reportClip = unused,
                 setClipDownloads = unused, setClipsAllowed = unused, shareClip = unused, uploadClipPicture = unused, uploadDraftThumb = unused, wipeRecording = unused;
             export const clipVideoURL = (id) => id;
         `,
@@ -3155,6 +3162,95 @@ await checkAsync('voteOnCard: a vote refused because the clip has gone turns the
 await checkAsync('signing out drops every card, with what this reader voted and may vote', async () => {
     clipStore.resetClips();
     assert.equal(clipStore.sharedCardOf(CLIP).status, 'idle');
+});
+
+await checkAsync('the clips list is read again when the clips or the reader’s rights changed, and not for an opening that changed neither', async () => {
+    clipStore.resetClips();
+    const realNow = Date.now;
+    const realTimeout = window.setTimeout;
+    const realClear = window.clearTimeout;
+    let now = 5000000;
+    let timers = [];
+    Date.now = () => now;
+    window.setTimeout = (run, ms) => timers.push({run, ms}) && timers.length;
+    window.clearTimeout = (id) => {
+        timers[id - 1] = undefined;
+    };
+    const answered = () => new Promise((resolve) => setImmediate(resolve));
+    try {
+        voteWorld.lists = 0;
+        clipStore.keepClips('linked', 'v1')();
+        await answered();
+        assert.equal(voteWorld.lists, 1);
+        assert.equal(clipStore.getClipList().status, 'ready');
+
+        now += 600000;
+        clipStore.keepClips('linked', 'v1')();
+        await answered();
+        assert.equal(voteWorld.lists, 1, 'opened again, and nothing changed: the list in hand');
+
+        clipStore.keepClips('linked', 'v2')();
+        await answered();
+        assert.equal(voteWorld.lists, 2, 'a clip changed');
+
+        // Three thumbs up within a second, each a version: one read, three
+        // seconds after the last one.
+        for (const version of ['v3', 'v4', 'v5']) {
+            now += 300;
+            const stop = clipStore.keepClips('linked', version);
+            if (version !== 'v5') {
+                stop();
+            }
+        }
+        assert.equal(voteWorld.lists, 2);
+        assert.deepEqual(timers.filter(Boolean).map((timer) => timer.ms), [2100]);
+        now += 2100;
+        timers.find(Boolean).run();
+        await answered();
+        assert.equal(voteWorld.lists, 3);
+        timers = [];
+
+        // Other rights have other flags on the clips, and wait for nothing.
+        clipStore.keepClips('let in', 'v5')();
+        await answered();
+        assert.equal(voteWorld.lists, 4);
+
+        // A read that failed is no list for that version.
+        now += 600000;
+        voteWorld.listFails = true;
+        clipStore.keepClips('let in', 'v6')();
+        await answered();
+        voteWorld.listFails = false;
+        now += 600000;
+        clipStore.keepClips('let in', 'v6')();
+        await answered();
+        assert.equal(voteWorld.lists, 6);
+
+        // Nor is there one to keep where the server gives no version, or
+        // after somebody signed out.
+        now += 600000;
+        clipStore.keepClips('let in')();
+        await answered();
+        now += 600000;
+        clipStore.keepClips('let in')();
+        await answered();
+        assert.equal(voteWorld.lists, 8);
+        now += 600000;
+        clipStore.keepClips('let in', 'v6')();
+        await answered();
+        clipStore.resetClips();
+        clipStore.keepClips('let in', 'v6')();
+        await answered();
+        assert.equal(voteWorld.lists, 10);
+    } finally {
+        Date.now = realNow;
+        window.setTimeout = realTimeout;
+        window.clearTimeout = realClear;
+        clipStore.resetClips();
+    }
+
+    const dialog = readFileSync(new URL('../webapp/src/components/ClipsModal.tsx', import.meta.url), 'utf8');
+    assert.match(dialog, /const rights = `\$\{linked\} \$\{me\.isAdmin\}`;\n\s+React\.useEffect\(\(\) => keepClips\(rights, version\), \[rights, version\]\);/);
 });
 
 await checkAsync('downloadClip saves from the plugin’s own download address, and from nowhere else', async () => {
