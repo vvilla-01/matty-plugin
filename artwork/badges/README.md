@@ -16,6 +16,7 @@ time.
 | `fan_biggest` | Heart: Biggest fan of a streamer (3.2.0) |
 | `ach_<family>_1..6` | Coin: an achievement's step, for the families `streamed`, `snooped`, `podium`, `thumbs` and `channel` (the 24/7 channels' moon) (3.2.0) |
 | `ach_freetimes_1` | Coin: free times added to Plans, a calendar with a check mark (4.16.0) |
+| `ach_steam_1`, `ach_twitch_1`, `ach_hytale_1` | Coin: an account connected at that service, with its mark (4.18.0) |
 | `ach_android_1`, `ach_plasma_1` | Coin: Matty's official apps, a phone and a computer with Matty's mark on the screen (4.14.0) |
 
 The achievement coins (3.2.0) carry their family as a glyph and their step as
@@ -31,6 +32,9 @@ The two apps' coins (4.14.0) have one step each, so one file each, in gold like 
 nothing to tell it apart from. The mark cut out of the phone and out of the screen is Matty's own, the
 speech bubble with the round hole of the app's icon; Google's robot and KDE's gear are not used.
 The coin for adding free times (4.16.0) has one step as well, and is gold for the same reason.
+So have the three for a connected account (4.18.0). Steam's and Twitch's marks are Simple Icons' (CC0), with
+the path unaltered and scaled as a whole; Hytale's is Matty's own drawing of its emblem, as on a profile in
+both apps. The marks belong to Valve, Twitch and Hypixel Studios, who neither made nor endorse Matty.
 
 These 3.2.0 files were rendered from the components in `badges.tsx` (the
 React elements to static SVG, then `rsvg-convert` as below), so for them the
@@ -63,6 +67,8 @@ The PNGs are the SVGs rendered at 128 by 128 on a transparent background:
 ```bash
 rsvg-convert -w 128 -h 128 snoop_alltime_1.svg -o snoop_alltime_1.png
 ```
+
+(The three for a connected account were rendered the same way in Chromium.)
 
 A change to a drawing goes in both places, the SVG here and its copy in
 `badges.tsx`, and the PNG is rendered again from the SVG.

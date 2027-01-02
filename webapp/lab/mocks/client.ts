@@ -65,7 +65,7 @@ import {
     labHytaleOn,
     labSteamOn,
     achievementFigures,
-    LAB_ACHIEVEMENT_KINDS,
+    achievementKindsOf,
     LAB_CHANNELS,
     LAB_CHAT,
     LAB_LEVELS,
@@ -109,6 +109,7 @@ import {
     snapshotOf,
     soundBoardOf,
     subscribe,
+    withoutAccounts,
     labAdminNews,
     labAppCheckView,
     labPushView,
@@ -247,6 +248,9 @@ function accessGate(needsLink: boolean): void {
     labRefusal(code);
     throw refused(403, code, ACCESS_TEXT[code]());
 }
+
+// A member's own awards and achievements are theirs too (routeMember).
+const memberGate = (): void => accessGate(!getWorld().member);
 
 // "me": held back for the Access row's "unknown" (the page has none, and
 // asking again — as a shared clip's card does — gets none either); slow for
@@ -1663,9 +1667,10 @@ export const fetchAccountsIfChanged = (_tag: string): Promise<{value: AccountsVi
     fetchAccounts().then((value) => ({value, tag: ''}));
 
 // The boards, as the server answers for them: "that one still" while not even
-// a second on them has moved.
+// a second on them has moved, and with no word of connected accounts to a
+// locked reader.
 export const fetchBoardsIfChanged = (tag: string): Promise<{value: Boards; tag: string} | null> => answer(() => {
-    const value = boardsOf();
+    const value = labAccessOf(getWorld()) === 'locked' ? withoutAccounts(boardsOf()) : boardsOf();
     const now = boardsTagOf(value);
 
     return tag === now ? null : {value, tag: now};
@@ -3500,7 +3505,7 @@ export const clearClipReports = (id: string): Promise<{ok: boolean}> => clipCall
 const AWARD_FORMS = /^(alltime|month|snooper|clipper|past|fan:[A-Za-z0-9_-]+|ach:[a-z0-9-]+)$/;
 
 export const fetchMyAwards = (): Promise<AwardsMine> => answer(() => {
-    accessGate(true);
+    memberGate();
     const world = getWorld();
     const entry = world.awardChoices[ME_ID];
 
@@ -3512,7 +3517,7 @@ export const fetchMyAwards = (): Promise<AwardsMine> => answer(() => {
 });
 
 export const saveAwardChoice = (show: string[] | null): Promise<{ok: boolean; show: string[] | null}> => write(() => {
-    accessGate(true);
+    memberGate();
     if (show !== null && (show.length > 4 || new Set(show).size !== show.length || show.some((id) => !AWARD_FORMS.test(id)))) {
         throw refused(400, 'bad_choice', 'Choose up to four of your awards, each once.');
     }
@@ -3544,12 +3549,12 @@ export const fetchTakebacks = (): Promise<Takebacks> => answer(() => {
 });
 
 export const fetchMyAchievements = (): Promise<AchievementProgress> => answer(() => {
-    accessGate(true);
+    memberGate();
     const world = getWorld();
     const values = achievementFigures(world)[ME_ID] || {};
 
     return {
-        progress: (world.achievementsOn ? LAB_ACHIEVEMENT_KINDS : []).map((kind) => {
+        progress: achievementKindsOf(world).map((kind) => {
             const value = values[kind.id] || 0;
 
             return {id: kind.id, value, next: kind.tiers.find((step) => step > value) || 0};

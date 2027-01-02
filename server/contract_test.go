@@ -131,7 +131,7 @@ func TestContractStreamsEvent(t *testing.T) {
 	api := &plugintest.API{}
 	api.On("PublishWebSocketEvent", mock.Anything, mock.Anything, mock.Anything).Return()
 
-	p := &Plugin{}
+	p := &Plugin{handleSecret: testHandleSecret}
 	p.SetAPI(api)
 	p.publish(&snapshot{
 		Configured: true,
@@ -250,6 +250,16 @@ func TestContractSnapshot(t *testing.T) {
 	shown.WatchMonth, shown.WatchMonthTotal = []leaderEntry{bob}, 1
 	shown.Fans, shown.FansOn = []fanView{{StreamerID: "u-dave", Streamer: "Dave", FanID: "u-bob", Fan: "Bob Turner", FanUsername: "bob", Hours: 25}}, true
 	shown.BestClipper = &bestClipperView{UserID: "u-bob", Username: "bob", DisplayName: "Bob Turner", Upvotes: 12, Clips: 3, Since: 1790000000000, BestClip: &bestClipRef{ID: "00000000000000a1"}}
+
+	// And who has connected which account, with the services on for that alone.
+	settings := g.p.getConfiguration()
+	on := withServices(g.p)
+	seedConnected(t, g.store, achSteam, "u-bob", "u-dave")
+	seedConnected(t, g.store, achTwitch, "u-bob")
+	seedConnected(t, g.store, achHytale, "u-dave")
+	g.p.noteOnceHolders(on, g.p.newPollPeople())
+	g.p.addAchievements(&shown, on)
+	g.p.setConfiguration(settings)
 
 	// As publish does it, in its order: the people, then the awards, which
 	// puts each person's beside their name and lays the boards out.

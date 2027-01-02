@@ -572,8 +572,8 @@ export const CalendarPlusIcon: React.FC<IconProps> = ({size = 16}) => (
 // panel the word took the room the stream title needs, and the mark is one
 // people know from their other apps. Since 3.4.0 the tool has left the bar
 // (Victor's P1 pick, design/3.4.0.md) and the Glitch is the Twitch row's
-// mark in Connected accounts, beside the word TWITCH, the one place it
-// shows.
+// mark in Connected accounts, beside the word TWITCH. Besides there it shows
+// on the coin for connecting Twitch (badges.tsx), and nowhere else.
 //
 // The path is Simple Icons 16.34.0's (CC0; drawn from brand.twitch.tv), drawn
 // unaltered and in one colour, as Twitch's brand rules ask: never reshaped,
@@ -791,10 +791,10 @@ export const ShareIcon: React.FC<IconProps> = ({size = 14}) => (
 );
 
 // Steam's rows (design/3.4.0.md 5.3): a game controller in the bar's line
-// style, never Steam's logo, whose brand rules were not read. Rounded grips,
-// a d-pad and two buttons drawn as dots with the round cap. The filled
-// GameIcon above is a category's mark on a card; this one sits among stroked
-// glyphs.
+// style, not Steam's own mark, which the panel draws on the coin for
+// connecting Steam and nowhere else (badges.tsx). Rounded grips, a d-pad and
+// two buttons drawn as dots with the round cap. The filled GameIcon above is a
+// category's mark on a card; this one sits among stroked glyphs.
 export const GamepadIcon: React.FC<IconProps> = ({size = 16}) => (
     <svg {...base(size)}>
         <path d='M7 6.5h10a4.5 4.5 0 0 1 4.4 3.6l.9 4.7a2.9 2.9 0 0 1-5.1 2.4L15.6 15H8.4l-1.6 2.2a2.9 2.9 0 0 1-5.1-2.4l.9-4.7A4.5 4.5 0 0 1 7 6.5z'/>

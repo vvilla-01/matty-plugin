@@ -562,7 +562,15 @@ check('the Twitch row’s mark is TwitchIcon, drawn whole, with nothing beside i
     }
 });
 
-check('the footer’s bar has no Twitch tool any more, and the Glitch shows nowhere but the Twitch row', () => {
+check('the coin for connecting Twitch carries the Glitch unaltered: in one colour, moved and scaled as a whole', () => {
+    const badges = readFileSync(new URL('../webapp/src/components/badges.tsx', import.meta.url), 'utf8');
+    assert.ok(badges.includes(`const TWITCH_MARK = '${GLITCH}';`), 'the same path, character for character');
+    const drawn = badges.match(/<path\s+d=\{TWITCH_MARK\}([^>]*)\/>/);
+    assert.ok(drawn, 'drawn as one path');
+    assert.match(drawn[1].trim(), /^fill=\{color\}\s+transform='translate\([\d.]+ [\d.]+\) scale\([\d.]+\)'$/, 'one scale for both ways, no stroke, turn, fill rule or style');
+});
+
+check('the footer’s bar has no Twitch tool any more, and the Glitch shows nowhere but the Twitch row and that coin', () => {
     const connect = readFileSync(new URL('../webapp/src/components/TwitchConnect.tsx', import.meta.url), 'utf8');
     assert.doesNotMatch(connect, /export const TwitchTool\b/);
     const sidebar = readFileSync(new URL('../webapp/src/components/Sidebar.tsx', import.meta.url), 'utf8');
@@ -570,6 +578,8 @@ check('the footer’s bar has no Twitch tool any more, and the Glitch shows nowh
     const components = new URL('../webapp/src/components/', import.meta.url);
     const drawing = readdirSync(components).filter((file) => /\.tsx$/.test(file) && readFileSync(new URL(file, components), 'utf8').includes('<TwitchIcon'));
     assert.deepEqual(drawing, ['AccountSheet.tsx']);
+    const carrying = readdirSync(components).filter((file) => /\.tsx$/.test(file) && readFileSync(new URL(file, components), 'utf8').includes(GLITCH));
+    assert.deepEqual(carrying, ['badges.tsx', 'icons.tsx']);
     const styles = readFileSync(new URL('../webapp/src/styles.ts', import.meta.url), 'utf8');
     assert.doesNotMatch(styles, /vntv-twitch-connect/, 'the tool’s rules went with it');
 });

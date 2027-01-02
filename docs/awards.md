@@ -596,8 +596,9 @@ regardless.
 ## Achievements
 
 Coins for milestones, in five families, from 4.16.0 one for [adding your free
-times](#adding-your-free-times), and from 4.14.0 one for each of [Matty's official
-apps](#mattys-official-apps). The milestones are **worked out at every refresh** from what the plugin
+times](#adding-your-free-times), from 4.18.0 one for each of Steam, Twitch and Hytale for
+[connecting your account](#connecting-steam-twitch-or-hytale) there, and from 4.14.0 one for each of
+[Matty's official apps](#mattys-official-apps). The milestones are **worked out at every refresh** from what the plugin
 already keeps, not stored, so the first refresh after 3.2.0 gave everybody every step their history
 reaches.
 
@@ -609,17 +610,21 @@ reaches.
 | Thumbs up (CLIPPER, a thumb) | "50 thumbs up" | 10, 50, 100, 250 | The thumbs up that count toward [Best Clipper](panel.md#best-clipper), those kept from clips that have gone included | **Let people clip streams** |
 | A 24/7 channel (its name, a moon) | "Lo-fi radio: 10 hours" | an admin's | Hours spent watching that channel in the panel | **Rank the Top Snoopers** and a line in **24/7 channel achievements** |
 | Free times (its name, a calendar with a check mark) | "Added free times" | one | Having your free times in [Plans](up-next.md#when-everyones-free) | nothing more |
+| Steam (its name, Steam's mark) | "Connected Steam" | one | Having [your Steam account](up-next.md#steam-optional) connected | **Show people's Steam status**, with its key set |
+| Twitch (its name, Twitch's mark) | "Connected Twitch" | one | Having [your Twitch account](up-next.md#twitch-optional) connected | **Show people live on Twitch**, with its application set |
+| Hytale (its name, Hytale's mark) | "Connected Hytale" | one | Having [your Hytale account](up-next.md#hytale-optional) connected | **Show people's Hytale names**, with its application set |
 | Matty for Android (its name, a phone) | "Official Matty for Android" | one | The [app check](security.md#the-app-check): the official build, opened once on a phone that passes | **Check the Matty app**, not off |
 | Matty Plasma (its name, a computer) | "Official Matty Plasma" | one | The [app check](security.md#matty-on-computers): a signed release, opened once | **Check the Matty app**, not off |
 
 - **The coin says the step**: bronze, silver and gold for the first three, then an ink coin with a rim
   in the theme's accent, then ink with a gold rim, and past five a gold stud on the rim for each step
-  more. Free times and an official app have one step, in gold.
+  more. Free times, a connected account and an official app have one step, in gold.
 - **They can go down** when the figure behind them does: Twitch hours taken away by a disconnect or by
   switching Twitch live off, a relink to a new stream key (whose hours stay with the old one, as on the
   boards), an airtime import or restore, a Best Clipper reset, or unlinking, which takes somebody off
   every board. That is the price of keeping nothing derived from hours that can be deleted. The one for
-  free times goes when they are removed. An official app's stays once it is earned, and only shows while its person is on the boards.
+  free times goes when they are removed, and the one for an account when it is disconnected. An official app's
+  stays once it is earned, and only shows while its person is on the boards.
 - **Only people the boards count now** have them, linked people and members while Let everybody in
   is on, as on every board. A family whose switch is off is gone while it is off, and back as it was
   when it is on; **Give achievements** switches them all.
@@ -644,6 +649,22 @@ Nothing is stored for it.
 It shows everybody that somebody added them, which is the point: the more people do, the better the times
 under [When everyone's free](up-next.md#when-everyones-free). It never shows **what** they entered, nor when;
 nobody else sees that anywhere, a system admin included.
+
+### Connecting Steam, Twitch or Hytale
+
+From 4.18.0, one achievement for each service, for everybody whose account there is connected, under
+**Connected accounts** in the panel or in the apps: **Connected Steam**, **Connected Twitch** and
+**Connected Hytale**. Whoever connected before the upgrade has theirs too. It is there within a minute of
+connecting.
+
+- **Nothing is stored for it.** It is worked out from who is connected now, so **Disconnect** takes it away
+  with everything else, and so does an admin who disconnects or blocks somebody. An account that somebody
+  else proves is theirs takes it along. Connected again, it is back.
+- **A service that is switched off has none**, for anybody, and has them again when it is on.
+- **It says that an account is connected, and never which.** The people who can open the panel see it where
+  they see achievements, and they already see the accounts themselves. Somebody who is locked sees no
+  word of it: their profile popovers leave it out. The one exception is its owner's to make, by choosing it to
+  show [beside their name](#awards-by-your-name), which everybody sees.
 
 ### Matty's official apps
 
@@ -672,16 +693,16 @@ only where **Matty on computers** lets computers pass.
   signing out or moving to another app takes none away. Switching **Check the Matty app** or **Give
   achievements** off hides them, and they are back when it is on.
 - **The boards name 500 people with an achievement at most.** On a server with more, people who hold
-  nothing but the one for free times or an app's take the places the others leave, free times first, so some of
-  them have it in the **You** tab only.
+  nothing but the one for free times, an account's or an app's take the places the others leave, in that
+  order, so some of them have it in the **You** tab only.
 
 Where they show: in everybody's profile popover, as one row, **Achievements**, with each family's
 coin and its step ("Streamed 100 hours · Snooped 50 hours · Lo-fi radio: 10 hours"); on the Trophies
 card's **Achievements** tab, a family at a time, each with its steps and the people at each one,
 highest first, yours picked out ("Nobody has an achievement yet. The quickest is adding your free
 times." while that is so); in the **You** tab, **Your achievements**, each family with a thin bar to your
-next step ("62 of 100 hours", "Add your free times to get it.", or "All done."); and beside your name
-only if you choose it.
+next step ("62 of 100 hours", "Add your free times to get it.", "Connect your Steam account to get it.",
+or "All done."); and beside your name only if you choose it.
 
 **When you reach a step**, your own panel says so, unlocked or as a member, quietly, for six seconds over the
 bar at its bottom: **New achievement**, "Streamed 100 hours". Nobody else is told, nothing is posted, and

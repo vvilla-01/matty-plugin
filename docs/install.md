@@ -111,7 +111,8 @@ use the default; on a server with a name of its own, that name stands where they
 - **Achievements.** Coins for milestones: hours streamed, hours spent watching other people's
   streams, months on the podium, thumbs up on clips, and hours on the 24/7 channels an admin names
   (none out of the box). Worked out from the hours the plugin already keeps, so they
-  are there from the first day. See [Achievements](awards.md#achievements).
+  are there from the first day. And one each for adding your free times, for connecting Steam, Twitch
+  and Hytale, and for using Matty's official apps. See [Achievements](awards.md#achievements).
 - **Clips.** A ✂ on a playing stream keeps its last two minutes (the **Clip length** an admin
   sets). You can trim it, name it, publish
   it, give it a thumbs up, and share it into a channel as a card, which carries its thumbs up too.
@@ -510,7 +511,7 @@ not mark `secret`.
 | **People › Airtime and awards** | | |
 | Track streamed hours and award medals | on | Streamed hours, the monthly and all-time boards, and the medals, by person. While **Show people live on Twitch** is on, time live on Twitch counts too, and a minute live on both counts once. See [Airtime and medals](awards.md#airtime-and-medals). |
 | Rank the Top Snoopers | on | Ranks people with a linked stream, and members while **Let everybody in** is on, by the hours they spend watching other people's streams, on the Trophies card's Snoopers tab. Watching a Twitch stream never counts. Off records nothing and hides the tab. See [Top Snoopers](awards.md#top-snoopers). |
-| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps, one for adding free times to Plans, and one for each of Matty's official apps while **Check the Matty app** is not off. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
+| Give achievements | on | Coins for hours streamed, hours spent watching others, months on the podium, thumbs up on clips and hours on the 24/7 channels below, worked out from what the plugin already keeps, one for adding free times to Plans, one for each of Steam, Twitch and Hytale that somebody has connected, while that service is on, and one for each of Matty's official apps while **Check the Matty app** is not off. Beside a name only when its owner chooses. See [Achievements](awards.md#achievements). |
 | 24/7 channel achievements | *(blank)* | `key = name = hours, hours, …`, one per line, such as `radio = Lo-fi radio = 1, 10, 50, 100, 250`, up to 8 lines and 8 steps; the key must be one of the **24/7 stream keys**. Counted for the people Top Snoopers counts, watching in the panel, while **Rank the Top Snoopers** is on. The keys stay on the server. |
 | Name each streamer's biggest fan | on | Whoever has watched each linked streamer most in the panel, all time, once it is an hour. Counted only while **Rank the Top Snoopers** and **Show who is watching** are both on. Keeps how long each person has watched each streamer. Nobody can opt out on their own (since 3.2.1); off stops it for everybody and keeps what was counted. See [Biggest fans](awards.md#biggest-fans). |
 | Recorded airtime | — | What is recorded, and **Export**, **Restore backup** and **Import…**. See [Airtime is the one thing here that cannot be rebuilt](awards.md#airtime-is-the-one-thing-here-that-cannot-be-rebuilt). |

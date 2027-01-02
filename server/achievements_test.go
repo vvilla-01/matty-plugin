@@ -130,7 +130,7 @@ func TestStreamedMatchesBoardRows(t *testing.T) {
 		}
 	}
 	require.EqualValues(t, 55*hour, board[twDave], "the board counts a simulcaster's two sources once each, as one person")
-	require.Equal(t, map[string]int{achStreamed: 2}, tiersOf(on)[twDave], "and so does Streamed: 55 hours")
+	require.Equal(t, map[string]int{achStreamed: 2, achTwitch: 1}, tiersOf(on)[twDave], "and so does Streamed: 55 hours")
 	require.Equal(t, map[string]int{achStreamed: 1}, tiersOf(on)[twBob])
 	for userID := range tiersOf(on) {
 		require.NotEqual(t, twDan, userID)
@@ -290,6 +290,10 @@ func TestFamiliesFollowTheirSwitches(t *testing.T) {
 		p.setConfiguration(next)
 		require.Equal(t, without, ids(), change)
 	}
+
+	p.setConfiguration(cfg)
+	withServices(p)
+	require.Equal(t, []string{achStreamed, achSnooped, achPodium, achThumbs, watts, achFreeTimes, achSteam, achTwitch, achHytale, achAndroid, achPlasma}, ids(), "with the services on")
 
 	p.setConfiguration(cfg)
 	require.Equal(t, map[string]int{achStreamed: 1, achSnooped: 1}, tiersOf(refreshAchievements(p, time.Now()))["uid-bob"],

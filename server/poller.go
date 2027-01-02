@@ -1430,10 +1430,24 @@ func (p *Plugin) publish(current *snapshot) {
 	// And the awards are decided from exactly the boards it carries: each
 	// card's badges, what goes beside each name, and the boards themselves
 	// as the document they are read from (boards.go).
-	boards, err := json.Marshal(decideAwards(current))
+	view := decideAwards(current)
+	p.keyBoardsVersion(view, current)
+	boards, err := json.Marshal(view)
 	if err != nil {
 		p.API.LogWarn("Could not encode the boards", "error", err.Error())
 		return
+	}
+	boardsTag := shortSum(boards)
+
+	// And once more for locked readers, where that is less.
+	lockedBoards, lockedBoardsTag := boards, boardsTag
+	if open, less := view.withoutAccounts(); less {
+		lockedBoards, err = json.Marshal(open)
+		if err != nil {
+			p.API.LogWarn("Could not encode the boards", "error", err.Error())
+			return
+		}
+		lockedBoardsTag = shortSum(lockedBoards)
 	}
 
 	key, err := json.Marshal(noticeable(current))
@@ -1463,7 +1477,8 @@ func (p *Plugin) publish(current *snapshot) {
 	// The boards of this very snapshot, stored with it. Their tag moves with
 	// every second on them: it is only ever compared by a reader asking
 	// whether the copy in hand is still what there is.
-	p.boardsJSON, p.boardsTag = boards, shortSum(boards)
+	p.boardsJSON, p.boardsTag = boards, boardsTag
+	p.boardsLockedJSON, p.boardsLockedTag = lockedBoards, lockedBoardsTag
 	p.snapshotLock.Unlock()
 
 	// What each card says about a game is half of the line that says what

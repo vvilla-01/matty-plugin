@@ -764,8 +764,25 @@ globalThis.window = globalThis;
 const realRandom = Math.random;
 Math.random = () => 0;
 
+// And who is reading, whose access says which boards are theirs.
+world.access = 'unknown';
+world.identityListeners = new Set();
+const becomes = (access) => {
+    world.access = access;
+    Array.from(world.identityListeners).forEach((listener) => listener());
+};
+
 const boards = await load('boards.ts', {
     './client': client,
+    './identity': `
+        const world = globalThis.villanetReadsWorld;
+        export const accessNow = () => world.access;
+        export const onIdentityChange = (listener) => {
+            world.identityListeners.add(listener);
+
+            return () => world.identityListeners.delete(listener);
+        };
+    `,
     './clock': 'export const now = () => globalThis.villanetReadsWorld.now;',
     './store': `
         const world = globalThis.villanetReadsWorld;
@@ -949,6 +966,75 @@ await check('a read of the boards that fails is made again for the word half a m
     assert.equal(world.asked.length, 7);
     assert.equal(boards.getBoards().version, 'v4');
     uninstall();
+});
+
+await check('the boards a reader holds go the moment they are locked, and as they sign out, and theirs are read', async () => {
+    pushSnapshot('v1');
+    world.asked.length = 0;
+    world.answers.push({value: boardsOf('v1'), tag: '"full"'});
+    const uninstall = boards.installBoards();
+    await settle();
+
+    // "me" comes, locked or not: the server has answered for who asked, and nothing is read again.
+    becomes('linked');
+    becomes('letIn');
+    becomes('linked');
+    await settle();
+    assert.deepEqual(world.asked, ['/boards (no tag)']);
+
+    // Locked: the copy goes at once, before the answer, though its version is still the one the
+    // snapshot says; and theirs is read whole.
+    const open = {version: 'v1', people: {}};
+    world.answers.push({value: open, tag: '"open"'});
+    becomes('locked');
+    assert.deepEqual(boards.getBoards(), {version: '', people: {}});
+    assert.equal(boards.boardsRead(), false);
+    await settle();
+    assert.deepEqual(world.asked, ['/boards (no tag)', '/boards (no tag)']);
+    assert.deepEqual(boards.getBoards(), open);
+
+    // Unlocked: the other way round.
+    world.answers.push({value: boardsOf('v1'), tag: '"full"'});
+    becomes('linked');
+    await settle();
+    assert.equal(world.asked.length, 3);
+    assert.equal(boards.getBoards().people['u-dave'].rows.length, 1);
+
+    // A read asked for before they were locked brings nothing back.
+    world.now += 60000;
+    let answerLook;
+    world.next = (path, extra) => {
+        world.asked.push(`${path} ${extra}`);
+
+        return new Promise((resolve) => {
+            answerLook = resolve;
+        });
+    };
+    boards.lookAtBoards();
+    world.next = next;
+    world.answers.push(new Error('offline'));
+    becomes('locked');
+    answerLook({value: boardsOf('v1', 120), tag: '"late"'});
+    await settle();
+    assert.deepEqual(boards.getBoards(), {version: '', people: {}});
+
+    // Signed out (index.tsx): nothing left for whoever signs in next, and no read of its own.
+    world.answers.push({value: boardsOf('v1'), tag: '"full"'});
+    becomes('linked');
+    await settle();
+    assert.equal(boards.boardsRead(), true);
+    world.asked.length = 0;
+    boards.clearBoards();
+    becomes('unknown');
+    await settle();
+    assert.deepEqual(boards.getBoards(), {version: '', people: {}});
+    becomes('locked');
+    await settle();
+    assert.deepEqual(world.asked, []);
+
+    uninstall();
+    assert.equal(world.identityListeners.size, 0);
+    becomes('unknown');
 });
 
 await check('somebody looking is given the seconds as they stand, at most once a minute, and a failed read takes nothing away', async () => {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -212,6 +213,30 @@ func boardsVersion(view *boardsView) string {
 	return shortSum(raw)
 }
 
+// boardsVersionDomain is put in front of what the boards' version is taken
+// over, so that it is never the same as anything else under the same secret.
+const boardsVersionDomain = "villanet-boards-version\x00"
+
+// keyBoardsVersion puts the version everybody is told in the place of
+// boardsVersion's: an HMAC of it under the installation's handle secret, which
+// every node of a cluster shares. It must be keyed, as the clips' is
+// (clipsViewOf). The snapshot tells it to everybody, and the boards hold who
+// has connected an account, which a locked reader is not told: a plain hash of
+// them would let that reader check guesses at it offline. Keyed, it is only a
+// marker that something moved. Without a secret there is no version at all,
+// rather than an unkeyed one.
+func (p *Plugin) keyBoardsVersion(view *boardsView, current *snapshot) {
+	keyed := ""
+	if len(p.handleSecret) > 0 && view.Version != "" {
+		mac := hmac.New(sha256.New, p.handleSecret)
+		mac.Write([]byte(boardsVersionDomain + view.Version))
+		keyed = hex.EncodeToString(mac.Sum(nil))[:16]
+	}
+
+	view.Version = keyed
+	current.Boards = &boardsRef{Version: keyed}
+}
+
 func withoutSeconds(rows []leaderEntry) []leaderEntry {
 	still := slices.Clone(rows)
 	for i := range still {
@@ -229,16 +254,34 @@ func shortSum(raw []byte) string {
 }
 
 // handleBoards answers GET /api/v1/boards from what the last publish stored:
-// no read per request. Conditional, like the snapshot: a reader who sends the
-// tag of the copy in hand is told "that one still" whenever not even a second
-// has moved, which is whenever nobody is on the air or being watched.
-func (p *Plugin) handleBoards(w http.ResponseWriter, r *http.Request) {
+// no read per request, but for who the reader is on a server with something
+// that is not for a locked one (withoutAccounts). Conditional, like the
+// snapshot: a reader who sends the tag of the copy in hand is told "that one
+// still" whenever not even a second has moved, which is whenever nobody is on
+// the air or being watched.
+func (p *Plugin) handleBoards(w http.ResponseWriter, r *http.Request, userID string) {
 	p.snapshotLock.RLock()
 	body, tag := p.boardsJSON, p.boardsTag
+	locked, lockedTag := p.boardsLockedJSON, p.boardsLockedTag
 	p.snapshotLock.RUnlock()
 
-	// The same for everybody who may ask, and kept by the reader only to be
-	// checked each time, as the snapshot is.
+	// A reader the store will not answer about keeps the copy they hold, since
+	// what anybody may see would be less than it. With none, they are sent
+	// that, and their next look, which its tag is no match for, sends the rest.
+	if tag != lockedTag {
+		level, _, err := p.accessSeenOf(userID)
+		if err != nil && r.Header.Get("If-None-Match") != "" {
+			w.Header().Set("Cache-Control", "no-store")
+			writeCodedError(w, http.StatusServiceUnavailable, accessStoreText(p.brandName()), accessCodeStore)
+			return
+		}
+		if err != nil || level == accessLocked {
+			body, tag = locked, lockedTag
+		}
+	}
+
+	// The same for everybody of whom that is true, and kept by the reader only
+	// to be checked each time, as the snapshot is.
 	w.Header().Set("Cache-Control", "private, no-cache")
 
 	if unchangedSince(w, r, tag) {

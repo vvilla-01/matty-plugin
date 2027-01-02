@@ -35,8 +35,8 @@ function plural(count: number, one: string, many: string): string {
 
 // A step's name, as everybody reads it: "Streamed 100 hours", "On the podium
 // 1 month", "50 thumbs up", "Lo-fi radio: 10 hours", "Added free times",
-// "Official Matty for Android". The server's words, sent with the family; a
-// step past the last is the last.
+// "Connected Steam", "Official Matty for Android". The server's words, sent
+// with the family; a step past the last is the last.
 export function stepName(kind: AchievementKind, tier: number): string {
     const names = kind.names || [];
 
@@ -44,7 +44,8 @@ export function stepName(kind: AchievementKind, tier: number): string {
 }
 
 // A step's value in a word, for a ladder: "250 h", "6 months", "100", and for
-// a family with the one step "Added", or "Official" for an app.
+// a family with the one step "Added", "Connected" for an account, or
+// "Official" for an app.
 export function stepShort(kind: AchievementKind, step: number): string {
     switch (kind.unit) {
     case 'months':
@@ -53,6 +54,8 @@ export function stepShort(kind: AchievementKind, step: number): string {
         return `${step}`;
     case 'once':
         return 'Added';
+    case 'account':
+        return 'Connected';
     case 'app':
         return 'Official';
     default:
@@ -73,14 +76,20 @@ function unitOf(kind: AchievementKind, count: number): string {
 }
 
 // How far along the reader is, as GET /achievements/mine tells it: "62 of 100
-// hours", or "All done." with no step left. Free times are added and an app is
-// opened, or they are not, so there it is what to do.
-export function progressWords(kind: AchievementKind, value: number, next: number): string {
+// hours", or "All done." with no step left. Free times are added, an account is
+// connected and an app is opened, or they are not, so there it is what to do.
+// Only a linked reader can connect an account (docs/unlocking.md).
+export function progressWords(kind: AchievementKind, value: number, next: number, linked = true): string {
     if (next <= 0) {
         return 'All done.';
     }
     if (kind.unit === 'once') {
         return 'Add your free times to get it.';
+    }
+    if (kind.unit === 'account') {
+        return linked ?
+            `Connect your ${kind.name} account to get it.` :
+            `Link your stream, then connect your ${kind.name} account to get it.`;
     }
     if (kind.unit === 'app') {
         return `Open the official app on your ${kind.id === 'android' ? 'phone' : 'computer'} to get it.`;
@@ -101,7 +110,7 @@ export function nobodyYet(kinds: AchievementKind[]): string {
 }
 
 // The head a family is listed under: ON AIR, SNOOPER, PODIUM, CLIPPER, or the
-// app's or the channel's own name.
+// service's, the app's or the channel's own name.
 export function familyHead(kind: AchievementKind): string {
     switch (kind.id) {
     case 'streamed':
@@ -130,6 +139,10 @@ export function familyCounts(kind: AchievementKind): string {
         return 'Thumbs up on their clips';
     case 'freetimes':
         return 'Added their free times';
+    case 'steam':
+    case 'twitch':
+    case 'hytale':
+        return `Connected their ${kind.name} account`;
     case 'android':
     case 'plasma':
         return 'Opened the official app';
