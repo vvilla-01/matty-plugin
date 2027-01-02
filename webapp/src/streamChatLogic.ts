@@ -24,10 +24,9 @@ export type Chat = {
     room: string;
     moderate: boolean;
 
-    // When all of it is deleted next, in milliseconds, where that is done every day and
-    // the stream goes on. What is written after it is for the same people, in another
-    // chat. Otherwise 0.
-    clears: number;
+    // How long after it was sent each message is deleted, in milliseconds, or 0 where
+    // all of them go with the chat.
+    lasts: number;
 
     // Whether it has been read at all, and why not when that failed.
     loaded: boolean;
@@ -40,7 +39,7 @@ export type Chat = {
     waiting: Waiting[];
 };
 
-export const NO_CHAT: Chat = {room: '', moderate: false, clears: 0, loaded: false, problem: '', posts: [], since: -Infinity, waiting: []};
+export const NO_CHAT: Chat = {room: '', moderate: false, lasts: 0, loaded: false, problem: '', posts: [], since: -Infinity, waiting: []};
 
 const isPost = (value: unknown): value is ChatPost => {
     const post = value as ChatPost | null;
@@ -94,7 +93,7 @@ export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile, whole
     return {
         room: String(page.room || ''),
         moderate: page.moderate === true,
-        clears: Number(page.clears) > 0 ? Number(page.clears) : 0,
+        lasts: Number(page.lasts) > 0 ? Number(page.lasts) : 0,
         loaded: true,
         problem: '',
         ...list,
@@ -129,16 +128,14 @@ export const isGone = (chat: Chat, post: ChatPost, told: boolean): boolean => (
 );
 
 // What the event says, or null for anything else than the contract has.
-// A room of '' with something deleted is a whole chat that is gone, and clears when
-// the next one is.
-export function chatEvent(data: unknown): {handle: string; room: string; post?: ChatPost; deleted?: string; clears?: number} | null {
-    const event = data as {handle?: unknown; room?: unknown; post?: unknown; deleted?: unknown; clears?: unknown} | null | undefined;
+export function chatEvent(data: unknown): {handle: string; room: string; post?: ChatPost; deleted?: string} | null {
+    const event = data as {handle?: unknown; room?: unknown; post?: unknown; deleted?: unknown} | null | undefined;
     if (!event || typeof event.handle !== 'string' || typeof event.room !== 'string') {
         return null;
     }
     const {handle, room} = event;
     if (typeof event.deleted === 'string' && event.deleted !== '') {
-        return {handle, room, deleted: event.deleted, ...(Number(event.clears) > 0 ? {clears: Number(event.clears)} : {})};
+        return {handle, room, deleted: event.deleted};
     }
     if (typeof event.post !== 'string') {
         return null;

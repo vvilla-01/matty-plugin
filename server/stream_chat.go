@@ -22,8 +22,8 @@ import (
 // The chat of a stream (contract/README.md, "Chatting with a stream"): while
 // somebody streams, the people watching can write beside the picture, and
 // when the stream ends all of it is removed, from Mattermost's database too
-// (stream_chat_end.go). That of a 24/7 channel, which never ends, goes when nobody
-// watches it, or once a day where an admin chose that.
+// (stream_chat_end.go). A 24/7 channel never ends: its chat goes when nobody watches
+// it, or message by message where an admin chose that (stream_chat_expire.go).
 //
 // The messages are Mattermost's own: posts in a private channel made for that
 // one stream, under a random name. Nobody is ever a member of that channel,
@@ -159,6 +159,9 @@ type chatRoom struct {
 	Start string `json:"start,omitempty"`
 	Seen  int64  `json:"seen"`
 
+	// Always is whether that was a 24/7 channel. Off the air, nothing else says so.
+	Always bool `json:"always,omitempty"`
+
 	// When it was made, and when its stream ended, in milliseconds.
 	At      int64 `json:"at"`
 	EndedAt int64 `json:"endedAt,omitempty"`
@@ -228,9 +231,10 @@ type chatResponse struct {
 	// is theirs, or they are a system admin.
 	Moderate bool `json:"moderate"`
 
-	// Clears is when all of it is deleted next, in milliseconds: on a 24/7 channel,
-	// where an admin has that done once a day.
-	Clears int64 `json:"clears,omitempty"`
+	// Lasts is how long after it was sent each message is deleted, in milliseconds:
+	// on a 24/7 channel, where an admin has that done. Otherwise 0, and they go with
+	// the chat.
+	Lasts int64 `json:"lasts,omitempty"`
 
 	// Posts are the latest messages, oldest first.
 	Posts []chatPost `json:"posts"`
@@ -602,8 +606,6 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 		if err := p.endChat(old); err != nil {
 			return chatRoom{}, err
 		}
-		// Before anybody hears of the first message of the next one.
-		p.tellChatOver(stream, old)
 	}
 
 	botID := p.getBotUserID()
@@ -627,6 +629,7 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 			Name:      chatNamePrefix + model.NewId(),
 			CreatorID: botID,
 			Start:     stream.StreamStart,
+			Always:    stream.AlwaysOn,
 			Seen:      s.now().UnixMilli(),
 			At:        s.now().UnixMilli(),
 		}
@@ -1031,8 +1034,9 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		Moderate: stream.ownedBy(userID) || p.isSystemAdmin(userID),
 		Posts:    []chatPost{},
 	}
-	if terms := p.chatTerms(now); stream.AlwaysOn && terms.daily {
-		answer.Clears = terms.next.UnixMilli()
+	oneByOne := p.chatTerms().oneByOne(stream)
+	if oneByOne {
+		answer.Lasts = chatLasts.Milliseconds()
 	}
 	room, err := p.chatRoomNow(stream)
 	if err != nil {
@@ -1052,7 +1056,7 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		answer.Room = room.Word
 		look := p.newChatLook()
 		for _, id := range slices.Backward(list.Order) {
-			if post := list.Posts[id]; post != nil && post.DeleteAt == 0 && post.Type == chatPostType {
+			if post := list.Posts[id]; post != nil && post.DeleteAt == 0 && post.Type == chatPostType && !(oneByOne && chatExpired(post, now)) {
 				answer.Posts = append(answer.Posts, p.chatPost(room, post, look))
 			}
 		}
@@ -1129,8 +1133,7 @@ func (p *Plugin) handleChatSend(w http.ResponseWriter, r *http.Request, userID s
 }
 
 // sendToChat posts a message, as the person who wrote it. Once more in a new
-// chat when the one there was ended in between, or its day was over by the time the
-// message was in it, which goes with it.
+// chat when the one there was ended in between.
 func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom, *model.Post, error) {
 	for again := false; ; again = true {
 		room, err := p.chatRoomOf(stream)
@@ -1148,12 +1151,11 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 			var made *model.Post
 			var appErr *model.AppError
 			p.chats().writing(room, func() { made, appErr = p.API.CreatePost(post) })
-			if appErr != nil {
-				err = appErr
-			} else if made == nil {
-				err = errors.New("Mattermost made no post")
-			} else if again || !p.chatIsPast(stream, room) {
+			if appErr == nil && made != nil {
 				return room, made, nil
+			}
+			if err = errors.New("Mattermost made no post"); appErr != nil {
+				err = appErr
 			}
 		}
 		if again || errors.Is(err, errStore) || errors.Is(err, errChatsFull) {
@@ -1173,7 +1175,8 @@ func (p *Plugin) chatMessage(w http.ResponseWriter, stream *apiStream, id string
 	}
 	if id = room.postID(id); room.ChannelID != "" && id != "" {
 		post, appErr := p.API.GetPost(id)
-		if appErr == nil && post != nil && post.ChannelId == room.ChannelID && post.Type == chatPostType && post.DeleteAt == 0 {
+		if appErr == nil && post != nil && post.ChannelId == room.ChannelID && post.Type == chatPostType && post.DeleteAt == 0 &&
+			!(p.chatTerms().oneByOne(stream) && chatExpired(post, p.chats().now())) {
 			return room, post, true
 		}
 		if appErr != nil && appErr.StatusCode != http.StatusNotFound {
@@ -1235,10 +1238,6 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 			return
 		}
 		post = changed
-	}
-	if p.chatIsPast(stream, room) {
-		writeCodedError(w, http.StatusNotFound, chatGoneText, chatCodeGone)
-		return
 	}
 
 	shown := p.chatPost(room, post, p.newChatLook())

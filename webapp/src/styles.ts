@@ -17466,6 +17466,14 @@ button.vntv-postclip-up[aria-pressed="true"]:hover {
     list-style: none;
 }
 
+.vntv-chat-day {
+    padding: 8px 12px 2px;
+    color: var(--vntv-second);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+}
+
 .vntv-chat-message {
     position: relative;
     display: flex;

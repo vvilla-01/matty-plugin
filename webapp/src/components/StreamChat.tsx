@@ -15,7 +15,7 @@ import {
 } from '../streamChat';
 import {CHAT_MOST, chatHandle, follows, isGone, reactedOf, reactedWords, tooLong} from '../streamChatLogic';
 import type {Chat, Waiting} from '../streamChatLogic';
-import {clockTime, postedAt, viewerZone} from '../time';
+import {clockTime, pastDay, postedAt, viewerZone} from '../time';
 import {useTwoClicks} from '../twoClicks';
 import type {ChatPost, SoundEmoji, Stream} from '../types';
 import {useNameColor} from '../useLooks';
@@ -29,7 +29,8 @@ import {BinIcon, ChevronIcon, CloseIcon, PencilIcon, SmileIcon} from './icons';
 // Mattermost's as far as anybody can see, so it is drawn here, with
 // Mattermost's own Markdown, emoji, mentions and, for writing, its own text
 // box with the suggestions people know. Everything of it is gone when the
-// stream is over, or every day where the stream never is.
+// stream is over, or each message a day after it was sent where the stream
+// never is.
 
 const HIDDEN_KEY = 'matty-stream-chat-hidden';
 
@@ -302,8 +303,18 @@ const OwnWaiting: React.FC<{one: Waiting; me: {id: string; username: string}; na
     </li>
 );
 
-// When all of a chat is deleted.
-const goes = (clears: number): string => (clears > 0 ? `every day at ${clockTime(clears, viewerZone())}` : 'when the stream ends');
+// When what is written is deleted.
+const goes = (lasts: number): string => (lasts > 0 ? `Messages are deleted after ${Math.round(lasts / 3600000)} hours.` : 'It’s deleted when the stream ends.');
+
+// The day above each message that is the first of it, '' above the others. A chat of
+// today says nothing of that.
+const daysOf = (posts: ChatPost[]): string[] => {
+    const zone = viewerZone();
+    const now = Date.now();
+    const days = posts.map((post) => pastDay(post.create_at, zone, now));
+
+    return days.map((day, index) => (day === (index === 0 ? pastDay(now, zone, now) : days[index - 1]) ? '' : day));
+};
 
 // Mattermost's text box may one day want something this page does not give it.
 // Then a plain one takes its place, and the chat stays usable.
@@ -522,10 +533,9 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [gone]);
 
-    // The stream that is on now may be another one than what is here was for. One whose
-    // chat is deleted every day is still the same.
+    // The stream that is on now may be another one than what is here was for.
     const room = React.useRef('');
-    const old = draftIsOld(handle, chat) || (chat.loaded && chat.clears === 0 && room.current !== '' && room.current !== chat.room);
+    const old = draftIsOld(handle, chat) || (chat.loaded && room.current !== '' && room.current !== chat.room);
     React.useEffect(() => {
         if (old) {
             keepDraft(handle, '');
@@ -762,6 +772,7 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
     const [trouble, setTrouble] = React.useState('');
     const list = React.useRef<HTMLDivElement | null>(null);
     const lines = React.useRef<HTMLUListElement | null>(null);
+    const days = React.useMemo(() => daysOf(chat.posts), [chat.posts]);
     const atEnd = React.useRef(true);
     const top = React.useRef(0);
     const seen = React.useRef(0);
@@ -851,11 +862,17 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                         ref={lines}
                         className='vntv-chat-lines'
                     >
-                        {chat.posts.map((post, index) => (
+                        {chat.posts.flatMap((post, index) => [
+                            days[index] ? (
+                                <li
+                                    key={`${post.id} day`}
+                                    className='vntv-chat-day'
+                                >{days[index]}</li>
+                            ) : null,
                             <Message
                                 key={post.id}
                                 post={post}
-                                joined={follows(chat.posts[index - 1], post)}
+                                joined={days[index] === '' && follows(chat.posts[index - 1], post)}
                                 me={me}
                                 moderate={chat.moderate}
                                 onEdit={(to) => {
@@ -869,8 +886,8 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                                     void deleteInChat(to.id).catch((reason) => setTrouble(chatTrouble(reason)));
                                 }}
                                 onTrouble={setTrouble}
-                            />
-                        ))}
+                            />,
+                        ])}
                         {chat.waiting.map((one) => (
                             <OwnWaiting
                                 key={one.key}
@@ -883,7 +900,7 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                 </div>
                 {chat.posts.length + waiting === 0 ? (
                     <p className='vntv-chat-empty'>
-                        {over ? 'This chat is over.' : chat.problem || (chat.loaded ? `Everybody who watches can read and write here. It’s deleted ${goes(chat.clears)}.` : '')}
+                        {over ? 'This chat is over.' : chat.problem || (chat.loaded ? `Everybody who watches can read and write here. ${goes(chat.lasts)}` : '')}
                     </p>
                 ) : null}
                 {unread > 0 ? (

@@ -32,10 +32,8 @@ import (
 // anew while nobody was looking, as the plugin or Broadcast Box was off: for that
 // the plugin writes down when it last saw the stream (begunAnew).
 //
-// A 24/7 channel never ends. Its chat goes when nobody has watched it for as long,
-// or, where an admin chose that (AlwaysOnChatDaily), once a day whether somebody
-// watches or not (chatTerms). Each of these ends the chat as the end of a stream
-// does, and the next message is in another one.
+// The chat of a 24/7 channel goes on instead where an admin has its messages deleted
+// one by one (stream_chat_expire.go).
 
 const (
 	// chatEndAfter is how long a stream is gone before its chat is removed.
@@ -102,6 +100,14 @@ type chatRemoval struct {
 
 	// What removes one, for the tests. nil is removeChat.
 	remove func(ctx context.Context, room chatRoom) error
+
+	// The chats whose messages go one by one (stream_chat_expire.go), by their word:
+	// when each is gone through next, and how often that failed since it last worked.
+	next   map[string]time.Time
+	failed map[string]int
+
+	// The database as that sees it, for the tests. nil is Mattermost's own.
+	store func() (chatStore, error)
 }
 
 func (p *Plugin) startStreamChats() {
@@ -111,6 +117,7 @@ func (p *Plugin) startStreamChats() {
 
 	s.removal.ctx, s.removal.cancel = context.WithCancel(duringJob(context.Background()))
 	s.removal.tries, s.removal.again = map[string]int{}, map[string]time.Time{}
+	s.removal.next, s.removal.failed = map[string]time.Time{}, map[string]int{}
 }
 
 func (p *Plugin) stopStreamChats() {
@@ -136,36 +143,46 @@ func (p *Plugin) stopStreamChats() {
 // followChats is the poller's, after every read of Broadcast Box's list: which
 // chats have lost their stream. Only a tick's whole list says that a stream is
 // gone, as everywhere; whole is whether this one was. A 24/7 channel never goes,
-// so its chat ends when nobody has watched it for as long, or once a day.
+// so its chat ends when nobody has watched it for as long, unless its messages go
+// one by one: then it goes on, also while the channel is off the air, until the last
+// of them has gone.
 func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole bool) {
 	doc, err := p.chatDocument(chatReadTTL)
 	if err != nil {
 		return
 	}
 	s := p.chats()
-	terms := p.chatTerms(now)
+	terms := p.chatTerms()
 
-	// The streams whose chat stays, those that somebody can be watching, and those
-	// whose chat is over though they are there.
-	here, watched, ending := map[string]bool{}, map[string]bool{}, map[string]*apiStream{}
-	there := map[string]string{}
+	// Which streams somebody may be watching, whose chats go on, and whose end.
+	here, stays, ending := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	listed, there := map[string]*apiStream{}, map[string]*apiStream{}
 	var over []chatRoom
 	for i := range streams {
 		stream := &streams[i]
 		if stream.Source != "" || stream.unread {
 			continue
 		}
+		listed[stream.Handle] = stream
 		room, found := doc.Rooms[stream.Handle]
-		if found && room.isPast(stream, terms) {
-			over, ending[stream.Handle] = append(over, room), stream
+		if found && room.begunAnew(stream, now, terms) {
+			over, ending[stream.Handle] = append(over, room), true
 		}
-		watched[stream.Handle] = !stream.AlwaysOn || stream.Viewers > 0
-		if !watched[stream.Handle] && !terms.daily {
+		here[stream.Handle] = !stream.AlwaysOn || stream.Viewers > 0
+		stays[stream.Handle] = here[stream.Handle] || terms.oneByOne(stream)
+		if found && stays[stream.Handle] && !ending[stream.Handle] && room.toNote(stream, now) {
+			there[stream.Handle] = stream
+		}
+	}
+	var lasting []chatRoom
+	for handle, room := range doc.Rooms {
+		stream := listed[handle]
+		if ending[handle] || (stream != nil && !terms.oneByOne(stream)) || (stream == nil && !(terms.expires && room.Always)) {
 			continue
 		}
-		here[stream.Handle] = true
-		if found && ending[stream.Handle] == nil && room.toNote(stream.StreamStart, now) {
-			there[stream.Handle] = stream.StreamStart
+		stays[handle] = stream != nil || now.Sub(time.UnixMilli(room.Seen)).Abs() < chatLasts+terms.slack
+		if room.ChannelID != "" {
+			lasting = append(lasting, room)
 		}
 	}
 	p.noteChats(doc, there, now)
@@ -173,21 +190,21 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	s.lock.Lock()
 	if whole {
 		for handle := range s.before {
-			if !watched[handle] {
+			if !here[handle] {
 				delete(s.before, handle)
 			}
 		}
 		if !s.polled {
 			s.polled = true
-			for handle, by := range watched {
-				if by {
+			for handle, watched := range here {
+				if watched {
 					s.before[handle] = true
 				}
 			}
 		}
 	}
 	for handle := range s.away {
-		if _, found := doc.Rooms[handle]; !found || here[handle] || ending[handle] != nil {
+		if _, found := doc.Rooms[handle]; !found || stays[handle] || ending[handle] {
 			delete(s.away, handle)
 		}
 	}
@@ -195,7 +212,7 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		step := min(max(now.Sub(s.ticked), 0), max(chatTickMost, time.Duration(p.getConfiguration().PollIntervalSeconds)*time.Second))
 		s.ticked = now
 		for handle, room := range doc.Rooms {
-			if here[handle] {
+			if stays[handle] {
 				continue
 			}
 			away, found := s.away[handle]
@@ -223,89 +240,30 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 			delete(s.looking, handle)
 		}
 	}
+	due := s.removal.due(lasting, now)
 	s.lock.Unlock()
 
 	for _, room := range over {
-		if err := p.endAndTell(room, ending[room.Handle]); err != nil {
+		if err := p.endChat(room); err != nil {
 			p.API.LogWarn("Could not end the chat of a stream that is over; trying again", "error", err.Error())
 		}
 	}
-	if len(over) > 0 || len(doc.Ended) > 0 {
-		p.removeEndedChats(now)
+	if len(over) > 0 || len(doc.Ended) > 0 || len(due) > 0 {
+		p.removeFromChats(now, due)
 	}
-}
-
-// chatTerms is what the settings say at one moment of how long a chat is kept.
-type chatTerms struct {
-	now time.Time
-
-	// By how much more than chatEndAfter a stream's end can be seen too late
-	// (chatSlack).
-	slack time.Duration
-
-	// Whether a 24/7 channel's chat is deleted once a day, and no sooner for want of
-	// somebody who watches; when that was due last, and when it is next.
-	daily      bool
-	last, next time.Time
-}
-
-func (p *Plugin) chatTerms(now time.Time) chatTerms {
-	cfg := p.getConfiguration()
-	terms := chatTerms{now: now, slack: p.chatSlack(), daily: cfg.AlwaysOnChatDaily}
-	if terms.daily {
-		terms.last, terms.next = cfg.nightsAround(now)
-	}
-
-	return terms
-}
-
-// nightsAround is when the nightly cleanups' hour (HistoryHour, in HistoryZone) last
-// came, which may be now, and when it comes next. Where the clocks go forward at
-// midnight, one midnight a year is an hour early, on the day before.
-func (c *configuration) nightsAround(now time.Time) (last, next time.Time) {
-	zone, _ := c.historyZone()
-	today := now.In(zone)
-	at := func(days int) time.Time {
-		return time.Date(today.Year(), today.Month(), today.Day()+days, c.historyHour(), 0, 0, 0, zone)
-	}
-	last, next = at(-1), at(0)
-	for day := 1; !next.After(now); day++ {
-		last, next = next, at(day)
-	}
-
-	return last, next
-}
-
-// isPast is whether a chat is over although a stream with its handle is on the air:
-// that is another stream, or a 24/7 channel whose chat's day is over.
-func (room chatRoom) isPast(stream *apiStream, terms chatTerms) bool {
-	if stream.AlwaysOn && terms.daily {
-		made := time.UnixMilli(room.At)
-		if made.After(terms.now) {
-			// The clock was ahead. When its stream was seen last is right again by now.
-			made = time.UnixMilli(room.Seen)
-		}
-		if made.Before(terms.last) {
-			return true
-		}
-	}
-
-	return room.begunAnew(stream, terms)
-}
-
-// chatIsPast is isPast by now.
-func (p *Plugin) chatIsPast(stream *apiStream, room chatRoom) bool {
-	return room.isPast(stream, p.chatTerms(p.chats().now()))
 }
 
 // begunAnew is whether a stream that is on the air is another one than that of this
 // chat: it began longer after the chat's own was last there than that may be gone.
 // A 24/7 channel's may have gone on all the while, so there it is enough that
-// nobody is known to have watched for far longer, unless that is no reason to
-// delete it.
-func (room chatRoom) begunAnew(stream *apiStream, terms chatTerms) bool {
-	now, last := terms.now, time.UnixMilli(room.Seen)
-	if stream.AlwaysOn && !terms.daily && now.Sub(last) >= chatEndUnwatched {
+// nobody is known to have watched for far longer. Where the messages of its chat go
+// one by one it is the same one, whatever was in between.
+func (room chatRoom) begunAnew(stream *apiStream, now time.Time, terms chatTerms) bool {
+	if terms.oneByOne(stream) {
+		return false
+	}
+	last := time.UnixMilli(room.Seen)
+	if stream.AlwaysOn && now.Sub(last) >= chatEndUnwatched {
 		return true
 	}
 	began, err := time.Parse(time.RFC3339Nano, stream.StreamStart)
@@ -320,19 +278,36 @@ func (room chatRoom) begunAnew(stream *apiStream, terms chatTerms) bool {
 	return began.Sub(last) >= chatEndAfter+terms.slack
 }
 
-// chatSlack is how much longer ago than really a stream can have been seen last by
-// what is written down: that is done once a minute, and at the next look only.
-func (p *Plugin) chatSlack() time.Duration {
-	return chatSeenEvery + time.Duration(p.getConfiguration().PollIntervalSeconds)*time.Second
+// chatTerms is what the settings say of when a chat ends.
+type chatTerms struct {
+	// slack is how much longer ago than really a stream can have been seen last by
+	// what is written down: that is done once a minute, and at the next look only.
+	slack time.Duration
+
+	// expires is whether the messages of 24/7 channels' chats go one by one.
+	expires bool
+}
+
+func (p *Plugin) chatTerms() chatTerms {
+	cfg := p.getConfiguration()
+
+	return chatTerms{
+		slack:   chatSeenEvery + time.Duration(cfg.PollIntervalSeconds)*time.Second,
+		expires: cfg.AlwaysOnChatExpires,
+	}
+}
+
+// oneByOne is whether the messages of this stream's chat go one by one.
+func (terms chatTerms) oneByOne(stream *apiStream) bool {
+	return terms.expires && stream.AlwaysOn
 }
 
 // chatRoomIn is the chat of a stream that is on the air, if it has one. Not that of
-// the stream before it, or of a 24/7 channel's day before, which may still stand
-// there when this is asked before the next look at the list, or after one that could
-// write nothing down.
+// the stream before it, which may still stand there when this is asked before the
+// first look at the list, or after one that could write nothing down.
 func (p *Plugin) chatRoomIn(doc *chatDoc, stream *apiStream) (chatRoom, bool) {
 	room, found := doc.Rooms[stream.Handle]
-	if !found || p.chatIsPast(stream, room) {
+	if !found || room.begunAnew(stream, p.chats().now(), p.chatTerms()) {
 		return chatRoom{}, false
 	}
 
@@ -341,26 +316,27 @@ func (p *Plugin) chatRoomIn(doc *chatDoc, stream *apiStream) (chatRoom, bool) {
 
 // toNote is whether it is time to write down that the chat's stream is there. A
 // clock that was ahead and is right again is one more reason.
-func (room chatRoom) toNote(start string, now time.Time) bool {
-	return (start != "" && start != room.Start) || now.Sub(time.UnixMilli(room.Seen)).Abs() >= chatSeenEvery
+func (room chatRoom) toNote(stream *apiStream, now time.Time) bool {
+	return (stream.StreamStart != "" && stream.StreamStart != room.Start) || stream.AlwaysOn != room.Always ||
+		now.Sub(time.UnixMilli(room.Seen)).Abs() >= chatSeenEvery
 }
 
 // noteChats writes down that the streams of these chats are there, and when each
 // began: one that lost its connection begins again.
-func (p *Plugin) noteChats(doc *chatDoc, there map[string]string, now time.Time) {
+func (p *Plugin) noteChats(doc *chatDoc, there map[string]*apiStream, now time.Time) {
 	if len(there) == 0 {
 		return
 	}
 	err := p.changeChats(func(held *chatDoc) (bool, error) {
 		changed := false
-		for handle, start := range there {
+		for handle, stream := range there {
 			room, found := held.Rooms[handle]
-			if !found || room.Word != doc.Rooms[handle].Word || !room.toNote(start, now) {
+			if !found || room.Word != doc.Rooms[handle].Word || !room.toNote(stream, now) {
 				continue
 			}
-			room.Seen = now.UnixMilli()
-			if start != "" {
-				room.Start = start
+			room.Seen, room.Always = now.UnixMilli(), stream.AlwaysOn
+			if stream.StreamStart != "" {
+				room.Start = stream.StreamStart
 			}
 			held.Rooms[handle], changed = room, true
 		}
@@ -390,36 +366,9 @@ func (p *Plugin) endChat(room chatRoom) error {
 	})
 }
 
-// endAndTell ends a chat, and where its stream goes on whoever looks at it hears of
-// that before anybody begins the next one.
-func (p *Plugin) endAndTell(room chatRoom, stream *apiStream) error {
-	s := p.chats()
-	s.making.Lock()
-	defer s.making.Unlock()
-
-	err := p.endChat(room)
-	if err == nil && stream != nil {
-		p.tellChatOver(stream, room)
-	}
-
-	return err
-}
-
-// tellChatOver tells whoever looks at a 24/7 channel's chat that its day is over,
-// unless somebody has begun the next one by now: that they have been told of.
-func (p *Plugin) tellChatOver(stream *apiStream, room chatRoom) {
-	terms := p.chatTerms(p.chats().now())
-	if !stream.AlwaysOn || !terms.daily {
-		return
-	}
-	if doc, err := p.chatDocument(0); err == nil && doc.Rooms[room.Handle].Word == "" {
-		p.tellChat(chatRoom{Handle: room.Handle}, map[string]any{"deleted": room.Word, "clears": terms.next.UnixMilli()})
-	}
-}
-
-// removeEndedChats starts a pass over the chats that are to be removed, unless
-// one is under way.
-func (p *Plugin) removeEndedChats(now time.Time) {
+// removeFromChats starts a pass over the chats that are to be removed, and over the
+// given ones, with messages that may be, unless one is under way.
+func (p *Plugin) removeFromChats(now time.Time, due []chatRoom) {
 	s := p.chats()
 	s.lock.Lock()
 	defer s.lock.Unlock()
@@ -429,7 +378,7 @@ func (p *Plugin) removeEndedChats(now time.Time) {
 	}
 	ctx, pass := s.removal.ctx, make(chan struct{})
 	s.removal.pass = pass
-	p.goSafely("removing the chats of streams that are over", func() {
+	p.goSafely("removing what is over of the chats of streams", func() {
 		defer func() {
 			s.lock.Lock()
 			s.removal.pass = nil
@@ -437,6 +386,7 @@ func (p *Plugin) removeEndedChats(now time.Time) {
 			close(pass)
 		}()
 		p.removeChats(ctx, now)
+		p.expireChats(ctx, now, due)
 	})
 }
 
@@ -486,11 +436,7 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 		s.lock.Lock()
 		tries := s.removal.tries[room.Word]
 		s.removal.tries[room.Word] = tries + 1
-		pause := min(chatRetryFirst<<min(tries, 10), chatRetryMost)
-		if errors.Is(err, errChatNotOurs) {
-			// It is not let go of: somebody may give it its name back.
-			pause = chatRetryMost
-		}
+		pause := chatRetryIn(tries, err)
 		s.removal.again[room.Word] = now.Add(pause)
 		s.lock.Unlock()
 		if errors.Is(err, errChatNotOurs) {
@@ -502,6 +448,17 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 		}
 		p.API.LogWarn("Could not remove the chat of a stream that is over; trying again", "again_in", pause.String(), "error", err.Error())
 	}
+}
+
+// chatRetryIn is how long after a try that failed, as so many did before it, the next
+// one is made.
+func chatRetryIn(tries int, err error) time.Duration {
+	if errors.Is(err, errChatNotOurs) {
+		// It is not let go of: somebody may give it its name back.
+		return chatRetryMost
+	}
+
+	return min(chatRetryFirst<<min(tries, 10), chatRetryMost)
 }
 
 // forgetChat takes a chat that is gone off the document.
@@ -590,24 +547,30 @@ var chatByChannel = []purgeTable{
 
 var chatNameRule = regexp.MustCompile(`^[a-z0-9-]{20,64}$`)
 
-// chatRow is the chat's own row of Channels, held for as long as the statement
-// takes: what every statement that removes anything begins with.
-func chatRow(room chatRoom) string {
+// chatRow is the chat's own row of Channels: what every statement about one begins
+// with. rest is what else is asked of it, and how it is held for as long as the
+// statement takes.
+func chatRow(room chatRoom, rest string) string {
 	return `WITH chat AS MATERIALIZED (
 	SELECT c.Id FROM Channels c
 	WHERE c.Id = ` + purgeList([]string{room.ChannelID}) + ` AND c.Name = ` + purgeList([]string{room.Name}) + `
-	AND c.Type IN ('P', 'O') AND c.CreatorId = ` + purgeList([]string{room.CreatorID}) + ` AND c.DeleteAt > 0
-	FOR UPDATE OF c
+	AND c.Type IN ('P', 'O') AND c.CreatorId = ` + purgeList([]string{room.CreatorID}) + rest + `
 )`
 }
+
+// chatRowEnded is the rest for a chat that has ended.
+const chatRowEnded = ` AND c.DeleteAt > 0
+	FOR UPDATE OF c`
 
 // chatPostsSQL removes some of a chat's messages, their older versions among
 // them, with all that hangs on them, and answers with a row for each. No message
 // of Matty's has a file there; the records of one that an admin put in by other
 // means are marked as removeSQL marks them, and Database cleanup takes the file.
-func (s *purgeSQL) chatPostsSQL(room chatRoom) string {
-	return chatRow(room) + `, may AS MATERIALIZED (
-	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)
+//
+// row is the chat (chatRow), and only what else is asked of a message.
+func (s *purgeSQL) chatPostsSQL(row, only string) string {
+	return row + `, may AS MATERIALIZED (
+	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)` + only + `
 	LIMIT ` + strconv.Itoa(chatPostsAtOnce) + `
 	FOR UPDATE OF p
 ` + s.hangingSQL(purgeByPost) + `), records AS (
@@ -619,7 +582,7 @@ DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELEC
 // chatChannelSQL removes the channel, once none of its messages is left. A file
 // that was put into it and is in no message, such as a bookmark's, is marked too.
 func (s *purgeSQL) chatChannelSQL(room chatRoom) string {
-	return chatRow(room) + `, may AS MATERIALIZED (
+	return chatRow(room, chatRowEnded) + `, may AS MATERIALIZED (
 	SELECT Id FROM chat WHERE NOT EXISTS (SELECT 1 FROM Posts p WHERE p.ChannelId = chat.Id)
 ` + s.hangingSQL(chatByChannel) + `), records AS (
 	UPDATE FileInfo SET DeleteAt = ` + strconv.Itoa(purgeMessageGone) + ` WHERE ChannelId IN (SELECT Id FROM may) AND COALESCE(PostId, '') = ''
@@ -632,18 +595,27 @@ var (
 	errChatLeft    = errors.New("the chat's channel is still there")
 )
 
+// named is an error unless what a statement would name the chat by is a channel's.
+func (room chatRoom) named() error {
+	if !model.IsValidId(room.ChannelID) || !model.IsValidId(room.CreatorID) || !chatNameRule.MatchString(room.Name) {
+		return errChatBadRoom
+	}
+
+	return nil
+}
+
 // removeChat removes a chat's messages and then its channel, and answers nil
 // once the channel is gone.
 func (s *purgeSQL) removeChat(ctx context.Context, room chatRoom) error {
-	if !model.IsValidId(room.ChannelID) || !model.IsValidId(room.CreatorID) || !chatNameRule.MatchString(room.Name) {
-		return errChatBadRoom
+	if err := room.named(); err != nil {
+		return err
 	}
 	if err := s.tables(ctx); err != nil {
 		return err
 	}
 
 	for {
-		gone, err := s.change(ctx, s.chatPostsSQL(room))
+		gone, err := s.change(ctx, s.chatPostsSQL(chatRow(room, chatRowEnded), ""))
 		if err != nil {
 			return fmt.Errorf("the chat's messages: %w", err)
 		}

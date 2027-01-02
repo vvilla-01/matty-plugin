@@ -1308,15 +1308,15 @@ folds it away, and it stays folded in this browser until you open it.
   reactions and the channel itself, from Mattermost's database too, which Mattermost's own deleting does
   not do. A stream that drops out for less than three minutes keeps its chat. The chat of a
   [24/7 channel](#247-channels), which never ends, is deleted once nobody has watched it for three
-  minutes, or once a day ([below](#the-chat-of-a-247-channel)). Those three minutes are longer by as much as the
-  **Refresh interval (seconds)** is above the usual 15. While the plugin is off nothing is deleted. Once it is on
-  again, a stream that went on has its chat, unless it is a 24/7 channel and that was longer than an hour ago, or
-  the hour of its daily deletion went by. So before you remove the plugin for good, switch **Delete 24/7 stream
-  chats every 24 hours** off, and leave the plugin and Broadcast Box running until nobody has streamed, or watched
-  a 24/7 channel, for about five minutes. A chat that is still there stays in the database, where no list or search
-  shows it. Nor does a stream keep its chat that drops out just as Broadcast Box has not answered for some minutes. Backups of the database made
-  meanwhile have what was in it, and so does the index of a server that searches with Elasticsearch or
-  OpenSearch.
+  minutes, or message by message ([below](#the-chat-of-a-247-channel)). Those three minutes are longer by as
+  much as the **Refresh interval (seconds)** is above the usual 15. While the plugin is off nothing is deleted.
+  Once it is on again, a stream that went on has its chat, unless it is a 24/7 channel and that was longer than
+  an hour ago. So before you remove the plugin for good, switch **Delete 24/7 stream chat messages after 24
+  hours** off, and leave the plugin and Broadcast Box running until nobody has streamed, or watched a 24/7
+  channel, for about five minutes. A chat that is still there stays in the database, where no list or search
+  shows it. Nor does a stream keep its chat that drops out just as Broadcast Box has not answered for some
+  minutes. Backups of the database made meanwhile have what was in it, and so does the index of a server that
+  searches with Elasticsearch or OpenSearch.
 - **Who may write**: whoever is watching, for as long as Broadcast Box lists them as a viewer, and the
   streamer, who need not watch their own stream. Somebody let in only to watch may write too. Two exceptions:
   to a stream that was already on when the plugin started, and on a server of several nodes, whoever may
@@ -1331,28 +1331,25 @@ folds it away, and it stays folded in this browser until you open it.
 Chat messages earn no levels, and nothing of them is counted anywhere. A Twitch stream has Twitch's own
 chat and none here. **Chat with streams**, in **System Console > Plugins > Matty > Panel**, turns all of
 this off for the whole server; the chats there are go out of sight, and are deleted when their streams
-end.
+end, or message by message.
 
 ### The chat of a 24/7 channel
 
 A [24/7 channel](#247-channels) never ends, so its chat is deleted once nobody has watched it for three
-minutes. Where somebody always watches, that is never. **Delete 24/7 stream chats every 24 hours**, under
-**Chat with streams** and off by default, has it deleted once a day instead:
+minutes. Where somebody always watches, that is never. **Delete 24/7 stream chat messages after 24 hours**,
+under **Chat with streams** and off by default, goes by the messages instead:
 
-- **It goes at the same hour every day**, the **Hour to run** of [History cleanup](history.md) in the time zone
-  set there, whether or not History cleanup is on: 3 in the morning of the server's own time zone unless you
-  changed them. No message gets older than a day.
-- **All of it goes at once**, for good and from the database too, as at the end of a stream, also while people
-  are chatting. They see the box empty itself, and the next message begins a new chat. What somebody is in the
-  middle of writing stays in their text field.
-- **It stays until then**, also while nobody watches. Whoever comes by in the evening can read what was
-  written at noon.
-- The empty box says when it happens, in the time of whoever reads it: "It's deleted every day at 03:00."
+- **Each message is deleted 24 hours after it was sent**, for good and from the database too, with its reactions
+  and what it said before it was changed. Changing a message gives it no more time. Newer messages stay where
+  they are.
+- **From that moment nobody is given it any more.** Whoever has the chat open sees it go within about a minute,
+  and it leaves the database then. Of a great many at once, as after the plugin was off, 500 a minute do.
+- **The chat itself goes on**, also while nobody watches: whoever comes by in the evening can read what was
+  written at noon. So it does while the channel is off the air, until the last of its messages has gone.
+- The empty box says so: "Messages are deleted after 24 hours."
 
-A 24/7 channel that goes off the air for three minutes loses its chat as any stream does. If the plugin or
-Broadcast Box is off at that hour, the chat is deleted as soon as both are back. When you switch this on, or change
-the hour or the time zone, a chat that began before that hour last came is deleted at once: move it from 3 to 15 in
-the evening, and what was begun before three that afternoon goes.
+When you switch it on, what is older than 24 hours goes at once. When you switch it off, the whole chat goes as
+soon as nobody has watched for three minutes.
 
 ## When a thread takes the panel
 

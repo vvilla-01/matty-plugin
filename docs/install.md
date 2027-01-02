@@ -382,7 +382,7 @@ not mark `secret`.
 | Open the panel automatically | Never | Never, when somebody is live, or every time, decided once per page load. For somebody who has not unlocked Matty it opens onto the lock screen. See [Opening the panel by itself](panel.md#opening-the-panel-by-itself). |
 | Show who is watching | on | Faces of the people watching each live stream, on its card. Off, the Snoopers board and the watching achievements move once an hour, and nobody is counted toward biggest fans. See [Who is watching](panel.md#who-is-watching). |
 | Chat with streams | on | People watching a stream can chat beside it, in the panel and in the Matty apps; each streamer can turn it off for their own streams. The chat is in nobody's channel list and is deleted from Mattermost's database for good about three minutes after the stream ends. Off, nobody sees a chat, and those there are still go when their streams end. See [Chatting with a stream](panel.md#chatting-with-a-stream). |
-| Delete 24/7 stream chats every 24 hours | off | Deletes the whole chat of each 24/7 stream for good once a day, at the **Hour to run** of History cleanup, whoever is watching, and keeps it until then. Off, such a chat goes once nobody has watched for about three minutes. See [The chat of a 24/7 channel](panel.md#the-chat-of-a-247-channel). |
+| Delete 24/7 stream chat messages after 24 hours | off | Deletes each message in a 24/7 stream's chat for good 24 hours after it was sent, and keeps the chat itself, also while nobody is watching. Off, the whole chat goes once nobody has watched for about three minutes. See [The chat of a 24/7 channel](panel.md#the-chat-of-a-247-channel). |
 | Show live preview pictures | on | Live now cards show a recent still of each stream, shared between viewers. Twitch streams' pictures come from Twitch, relayed by the server, and follow this too. See [Live now](panel.md#live-now). |
 | Preview pictures in use | — | Every preview showing and who took it: remove one, or block somebody from sharing them. See [Keeping them clean](panel.md#keeping-them-clean). |
 | Banner text | *(blank)* | Text in the panel's banner, such as `Members only`. Blank hides the banner. See [Banners](panel.md#banners). |
@@ -465,8 +465,8 @@ not mark `secret`.
 | Direct and group messages too | off | Off leaves them alone. |
 | Keep a thread whole when a message in it is pinned | on | See [Threads](history.md#threads). |
 | Files of deleted messages | Remove from disk | With Local file system storage only. |
-| Hour to run (0 to 23) | 3 | Each night's run lasts at most two hours from it. Database cleanup and **Delete 24/7 stream chats every 24 hours** go by it too. |
-| Time zone | *(blank)* | Blank for the server's own. Goes for the same two as well. |
+| Hour to run (0 to 23) | 3 | Each night's run lasts at most two hours from it. |
+| Time zone | *(blank)* | Blank for the server's own. |
 | Count and confirm | | **Count**, **Confirm**, **Pause** and the run log. See [Count and confirm](history.md#count-and-confirm). |
 | **Chat › Database cleanup** | | |
 | Remove deleted messages from the database | off | Removes messages that are marked deleted from Mattermost's database for good every night, with their files, never a pinned one. The first go a day after this is switched on, at the earliest. There is no undo. See [Database cleanup](database-cleanup.md). |
