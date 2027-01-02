@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lib/pq"
 	"github.com/mattermost/mattermost/server/public/model"
 )
 
@@ -216,9 +217,13 @@ func (s historySQL) resolveLine(ctx context.Context, team, channel string) ([]st
 	return ids, err
 }
 
+// historyOldPostsSQL: $1 the channel, $2 the cutoff, $3 and $4 the time and the
+// id of the last post read, $5 how many. CreateAt >= $3 says nothing that the
+// line after it does not, but it is what the database can start from in an
+// index. Without it each page reads the channel again from its oldest post.
 const historyOldPostsSQL = `SELECT Id, COALESCE(RootId, ''), CreateAt
 FROM Posts
-WHERE ChannelId = $1 AND DeleteAt = 0 AND IsPinned = false AND CreateAt < $2
+WHERE ChannelId = $1 AND DeleteAt = 0 AND IsPinned = false AND CreateAt < $2 AND CreateAt >= $3
 	AND (CreateAt > $3 OR (CreateAt = $3 AND Id COLLATE "C" > $4))
 ORDER BY CreateAt, Id COLLATE "C"
 LIMIT $5`
@@ -238,24 +243,22 @@ func (s historySQL) oldPosts(ctx context.Context, channelID string, cutoff int64
 	return posts, err
 }
 
-// historyThreadRowsSQL is built for n threads: $1 the channel, $2 the
-// cutoff, $3 on the thread ids.
-func historyThreadRowsSQL(n int) string {
-	in := placeholders(3, n)
-
-	return `SELECT Id, COALESCE(RootId, ''), CreateAt, IsPinned
+// historyThreadRowsSQL: $1 the channel, $2 the cutoff, $3 the thread ids. They
+// are read with ARRAY(SELECT unnest($3)), and not with ANY ($3) alone or as a
+// list of them, because the database would then look each of them up in its
+// statistics before it starts, which takes longer than reading the rows.
+const historyThreadRowsSQL = `SELECT Id, COALESCE(RootId, ''), CreateAt, IsPinned
 FROM Posts
 WHERE ChannelId = $1 AND DeleteAt = 0 AND (CreateAt < $2 OR IsPinned = true)
-	AND (Id IN (` + in + `) OR RootId IN (` + in + `))
+	AND (Id = ANY (ARRAY(SELECT unnest($3::varchar[]))) OR RootId = ANY (ARRAY(SELECT unnest($3::varchar[]))))
 UNION ALL
 SELECT * FROM (
 	SELECT DISTINCT ON (COALESCE(NULLIF(RootId, ''), Id)) Id, COALESCE(RootId, ''), CreateAt, IsPinned
 	FROM Posts
 	WHERE ChannelId = $1 AND DeleteAt = 0 AND CreateAt >= $2 AND IsPinned = false
-		AND (Id IN (` + in + `) OR RootId IN (` + in + `))
+		AND (Id = ANY (ARRAY(SELECT unnest($3::varchar[]))) OR RootId = ANY (ARRAY(SELECT unnest($3::varchar[]))))
 	ORDER BY COALESCE(NULLIF(RootId, ''), Id), Id COLLATE "C"
 ) AS newer`
-}
 
 func (s historySQL) threadRows(ctx context.Context, channelID string, cutoff int64, threads []string) ([]historyPost, error) {
 	if len(threads) == 0 {
@@ -263,7 +266,6 @@ func (s historySQL) threadRows(ctx context.Context, channelID string, cutoff int
 	}
 
 	var posts []historyPost
-	args := append([]any{channelID, cutoff}, stringArgs(threads)...)
 	err := s.query(ctx, func(rows *sql.Rows) error {
 		post := historyPost{ChannelID: channelID}
 		if err := rows.Scan(&post.ID, &post.RootID, &post.CreateAt, &post.Pinned); err != nil {
@@ -272,7 +274,7 @@ func (s historySQL) threadRows(ctx context.Context, channelID string, cutoff int
 		posts = append(posts, post)
 
 		return nil
-	}, historyThreadRowsSQL(len(threads)), args...)
+	}, historyThreadRowsSQL, channelID, cutoff, pq.Array(threads))
 
 	return posts, err
 }

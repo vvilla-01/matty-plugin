@@ -8,12 +8,13 @@ package main
 //	MATTY_HISTORY_E2E_DSN='postgres://mmuser@localhost:5544/mattermost?sslmode=disable' \
 //	  go test -tags history_e2e -count=1 -run HistoryE2E -v ./server/
 //
-// Nothing it does is kept. The first test works inside one transaction that
-// is rolled back: it makes temporary tables shaped exactly like Mattermost's
+// Nothing it does is kept. The first two work inside one transaction that is
+// rolled back: the first makes temporary tables shaped exactly like Mattermost's
 // Posts, Channels, Teams and FileInfo (PostgreSQL reads a temporary table
 // before the real one of the same name), fills them with the same posts as
 // history_run_test.go's town square, and holds every read of history_store.go
-// to the in-memory table's answer. The second only reads: in a read-only
+// to the in-memory table's answer. The second fills such a table, with its
+// indexes, for what a late page reads. The third only reads: in a read-only
 // transaction, it counts what a cleanup would delete in the real tables, and
 // holds that to the same count over every row read into memory.
 
@@ -23,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -313,6 +315,52 @@ func TestHistoryE2ETheSQLReadsWhatTheRulesNeed(t *testing.T) {
 		}
 		require.Equal(t, counted(fake), counted(real), "%+v", values)
 	}
+}
+
+// TestHistoryE2EALatePageLeavesTheEarlierOnesAlone: a page late in a channel
+// takes up where the one before it ended, and doesn't pass over all that was
+// read already.
+func TestHistoryE2EALatePageLeavesTheEarlierOnesAlone(t *testing.T) {
+	db := historyE2EDatabase(t)
+	ctx := context.Background()
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+
+	// Three messages a moment, and the page after the middle one of them.
+	const all, at = 20000, 10000
+	_, err = tx.Exec(`CREATE TEMP TABLE posts (LIKE posts INCLUDING DEFAULTS INCLUDING INDEXES) ON COMMIT DROP`)
+	require.NoError(t, err)
+	_, err = tx.Exec(`INSERT INTO posts (Id, ChannelId, RootId, OriginalId, UserId, Message, CreateAt, UpdateAt, DeleteAt, IsPinned)
+		SELECT 'post-' || i, 'ch-town', '', '', 'uid-alice', '', i / 3, i / 3, 0, false FROM generate_series(0, $1 - 1) i`, all)
+	require.NoError(t, err)
+	_, err = tx.Exec(`ANALYZE posts`)
+	require.NoError(t, err)
+
+	real := sqlOver(tx)
+	after := historyCursor{CreateAt: at / 3, PostID: fmt.Sprintf("post-%d", at)}
+	page, err := real.oldPosts(ctx, "ch-town", all, after, historyPageSize)
+	require.NoError(t, err)
+	require.Len(t, page, historyPageSize)
+	require.Equal(t, fmt.Sprintf("post-%d", at+1), page[0].ID)
+
+	var plan []string
+	require.NoError(t, real.query(ctx, func(rows *sql.Rows) error {
+		var line string
+		defer func() { plan = append(plan, line) }()
+
+		return rows.Scan(&line)
+	}, `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) `+historyOldPostsSQL, "ch-town", all, after.CreateAt, after.PostID, historyPageSize))
+	passed := 0
+	for _, line := range plan {
+		if removed, found := strings.CutPrefix(strings.TrimSpace(line), "Rows Removed by Filter: "); found {
+			count, err := strconv.Atoi(removed)
+			require.NoError(t, err)
+			passed += count
+		}
+	}
+	require.LessOrEqual(t, passed, 3, "rows passed over:\n%s", strings.Join(plan, "\n"))
 }
 
 // historyFakeFromDatabase reads every row the cleanup could look at into
