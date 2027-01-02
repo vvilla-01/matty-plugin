@@ -336,5 +336,5 @@ func (p *Plugin) handleAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, view)
+	writeList(w, r, view)
 }

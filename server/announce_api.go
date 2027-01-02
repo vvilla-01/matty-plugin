@@ -431,7 +431,7 @@ func nonNil(words []string) []string {
 // stay where they are, and are noted in announce_kept_posts so that the
 // pictures they show stay while they stand (sweepAnnounceImages).
 func (p *Plugin) deleteAnnouncement(w http.ResponseWriter, id, userID string) {
-	if id == "" {
+	if noAnnouncementID(id) {
 		writeError(w, http.StatusBadRequest, announceIDText)
 		return
 	}
@@ -699,7 +699,7 @@ func (p *Plugin) handleAnnouncementHistory(w http.ResponseWriter, r *http.Reques
 	}
 
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if id == "" {
+	if noAnnouncementID(id) {
 		writeError(w, http.StatusBadRequest, announceIDText)
 		return
 	}

@@ -62,8 +62,10 @@ row on an evening when four people are in there is worse than no row at all.
 - **A change the panel does show costs no poll.** Somebody joining or leaving, muting or deafening
   (muted people are dimmed), or the connection to Mumble dropping puts the new roster on the stream
   list as it was last sent, and sends that: Broadcast Box is not asked anything and nothing is read
-  from or written to the database. Changes are sent at most once every 2 seconds, a run of them as
-  one message, so somebody using mute as push-to-talk does not send every client a message a press.
+  from or written to the database. It goes out 0.15 seconds after the change, so that connecting,
+  moving to a channel and muting are one message, and at most once every 2 seconds, a run of changes as
+  one message, so somebody using mute as push-to-talk does not send every client a message a press
+  faster than that. A Broadcast Box that is slow to answer, or does not, holds none of it up.
   Before 3.1.0 each such change cost a whole poll of Broadcast Box.
 - **A map has no order.** The roster is sorted, because an order that changed every poll would
   republish the snapshot for ever.

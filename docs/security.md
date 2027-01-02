@@ -412,6 +412,10 @@ What that produced, beyond the fixes themselves:
   Every answer that is per reader is sent `no-store`, and what the panel was told in somebody's name
   (their choices, their progress, their soundboard, what their popover may take back, and the cards'
   votes) is forgotten when they sign out.
+- **Only the long lists are compressed.** Who is live, the boards, banners, looks, levels, connected
+  accounts, the chat of a stream and the clips go out with gzip to a client that takes it. None of them
+  has a bearer token, a key or a code in it. An answer that can have one, such as somebody's own
+  document (`GET /me`), is sent as it is.
 - **Downloading a clip (3.2.1) takes a ticket and never trusts a GET alone.** Downloads are off unless
   an admin switches them on, and only for linked people. Mattermost checks no CSRF token on a GET, so
   the address a browser saves from is no good without a ticket, which only the panel's POST (CSRF

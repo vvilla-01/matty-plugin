@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -943,6 +945,63 @@ func TestAnUnreadableLinksDocumentIsSetAside(t *testing.T) {
 	require.False(t, s.p.accountQuarantined(steamProvider))
 	require.Regexp(t, hex64, s.ticket(t, steamProvider, acDave))
 	require.Empty(t, s.me(t, acBoss).Steam.Problem)
+}
+
+// Whether Twitch, Steam and Hytale can be connected takes the Site URL, and
+// Mattermost copies its whole configuration to say it: /me asks once for all
+// three, and not again until the settings are loaded, which a change of the
+// Site URL has Mattermost do, or a minute has gone by.
+func TestMeAsksForTheSiteURLOnce(t *testing.T) {
+	cfg := accountsConfig()
+	cfg.TwitchClientID, cfg.TwitchClientSecret, cfg.EnableTwitchLive = testTwitchClientID, testTwitchClientSecret, true
+	s := newAccountsSceneWith(t, cfg)
+	s.api.On("LoadPluginConfiguration", mock.Anything).Return(errors.New("not just now"))
+	asked := func() int {
+		count := 0
+		for _, call := range s.api.Calls {
+			if call.Method == "GetConfig" {
+				count++
+			}
+		}
+
+		return count
+	}
+	available := func(want bool) {
+		t.Helper()
+
+		me := s.me(t, acDave)
+		require.Equal(t, want, me.Twitch.Available)
+		require.Equal(t, want, me.Steam.Available)
+		require.Equal(t, want, me.Hytale.Available)
+	}
+
+	for range 3 {
+		available(true)
+	}
+	require.Equal(t, 1, asked())
+
+	// Changed, and the settings loaded for it, whatever that load came to.
+	s.lock.Lock()
+	s.site = "http://chat.example.org"
+	s.lock.Unlock()
+	require.Error(t, s.p.OnConfigurationChange())
+	available(false)
+	available(false)
+	require.Equal(t, 2, asked())
+
+	kept := *s.p.siteKept.Load()
+	kept.at = kept.at.Add(-siteURLKeep)
+	s.p.siteKept.Store(&kept)
+	available(false)
+	require.Equal(t, 3, asked())
+
+	// None is asked for again each time: Mattermost may only not have answered.
+	s.setSite("")
+	available(false)
+	s.lock.Lock()
+	s.site = "https://chat.example.org"
+	s.lock.Unlock()
+	available(true)
 }
 
 func TestMeAccountFields(t *testing.T) {

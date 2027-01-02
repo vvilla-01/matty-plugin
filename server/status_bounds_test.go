@@ -255,6 +255,76 @@ func TestAListLongerThanThePluginReadsShowsWhatWasRead(t *testing.T) {
 	require.Len(t, wholeStreams(body), 2)
 }
 
+// A status that cannot be read is said in the log once, however many polls find
+// it so, and again after a while, after a settings save, or when something else
+// is wrong with it. A list that breaks off is the same trouble however much of
+// it was read. Once it can be read again, the log says so, if it had said
+// anything.
+func TestTheLogSaysOnceThatTheStatusCannotBeRead(t *testing.T) {
+	answer := ""
+	p := polledBroadcastBox(t, func(w http.ResponseWriter, _ *http.Request) {
+		if answer == "" {
+			http.Error(w, "busy", http.StatusBadGateway)
+			return
+		}
+		if !strings.HasSuffix(answer, "]") {
+			w.Header().Set("Content-Length", "100000")
+		}
+		_, _ = io.WriteString(w, answer)
+	})
+	p.setSnapshot(&snapshot{Streams: []apiStream{}})
+	api, ok := p.API.(*plugintest.API)
+	require.True(t, ok)
+	api.On("LogInfo", "The Broadcast Box status can be read again").Return()
+
+	polls := func(want, again int) {
+		t.Helper()
+
+		for range 6 {
+			p.pollOnce(t.Context(), true)
+		}
+		require.Len(t, logged(api, "LogWarn", "Could not read the Broadcast Box status"), want)
+		require.Len(t, logged(api, "LogInfo", "The Broadcast Box status can be read again"), again)
+	}
+
+	polls(1, 0)
+
+	// Broken off, with another number of streams in it each time.
+	answer = "[" + listedStream("videokey-dave", "") + ","
+	polls(2, 0)
+	answer += listedStream("videokey-bob", "") + ","
+	polls(2, 0)
+
+	whole := strings.TrimSuffix(answer, ",") + "]"
+	answer = whole
+	polls(2, 1)
+
+	// Gone again within the while, which is said once it is over.
+	answer = ""
+	polls(2, 1)
+	answer = whole
+	polls(2, 1)
+	answer = ""
+	for wrong, last := range p.pollFailSaid {
+		p.pollFailSaid[wrong] = last.Add(-statusWarnEvery)
+	}
+	polls(3, 1)
+
+	cfg := p.getConfiguration().Clone()
+	cfg.PollIntervalSeconds = 3600
+	p.setConfiguration(cfg)
+	p.pollerTickedAt.Store(nowMillis())
+	p.restartPoller()
+	require.Eventually(t, func() bool {
+		p.pollFailLock.Lock()
+		defer p.pollFailLock.Unlock()
+
+		return len(p.pollFailSaid) == 1
+	}, 10*time.Second, 2*time.Millisecond)
+	p.stopPoller()
+	polls(4, 1)
+}
+
 // A list that breaks off by itself says nothing about who has stopped: what was
 // live stays, as it does through any hiccup.
 func TestAListThatBreaksOffTakesNobodyDown(t *testing.T) {

@@ -158,7 +158,7 @@ func steamRealm(siteURL string) string {
 // steamSetup is "" when people can connect Steam, otherwise the sentence an
 // admin is shown.
 func steamSetup(p *Plugin, cfg *configuration) string {
-	if _, problem := steamCallbackURL(p.siteURL()); problem != "" {
+	if _, problem := steamCallbackURL(p.keptSiteURL()); problem != "" {
 		return problem
 	}
 	if cfg.SteamWebAPIKey == "" {

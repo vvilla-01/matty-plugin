@@ -116,7 +116,7 @@ func hytaleCallbackURL(siteURL string) (address, problem string) {
 // hytaleSetup is "" when people can connect Hytale, otherwise the sentence an
 // admin is shown.
 func hytaleSetup(p *Plugin, cfg *configuration) string {
-	if _, problem := hytaleCallbackURL(p.siteURL()); problem != "" {
+	if _, problem := hytaleCallbackURL(p.keptSiteURL()); problem != "" {
 		return problem
 	}
 	if cfg.HytaleClientID == "" || cfg.HytaleClientSecret == "" {

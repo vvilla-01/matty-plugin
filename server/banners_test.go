@@ -61,6 +61,10 @@ func bannerScene(t *testing.T) (*accessScene, string) {
 	dir := filepath.Join(t.TempDir(), bannersDir)
 	s.p.banners().setDir(dir, "")
 	s.p.rosterCh = make(chan struct{}, 1)
+
+	// As a poll published it: a republish copies nothing older than that.
+	s.p.getSnapshot().FetchedAt = nowMillis()
+
 	s.api.On("LogInfo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 	s.api.On("LogInfo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
 	s.api.On("LogWarn", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return().Maybe()

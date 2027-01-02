@@ -471,7 +471,7 @@ func (p *Plugin) handleLooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, view)
+	writeList(w, r, view)
 }
 
 // handleMyLook is PUT and DELETE /api/v1/me/look: choosing your colours, and
