@@ -249,7 +249,8 @@ func TestAStreamIsMatchedOnlyToTheAccountOfItsName(t *testing.T) {
 	for key, matched := range map[string]string{
 		"dan": sceneLocked, "Dan": sceneLocked, "DAN": sceneLocked, "dán": "", "dan-too": "", "radio": "",
 	} {
-		userID, source := s.p.resolveUser(key, cfg)
+		userID, source, err := s.p.resolveUser(key, cfg)
+		require.NoError(t, err)
 		require.Equal(t, matched, userID, key)
 		require.Equal(t, matched != "", source == linkSourceUsername, key)
 	}

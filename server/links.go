@@ -103,24 +103,17 @@ func (p *Plugin) getLinkedToken(userID string) string {
 	return string(data)
 }
 
-// getLinkedUser is whose stream this is, or nobody's: linkOf's rule, asked from
+// streamOwner is whose stream this is, or nobody's: linkOf's rule, asked from
 // the stream's end. The reverse entry names somebody, and their own entry has
 // to name this key back; a reverse entry by itself counts for nothing. Compared
 // as normalizeKey has them, since the forward entry keeps the key as Broadcast
 // Box wrote it.
 //
-// Only for attribution (whose card a stream is, and whose hours), which
-// decides nobody's access, so a read that fails is taken as nobody; anything
-// that does decide it uses linkedUser or linkOf. That is two reads for a
-// stream somebody has linked: whoever asks about the same streams again and
+// Only for attribution (whose card a stream is, and whose hours), so a read
+// that fails is taken as nobody there; the error tells it from nobody's.
+// Anything that decides access uses linkedUser or linkOf. That is two reads for
+// a stream somebody has linked: whoever asks about the same streams again and
 // again within a poll keeps the answer (identityResolver).
-func (p *Plugin) getLinkedUser(streamKey string) string {
-	owner, _ := p.streamOwner(streamKey)
-
-	return owner
-}
-
-// streamOwner is getLinkedUser, telling "nobody's" from "could not read".
 func (p *Plugin) streamOwner(streamKey string) (string, error) {
 	owner, err := p.linkedUser(streamKey)
 	if err != nil || owner == "" {
@@ -200,7 +193,7 @@ func (p *Plugin) hasLink(userID string) bool {
 // One link is written at a time on a node (linkWriteLock), whoever's it is, so
 // that what was read is still so when it is acted on. Two nodes can still write
 // at once; what that can leave behind counts for nothing (linkOf,
-// getLinkedUser).
+// streamOwner).
 func (p *Plugin) setLink(userID, streamKey, token string) error {
 	streamKey = cleanStreamKey(streamKey)
 	if streamKey == "" {

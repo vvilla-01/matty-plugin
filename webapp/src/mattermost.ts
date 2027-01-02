@@ -296,6 +296,14 @@ export function emoticonProvider(): EmoticonProvider | undefined {
     return typeof Provider === 'function' ? Provider : undefined;
 }
 
+// Gives Mattermost's store emoji of the server's own, as Mattermost's
+// getCustomEmojisByName does with what it asked for.
+export function keepEmoji(found: unknown): void {
+    if (Array.isArray(found) && found.length > 0) {
+        store?.dispatch({type: 'RECEIVED_CUSTOM_EMOJIS', data: found});
+    }
+}
+
 // The reader's recent emoji, most used first, as Mattermost keeps them: the
 // preference recent_emojis named for the user, a JSON list of {name,
 // usageCount} (M8). Nothing when it cannot be read.

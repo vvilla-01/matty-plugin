@@ -1,4 +1,5 @@
-// The chat of a stream in the panel (webapp/src/streamChatLogic.ts and streamChat.ts), against the
+// The chat of a stream in the panel (webapp/src/streamChatLogic.ts, streamChat.ts and the emoji of
+// its messages in emoji.ts), against the
 // contract's own answers: what a read, an event and the reader's own message do to the list,
 // whichever comes first, and what is asked of the server. Run as written, with the server, the
 // page and React played from here.
@@ -30,7 +31,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`../contract/fixtures/
 
 const LOGIC = dataURL(transpiled('streamChatLogic.ts'));
 const logic = await import(LOGIC);
-const {NO_CHAT, CHAT_KEPT, CHAT_MOST, CHAT_PAGE, chatEvent, chatHandle, follows, nothingMeanwhile, reactedOf, reactedWords, tooLong, withPage, withPost, withoutPost} = logic;
+const {NO_CHAT, CHAT_KEPT, CHAT_MOST, CHAT_PAGE, chatEvent, chatHandle, follows, isGone, nothingMeanwhile, reactedOf, reactedWords, tooLong, withPage, withPost, withoutPost} = logic;
 
 const PAGE = fixture('stream-chat');
 const {handle: HANDLE, room: ROOM} = PAGE;
@@ -77,6 +78,36 @@ await check('further up stays when the server hands over the latest only', () =>
     }
     assert.equal(chat.posts.length, CHAT_KEPT);
     assert.equal(said(chat)[0], '1');
+});
+
+await check('nothing further up stays when all of the chat was asked for', () => {
+    const latest = Array.from({length: CHAT_PAGE}, (_, i) => post(`p${i}`, 'x', 100 + i));
+    const held = withPost(read(latest), post('old', 'deleted long since', 1));
+    assert.equal(withPage(held, page(latest), nothingMeanwhile()).posts.length, CHAT_PAGE + 1);
+    assert.equal(withPage(held, page(latest), nothingMeanwhile(), true).posts.length, CHAT_PAGE);
+    const told = {told: new Set(['old']), deleted: new Set()};
+    assert.equal(withPage(held, page(latest), told, true).posts.length, CHAT_PAGE + 1);
+});
+
+await check('a message that only left the page is not called deleted', () => {
+    const latest = Array.from({length: CHAT_PAGE}, (_, i) => post(`p${i}`, 'x', 100 + i));
+    const old = post('old', 'helo', 1);
+    let chat = withPost(read(latest), old);
+    assert.equal(isGone(chat, old, false), false);
+    chat = withPage(chat, page(latest), nothingMeanwhile(), true);
+    assert.equal(isGone(chat, old, false), false, 'it may still be there');
+    assert.equal(isGone(chat, old, true), true, 'unless it was told');
+    chat = withoutPost(chat, 'p7');
+    assert.equal(isGone(chat, latest[7], false), true);
+    assert.equal(isGone(chat, old, false), false, 'one less is no smaller chat');
+    chat = withPage(chat, page(latest.slice(3)), nothingMeanwhile(), true);
+    assert.equal(isGone(chat, old, false), true, 'this is all there is');
+    for (let at = 0; at <= CHAT_KEPT; at++) {
+        chat = withPost(chat, post(`n${at}`, '', 1000 + at));
+    }
+    assert.equal(isGone(chat, latest[9], false), false, 'cut off here');
+    assert.equal(isGone(NO_CHAT, old, false), false, 'nothing is known yet');
+    assert.equal(isGone(withPage(chat, page([], {room: 'other'}), nothingMeanwhile()), old, false), true);
 });
 
 await check('another room is another chat', () => {
@@ -274,6 +305,298 @@ await check('what changes while a read is on its way is not lost', async () => {
     view.hide();
 });
 
+await check('a message whose deletion was not told of does not stay', async () => {
+    const view = show(HANDLE);
+    const as = [post('a', 'one', 1)];
+    await answer('read', page(as));
+    told(post('b', 'came and went', 2));
+    beat();
+    assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, ''], 'what is here is no longer that answer');
+    assert.deepEqual(said(view.chat()), ['one']);
+    beat();
+    told(post('c', 'while it was asked', 3));
+    assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, '"1"']);
+    assert.deepEqual(said(view.chat()), ['one', 'while it was asked']);
+    beat();
+    assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, '']);
+    assert.deepEqual(said(view.chat()), ['one']);
+    for (const change of [
+        ['edit', () => held.editInChat('a', 'two'), post('a', 'two', 1, {update_at: 5})],
+        ['react', () => held.reactInChat('a', 'tada', true), post('a', 'two', 1, {update_at: 6})],
+        ['send', () => held.sayInChat('three', 1000), post('d', 'three', 7)],
+        ['delete', () => held.deleteInChat('a'), {deleted: 'a'}],
+    ]) {
+        change[1]();
+        await answer(change[0], change[2]);
+        beat();
+        assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, ''], change[0]);
+    }
+    for (const away of [() => held.streamChatReconnected(), () => world.pageListeners.forEach((listener) => listener())]) {
+        away();
+        assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, '']);
+    }
+    held.streamChatReconnected();
+    await answer('read', new ClipRequestError(0, 'network'));
+    beat();
+    assert.deepEqual(await answer('read', page(as)), ['read', HANDLE, ''], 'made up for, once there is an answer');
+    view.hide();
+});
+
+await check('an answer that was late brings no deleted message back', async () => {
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1)]));
+    held.reactInChat('a', 'tada', true);
+    const late = world.asked.shift();
+    heard({deleted: 'a'});
+    assert.equal(held.wasDeleted('a'), true);
+    beat();
+    await answer('read', page([]));
+    late.resolve(post('a', 'one', 1, {update_at: 5}));
+    await settle();
+    assert.equal(view.chat().posts.length, 0);
+    view.hide();
+    assert.equal(held.wasDeleted('a'), false, 'nothing of it is kept');
+});
+
+await check('what was being written goes with the chat it was for', async () => {
+    let view = show(HANDLE);
+    await answer('read', page([], {room: ''}));
+    held.keepDraft(HANDLE, 'the first');
+    assert.equal(held.draftIsOld(HANDLE, view.chat()), false);
+    told(post('a', 'hi', 1));
+    await answer('read', page([post('a', 'hi', 1)]));
+    assert.equal(held.draftIsOld(HANDLE, view.chat()), false, 'somebody else was first');
+    held.keepDraft(HANDLE, 'my secret');
+    view.hide();
+    view = show(HANDLE);
+    assert.equal(held.draftIsOld(HANDLE, view.chat()), false, 'not known yet');
+    held.keepDraft(HANDLE, 'my secret is');
+    await answer('read', page([], {room: 'next'}));
+    assert.equal(held.draftIsOld(HANDLE, view.chat()), true);
+    held.keepDraft(HANDLE, '');
+    assert.deepEqual([held.draftIsOld(HANDLE, view.chat()), held.draftOf(HANDLE)], [false, '']);
+    view.hide();
+});
+
+await check('what was being written goes with the stream it was for', async () => {
+    const [a, b] = [{handle: 'a', streamStart: '1'}, {handle: 'b', streamStart: '1'}];
+    const [again, next] = [{...a, streamStart: '2'}, {...a, streamStart: '3'}];
+    const MINUTE = 60000;
+    let now = Date.now();
+    const look = (streams, minutes = 0) => held.chatStreams(streams, now += minutes * MINUTE);
+    const drafts = () => [held.draftOf('a'), held.draftOf('b'), held.draftFor()];
+    look([a, b]);
+    held.keepDraft('a', 'for a');
+    held.keepDraft('b', 'for b');
+    assert.deepEqual(drafts(), ['for a', 'for b', 'b'], 'each stream has its own');
+    look([a]);
+    look([a], 2);
+    assert.deepEqual(drafts(), ['for a', 'for b', 'b'], 'as long as the server keeps its chat');
+    look([a], 2);
+    assert.deepEqual(drafts(), ['for a', '', '']);
+    look([again]);
+    assert.equal(held.draftOf('a'), 'for a', 'only its connection was lost');
+    look([], 60);
+    look([again]);
+    assert.equal(held.draftOf('a'), 'for a', 'a panel that is shown again has not heard of its streams yet');
+    look([]);
+    look([again], 1);
+    look([]);
+    held.chatPanelShown();
+    look([], 60);
+    look([again]);
+    assert.equal(held.draftOf('a'), 'for a', 'nor whether one that was missing before is back');
+    look([next], 60);
+    assert.equal(held.draftOf('a'), '', 'another stream of the same streamer, in whose chat nobody wrote');
+
+    // Where somebody had written, the chat tells them apart.
+    const view = show('a');
+    await answer('read', page([post('x')]));
+    held.keepDraft('a', 'for a');
+    look([a], 60);
+    assert.equal(held.draftOf('a'), 'for a');
+    view.hide();
+    look([]);
+    look([], 4);
+    assert.equal(held.draftOf('a'), '');
+});
+
+await check('nothing for the last chat goes into the next one', async () => {
+    const waits = (view) => view.chat().waiting.map(({message, error}) => [message, error !== '']);
+    const refuse = () => answer('send', new ClipRequestError(0, 'network'));
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    let view = show(HANDLE);
+    await answer('read', page([post('a')]));
+    held.sayInChat('yesterday', 1000);
+    await refuse();
+    held.keepDraft(HANDLE, 'my words');
+    view.hide();
+
+    // Until it has been read, nobody knows which chat it is.
+    view = show(HANDLE);
+    assert.equal(held.isUnsure(HANDLE), true);
+    held.settleWaiting(view.chat().waiting[0].key, true);
+    assert.deepEqual(waits(view), [['yesterday', true]]);
+    await answer('read', page([post('a')]));
+    assert.equal(held.isUnsure(HANDLE), false);
+    assert.equal(world.asked.length, 0);
+
+    // The page slept, and the next stream is on.
+    held.streamChatReconnected();
+    await answer('read', page([post('n')], {room: 'next'}));
+    assert.deepEqual(waits(view), []);
+
+    // The same as an event, while the message that began the chat is on its way.
+    held.sayInChat('refused', 1001);
+    await refuse();
+    held.sayInChat('the first', 1002);
+    heard({post: JSON.stringify(post('m', 'hi'))}, HANDLE, 'third');
+    assert.deepEqual(waits(view), [['the first', false]]);
+    await answer('send', post('o', 'the first', 30));
+    await answer('read', page([post('m', 'hi')], {room: 'third'}));
+    assert.deepEqual([waits(view), said(view.chat())], [[], ['hi', 'the first']]);
+
+    // Nobody had written, and its stream began anew after a while.
+    held.forgetStreamChat();
+    view.hide();
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    view = show(HANDLE);
+    await answer('read', page([], {room: ''}));
+    held.sayInChat('into nowhere', 1003);
+    await refuse();
+    held.chatStreams([{handle: HANDLE, streamStart: '2'}], 3600000);
+    assert.deepEqual(waits(view), []);
+    view.hide();
+});
+
+await check('what a message was being changed to is there until the server has it', async () => {
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    let view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1), post('b', 'two', 2)]));
+    held.keepChange(HANDLE, 'a', 'one m');
+    view.hide();
+    view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1), post('b', 'two', 2)]));
+    assert.deepEqual([held.changeOf(HANDLE, 'a'), held.changeOf(HANDLE, 'b')], ['one m', null], 'a thread was over the panel');
+
+    const [first, second] = [held.editInChat('a', 'one more'), held.editInChat('b', 'two more')];
+    assert.deepEqual([held.isChanging('a'), held.changeOf(HANDLE, 'a')], [true, 'one more']);
+    const refused = assert.rejects(first);
+    await answer('edit', new ClipRequestError(0, 'network'));
+    await refused;
+    await answer('edit', post('b', 'two more', 2, {update_at: 9}));
+    await second;
+    assert.deepEqual([held.isChanging('a'), held.changeOf(HANDLE, 'a'), held.changeOf(HANDLE, 'b')], [false, 'one more', null]);
+    assert.deepEqual(said(view.chat()), ['one', 'two more']);
+    held.keepChange(HANDLE, 'a', null);
+
+    // Opened again while it was on its way, and changed further.
+    const third = held.editInChat('a', 'one mor');
+    held.keepChange(HANDLE, 'a', 'one more!');
+    await answer('edit', post('a', 'one mor', 1, {update_at: 10}));
+    await third;
+    assert.equal(held.changeOf(HANDLE, 'a'), 'one more!');
+    held.streamChatReconnected();
+    await answer('read', page([], {room: 'next'}));
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    view.hide();
+});
+
+await check('what was thought better of does not come back with a change', async () => {
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1)]));
+    const first = held.editInChat('a', 'one more');
+    held.keepChange(HANDLE, 'a', 'one more secret');
+    held.endChange(HANDLE, 'a');
+    assert.equal(held.changeOf(HANDLE, 'a'), 'one more', 'it may still be refused');
+    await answer('edit', post('a', 'one more', 1, {update_at: 9}));
+    await first;
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    held.keepChange(HANDLE, 'a', 'one more secret');
+    held.endChange(HANDLE, 'a');
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    view.hide();
+});
+
+await check('a change of a message that is gone by then waits as a message of its own', async () => {
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    const view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1), post('b', 'two', 2)]));
+    const first = assert.rejects(held.editInChat('a', 'a long correction'));
+    assert.equal(held.changeAlone('a', 1000), false, 'the message is still there');
+
+    // Nobody told that it was deleted, but for the refusal.
+    await answer('edit', new ClipRequestError(404, 'gone', 'That message is no longer there.'));
+    await first;
+    assert.deepEqual([said(view.chat()), held.wasDeleted('a')], [['two'], true]);
+    assert.equal(held.changeAlone('a', 1000), true);
+    assert.equal(held.changeAlone('a', 1000), false, 'once');
+    assert.equal(held.changeOf(HANDLE, 'a'), null);
+    const [one] = view.chat().waiting;
+    assert.deepEqual([one.message, one.error !== ''], ['a long correction', true]);
+    held.settleWaiting(one.key, true);
+    await answer('send', post('c', 'a long correction', 3));
+    assert.deepEqual([said(view.chat()), view.chat().waiting], [['two', 'a long correction'], []]);
+
+    // The same when it is deleted after the refusal, but not while it is open, where its words are in the
+    // text field, nor when it was deleted from here.
+    const waits = () => view.chat().waiting.map((each) => each.message);
+    held.keepChange(HANDLE, 'b', 'two more');
+    held.openedInChat('b');
+    heard({deleted: 'b'});
+    assert.deepEqual([said(view.chat()), waits(), held.changeOf(HANDLE, 'b')], [['a long correction'], [], 'two more']);
+    held.openedInChat('');
+    heard({post: JSON.stringify(post('d', 'three', 4))});
+    held.keepChange(HANDLE, 'd', 'three more');
+    heard({deleted: 'd'});
+    assert.deepEqual([waits(), held.changeOf(HANDLE, 'd')], [['three more'], null]);
+    held.settleWaiting(view.chat().waiting[0].key, false);
+    held.keepChange(HANDLE, 'c', 'longer still');
+    const failed = assert.rejects(held.deleteInChat('c'));
+    await answer('delete', new ClipRequestError(0, 'network'));
+    await failed;
+    assert.equal(held.changeOf(HANDLE, 'c'), 'longer still');
+    const last = held.deleteInChat('c');
+    heard({deleted: 'c'});
+    await answer('delete', {deleted: 'c'});
+    await last;
+    assert.deepEqual([said(view.chat()), waits(), held.changeOf(HANDLE, 'c')], [[], [], null]);
+    view.hide();
+});
+
+await check('a message without an answer waits for its writer to come back', async () => {
+    const waits = (view) => view.chat().waiting.map(({message, error}) => [message, error !== '']);
+    held.chatStreams([{handle: HANDLE, streamStart: '1'}], 1);
+    let view = show(HANDLE);
+    await answer('read', page([post('a')]));
+    held.sayInChat('one', 1000);
+    held.sayInChat('two', 1001);
+    held.sayInChat('three', 1002);
+    view.hide();
+    await answer('send', new ClipRequestError(0, 'network'));
+    await answer('send', post('b', 'two', 20));
+    view = show(HANDLE);
+    assert.deepEqual(waits(view), [['one', true], ['three', false]]);
+    await answer('send', new ClipRequestError(0, 'network'));
+    await answer('read', page([post('a'), post('b', 'two', 20)]));
+    assert.deepEqual(waits(view), [['one', true], ['three', true]]);
+    view.hide();
+
+    view = show(HANDLE);
+    await answer('read', page([post('n')], {room: 'next'}));
+    assert.deepEqual(waits(view), [], 'not in the chat of another stream');
+    held.sayInChat('four', 1003);
+    await answer('send', new ClipRequestError(0, 'network'));
+    view.hide();
+    held.chatStreams([], 2);
+    held.chatStreams([], 300000);
+    view = show(HANDLE);
+    assert.deepEqual(waits(view), [], 'nor once the stream is over');
+    await answer('read', page([]));
+    view.hide();
+});
+
 await check('a chat that began, or began again, is read anew', async () => {
     const view = show(HANDLE);
     await answer('read', page([], {room: ''}));
@@ -338,8 +661,76 @@ await check('a failed read says so only while there is nothing', async () => {
     beat();
     await answer('read', new ClipRequestError(503, 'store', 'Mattermost did not answer.'));
     assert.deepEqual([view.chat().problem, view.chat().posts.length], ['', PAGE.posts.length]);
+
+    // The server may have stopped telling meanwhile, so the next read is a whole one.
+    beat();
+    assert.equal(world.asked.at(-1).what[2], '');
+    await answer('read', {value: PAGE, tag: 'again'});
     view.hide();
     assert.equal(world.asked.length, 0);
+});
+
+// ---- The emoji in its messages (emoji.ts) ----
+
+const waits = [];
+Object.assign(world, {named: [], kept: []});
+window.setTimeout = (run, ms) => waits.push({run, ms});
+const pass = async () => {
+    for (const {run} of waits.splice(0)) {
+        run();
+    }
+    await settle();
+};
+const EMOJI_STAND_INS = {
+    './client': dataURL('export const fetchEmojiNamed = async (names) => { const world = globalThis.mattyChatWorld; world.named.push(names); if (world.broken) { throw new Error(); } return names.map((name) => ({name})); };'),
+    './mattermost': dataURL('export const emoticonProvider = () => undefined; export const recentEmojiNames = () => []; export const keepEmoji = (found) => globalThis.mattyChatWorld.kept.push(...found);'),
+    './soundLogic': dataURL('export const SUGGESTED_EMOJI = [];'),
+};
+const {wantEmojiIn} = await import(dataURL(transpiled('emoji.ts').replace(/from '([^']*)'/g, (_, path) => {
+    assert.ok(path in EMOJI_STAND_INS, `emoji.ts imports ${path}, and there is no stand-in for it`);
+
+    return `from '${EMOJI_STAND_INS[path]}'`;
+})));
+
+await check('the emoji of all messages are asked for together, and a few of each', async () => {
+    wantEmojiIn(['hello :parrot: and :parrot:', 'no name here: 10:30']);
+    wantEmojiIn([':blob_wave::parrot:']);
+    assert.equal(world.named.length, 0);
+    await pass();
+    assert.deepEqual(world.named, [['parrot', 'blob_wave']]);
+    assert.deepEqual(world.kept, [{name: 'parrot'}, {name: 'blob_wave'}]);
+    wantEmojiIn([':parrot:']);
+    await pass();
+    await pass();
+    assert.equal(world.named.length, 1, 'no name twice');
+
+    // Two hundred messages of a thousand names each.
+    world.named.length = 0;
+    for (let i = 0; i < 200; i++) {
+        wantEmojiIn([Array.from({length: 1000}, (_, n) => `:m${i}_${n}:`).join('')]);
+    }
+    for (let i = 0; i < 20; i++) {
+        await pass();
+    }
+    assert.deepEqual(world.named.map((names) => names.length), Array(10).fill(200));
+    assert.ok(waits.every(({ms}) => ms > 0));
+});
+
+await check('a name is found however it is written, and one that could not be asked for is asked for again', async () => {
+    world.named.length = 0;
+    wantEmojiIn([':PartyCat:'.repeat(30) + ':kek:']);
+    await pass();
+    await pass();
+    assert.deepEqual(world.named, [['partycat', 'kek']]);
+
+    world.broken = true;
+    wantEmojiIn([':villalogo:']);
+    await pass();
+    await pass();
+    world.broken = false;
+    wantEmojiIn([':villalogo:', ':kek:']);
+    await pass();
+    assert.deepEqual(world.named.slice(1), [['villalogo'], ['villalogo']]);
 });
 
 console.log(`The stream chat: ${checks} checks passed.`);

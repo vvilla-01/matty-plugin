@@ -2184,6 +2184,8 @@ function aborted(signal?: AbortSignal): void {
     }
 }
 
+export const fetchEmojiNamed = (): Promise<unknown> => Promise.resolve([]);
+
 export const searchPosts = (search: PostSearch, signal?: AbortSignal): Promise<PostSearchPage> => answer(() => {
     aborted(signal);
 

@@ -1879,6 +1879,12 @@ async function requestMattermost<T>(path: string, init: RequestInit = {}): Promi
     return response.json() as Promise<T>;
 }
 
+// The server's own emoji with these names, two hundred at most: what
+// Mattermost asks for the posts it shows (getCustomEmojisByName). A name there is
+// none of is left out.
+export const fetchEmojiNamed = (names: string[]): Promise<unknown> =>
+    requestMattermost<unknown>('/emoji/names', {method: 'POST', body: JSON.stringify(names)});
+
 export type PostSearch = {
     // Empty for every team the reader is in. A team's search also covers
     // their direct and group messages, which belong to no team.

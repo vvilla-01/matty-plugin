@@ -1298,18 +1298,27 @@ several streams on, the box has a name for each, and begins with the one you hea
 folds it away, and it stays folded in this browser until you open it.
 
 - **You find it only with the stream.** The messages are in a private Mattermost channel with a random
-  name that the plugin makes for that one stream when the first is written, and that has no members, not
-  even the streamer. So it is in nobody's channel list, channel search, **Browse channels**, notifications
-  or unread counts, in Mattermost's own apps as well, and its messages are in nobody's search. A mention in
-  it notifies nobody. Mattermost has no way to hide a channel from a **system admin**, who can find it in
-  the System Console's list of channels while the stream is on, under "Stream chat (temporary)".
+  name that the plugin makes for that one stream when the first is written. It has no members, not even the
+  streamer, and is in no team. So it is in nobody's channel list, channel search, **Browse channels**,
+  notifications or unread counts, in Mattermost's own apps as well, and its messages are in nobody's search.
+  A mention in it notifies nobody. The System Console doesn't list it either. Nothing can hide a channel from
+  a **system admin** who looks for it in the database, or has its id from there.
+- **Who may read**: everybody who may watch the stream, also without watching it.
 - **It is deleted when the stream ends**, for good: the messages, the changed versions of them, the
   reactions and the channel itself, from Mattermost's database too, which Mattermost's own deleting does
   not do. A stream that drops out for less than three minutes keeps its chat. The chat of a
   [24/7 channel](#247-channels), which never ends, is deleted once nobody has watched it for three
-  minutes. Backups of the database made meanwhile have what was in it.
+  minutes. Those three minutes are longer by as much as the **Refresh interval (seconds)** is above the
+  usual 15. While the plugin is off nothing is deleted. Once it is on again, a stream that went on has its
+  chat, unless it is a 24/7 channel and that was longer than an hour ago. Nor does a stream keep its chat
+  that drops out just as Broadcast Box has not answered for some minutes. Backups of the database made
+  meanwhile have what was in it, and so does the index of a server that searches with Elasticsearch or
+  OpenSearch.
 - **Who may write**: whoever is watching, for as long as Broadcast Box lists them as a viewer, and the
-  streamer, who need not watch their own stream. Somebody let in only to watch may write too.
+  streamer, who need not watch their own stream. Somebody let in only to watch may write too. Two exceptions:
+  to a stream that was already on when the plugin started, and on a server of several nodes, whoever may
+  watch may write. The streamer is whoever linked the stream's key; a username like the stream's name is no
+  proof.
 - **The streamer decides.** The switch at the top of the box on one's own stream, and **Chat with your
   stream** in the link key's sheet, turn the chat off for all of one's streams, and on again. It is on to
   begin with. Off, nobody sees it; what was written comes back if it is turned on before the stream is over.

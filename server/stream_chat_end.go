@@ -19,14 +19,18 @@ import (
 // What may be removed is only what the plugin made for it. The channel's id
 // comes from the plugin's own document, which nothing but chatRoomOf writes it
 // to, and the database is asked to remove it only if the row with that id still
-// is what was made: a private channel of that exact random name, created by
-// the plugin's bot, and archived. That is part of each statement that
+// is what was made: a channel of that exact random name, created by the
+// plugin's bot, and archived. That is part of each statement that
 // removes anything (chatRow), not a look taken before it. A row that is
-// anything else stays, and so does all that hangs on it.
+// anything else stays, and so does all that hangs on it. Whether the channel is
+// private is not asked: made public by an admin it is the same one, and what is in
+// it is to go all the more.
 //
 // A stream has ended when Broadcast Box's list, read to its end, has been
 // without it for chatEndAfter. A streaming program that lost its connection is
-// back long before that, and finds the chat as it was.
+// back long before that, and finds the chat as it was. So has one that began
+// anew while nobody was looking, as the plugin or Broadcast Box was off: for that
+// the plugin writes down when it last saw the stream (begunAnew).
 
 const (
 	// chatEndAfter is how long a stream is gone before its chat is removed.
@@ -36,12 +40,22 @@ const (
 	// air, as Broadcast Box does not answer. Nobody can watch then either.
 	chatEndUnseen = 24 * time.Hour
 
-	// chatTickMost is the most that one look at the list counts for.
+	// chatSeenEvery is how often it is written down that a chat's stream is there.
+	chatSeenEvery = time.Minute
+
+	// chatEndUnwatched is how long a 24/7 channel's chat is kept without a word of
+	// anybody who watches: after a stop of the plugin nobody knows who did.
+	chatEndUnwatched = time.Hour
+
+	// chatTickMost is the most that one look at the list counts for, unless they
+	// are further apart (PollIntervalSeconds).
 	chatTickMost = time.Minute
 
-	// chatRemoveAfter is how long a chat that has ended is left alone, so that
-	// a message that was under way is in it, and goes with it.
-	chatRemoveAfter = 10 * time.Second
+	// chatRemoveAfter is how long a chat that has ended is left alone, and longer
+	// while something is being written in it here (writing), so that a message
+	// that was under way is in it, and goes with it. By then the other nodes of a
+	// cluster have read that it has ended.
+	chatRemoveAfter = 2 * chatReadTTL
 
 	// chatPostsAtOnce is how many messages one statement removes.
 	chatPostsAtOnce = 500
@@ -124,15 +138,30 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		return
 	}
 	s := p.chats()
+	slack := p.chatSlack()
 
-	here := map[string]bool{}
+	here, ending := map[string]bool{}, map[string]bool{}
+	there := map[string]string{}
+	var over []chatRoom
 	for i := range streams {
-		if stream := &streams[i]; stream.Source == "" && !stream.unread && (!stream.AlwaysOn || stream.Viewers > 0) {
-			here[stream.Handle] = true
+		stream := &streams[i]
+		if stream.Source != "" || stream.unread {
+			continue
+		}
+		room, found := doc.Rooms[stream.Handle]
+		if found && room.begunAnew(stream, now, slack) {
+			over, ending[stream.Handle] = append(over, room), true
+		}
+		if stream.AlwaysOn && stream.Viewers == 0 {
+			continue
+		}
+		here[stream.Handle] = true
+		if found && !ending[stream.Handle] && room.toNote(stream.StreamStart, now) {
+			there[stream.Handle] = stream.StreamStart
 		}
 	}
+	p.noteChats(doc, there, now)
 
-	var over []chatRoom
 	s.lock.Lock()
 	if whole {
 		for handle := range s.before {
@@ -148,12 +177,12 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		}
 	}
 	for handle := range s.away {
-		if _, found := doc.Rooms[handle]; !found || here[handle] {
+		if _, found := doc.Rooms[handle]; !found || here[handle] || ending[handle] {
 			delete(s.away, handle)
 		}
 	}
 	if ticked {
-		step := min(max(now.Sub(s.ticked), 0), chatTickMost)
+		step := min(max(now.Sub(s.ticked), 0), max(chatTickMost, time.Duration(p.getConfiguration().PollIntervalSeconds)*time.Second))
 		s.ticked = now
 		for handle, room := range doc.Rooms {
 			if here[handle] {
@@ -193,6 +222,79 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	}
 	if len(over) > 0 || len(doc.Ended) > 0 {
 		p.removeEndedChats(now)
+	}
+}
+
+// begunAnew is whether a stream that is on the air is another one than that of this
+// chat: it began longer after the chat's own was last there than that may be gone.
+// A 24/7 channel's may have gone on all the while, so there it is enough that
+// nobody is known to have watched for far longer. slack is by how much more than
+// chatEndAfter it can be seen too late (chatSlack).
+func (room chatRoom) begunAnew(stream *apiStream, now time.Time, slack time.Duration) bool {
+	last := time.UnixMilli(room.Seen)
+	if stream.AlwaysOn && now.Sub(last) >= chatEndUnwatched {
+		return true
+	}
+	began, err := time.Parse(time.RFC3339Nano, stream.StreamStart)
+	if err != nil || room.Start == "" || stream.StreamStart == room.Start {
+		return false
+	}
+	// Broadcast Box's clock may be ahead of this one.
+	if began.After(now) {
+		began = now
+	}
+
+	return began.Sub(last) >= chatEndAfter+slack
+}
+
+// chatSlack is how much longer ago than really a stream can have been seen last by
+// what is written down: that is done once a minute, and at the next look only.
+func (p *Plugin) chatSlack() time.Duration {
+	return chatSeenEvery + time.Duration(p.getConfiguration().PollIntervalSeconds)*time.Second
+}
+
+// chatRoomIn is the chat of a stream that is on the air, if it has one. Not that of
+// the stream before it, which may still stand there when this is asked before the
+// first look at the list, or after one that could write nothing down.
+func (p *Plugin) chatRoomIn(doc *chatDoc, stream *apiStream) (chatRoom, bool) {
+	room, found := doc.Rooms[stream.Handle]
+	if !found || room.begunAnew(stream, p.chats().now(), p.chatSlack()) {
+		return chatRoom{}, false
+	}
+
+	return room, true
+}
+
+// toNote is whether it is time to write down that the chat's stream is there. A
+// clock that was ahead and is right again is one more reason.
+func (room chatRoom) toNote(start string, now time.Time) bool {
+	return (start != "" && start != room.Start) || now.Sub(time.UnixMilli(room.Seen)).Abs() >= chatSeenEvery
+}
+
+// noteChats writes down that the streams of these chats are there, and when each
+// began: one that lost its connection begins again.
+func (p *Plugin) noteChats(doc *chatDoc, there map[string]string, now time.Time) {
+	if len(there) == 0 {
+		return
+	}
+	err := p.changeChats(func(held *chatDoc) (bool, error) {
+		changed := false
+		for handle, start := range there {
+			room, found := held.Rooms[handle]
+			if !found || room.Word != doc.Rooms[handle].Word || !room.toNote(start, now) {
+				continue
+			}
+			room.Seen = now.UnixMilli()
+			if start != "" {
+				room.Start = start
+			}
+			held.Rooms[handle], changed = room, true
+		}
+
+		return changed, nil
+	})
+	if err != nil {
+		p.API.LogWarn("Could not note that a stream with a chat is on the air; trying again", "error", err.Error())
 	}
 }
 
@@ -253,7 +355,7 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 			return
 		}
 		s.lock.Lock()
-		wait := now.Before(s.removal.again[room.Word]) || now.Sub(time.UnixMilli(room.EndedAt)) < chatRemoveAfter
+		wait := s.busy[room.Word] > 0 || now.Before(s.removal.again[room.Word]) || now.Sub(time.UnixMilli(room.EndedAt)).Abs() < chatRemoveAfter
 		s.lock.Unlock()
 		if wait {
 			continue
@@ -263,16 +365,18 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err == nil || errors.Is(err, errChatNotOurs) {
-			if err != nil {
-				p.API.LogError("The channel written down for a stream's chat is not the one that was made for it, so nothing was removed", "channel_id", room.ChannelID)
-			}
+		if err == nil {
 			if forgot := p.forgetChat(room); forgot != nil {
 				continue
 			}
 			s.lock.Lock()
 			delete(s.removal.tries, room.Word)
 			delete(s.removal.again, room.Word)
+			for id, kept := range s.words {
+				if kept.room == room.Word {
+					s.dropWords(id)
+				}
+			}
 			s.lock.Unlock()
 
 			continue
@@ -282,8 +386,19 @@ func (p *Plugin) removeChats(ctx context.Context, now time.Time) {
 		tries := s.removal.tries[room.Word]
 		s.removal.tries[room.Word] = tries + 1
 		pause := min(chatRetryFirst<<min(tries, 10), chatRetryMost)
+		if errors.Is(err, errChatNotOurs) {
+			// It is not let go of: somebody may give it its name back.
+			pause = chatRetryMost
+		}
 		s.removal.again[room.Word] = now.Add(pause)
 		s.lock.Unlock()
+		if errors.Is(err, errChatNotOurs) {
+			if tries == 0 {
+				p.API.LogError("The channel written down for a stream's chat is not as it was made, so nothing of it is removed. An admin may have renamed it. Delete it, or call it what it was called", "channel_id", room.ChannelID, "name", room.Name)
+			}
+
+			continue
+		}
 		p.API.LogWarn("Could not remove the chat of a stream that is over; trying again", "again_in", pause.String(), "error", err.Error())
 	}
 }
@@ -306,20 +421,21 @@ var errChatNotOurs = errors.New("the channel is not the one that was made")
 
 // ours is whether a channel is the one that was made for this chat.
 func (room chatRoom) ours(channel *model.Channel) bool {
-	return channel.Id == room.ChannelID && channel.Name == room.Name &&
-		channel.Type == model.ChannelTypePrivate && channel.CreatorId == room.CreatorID
+	return channel.Id == room.ChannelID && channel.Name == room.Name && channel.CreatorId == room.CreatorID &&
+		(channel.Type == model.ChannelTypePrivate || channel.Type == model.ChannelTypeOpen)
 }
 
-// removeChat removes one chat. Archiving the channel first is what has
-// Mattermost refuse anything more in it, and forget what it holds of it in
-// memory; the rest is done in the database, for which the plugin API has no call.
+// removeChat removes one chat. Archiving the channel first has Mattermost refuse
+// edits, reactions and people in it, though no post of a plugin's (writing), and
+// forget what it holds of it in memory; the rest is done in the database, for
+// which the plugin API has no call.
 func (p *Plugin) removeChat(ctx context.Context, room chatRoom) error {
 	ctx, cancel := context.WithTimeout(ctx, chatRemoveTime)
 	defer cancel()
 
 	if room.ChannelID == "" {
 		// Written down and perhaps not made.
-		channel, appErr := p.API.GetChannelByName(room.TeamID, room.Name, true)
+		channel, appErr := p.API.GetChannelByName("", room.Name, true)
 		if appErr != nil {
 			if appErr.StatusCode == http.StatusNotFound {
 				return nil
@@ -379,27 +495,34 @@ func chatRow(room chatRoom) string {
 	return `WITH chat AS MATERIALIZED (
 	SELECT c.Id FROM Channels c
 	WHERE c.Id = ` + purgeList([]string{room.ChannelID}) + ` AND c.Name = ` + purgeList([]string{room.Name}) + `
-	AND c.Type = 'P' AND c.CreatorId = ` + purgeList([]string{room.CreatorID}) + ` AND c.DeleteAt > 0
+	AND c.Type IN ('P', 'O') AND c.CreatorId = ` + purgeList([]string{room.CreatorID}) + ` AND c.DeleteAt > 0
 	FOR UPDATE OF c
 )`
 }
 
 // chatPostsSQL removes some of a chat's messages, their older versions among
-// them, with all that hangs on them, and answers with a row for each.
+// them, with all that hangs on them, and answers with a row for each. No message
+// of Matty's has a file there; the records of one that an admin put in by other
+// means are marked as removeSQL marks them, and Database cleanup takes the file.
 func (s *purgeSQL) chatPostsSQL(room chatRoom) string {
 	return chatRow(room) + `, may AS MATERIALIZED (
 	SELECT p.Id FROM Posts p WHERE p.ChannelId IN (SELECT Id FROM chat)
 	LIMIT ` + strconv.Itoa(chatPostsAtOnce) + `
 	FOR UPDATE OF p
-` + s.hangingSQL(purgeByPost) + `)
+` + s.hangingSQL(purgeByPost) + `), records AS (
+	UPDATE FileInfo SET DeleteAt = ` + strconv.Itoa(purgeMessageGone) + ` WHERE PostId IN (SELECT Id FROM may)
+)
 DELETE FROM Posts p WHERE p.Id IN (SELECT Id FROM may) AND p.ChannelId IN (SELECT Id FROM chat)`
 }
 
-// chatChannelSQL removes the channel, once none of its messages is left.
+// chatChannelSQL removes the channel, once none of its messages is left. A file
+// that was put into it and is in no message, such as a bookmark's, is marked too.
 func (s *purgeSQL) chatChannelSQL(room chatRoom) string {
 	return chatRow(room) + `, may AS MATERIALIZED (
 	SELECT Id FROM chat WHERE NOT EXISTS (SELECT 1 FROM Posts p WHERE p.ChannelId = chat.Id)
-` + s.hangingSQL(chatByChannel) + `)
+` + s.hangingSQL(chatByChannel) + `), records AS (
+	UPDATE FileInfo SET DeleteAt = ` + strconv.Itoa(purgeMessageGone) + ` WHERE ChannelId IN (SELECT Id FROM may) AND COALESCE(PostId, '') = ''
+)
 DELETE FROM Channels c WHERE c.Id IN (SELECT Id FROM may)`
 }
 

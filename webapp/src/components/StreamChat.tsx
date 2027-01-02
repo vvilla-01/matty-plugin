@@ -2,12 +2,18 @@ import React from 'react';
 
 import {setStreamChatOn} from '../client';
 import {wantEmojiIn} from '../emoji';
+import {inTextField} from '../focusGuard';
+import {isPasteKey} from '../focusTrap';
 import {openHashtag} from '../hashtagOpen';
 import {useIdentity} from '../identity';
 import {composing} from '../keys';
 import {currentChannelId, currentUserId, displayNameOf, profileOf, sendsOnCtrlEnter} from '../mattermost';
-import {chatTrouble, deleteInChat, draftOf, editInChat, keepDraft, reactInChat, sayInChat, settleWaiting, useStreamChat} from '../streamChat';
-import {CHAT_MOST, chatHandle, follows, reactedOf, reactedWords, tooLong} from '../streamChatLogic';
+import {
+    changeAlone, changeOf, chatPanelShown, chatStreams, chatTrouble, deleteInChat, draftFor, draftIsOld, draftOf,
+    editInChat, endChange, isChanging, isUnsure, keepChange, keepDraft, openedInChat, reactInChat, sayInChat,
+    settleWaiting, useStreamChat, wasDeleted,
+} from '../streamChat';
+import {CHAT_MOST, chatHandle, follows, isGone, reactedOf, reactedWords, tooLong} from '../streamChatLogic';
 import type {Chat, Waiting} from '../streamChatLogic';
 import {clockTime, postedAt, viewerZone} from '../time';
 import {useTwoClicks} from '../twoClicks';
@@ -68,10 +74,20 @@ const nameOf = (post: {user_id: string; who?: string}): string => {
 };
 
 // What is still words after Mattermost drew it, and looks like an emoji of the
-// server's own, is asked for.
+// server's own, is asked for. An emoji that is drawn has its name in it too.
 function useDrawnEmoji(of: React.DependencyList): React.RefObject<HTMLDivElement | null> {
     const box = React.useRef<HTMLDivElement | null>(null);
-    React.useEffect(() => wantEmojiIn(box.current?.innerText || ''), of); // eslint-disable-line react-hooks/exhaustive-deps
+    React.useEffect(() => {
+        const words: string[] = [];
+        const walker = box.current ? document.createTreeWalker(box.current, NodeFilter.SHOW_TEXT) : null;
+        while (walker?.nextNode()) {
+            const {nodeValue, parentElement} = walker.currentNode;
+            if (nodeValue?.includes(':') && !parentElement?.closest('.emoticon, code, pre, a')) {
+                words.push(nodeValue);
+            }
+        }
+        wantEmojiIn(words);
+    }, of); // eslint-disable-line react-hooks/exhaustive-deps
 
     return box;
 }
@@ -139,10 +155,11 @@ type MessageProps = {
     moderate: boolean;
     onEdit: (post: ChatPost) => void;
     onReact: (post: ChatPost) => void;
+    onDelete: (post: ChatPost) => void;
     onTrouble: (words: string) => void;
 };
 
-const Message: React.FC<MessageProps> = ({post, joined, me, moderate, onEdit, onReact, onTrouble}) => {
+const Message: React.FC<MessageProps> = ({post, joined, me, moderate, onEdit, onReact, onDelete, onTrouble}) => {
     const color = useNameColor(post.user_id);
     const twice = useTwoClicks();
     const mine = post.user_id === me.id;
@@ -236,7 +253,7 @@ const Message: React.FC<MessageProps> = ({post, joined, me, moderate, onEdit, on
                         title='Delete'
                         onClick={(event) => {
                             if (twice.press('delete', event)) {
-                                void deleteInChat(post.id).catch((reason) => onTrouble(chatTrouble(reason)));
+                                onDelete(post);
                             }
                         }}
                     >{twice.armed === 'delete' ? 'Click again to delete' : <BinIcon size={15}/>}</button>
@@ -301,8 +318,129 @@ class OrPlain extends React.Component<{plain: React.ReactNode; children: React.R
 
 const FIELD = 'vntv_stream_chat_textbox';
 
+const fieldIn = (box: Element | null | undefined) => box?.querySelector<HTMLTextAreaElement>('.vntv-chat-field textarea') || null;
+
+// A button that is pressed while somebody writes here leaves the cursor where it is.
+const keepCursor = (event: React.MouseEvent) => {
+    const at = document.activeElement;
+    if (at?.closest('.vntv-chat') && inTextField(at) && (event.target as Element).closest('button')) {
+        event.preventDefault();
+    }
+};
+
+// Where somebody reads, writes and reacts: all of the box but its top.
+const TALK = '.vntv-chat-view, .vntv-chat-foot, .vntv-chat-chooser';
+
+// How long the box of a chat that is over waits for somebody whose last press or key
+// was here, when there are no words in its field.
+const PAUSE_MS = 15000;
+
+// Two presses closer together than this are a double click, or a key that bounced.
+const TWICE_MS = 500;
+
+// Whether somebody is at the chat. Without the cursor in a text box Mattermost puts
+// the next words into the one of the channel beside it, and Enter posts them there
+// for good: after a message was clicked, when the button that was pressed went away,
+// or when the chat did. So it goes by where the last press was, or the cursor went
+// last. Words that are typed after that go into this box's field, whatever has the
+// cursor by then. While words are waiting there, a press on another button of the
+// panel does not count as leaving, unless the chat is over and they can't be sent.
+function useAtChat(box: React.RefObject<HTMLElement | null>, over: React.RefObject<boolean>, onLeft: () => void): {stays: () => boolean; leave: () => void} {
+    const at = React.useRef(false);
+    const last = React.useRef(0);
+    const left = React.useRef(onLeft);
+    left.current = onLeft;
+
+    React.useEffect(() => {
+        let pressed = false;
+        const went = ({target, type}: Event) => {
+            if (!(target instanceof Element)) {
+                return;
+            }
+            if (box.current?.contains(target)) {
+                at.current = target.closest(TALK) !== null;
+            } else if (inTextField(target) || !target.closest('.vntv-panel') || over.current || !fieldIn(box.current)?.value) {
+                at.current = false;
+            }
+            last.current = Date.now();
+            if (!at.current) {
+                // After the press, so that what was pressed is still there for it.
+                if (type === 'pointerdown') {
+                    pressed = true;
+                } else if (!pressed) {
+                    window.setTimeout(() => left.current(), 0);
+                }
+            }
+        };
+        const released = () => {
+            if (pressed) {
+                pressed = false;
+                window.setTimeout(() => left.current(), 0);
+            }
+        };
+
+        // On the body, after the page's own buttons had the key and before
+        // Mattermost has, which listens on the document.
+        const typed = (event: KeyboardEvent) => {
+            const target = event.target as Element;
+
+            // A press can end where the page does not hear of it.
+            released();
+            if (!at.current && !box.current?.contains(target)) {
+                return;
+            }
+            last.current = Date.now();
+
+            // A browser that fills in a field sends keys without a name.
+            const letter = event.key?.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+            if (
+                event.defaultPrevented || inTextField(target) || !(letter || isPasteKey(event)) ||
+                (event.key === ' ' && target.closest('button, a, summary, [role="button"], [role="switch"]'))
+            ) {
+                return;
+            }
+            const chooser = box.current?.querySelector('.vntv-chat-chooser');
+            const field = chooser && (target === document.body || chooser.contains(target)) ? chooser.querySelector('input') : fieldIn(box.current);
+            if (field) {
+                field.focus({preventScroll: true});
+            } else if (at.current) {
+                event.stopPropagation();
+            }
+        };
+        document.addEventListener('pointerdown', went, true);
+        document.addEventListener('pointerup', released, true);
+        document.addEventListener('pointercancel', released, true);
+        document.addEventListener('focusin', went, true);
+        document.body.addEventListener('keydown', typed);
+
+        return () => {
+            document.removeEventListener('pointerdown', went, true);
+            document.removeEventListener('pointerup', released, true);
+            document.removeEventListener('pointercancel', released, true);
+            document.removeEventListener('focusin', went, true);
+            document.body.removeEventListener('keydown', typed);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    return {
+        stays: () => {
+            const active = document.activeElement;
+
+            return Boolean(active && box.current?.contains(active) && active.closest('.vntv-chat-foot, .vntv-chat-chooser')) ||
+                (at.current && (Boolean(fieldIn(box.current)?.value) || Date.now() - last.current < PAUSE_MS));
+        },
+        leave: () => {
+            at.current = false;
+        },
+    };
+}
+
 type ComposerProps = {
     handle: string;
+
+    // The chat has ended or was turned off. What is written goes nowhere.
+    over: boolean;
     chat: Chat;
     me: {id: string; username: string};
     editing: ChatPost | null;
@@ -312,28 +450,117 @@ type ComposerProps = {
     insert: {text: string; n: number};
     trouble: string;
     onTrouble: (words: string) => void;
+
+    // Whether words are waiting in the field.
+    onWriting: (on: boolean) => void;
 };
 
-const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, choosing, onChoose, insert, trouble, onTrouble}) => {
+const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onEdit, choosing, onChoose, insert, trouble, onTrouble, onWriting}) => {
     const [text, setText] = React.useState(() => draftOf(handle));
+
+    // What has to be known before the text goes out, for as long as it is there.
+    const [news, setNews] = React.useState('');
     const box = React.useRef<HTMLDivElement | null>(null);
-    const field = () => box.current?.querySelector<HTMLTextAreaElement>('textarea') || null;
+    const field = () => fieldIn(box.current);
+
+    // What a message says by now. It can have changed since somebody began to change it.
+    const wasWritten = (post: ChatPost) => {
+        const now = chat.posts.find((one) => one.id === post.id) ?? post;
+
+        return now.message_source ?? now.message;
+    };
+
+    // Whether anything was written since the message to change was opened.
+    const touched = React.useRef(false);
     const write = (next: string) => {
+        if (over) {
+            return;
+        }
+        touched.current = true;
         setText(next);
         onTrouble('');
-        if (!editing) {
+        if (next === '') {
+            setNews('');
+        }
+        if (editing) {
+            keepChange(handle, editing.id, next === wasWritten(editing) ? null : next);
+        } else {
             keepDraft(handle, next);
         }
     };
 
-    // A message to change takes the box, and what was being written comes
-    // back after it.
-    const editingId = editing?.id || '';
+    const stopEditing = () => {
+        if (editing) {
+            endChange(handle, editing.id);
+        }
+        onEdit(null);
+    };
+
+    // The message being changed was deleted, by somebody else or on another
+    // device. What it was being changed to is now what is being written; what it
+    // said before stays deleted.
+    const gone = editing !== null && !over && isGone(chat, editing, wasDeleted(editing.id));
     React.useEffect(() => {
-        setText(editing ? editing.message_source ?? editing.message : draftOf(handle));
+        if (gone) {
+            const changed = text.trim() !== wasWritten(editing).trim();
+            if (changed) {
+                keepDraft(handle, [draftOf(handle), text].filter(Boolean).join(' '));
+            }
+            keepChange(handle, editing.id, null);
+            onEdit(null);
+            setNews(`The message you were changing was deleted.${changed ? ' This would be a new one.' : ''}`);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [gone]);
+
+    // The stream that is on now may be another one than what is here was for.
+    const room = React.useRef('');
+    const old = draftIsOld(handle, chat) || (chat.loaded && room.current !== '' && room.current !== chat.room);
+    React.useEffect(() => {
+        if (old) {
+            keepDraft(handle, '');
+            setText('');
+            onEdit(null);
+            setNews('');
+        }
+        if (chat.loaded) {
+            room.current = chat.room;
+            if (!old && !editing) {
+                // The same chat, back after its stream was away.
+                keepDraft(handle, text);
+            }
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [old, chat.loaded, chat.room]);
+
+    // Where nobody had written yet nothing else tells them apart than that the draft is gone.
+    React.useEffect(() => {
+        if (!over && !editing && room.current === '' && text !== draftOf(handle)) {
+            setText(draftOf(handle));
+        }
+    });
+
+    const waits = text !== '' && !over;
+    React.useEffect(() => {
+        onWriting(waits);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [waits]);
+
+    // A message to change takes the box, and what was being written comes
+    // back after it, before the next key can add to what was there.
+    const editingId = editing?.id || '';
+    React.useLayoutEffect(() => {
+        setText(editing ? changeOf(handle, editing.id) ?? wasWritten(editing) : draftOf(handle));
+        if (editing) {
+            setNews('');
+        }
+        touched.current = false;
+        openedInChat(editingId);
         if (editingId !== '') {
             field()?.focus();
         }
+
+        return () => openedInChat('');
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editingId, handle]);
 
@@ -347,7 +574,21 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [insert.n]);
 
+    // When a change was saved and the words that were begun before it came back. A second
+    // press of the same button or key is not for them.
+    const back = React.useRef(-TWICE_MS);
+    const held = React.useRef(false);
+
     const send = () => {
+        // The next words are for this box too. Without a text box that has the
+        // cursor, Mattermost takes them for the channel.
+        field()?.focus();
+        if (held.current || performance.now() - back.current < TWICE_MS) {
+            return;
+        }
+        if (over || isUnsure(handle) || (room.current !== '' && !chat.loaded)) {
+            return;
+        }
         const message = text.trim();
         const long = tooLong(message);
         if (message === '' || long !== '') {
@@ -356,9 +597,23 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
             return;
         }
         if (editing) {
-            if (message !== (editing.message_source ?? editing.message)) {
-                void editInChat(editing.id, message).catch((reason) => onTrouble(chatTrouble(reason)));
+            onTrouble('');
+
+            // Who only opened it and closes it again has nothing to save, whatever it says by now.
+            const mine = touched.current || changeOf(handle, editing.id) !== null;
+            if (mine && (message !== wasWritten(editing) || isChanging(editing.id))) {
+                // Nothing is opened by itself: by then the cursor may be in another field.
+                const {id} = editing;
+                const again = () => (wasDeleted(id) ? '' : ' Edit the message again to go on with your change.');
+                void editInChat(id, message).catch((reason) => {
+                    if (!changeAlone(id, Date.now())) {
+                        onTrouble(chatTrouble(reason) + again());
+                    }
+                });
+            } else {
+                keepChange(handle, editing.id, null);
             }
+            back.current = draftOf(handle) === '' ? -TWICE_MS : performance.now();
             onEdit(null);
         } else {
             sayInChat(message, Date.now());
@@ -377,6 +632,8 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
         send();
     };
     const onKeyDown = (event: React.KeyboardEvent) => {
+        held.current = event.key === 'Enter' && event.repeat;
+
         // Ctrl or ⌘ and Enter bring no keypress in every browser.
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !composing(event)) {
             event.preventDefault();
@@ -384,8 +641,8 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
         } else if (event.key === 'Escape' && editing) {
             event.preventDefault();
             event.stopPropagation();
-            onEdit(null);
-        } else if (event.key === 'ArrowUp' && text === '' && !editing && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            stopEditing();
+        } else if (event.key === 'ArrowUp' && text === '' && !editing && !over && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
             const last = [...chat.posts].reverse().find((post) => post.user_id === me.id);
             if (last) {
                 event.preventDefault();
@@ -411,7 +668,10 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
     const Native = page().Components?.Textbox;
 
     return (
-        <div className='vntv-chat-foot'>
+        <div
+            className='vntv-chat-foot'
+            onMouseDown={keepCursor}
+        >
             {editing ? (
                 <div className='vntv-chat-editing'>
                     <span>{'Editing your message'}</span>
@@ -420,7 +680,10 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
                         className='vntv-chat-tool'
                         aria-label='Stop editing'
                         title='Stop editing'
-                        onClick={() => onEdit(null)}
+                        onClick={() => {
+                            field()?.focus();
+                            stopEditing();
+                        }}
                     ><CloseIcon size={12}/></button>
                 </div>
             ) : null}
@@ -455,25 +718,32 @@ const Composer: React.FC<ComposerProps> = ({handle, chat, me, editing, onEdit, c
                     aria-label='Emoji'
                     aria-expanded={choosing}
                     title='Emoji'
-                    onClick={onChoose}
+                    onClick={() => {
+                        // Closing it takes the search that has the cursor away.
+                        field()?.focus();
+                        onChoose();
+                    }}
                 ><SmileIcon size={18}/></button>
                 <button
                     type='button'
                     className='vntv-chat-send'
-                    aria-disabled={text.trim() === '' ? true : undefined}
-                    onClick={send}
+                    aria-disabled={over || text.trim() === '' ? true : undefined}
+                    onClick={() => {
+                        held.current = false;
+                        send();
+                    }}
                 >{editing ? 'Save' : 'Send'}</button>
             </div>
             <p
                 className='vntv-chat-trouble'
                 role='alert'
-            >{trouble}</p>
+            >{over && text !== '' ? 'What you were writing was not sent.' : trouble || news}</p>
         </div>
     );
 };
 
-const Talk: React.FC<{handle: string}> = ({handle}) => {
-    const chat = useStreamChat(handle);
+const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) => void}> = ({handle, over, onWriting}) => {
+    const chat = useStreamChat(over ? '' : handle);
     const identity = useIdentity();
     const me = {id: identity?.userId || currentUserId(), username: identity?.username || ''};
     const [editing, setEditing] = React.useState<ChatPost | null>(null);
@@ -529,15 +799,13 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
         return () => observer.disconnect();
     }, []);
 
-    // The message being changed was deleted by somebody else.
-    React.useEffect(() => {
-        if (editing && !chat.posts.some((post) => post.id === editing.id)) {
-            setEditing(null);
-        }
-    }, [chat.posts, editing]);
+    // Whoever chose, or did not, goes on writing. The search had the cursor, and
+    // without one in a text box Mattermost takes the next words for the channel.
+    const toField = () => fieldIn(list.current?.closest('.vntv-chat'))?.focus();
 
     const choose = (emoji: SoundEmoji) => {
         const post = choosing?.post;
+        toField();
         setChoosing(null);
         if (post) {
             void reactInChat(post.id, emoji.name, true).catch((reason) => setTrouble(chatTrouble(reason)));
@@ -548,7 +816,10 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
 
     return (
         <>
-            <div className='vntv-chat-view'>
+            <div
+                className='vntv-chat-view'
+                onMouseDown={keepCursor}
+            >
                 <div
                     ref={list}
                     className='vntv-chat-list'
@@ -580,8 +851,16 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
                                 joined={follows(chat.posts[index - 1], post)}
                                 me={me}
                                 moderate={chat.moderate}
-                                onEdit={setEditing}
+                                onEdit={(to) => {
+                                    setEditing(to);
+                                    toField();
+                                }}
                                 onReact={(to) => setChoosing({post: to})}
+                                onDelete={(to) => {
+                                    // Whoever deletes the message they are changing is done changing it.
+                                    setEditing((now) => (now?.id === to.id ? null : now));
+                                    void deleteInChat(to.id).catch((reason) => setTrouble(chatTrouble(reason)));
+                                }}
                                 onTrouble={setTrouble}
                             />
                         ))}
@@ -597,7 +876,7 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
                 </div>
                 {chat.posts.length + waiting === 0 ? (
                     <p className='vntv-chat-empty'>
-                        {chat.problem || (chat.loaded ? 'Everybody who watches can read and write here. It’s deleted when the stream ends.' : '')}
+                        {over ? 'This chat is over.' : chat.problem || (chat.loaded ? 'Everybody who watches can read and write here. It’s deleted when the stream ends.' : '')}
                     </p>
                 ) : null}
                 {unread > 0 ? (
@@ -611,10 +890,12 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
             {choosing ? (
                 <div
                     className='vntv-chat-chooser'
+                    onMouseDown={keepCursor}
                     onKeyDown={(event) => {
                         if (event.key === 'Escape' && !composing(event)) {
                             event.preventDefault();
                             event.stopPropagation();
+                            toField();
                             setChoosing(null);
                         }
                     }}
@@ -623,8 +904,8 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
                 </div>
             ) : null}
             <Composer
-                key={handle}
                 handle={handle}
+                over={over}
                 chat={chat}
                 me={me}
                 editing={editing}
@@ -634,6 +915,7 @@ const Talk: React.FC<{handle: string}> = ({handle}) => {
                 insert={insert}
                 trouble={trouble}
                 onTrouble={setTrouble}
+                onWriting={onWriting}
             />
         </>
     );
@@ -688,25 +970,61 @@ type Props = {
     onChanged: () => void;
 };
 
+// The stream whose chat is shown, or '', and whether that chat is over. going are
+// the streams with a chat, while the box is open.
+//
+// Somebody may be in the middle of a sentence when their stream ends, its chat is
+// turned off or another stream takes its place. So the box stays for as long as they
+// are at it. When its chat is over it takes nothing more.
+function useStaying(box: React.RefObject<HTMLElement | null>, next: string, going: string[]): {handle: string; over: boolean} {
+    const [, look] = React.useReducer((count: number) => count + 1, 0);
+    const shown = React.useRef('');
+    const over = React.useRef(false);
+    const here = useAtChat(box, over, () => shown.current !== next && look());
+    if (next !== shown.current && !here.stays()) {
+        shown.current = next;
+        here.leave();
+    }
+
+    over.current = shown.current !== next && !going.includes(shown.current);
+
+    return {handle: shown.current, over: over.current};
+}
+
 export const StreamChat: React.FC<Props> = ({streams, audio, own, onChanged}) => {
     const me = useIdentity();
+    const box = React.useRef<HTMLElement | null>(null);
     const [hidden, setHidden] = React.useState(wasHidden);
     const [chosen, setChosen] = React.useState('');
+
+    // The stream that words are waiting for. They are for its people, so no other
+    // stream takes its place before they are sent, unless another is chosen.
+    const [writing, setWriting] = React.useState(() => {
+        chatPanelShown();
+        chatStreams(streams);
+
+        return draftFor();
+    });
     const isOwn = (stream: Stream) => own !== undefined && !stream.alwaysOn && stream.linkSource === 'manual' && stream.userId === me?.userId;
 
     // One's own stream keeps the box while its chat is off: that is where it
     // is turned on again.
     const offered = streams.filter((stream) => stream.chat || isOwn(stream));
-    const handle = chatHandle(offered.map((stream) => stream.handle), chosen, audio);
+    const handle = chatHandle(offered.map((stream) => stream.handle), offered.some((one) => one.chat && one.handle === writing) ? writing : chosen, audio);
     const stream = offered.find((one) => one.handle === handle);
-    if (!stream) {
+    const on = Boolean(stream?.chat);
+    const going = hidden ? [] : offered.filter((one) => one.chat).map((one) => one.handle);
+    const talk = useStaying(box, !hidden && on ? handle : '', going);
+
+    // What was being written goes with its stream.
+    React.useEffect(() => chatStreams(streams), [streams]);
+    if (!stream && talk.handle === '') {
         return null;
     }
 
-    const on = Boolean(stream.chat);
-
     return (
         <section
+            ref={box}
             className='vntv-chat'
             aria-label='Stream chat'
             data-hidden={hidden ? 'true' : undefined}
@@ -736,13 +1054,16 @@ export const StreamChat: React.FC<Props> = ({streams, audio, own, onChanged}) =>
                                 key={one.handle}
                                 type='button'
                                 className='vntv-chat-stream'
-                                aria-pressed={one.handle === handle}
-                                onClick={() => setChosen(one.handle)}
+                                aria-pressed={one.handle === (talk.handle || handle)}
+                                onClick={() => {
+                                    setWriting('');
+                                    setChosen(one.handle);
+                                }}
                             >{one.title}</button>
                         ))}
                     </div>
                 ) : null}
-                {own && isOwn(stream) && !hidden ? (
+                {own && stream && isOwn(stream) && !hidden ? (
                     <span className='vntv-chat-own'>
                         <StreamChatSwitch
                             on={own.on}
@@ -752,8 +1073,15 @@ export const StreamChat: React.FC<Props> = ({streams, audio, own, onChanged}) =>
                     </span>
                 ) : null}
             </div>
-            {!hidden && on ? <Talk handle={handle}/> : null}
-            {!hidden && !on ? <p className='vntv-chat-off'>{'The chat of your streams is off. Nobody sees it until you turn it on.'}</p> : null}
+            {talk.handle === '' ? null : (
+                <Talk
+                    key={talk.handle}
+                    handle={talk.handle}
+                    over={talk.over}
+                    onWriting={(waits) => setWriting((before) => (waits ? talk.handle : before === talk.handle ? '' : before))}
+                />
+            )}
+            {!hidden && !on && talk.handle === '' ? <p className='vntv-chat-off'>{'The chat of your streams is off. Nobody sees it until you turn it on.'}</p> : null}
         </section>
     );
 };
