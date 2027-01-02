@@ -154,7 +154,8 @@ and ChannelBookmarks.
 
 ### The chat of a stream
 
-When a stream is over, its [chat](panel.md#chatting-with-a-stream) is removed the same way, whether Database
+When a stream is over, its [chat](panel.md#chatting-with-a-stream) is removed the same way, and so is that of a
+24/7 channel [once a day](panel.md#the-chat-of-a-247-channel) where you chose that, whether Database
 cleanup is on or off: first the messages with everything in the tables above that hangs on them, then the
 channel. That is one channel, which the plugin made itself for that stream and wrote down before it made it.
 Each statement asks for its id, its random name, who made it and that it is archived, and removes nothing when

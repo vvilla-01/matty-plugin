@@ -610,6 +610,52 @@ await check('a chat that began, or began again, is read anew', async () => {
     view.hide();
 });
 
+await check('a chat that is deleted every day takes nothing of what its readers were writing', async () => {
+    const DAILY = fixture('stream-chat-daily');
+    const over = fixture('event-stream-chat-over');
+    const of = DAILY.handle;
+    const waits = (view) => view.chat().waiting.map(({message, error}) => [message, error !== '']);
+    for (const how of ['told', 'read']) {
+        const view = show(of);
+        await answer('read', DAILY);
+        assert.deepEqual([view.chat().clears, view.chat().room, view.chat().posts.length], [DAILY.clears, over.deleted, DAILY.posts.length]);
+        held.keepDraft(of, 'half a sent');
+        held.sayInChat('refused', 1000);
+        await answer('send', new ClipRequestError(0, 'network'));
+
+        // One change was refused before, and one is on its way.
+        const [{id}] = DAILY.posts;
+        const change = held.editInChat(id, 'better words').catch(() => '');
+        await answer('edit', new ClipRequestError(0, 'network'));
+        await change;
+        const late = held.editInChat('of a page before', 'later').catch(() => '');
+
+        const next = {...DAILY, room: '', posts: [], clears: DAILY.clears + 86400000};
+        if (how === 'told') {
+            held.streamChatHeard(over);
+            assert.deepEqual([view.chat().loaded, view.chat().room, said(view.chat()), view.chat().clears], [true, '', [], DAILY.clears]);
+        } else {
+            beat();
+        }
+        await answer('edit', new ClipRequestError(404, 'gone', 'That message is gone.'));
+        await late;
+        assert.deepEqual(await answer('read', next), ['read', of, how === 'told' ? '' : '"1"']);
+        assert.deepEqual([said(view.chat()), view.chat().clears, waits(view)], [[], next.clears, [['refused', true], ['better words', true], ['later', true]]]);
+        assert.equal(isGone(view.chat(), DAILY.posts[0], false), true);
+        assert.deepEqual([held.draftOf(of), held.draftIsOld(of, view.chat())], ['half a sent', false]);
+
+        // And once somebody has written in the next one.
+        held.streamChatHeard({handle: of, room: 'next', post: JSON.stringify(post('n', 'good morning', 20))});
+        assert.deepEqual([said(view.chat()), held.draftIsOld(of, view.chat()), waits(view).length], [['good morning'], false, 3]);
+        await answer('read', {...next, room: 'next', posts: [post('n', 'good morning', 20)]});
+        view.hide();
+        assert.equal(held.draftOf(of), 'half a sent');
+        held.forgetStreamChat();
+    }
+    assert.equal(withPage(NO_CHAT, {...DAILY, clears: 'x'}, nothingMeanwhile()).clears, 0);
+    assert.equal(withPage(NO_CHAT, PAGE, nothingMeanwhile()).clears, 0);
+});
+
 await check('another stream has nothing of the one before, nor its late answers', async () => {
     const view = show(HANDLE);
     await answer('read', PAGE);

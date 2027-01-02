@@ -136,8 +136,15 @@
                         "key": "EnableStreamChat",
                         "display_name": "Chat with streams",
                         "type": "bool",
-                        "help_text": "People watching a stream can chat beside it, in the panel and in the Matty apps. Each streamer can turn it off for their own streams.\nA stream's chat is a private channel with a random name, no members and no team, so it is in nobody's channel list. About three minutes after the stream ends, the channel and every message in it are deleted from Mattermost's database for good. A 24/7 stream's chat goes once nobody has watched for as long. Twitch streams have no chat here.",
+                        "help_text": "People watching a stream can chat beside it, in the panel and in the Matty apps. Each streamer can turn it off for their own streams.\nA stream's chat is a private channel with a random name, no members and no team, so it is in nobody's channel list. About three minutes after the stream ends, the channel and every message in it are deleted from Mattermost's database for good. A 24/7 stream's chat goes once nobody has watched for as long, unless the next setting has it deleted once a day. Twitch streams have no chat here.",
                         "default": true
+                    },
+                    {
+                        "key": "AlwaysOnChatDaily",
+                        "display_name": "Delete 24/7 stream chats every 24 hours",
+                        "type": "bool",
+                        "help_text": "Once a day the whole chat of a 24/7 stream is deleted for good, also while people are watching. Until then it stays, also while nobody is.\nThat is at the **Hour to run** under History cleanup, 3 in the morning unless you changed it, in the time zone set there, and also while History cleanup is off. It goes from Mattermost's database too, and the next message begins a new chat. Off: a 24/7 stream's chat is deleted once nobody has watched for about three minutes, and stays for as long as somebody does. The chats of other streams are always deleted when the stream ends. **24/7 stream keys** says which streams run around the clock.",
+                        "default": false
                     },
                     {
                         "key": "LivePreviews",
@@ -830,14 +837,14 @@
                         "key": "HistoryHour",
                         "display_name": "Hour to run (0 to 23)",
                         "type": "number",
-                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour.",
+                        "help_text": "In the time zone below. Each night's run lasts at most two hours from this hour, at most 5 deletes a second, and the next night carries on where it stopped.\nDatabase cleanup runs from the same hour, and 24/7 stream chats are deleted at it where that is switched on.",
                         "default": 3
                     },
                     {
                         "key": "HistoryZone",
                         "display_name": "Time zone",
                         "type": "text",
-                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.\nDatabase cleanup goes by it too.",
+                        "help_text": "An IANA name such as `Europe/London`. Leave blank for the server's own time zone.\nDatabase cleanup and the deletion of 24/7 stream chats go by it too.",
                         "placeholder": "Europe/London",
                         "default": ""
                     },

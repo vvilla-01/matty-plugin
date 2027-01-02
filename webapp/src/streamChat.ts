@@ -93,12 +93,23 @@ function keep(stream: string, change: Partial<Kept>): void {
 }
 
 // room is the chat that the stream has now. What was refused in the one before it is
-// of no use in this one. The text that was being written is the box's own to clear
-// (draftIsOld).
-function nowIn(room: string): void {
+// of no use in this one, unless it is the same stream's next day (Chat.clears). The
+// text that was being written is the box's own to clear (draftIsOld).
+function nowIn(room: string, daily: boolean): void {
     const before = kept.get(handle);
     const last = chat.room || before?.room || '';
     if (last === '' || last === room) {
+        return;
+    }
+    if (daily) {
+        // As if each of its messages had been deleted by itself.
+        Object.keys(before?.changes || {}).forEach((id) => {
+            gone.add(id);
+            if (!changing.has(id)) {
+                changeAlone(id, Date.now());
+            }
+        });
+
         return;
     }
     if (before) {
@@ -139,7 +150,7 @@ function ask(): void {
     meanwhile = nothingMeanwhile();
     fetchStreamChat(asked, whole ? '' : tag).then((answer) => {
         if (asked === handle && answer) {
-            nowIn(answer.value.room);
+            nowIn(answer.value.room, Number(answer.value.clears) > 0);
             tag = meanwhile.told.size + meanwhile.deleted.size > 0 ? '' : answer.tag;
             set(withPage(chat, answer.value, meanwhile, whole));
         } else if (asked === handle && chat.problem !== '') {
@@ -212,11 +223,11 @@ export function streamChatHeard(data: unknown): void {
         return;
     }
     if (event.room !== chat.room) {
-        // The first message of a chat that had none, or a chat that ended and
-        // began again.
+        // The first message of a chat that had none, or a chat that ended, and
+        // may have begun again.
         if (chat.loaded) {
-            nowIn(event.room);
-            set({...NO_CHAT, loaded: true, room: event.room, moderate: chat.moderate, waiting: chat.waiting});
+            nowIn(event.room, chat.clears > 0);
+            set({...NO_CHAT, loaded: true, room: event.room, moderate: chat.moderate, clears: chat.clears, waiting: chat.waiting});
         }
         tag = '';
         ask();
@@ -368,7 +379,7 @@ export const draftFor = (): string => (draftOf(wroteTo) === '' ? '' : wroteTo);
 export const draftIsOld = (stream: string, now: Chat): boolean => {
     const one = kept.get(stream);
 
-    return one !== undefined && one.text !== '' && one.room !== '' && now.loaded && now.room !== one.room;
+    return one !== undefined && one.text !== '' && one.room !== '' && now.loaded && now.clears === 0 && now.room !== one.room;
 };
 
 export const wasDeleted = (id: string): boolean => gone.has(id);

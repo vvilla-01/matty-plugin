@@ -24,6 +24,11 @@ export type Chat = {
     room: string;
     moderate: boolean;
 
+    // When all of it is deleted next, in milliseconds, where that is done every day and
+    // the stream goes on. What is written after it is for the same people, in another
+    // chat. Otherwise 0.
+    clears: number;
+
     // Whether it has been read at all, and why not when that failed.
     loaded: boolean;
     problem: string;
@@ -35,7 +40,7 @@ export type Chat = {
     waiting: Waiting[];
 };
 
-export const NO_CHAT: Chat = {room: '', moderate: false, loaded: false, problem: '', posts: [], since: -Infinity, waiting: []};
+export const NO_CHAT: Chat = {room: '', moderate: false, clears: 0, loaded: false, problem: '', posts: [], since: -Infinity, waiting: []};
 
 const isPost = (value: unknown): value is ChatPost => {
     const post = value as ChatPost | null;
@@ -89,6 +94,7 @@ export function withPage(chat: Chat, page: ChatPage, meanwhile: Meanwhile, whole
     return {
         room: String(page.room || ''),
         moderate: page.moderate === true,
+        clears: Number(page.clears) > 0 ? Number(page.clears) : 0,
         loaded: true,
         problem: '',
         ...list,

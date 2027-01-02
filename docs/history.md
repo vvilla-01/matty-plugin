@@ -78,8 +78,8 @@ In **System Console > Plugins > Matty**, on the **Chat** tab, section **History 
 | Direct and group messages too | off | Off leaves everybody's direct and group messages alone, whatever Channels says. |
 | Keep a thread whole when a message in it is pinned | on | See [Threads](#threads). |
 | Files of deleted messages | Remove from disk | Or **Leave on disk**. See above. [Database cleanup](database-cleanup.md#files) goes by it too. |
-| Hour to run (0 to 23) | 3 | When each night's run starts, in the time zone below. |
-| Time zone | *(blank)* | An IANA name such as `Europe/London`. Blank is the server's own zone. |
+| Hour to run (0 to 23) | 3 | When each night's run starts, in the time zone below. [Database cleanup](database-cleanup.md) and the daily deletion of [24/7 channels' chats](panel.md#the-chat-of-a-247-channel) go by it too. |
+| Time zone | *(blank)* | An IANA name such as `Europe/London`. Blank is the server's own zone. The same two go by it. |
 | Count and confirm | | The card: Count, Confirm, Pause and the run log. |
 
 The cleanup needs Mattermost on **PostgreSQL**. On any other database it refuses to count or run, and

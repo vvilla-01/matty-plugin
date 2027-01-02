@@ -31,6 +31,11 @@ import (
 // back long before that, and finds the chat as it was. So has one that began
 // anew while nobody was looking, as the plugin or Broadcast Box was off: for that
 // the plugin writes down when it last saw the stream (begunAnew).
+//
+// A 24/7 channel never ends. Its chat goes when nobody has watched it for as long,
+// or, where an admin chose that (AlwaysOnChatDaily), once a day whether somebody
+// watches or not (chatTerms). Each of these ends the chat as the end of a stream
+// does, and the next message is in another one.
 
 const (
 	// chatEndAfter is how long a stream is gone before its chat is removed.
@@ -46,6 +51,10 @@ const (
 	// chatEndUnwatched is how long a 24/7 channel's chat is kept without a word of
 	// anybody who watches: after a stop of the plugin nobody knows who did.
 	chatEndUnwatched = time.Hour
+
+	// chatFarAhead is how far ahead of the clock a chat can have been made before it
+	// is taken for one of a clock that was wrong.
+	chatFarAhead = 24 * time.Hour
 
 	// chatTickMost is the most that one look at the list counts for, unless they
 	// are further apart (PollIntervalSeconds).
@@ -131,16 +140,18 @@ func (p *Plugin) stopStreamChats() {
 // followChats is the poller's, after every read of Broadcast Box's list: which
 // chats have lost their stream. Only a tick's whole list says that a stream is
 // gone, as everywhere; whole is whether this one was. A 24/7 channel never goes,
-// so its chat ends when nobody has watched it for as long.
+// so its chat ends when nobody has watched it for as long, or once a day.
 func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole bool) {
 	doc, err := p.chatDocument(chatReadTTL)
 	if err != nil {
 		return
 	}
 	s := p.chats()
-	slack := p.chatSlack()
+	terms := p.chatTerms(now)
 
-	here, ending := map[string]bool{}, map[string]bool{}
+	// The streams whose chat stays, those that somebody can be watching, and those
+	// whose chat is over though they go on.
+	here, watched, ending := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	there := map[string]string{}
 	var over []chatRoom
 	for i := range streams {
@@ -149,10 +160,11 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 			continue
 		}
 		room, found := doc.Rooms[stream.Handle]
-		if found && room.begunAnew(stream, now, slack) {
+		if found && room.isPast(stream, terms) {
 			over, ending[stream.Handle] = append(over, room), true
 		}
-		if stream.AlwaysOn && stream.Viewers == 0 {
+		watched[stream.Handle] = !stream.AlwaysOn || stream.Viewers > 0
+		if !watched[stream.Handle] && !terms.daily {
 			continue
 		}
 		here[stream.Handle] = true
@@ -165,14 +177,16 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	s.lock.Lock()
 	if whole {
 		for handle := range s.before {
-			if !here[handle] {
+			if !watched[handle] {
 				delete(s.before, handle)
 			}
 		}
 		if !s.polled {
 			s.polled = true
-			for handle := range here {
-				s.before[handle] = true
+			for handle, by := range watched {
+				if by {
+					s.before[handle] = true
+				}
 			}
 		}
 	}
@@ -218,6 +232,12 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	for _, room := range over {
 		if err := p.endChat(room); err != nil {
 			p.API.LogWarn("Could not end the chat of a stream that is over; trying again", "error", err.Error())
+
+			continue
+		}
+		if ending[room.Handle] {
+			// Its stream goes on, and somebody may be looking at what is no longer there.
+			p.tellChat(chatRoom{Handle: room.Handle}, map[string]any{"deleted": room.Word})
 		}
 	}
 	if len(over) > 0 || len(doc.Ended) > 0 {
@@ -225,14 +245,66 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	}
 }
 
+// chatTerms is what the settings say at one moment of how long a chat is kept.
+type chatTerms struct {
+	now time.Time
+
+	// By how much more than chatEndAfter a stream's end can be seen too late
+	// (chatSlack).
+	slack time.Duration
+
+	// Whether a 24/7 channel's chat is deleted once a day, and no sooner for want of
+	// somebody who watches; when that was due last, and when it is next.
+	daily      bool
+	last, next time.Time
+}
+
+func (p *Plugin) chatTerms(now time.Time) chatTerms {
+	cfg := p.getConfiguration()
+	terms := chatTerms{now: now, slack: p.chatSlack(), daily: cfg.AlwaysOnChatDaily}
+	if terms.daily {
+		terms.last, terms.next = cfg.nightsAround(now)
+	}
+
+	return terms
+}
+
+// nightsAround is when the nightly cleanups' hour (HistoryHour, in HistoryZone) last
+// came, which may be now, and when it comes next.
+func (c *configuration) nightsAround(now time.Time) (last, next time.Time) {
+	zone, _ := c.historyZone()
+	today := now.In(zone)
+	at := func(days int) time.Time {
+		return time.Date(today.Year(), today.Month(), today.Day()+days, c.historyHour(), 0, 0, 0, zone)
+	}
+	if night := at(0); night.After(now) {
+		return at(-1), night
+	}
+
+	return at(0), at(1)
+}
+
+// isPast is whether a chat is over although a stream with its handle is on the air:
+// that is another stream, or a 24/7 channel whose chat's day is over.
+func (room chatRoom) isPast(stream *apiStream, terms chatTerms) bool {
+	if stream.AlwaysOn && terms.daily {
+		made := time.UnixMilli(room.At)
+		if made.Before(terms.last) || made.Sub(terms.now) > chatFarAhead {
+			return true
+		}
+	}
+
+	return room.begunAnew(stream, terms)
+}
+
 // begunAnew is whether a stream that is on the air is another one than that of this
 // chat: it began longer after the chat's own was last there than that may be gone.
 // A 24/7 channel's may have gone on all the while, so there it is enough that
-// nobody is known to have watched for far longer. slack is by how much more than
-// chatEndAfter it can be seen too late (chatSlack).
-func (room chatRoom) begunAnew(stream *apiStream, now time.Time, slack time.Duration) bool {
-	last := time.UnixMilli(room.Seen)
-	if stream.AlwaysOn && now.Sub(last) >= chatEndUnwatched {
+// nobody is known to have watched for far longer, unless that is no reason to
+// delete it.
+func (room chatRoom) begunAnew(stream *apiStream, terms chatTerms) bool {
+	now, last := terms.now, time.UnixMilli(room.Seen)
+	if stream.AlwaysOn && !terms.daily && now.Sub(last) >= chatEndUnwatched {
 		return true
 	}
 	began, err := time.Parse(time.RFC3339Nano, stream.StreamStart)
@@ -244,7 +316,7 @@ func (room chatRoom) begunAnew(stream *apiStream, now time.Time, slack time.Dura
 		began = now
 	}
 
-	return began.Sub(last) >= chatEndAfter+slack
+	return began.Sub(last) >= chatEndAfter+terms.slack
 }
 
 // chatSlack is how much longer ago than really a stream can have been seen last by
@@ -254,11 +326,12 @@ func (p *Plugin) chatSlack() time.Duration {
 }
 
 // chatRoomIn is the chat of a stream that is on the air, if it has one. Not that of
-// the stream before it, which may still stand there when this is asked before the
-// first look at the list, or after one that could write nothing down.
+// the stream before it, or of a 24/7 channel's day before, which may still stand
+// there when this is asked before the next look at the list, or after one that could
+// write nothing down.
 func (p *Plugin) chatRoomIn(doc *chatDoc, stream *apiStream) (chatRoom, bool) {
 	room, found := doc.Rooms[stream.Handle]
-	if !found || room.begunAnew(stream, p.chats().now(), p.chatSlack()) {
+	if !found || room.isPast(stream, p.chatTerms(p.chats().now())) {
 		return chatRoom{}, false
 	}
 

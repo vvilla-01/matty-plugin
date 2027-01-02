@@ -121,13 +121,13 @@ export const ADVANCED: Record<string, string[]> = {
     levels: ['LevelXPMin', 'LevelXPMax', 'LevelCooldownSeconds'],
 };
 
-// A card or a setting that another section's settings use as well, and that
-// switch of theirs: while it is on, it is in view with its own section's off.
-export const KEPT: Record<string, string> = {
-    HistoryFiles: 'EnableDatabaseCleanup',
-    HistoryHour: 'EnableDatabaseCleanup',
-    HistoryZone: 'EnableDatabaseCleanup',
-    VoiceTalkStatus: 'EnableVoice',
+// A card or a setting that other sections' settings use as well, and those
+// switches of theirs: while one is on, it is in view with its own section's off.
+export const KEPT: Record<string, string[]> = {
+    HistoryFiles: ['EnableDatabaseCleanup'],
+    HistoryHour: ['EnableDatabaseCleanup', 'AlwaysOnChatDaily'],
+    HistoryZone: ['EnableDatabaseCleanup', 'AlwaysOnChatDaily'],
+    VoiceTalkStatus: ['EnableVoice'],
 };
 
 // A setting that does nothing while another one of its section stands as it
@@ -136,6 +136,7 @@ export const KEPT: Record<string, string> = {
 export type Condition = {setting: string; values?: string[]};
 
 export const CONDITIONS: Record<string, Condition> = {
+    AlwaysOnChatDaily: {setting: 'EnableStreamChat'},
     AppCheckComputers: {setting: 'DesktopAppCheck', values: ['approved']},
     AppCheckOthers: {setting: 'AppCheck', values: ['require']},
     BannerColor: {setting: 'BannerText'},
@@ -245,7 +246,7 @@ export function viewOf(section: SchemaSection, values: Values, opened: boolean):
     for (const {key} of section.settings) {
         if (key === master) {
             view.plain.push(key);
-        } else if (folds && !(KEPT[key] && values(KEPT[key]) === true)) {
+        } else if (folds && !KEPT[key]?.some((other) => values(other) === true)) {
             view.folded.push(key);
         } else if (applies(key, values)) {
             (advanced.includes(key) ? view.advanced : view.plain).push(key);

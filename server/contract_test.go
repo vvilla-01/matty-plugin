@@ -382,6 +382,28 @@ func TestContractStreamChat(t *testing.T) {
 	contractFixture(t, "me-stream-chat.json", linked.Body.Bytes())
 }
 
+// The chat of a 24/7 channel where an admin has it deleted once a day, and what
+// those who look at it are told when it is.
+func TestContractChannelChat(t *testing.T) {
+	c, look := channelScene(t)
+	c.say(t, sceneLetIn, "videokey-watts", "Good evening")
+	room := c.doc(t).Rooms[c.handle("videokey-watts")]
+	same := func(raw []byte) []byte {
+		raw = bytes.ReplaceAll(raw, []byte(room.shownID(c.order[0])), []byte(strings.Repeat("a", 26)))
+
+		return bytes.ReplaceAll(raw, []byte(room.Word), []byte("50ef3bdb2245314f"))
+	}
+	contractFixture(t, "stream-chat-daily.json", same(c.ask(t, http.MethodGet, "/api/v1/stream-chat?handle="+room.Handle, sceneLetIn, nil, http.StatusOK)))
+
+	c.advance(6*time.Hour + 59*time.Minute)
+	c.chatOf(t, sceneLetIn, "videokey-watts")
+	c.hear()
+	look(time.Minute, 1)
+	event, err := json.Marshal(c.hear()[0].what)
+	require.NoError(t, err)
+	contractFixture(t, "event-stream-chat-over.json", same(event))
+}
+
 // GET /api/v1/me for somebody linked and somebody locked, and GET
 // /api/v1/access, the one question a player asks while it plays.
 func TestContractMeAndAccess(t *testing.T) {
