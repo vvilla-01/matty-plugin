@@ -282,9 +282,14 @@ What that produced, beyond the fixes themselves:
   file is removed only when no kept message uses it, only under the Local storage directory
   (`FileSettings.Directory`), and only when it is a regular file, never a link or a folder. See
   [History cleanup](history.md).
-- **Deleted messages are removed from Mattermost's database only while an admin has that switched on.** Off
-  by default and only on PostgreSQL, Database cleanup is the one part of the plugin that writes to
-  Mattermost's tables with SQL: the plugin API cannot remove a message for good. It removes only messages
+- **Two parts of the plugin write to Mattermost's tables with SQL**, because the plugin API cannot remove
+  anything for good: Database cleanup, and the end of a [stream's chat](panel.md#chatting-with-a-stream). Both
+  only delete, and only on PostgreSQL. The second is on from the start, until an admin switches **Chat with
+  streams** off and the last chat has ended. It removes one channel at a time with what is in it, and only
+  one that the plugin wrote down as its own before it made it. Each statement asks for that channel's id, its
+  random name, who made it and that it is archived, and removes nothing when one of them is different.
+- **Deleted messages are removed from Mattermost's database only while an admin has that switched on.**
+  Database cleanup is off by default. It removes only messages
   already marked deleted, for some days at least, and never a pinned one. Each batch is a single statement
   that locks its messages, holds them to those rules again and deletes them, whole or not at all, and leaves
   nothing open on Mattermost's connection when the plugin ends in the middle of one. The only values in it

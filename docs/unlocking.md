@@ -331,6 +331,8 @@ A system admin lets somebody in from **System Console > Plugins > Matty > Access
 without a token**. A let-in person can:
 
 - watch streams, in the panel and in the small player;
+- read the [chat of a stream](panel.md#chatting-with-a-stream), and write and react there while they watch it, guests
+  too. Only **Chat with streams** keeps them from it, and that is for the whole server;
 - see Live now with its pictures and faces, Up next, who is in voice, and the Trophies card;
 - see people's Steam status and Hytale names, on the Playing line and in profile popovers, and on
   profiles in Matty for Android and Matty Plasma also the Twitch channel they connected;
@@ -575,6 +577,7 @@ is read:
   - what your own profile popover may offer to take back, answered from memory.
 - **Watch** (linked or let in):
   - watching a stream;
+  - its chat: reading, writing, changing, deleting and reacting;
   - the 24/7 channels' pictures;
   - the preview pictures, which system admins also get for the System Console, and a Twitch card's
     picture;

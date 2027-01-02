@@ -133,9 +133,10 @@ with `X-Requested-With: XMLHttpRequest` (403 without either). See the
 
 ## How it writes to the database
 
-The plugin API has no call that removes a message for good, so this is the one part of the plugin that
-changes Mattermost's tables with SQL, through Mattermost's own connection to the database. It writes only
-while it is switched on. A removal is given up after a minute, and after 0.4 seconds of waiting for somebody
+The plugin API has no call that removes a message for good, so this part of the plugin changes Mattermost's
+tables with SQL, through Mattermost's own connection to the database. It writes only while it is switched on.
+One other part does the same and has nothing to do with this switch: the end of a stream's chat, described
+[below](#the-chat-of-a-stream). A removal is given up after a minute, and after 0.4 seconds of waiting for somebody
 else's lock, so that it holds nobody up; a message that somebody else has locked it does not wait for at all.
 It reads ids, times and file paths, never the text of a message.
 
@@ -150,3 +151,19 @@ The tables: Posts, FileInfo, Threads, ThreadMemberships, Reactions, PostAcknowle
 PersistentNotifications, PostReminders, Preferences (only the "saved" marks), Translations, PropertyValues,
 TemporaryPosts and ReadReceipts, the ones that this version of Mattermost has. It also reads PropertyGroups
 and ChannelBookmarks.
+
+### The chat of a stream
+
+When a stream is over, its [chat](panel.md#chatting-with-a-stream) is removed the same way, whether Database
+cleanup is on or off: first the messages with everything in the tables above that hangs on them, then the
+channel. That is one channel, which the plugin made itself for that stream and wrote down before it made it.
+Each statement asks for its id, its random name, who made it and that it is archived, and removes nothing when
+one of them is different. Beside the tables above these are Channels, ChannelMembers, ChannelMemberHistory,
+SidebarChannels, Drafts, ScheduledPosts, ChannelBookmarks, ChannelJoinRequests, ChannelGuards,
+RetentionPoliciesChannels, PostDeliveryTrackingChannels, RecapChannels, Views, IncomingWebhooks,
+OutgoingWebhooks and PublicChannels, the ones that this version of Mattermost has, and in each only the rows
+about that one channel.
+
+It removes nothing where nobody has written beside a stream. To have none of it, switch **Chat with streams**
+off, in **System Console > Plugins > Matty > Panel**: no new chat begins, and the ones that are there go when
+their streams end.

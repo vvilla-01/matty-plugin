@@ -14,9 +14,10 @@ import (
 	"github.com/lib/pq"
 )
 
-// Removing deleted messages from Mattermost's own tables: the one place in
-// this plugin that writes to them with SQL, because the plugin API has no
-// call that removes a message for good.
+// Removing deleted messages from Mattermost's own tables with SQL, because the
+// plugin API has no call that removes a message for good. The only other place
+// in this plugin that writes to those tables with SQL is the end of a stream's
+// chat (stream_chat_end.go), which goes through the same connection.
 //
 // What Mattermost's own permanent delete removes with a message goes with it
 // here (purgeByPost), and what it leaves behind as well: "saved message"

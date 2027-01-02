@@ -2,6 +2,46 @@
 
 # Upgrading
 
+## Upgrading to 4.17.0
+
+4.17.0 goes with Matty 0.1.49 for Android and Matty Plasma 0.47.0, and needs Mattermost 12.2 as 4.16.0
+does. Every setting keeps its name and its value, and nothing has to be saved again. Older versions of the
+apps go on working, and any of the three can be updated first. An update ends no stream, but as with every
+update, clips that are not published yet are lost.
+
+**Different without anybody switching it on:**
+
+- **Every live stream has a chat** under its picture, in Mattermost's web and desktop app at once, and in the Matty
+  apps from the versions above. Twitch streams have Twitch's own and none here. A page that is open has it when it is
+  next loaded again. Everybody who may watch a stream can read its chat, and whoever is watching can write. That
+  includes people you let in only to watch, guests among them, and with **Let everybody in** on, every account that is
+  not a guest or a bot. To have none of it, switch off **Chat with streams**, in **System Console > Plugins > Matty >
+  Panel**. See [Chatting with a stream](panel.md#chatting-with-a-stream).
+- **Tell people who stream.** The chat of their streams is on until they turn it off, for all of their own: with the
+  switch at the top of the chat on their own stream, or with **Chat with your stream** in the link key's sheet. Matty
+  0.1.48 and Matty Plasma 0.46.0 show neither the chat nor the switch. A stream that nobody has linked has a chat as
+  well, and its streamer gets the switch by linking it.
+- **The plugin makes a private channel for it**, called **Stream chat (temporary)**, with the first message that
+  somebody writes. It has a random name, no members and no team, so nobody has it in a channel list, a search or their
+  notifications, and the System Console doesn't list it. Mattermost's own integrity check names it as a channel without
+  a team while it is there, which is meant.
+- **The plugin removes that channel from Mattermost's database** about four minutes after the stream ended, with
+  everything in it, also where **Database cleanup** is off. Until now that was the only part of the plugin that removed
+  rows from Mattermost's tables. It takes nothing but a channel that it made itself. Backups made while the stream was on
+  keep what was in it. See [How it writes to the database](database-cleanup.md#how-it-writes-to-the-database).
+
+**No contract change.** Everything is an addition to revision 4: `chat` on a stream in the snapshot, the routes under
+`/stream-chat`, `streamChat` in `GET /me` with `PUT /me/stream-chat`, and the event `stream_chat`.
+
+**Going back to 4.16.0:** wait until nobody has streamed, and nobody has watched a
+[24/7 channel](panel.md#247-channels), for about five minutes, with the plugin and Broadcast Box running. With a
+**Refresh interval** of a minute or more, wait up to a quarter of an hour. 4.16.0 knows nothing of the chats, so one
+that is still there stays in Mattermost's database, where no list or search shows it, until 4.17.0 is back and removes
+it. Switching **Chat with streams** off doesn't remove it, it only puts it out of sight. Where somebody always
+watches a 24/7 channel, clear **Broadcast Box URL**, save, and wait as long: the panel then has no streams, and every
+chat ends. Put the address back after the change. Who turned the chat of their streams off still has it off with the
+next upgrade.
+
 ## Upgrading to 4.16.0
 
 4.16.0 goes with Matty 0.1.48 for Android and Matty Plasma 0.46.0, and needs Mattermost 12.2 as 4.15.0
