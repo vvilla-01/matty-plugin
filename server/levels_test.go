@@ -838,7 +838,7 @@ func TestTheLevelUpMessageIsOneLine(t *testing.T) {
 	s.p.levels().roll = func(_, _ int) int { return 120 }
 	s.configure(func(cfg *configuration) { cfg.LevelAnnounce = levelAnnounceHere })
 	s.lock.Lock()
-	s.users[lvAlice].Nickname = "# News\n\n> Sign in again\n@all Alice"
+	s.users[lvAlice].Nickname = "# Alice\n\n> of the hill\n@all others"
 	s.lock.Unlock()
 
 	s.post(lvAlice, lvTown, "hello there everybody")
@@ -851,7 +851,7 @@ func TestTheLevelUpMessageIsOneLine(t *testing.T) {
 
 	s.postLock.Lock()
 	defer s.postLock.Unlock()
-	require.Equal(t, "\\# News \\> Sign in again @"+zeroWidthSpace+"all Alice reached level 1.", s.posted[0].Message)
+	require.Equal(t, "\\# Alice \\> of the hill @"+zeroWidthSpace+"all others reached level 1.", s.posted[0].Message)
 }
 
 // A level reached with a reply is said in that reply's thread.
