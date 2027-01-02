@@ -484,11 +484,14 @@ func newTwitchSceneWith(t *testing.T, cfg *configuration) *twitchScene {
 
 func (s *twitchScene) now() time.Time { return s.clock.now() }
 
+// setSite changes Mattermost's Site URL, for which Mattermost has every plugin
+// load its settings (OnConfigurationChange).
 func (s *twitchScene) setSite(site string) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
 	s.site = site
+	s.p.settingsLoads.Add(1)
 }
 
 func (s *twitchScene) expiryOf(key string) int64 {

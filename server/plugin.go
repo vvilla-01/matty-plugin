@@ -568,6 +568,11 @@ type Plugin struct {
 	accountsOnce  sync.Once
 	accountsState *accountsStore
 
+	// The Site URL as last read, and how many times the settings have been
+	// loaded: see keptSiteURL.
+	siteKept      atomic.Pointer[keptSite]
+	settingsLoads atomic.Int64
+
 	// refreshCh coalesces user-triggered refreshes: at most one poll is ever
 	// queued, however many requests ask for one.
 	refreshCh chan struct{}
@@ -1380,6 +1385,10 @@ func (p *Plugin) stopUsual() {
 }
 
 func (p *Plugin) OnConfigurationChange() error {
+	// First, before anything can return: it is called for Mattermost's own
+	// settings too, and the Site URL is one of them (keptSiteURL).
+	p.settingsLoads.Add(1)
+
 	var cfg configuration
 
 	if err := p.API.LoadPluginConfiguration(&cfg); err != nil {
