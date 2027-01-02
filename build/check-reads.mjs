@@ -3,7 +3,7 @@
 // refreshAccess), when a page asks who is reading again by itself (access.ts), re-reads that say
 // which copy is in hand (store.ts refreshSnapshot), and the requests themselves (client.ts), and
 // the boards, which are read only when somebody looks or the snapshot says they have changed
-// (boards.ts). Each module is run here as it is written, with the server, the clock and Mattermost
+// (boards.ts), and who the settings page is registered for (mattermost.ts). Each module is run here as it is written, with the server, the clock and Mattermost
 // played from here.
 //
 //   node build/check-reads.mjs
@@ -1196,6 +1196,84 @@ await check('the reader’s own awards are kept for them and for the boards they
     assert.deepEqual(awardsMine.keptAwardsMine('u-dave', 'v2').show, ['clipper']);
     assert.equal(awardsMine.keptAwardsMine('u-bob', 'v2'), null);
 });
+
+// ---- Who gets the settings page (mattermost.ts) ----
+
+// Mattermost's store, played: its people, and whoever listens to it.
+const page = {
+    state: {entities: {users: {currentUserId: '', profiles: {}}}},
+    listeners: new Set(),
+    getState: () => page.state,
+    subscribe: (listener) => {
+        page.listeners.add(listener);
+
+        return () => page.listeners.delete(listener);
+    },
+    change: (users) => {
+        page.state = {entities: {users: {...page.state.entities.users, ...users}}};
+        Array.from(page.listeners).forEach((listener) => listener());
+    },
+};
+const person = (id, more = {}) => ({id, username: id, roles: 'system_user', ...more});
+
+const mattermostModule = wired('mattermost.ts', {
+    './clipLogic': transpiled('clipLogic.ts'),
+    './lookLogic': transpiled('lookLogic.ts'),
+    './manifest': transpiled('manifest.ts'),
+    './popout': transpiled('popout.ts'),
+});
+const mattermost = await import(dataURL(mattermostModule));
+mattermost.setMattermostStore(page);
+
+await check('the settings page is registered for whoever can open the System Console, and for nobody else', () => {
+    const as = (roles) => page.change({currentUserId: 'u-me', profiles: roles === null ? {} : {'u-me': person('u-me', {roles})}});
+    for (const [roles, may] of [
+        ['system_user', false],
+        ['system_guest', false],
+        ['', false],
+        [undefined, false],
+        [null, false],
+        ['system_user system_admin', true],
+        ['system_admin system_user', true],
+        ['system_user system_manager', true],
+        ['system_user custom_helper', true],
+    ]) {
+        as(roles);
+        assert.equal(mattermost.mayOpenConsole(), may, String(roles));
+    }
+
+    // Somebody who already can: at once, and nothing is followed.
+    let registered = 0;
+    as('system_user system_admin');
+    mattermost.onceMayOpenConsole(() => registered++)();
+    assert.equal(registered, 1);
+    assert.equal(page.listeners.size, 0);
+
+    // The sign-in page, then a member, then the same member made an admin.
+    page.change({currentUserId: '', profiles: {}});
+    mattermost.onceMayOpenConsole(() => registered++);
+    as('system_user');
+    assert.equal(registered, 1);
+    as('system_user system_admin');
+    assert.equal(registered, 2);
+    assert.equal(page.listeners.size, 0, 'once');
+    as('system_user');
+    as('system_user system_admin');
+    assert.equal(registered, 2);
+
+    // And not after the plugin has stopped.
+    as('system_user');
+    mattermost.onceMayOpenConsole(() => registered++)();
+    as('system_user system_admin');
+    assert.equal(registered, 2);
+
+    const index = readFileSync(new URL('../webapp/src/index.tsx', import.meta.url), 'utf8');
+    assert.match(index, /this\.unfollowConsole = onceMayOpenConsole\(\(\) => registerConsole\(registry\)\);/);
+    assert.equal(index.match(/registerConsole\(/g).length, 1, 'and nowhere else');
+    assert.match(index.slice(index.indexOf('public uninitialize(')), /this\.unfollowConsole\?\.\(\);/);
+});
+
+mattermost.setMattermostStore(null);
 
 // ---- The requests themselves: client.ts as written, with fetch played from here ----
 

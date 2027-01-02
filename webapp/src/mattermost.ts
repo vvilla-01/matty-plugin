@@ -116,6 +116,35 @@ export function profileOf(userId: string): MattermostUser | undefined {
     return state().entities?.users?.profiles?.[userId];
 }
 
+// Whether whoever is signed in may open any of the System Console: whoever has
+// a role on the system beyond a member's and a guest's. Not only the system
+// admin's, since roles such as system_manager open parts of it.
+export function mayOpenConsole(): boolean {
+    const roles = profileOf(currentUserId())?.roles || '';
+
+    return roles.split(' ').some((role) => role !== '' && role !== 'system_user' && role !== 'system_guest');
+}
+
+// Does something once, as soon as that is so: now, or when such a person signs
+// in on this page, or when whoever is signed in is given such a role while it
+// is open. Returns what stops waiting for it.
+export function onceMayOpenConsole(then: () => void): () => void {
+    if (mayOpenConsole()) {
+        then();
+
+        return () => undefined;
+    }
+
+    const stop = store?.subscribe(() => {
+        if (mayOpenConsole()) {
+            stop?.();
+            then();
+        }
+    });
+
+    return () => stop?.();
+}
+
 export function channelOf(channelId: string): MattermostChannel | undefined {
     return state().entities?.channels?.channels?.[channelId];
 }
