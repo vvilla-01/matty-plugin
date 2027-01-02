@@ -22,8 +22,8 @@ therefore **starts as soon as Part A and its tests pass**, in a sandbox of its o
 carry on. Each phase's diff is taken separately (§D.4). Phase 1 never mentions or stubs Twitch live,
 except that it ships a token component that Phase 2 reuses (§A.2).
 
-**Where.** The build happens in the sandbox `/home/vvilla/Documents/Broadcast Box Plugin.igdb-sandbox`,
-which is a full copy of 2.11.0. Its diff against `/home/vvilla/Documents/Broadcast Box Plugin.baseline-2.11.0`
+**Where.** The build happens in the sandbox `/home/user/Documents/Broadcast Box Plugin.igdb-sandbox`,
+which is a full copy of 2.11.0. Its diff against `/home/user/Documents/Broadcast Box Plugin.baseline-2.11.0`
 is later patched onto the main tree, where 3.0.0 "Clips" is being built. Keep the diff focused: do not
 reformat untouched code, and **do not change the version** (plugin.json and `manifestVersion` stay at
 2.11.0; the release number is decided when the patch lands).
@@ -32,11 +32,11 @@ reformat untouched code, and **do not change the version** (plugin.json and `man
 
 - Put the toolchains on PATH in every Bash call that builds:
   `export PATH="$HOME/.local/opt/go/bin:$HOME/.local/opt/node/bin:$PATH"`.
-- Checks: `cd "/home/vvilla/Documents/Broadcast Box Plugin.igdb-sandbox" && TZ=UTC make check`.
+- Checks: `cd "/home/user/Documents/Broadcast Box Plugin.igdb-sandbox" && TZ=UTC make check`.
   `TZ=UTC` is needed on this laptop because one birthday test assumes UTC.
 - `webapp/node_modules` in the sandbox is a SYMLINK into the main tree. Never run `npm install` or
   `make lab` in the sandbox. Build the lab with:
-  `cd "/home/vvilla/Documents/Broadcast Box Plugin.igdb-sandbox/webapp" && npx webpack --config lab/webpack.config.js && cd .. && python3 build/build-lab.py`.
+  `cd "/home/user/Documents/Broadcast Box Plugin.igdb-sandbox/webapp" && npx webpack --config lab/webpack.config.js && cd .. && python3 build/build-lab.py`.
 - React 17 only. Do not use useId, useSyncExternalStore, useTransition, useDeferredValue,
   useInsertionEffect or createRoot. Make ids from a module counter. Element ids never contain `vntv-`.
 - `webapp/src/styles.ts` is one JS template literal. Put no backticks anywhere in it, and no

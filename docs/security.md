@@ -634,7 +634,7 @@ key, which certificate signed that app, and how the phone started. The server sp
 derives it again from its own Site URL and the session's user, and passes the app only when:
 
 - the address the app reached is the Site URL's;
-- the chain ends in one of Google's two hardware attestation roots, every certificate is signed by
+- the chain ends in one of Google's three hardware attestation roots, every certificate is signed by
   the next, only the first carries an attestation, and none is on Google's list of revoked
   attestation certificates as the plugin carries it;
 - the key was made in the secure hardware (a trusted environment or StrongBox), with this server's
@@ -698,7 +698,7 @@ What it shows, and what it cannot:
   attestation key not leaked and not yet revoked, and Matty's RSA signing key safe.
 - **A phone has to have a locked bootloader**, and a system that is verified or signed by a key the server accepts. A genuine Matty
   on a phone with an unlocked bootloader, or on a system signed by a key nobody listed, fails.
-- **Nothing is fetched.** Google's list of revoked attestation keys (as of 2026-11-16) and
+- **Nothing is fetched.** Google's list of revoked attestation keys (as of 2026-12-28) and
   GrapheneOS's keys (as of 2026-04-20) are copies shipped with the release; a newer copy comes with a
   newer release. The server asks Google nothing about anybody's phone.
 - The development build of the plugin, which starts only where Mattermost's Site URL is the machine
