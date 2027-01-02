@@ -1258,7 +1258,7 @@ func (p *Plugin) handleStreams(w http.ResponseWriter, r *http.Request) {
 	if current == nil {
 		current = &snapshot{Streams: []apiStream{}, People: map[string]personView{}, Banners: p.banners().word(), Pictures: p.picturesWord()}
 	}
-	writeJSON(w, http.StatusOK, current)
+	writeList(w, r, current)
 }
 
 // accessResponse is the least a client needs to decide whether it may go on

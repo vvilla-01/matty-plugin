@@ -426,7 +426,7 @@ type clipOKResponse struct {
 
 // GET /api/v1/clips: every clip still kept, newest first, as the caller sees
 // them.
-func (p *Plugin) handleClipList(w http.ResponseWriter, _ *http.Request, userID, key string) {
+func (p *Plugin) handleClipList(w http.ResponseWriter, r *http.Request, userID, key string) {
 	now := p.clips().now()
 
 	reading, err := p.readClips(now, p.clipNamesNow(now))
@@ -435,7 +435,7 @@ func (p *Plugin) handleClipList(w http.ResponseWriter, _ *http.Request, userID, 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, clipListResponse{Clips: reading.clipViewsOf(p.clipViewerOf(userID, key, now))})
+	writeList(w, r, clipListResponse{Clips: reading.clipViewsOf(p.clipViewerOf(userID, key, now))})
 }
 
 // GET /api/v1/clips/clip?id=: one clip, or 410 once it has gone.
@@ -532,7 +532,7 @@ func (p *Plugin) handleClipCards(w http.ResponseWriter, r *http.Request, userID,
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, clipCardsResponse{Cards: cards})
+	writeList(w, r, clipCardsResponse{Cards: cards})
 }
 
 // GET|HEAD /api/v1/clips/video?id=: a clip's video, with ranges.

@@ -1058,9 +1058,7 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 	if unchangedSince(w, r, hex.EncodeToString(sum[:12])) {
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	writeListRaw(w, r, body)
 }
 
 // chatWords is what somebody wrote, ready to be posted, or the refusal.
