@@ -22,7 +22,8 @@ import (
 // The chat of a stream (contract/README.md, "Chatting with a stream"): while
 // somebody streams, the people watching can write beside the picture, and
 // when the stream ends all of it is removed, from Mattermost's database too
-// (stream_chat_end.go).
+// (stream_chat_end.go). That of a 24/7 channel, which never ends, goes when nobody
+// watches it, or once a day where an admin chose that.
 //
 // The messages are Mattermost's own: posts in a private channel made for that
 // one stream, under a random name. Nobody is ever a member of that channel,
@@ -226,6 +227,10 @@ type chatResponse struct {
 	// Moderate is whether the caller may delete anybody's message: the stream
 	// is theirs, or they are a system admin.
 	Moderate bool `json:"moderate"`
+
+	// Clears is when all of it is deleted next, in milliseconds: on a 24/7 channel,
+	// where an admin has that done once a day.
+	Clears int64 `json:"clears,omitempty"`
 
 	// Posts are the latest messages, oldest first.
 	Posts []chatPost `json:"posts"`
@@ -597,6 +602,8 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 		if err := p.endChat(old); err != nil {
 			return chatRoom{}, err
 		}
+		// Before anybody hears of the first message of the next one.
+		p.tellChatOver(stream, old)
 	}
 
 	botID := p.getBotUserID()
@@ -1024,6 +1031,9 @@ func (p *Plugin) handleChatRead(w http.ResponseWriter, r *http.Request, userID s
 		Moderate: stream.ownedBy(userID) || p.isSystemAdmin(userID),
 		Posts:    []chatPost{},
 	}
+	if terms := p.chatTerms(now); stream.AlwaysOn && terms.daily {
+		answer.Clears = terms.next.UnixMilli()
+	}
 	room, err := p.chatRoomNow(stream)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, chatReadText, accessCodeStore)
@@ -1119,7 +1129,8 @@ func (p *Plugin) handleChatSend(w http.ResponseWriter, r *http.Request, userID s
 }
 
 // sendToChat posts a message, as the person who wrote it. Once more in a new
-// chat when the one there was ended in between.
+// chat when the one there was ended in between, or its day was over by the time the
+// message was in it, which goes with it.
 func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom, *model.Post, error) {
 	for again := false; ; again = true {
 		room, err := p.chatRoomOf(stream)
@@ -1137,11 +1148,12 @@ func (p *Plugin) sendToChat(stream *apiStream, userID, message string) (chatRoom
 			var made *model.Post
 			var appErr *model.AppError
 			p.chats().writing(room, func() { made, appErr = p.API.CreatePost(post) })
-			if appErr == nil && made != nil {
-				return room, made, nil
-			}
-			if err = errors.New("Mattermost made no post"); appErr != nil {
+			if appErr != nil {
 				err = appErr
+			} else if made == nil {
+				err = errors.New("Mattermost made no post")
+			} else if again || !p.chatIsPast(stream, room) {
+				return room, made, nil
 			}
 		}
 		if again || errors.Is(err, errStore) || errors.Is(err, errChatsFull) {
@@ -1223,6 +1235,10 @@ func (p *Plugin) handleChatEdit(w http.ResponseWriter, r *http.Request, userID s
 			return
 		}
 		post = changed
+	}
+	if p.chatIsPast(stream, room) {
+		writeCodedError(w, http.StatusNotFound, chatGoneText, chatCodeGone)
+		return
 	}
 
 	shown := p.chatPost(room, post, p.newChatLook())

@@ -667,7 +667,7 @@ export type ChatPost = {
     metadata?: {reactions?: Array<{user_id: string; emoji_name: string}>};
 };
 
-export type ChatPage = {handle: string; room: string; moderate: boolean; posts: ChatPost[]};
+export type ChatPage = {handle: string; room: string; moderate: boolean; clears?: number; posts: ChatPost[]};
 
 export type Me = {
     // Which contract the server speaks, and which version it is.

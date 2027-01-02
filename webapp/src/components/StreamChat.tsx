@@ -29,7 +29,7 @@ import {BinIcon, ChevronIcon, CloseIcon, PencilIcon, SmileIcon} from './icons';
 // Mattermost's as far as anybody can see, so it is drawn here, with
 // Mattermost's own Markdown, emoji, mentions and, for writing, its own text
 // box with the suggestions people know. Everything of it is gone when the
-// stream is over.
+// stream is over, or every day where the stream never is.
 
 const HIDDEN_KEY = 'matty-stream-chat-hidden';
 
@@ -302,6 +302,9 @@ const OwnWaiting: React.FC<{one: Waiting; me: {id: string; username: string}; na
     </li>
 );
 
+// When all of a chat is deleted.
+const goes = (clears: number): string => (clears > 0 ? `every day at ${clockTime(clears, viewerZone())}` : 'when the stream ends');
+
 // Mattermost's text box may one day want something this page does not give it.
 // Then a plain one takes its place, and the chat stays usable.
 class OrPlain extends React.Component<{plain: React.ReactNode; children: React.ReactNode}, {failed: boolean}> {
@@ -496,6 +499,11 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         onEdit(null);
     };
 
+    // When words came back into the field: those that were begun before a change that was
+    // saved, or those of a change whose message was deleted. A press that was meant for
+    // what stood there before is not for them.
+    const back = React.useRef(-TWICE_MS);
+
     // The message being changed was deleted, by somebody else or on another
     // device. What it was being changed to is now what is being written; what it
     // said before stays deleted.
@@ -506,6 +514,7 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
             if (changed) {
                 keepDraft(handle, [draftOf(handle), text].filter(Boolean).join(' '));
             }
+            back.current = draftOf(handle) === '' ? -TWICE_MS : performance.now();
             keepChange(handle, editing.id, null);
             onEdit(null);
             setNews(`The message you were changing was deleted.${changed ? ' This would be a new one.' : ''}`);
@@ -513,9 +522,10 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [gone]);
 
-    // The stream that is on now may be another one than what is here was for.
+    // The stream that is on now may be another one than what is here was for. One whose
+    // chat is deleted every day is still the same.
     const room = React.useRef('');
-    const old = draftIsOld(handle, chat) || (chat.loaded && room.current !== '' && room.current !== chat.room);
+    const old = draftIsOld(handle, chat) || (chat.loaded && chat.clears === 0 && room.current !== '' && room.current !== chat.room);
     React.useEffect(() => {
         if (old) {
             keepDraft(handle, '');
@@ -574,9 +584,6 @@ const Composer: React.FC<ComposerProps> = ({handle, over, chat, me, editing, onE
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [insert.n]);
 
-    // When a change was saved and the words that were begun before it came back. A second
-    // press of the same button or key is not for them.
-    const back = React.useRef(-TWICE_MS);
     const held = React.useRef(false);
 
     const send = () => {
@@ -876,7 +883,7 @@ const Talk: React.FC<{handle: string; over: boolean; onWriting: (on: boolean) =>
                 </div>
                 {chat.posts.length + waiting === 0 ? (
                     <p className='vntv-chat-empty'>
-                        {over ? 'This chat is over.' : chat.problem || (chat.loaded ? 'Everybody who watches can read and write here. It’s deleted when the stream ends.' : '')}
+                        {over ? 'This chat is over.' : chat.problem || (chat.loaded ? `Everybody who watches can read and write here. It’s deleted ${goes(chat.clears)}.` : '')}
                     </p>
                 ) : null}
                 {unread > 0 ? (

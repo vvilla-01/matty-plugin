@@ -28,9 +28,12 @@ let handle = '';
 let chat: Chat = NO_CHAT;
 let meanwhile = nothingMeanwhile();
 
-// What was deleted for as long as this chat is in hand: an answer that was on its
-// way for longer does not bring it back.
+// What was deleted for as long as this chat is in hand, messages and whole chats of this
+// stream's: an answer that was on its way for longer does not bring it back.
 const gone = new Set<string>();
+
+// How many whole chats the server said are over.
+let days = 0;
 
 // Of the last answer, while the chat in hand is that answer and nothing else,
 // and '' otherwise. A message can come and go while only its coming is told of.
@@ -53,8 +56,9 @@ let sent = 0;
 // stream's is shown, and no longer than that chat can be there: what was being
 // written, what messages were being changed to, by their ids, and the messages
 // without an answer or with a refusal. room is the chat they are for, '' while that
-// had no message yet.
-type Kept = {room: string; text: string; changes: Record<string, string>; waiting: Waiting[]};
+// had no message yet. daily is whether that one is deleted every day, and goes on for
+// the same people in the next.
+type Kept = {room: string; daily: boolean; text: string; changes: Record<string, string>; waiting: Waiting[]};
 const kept = new Map<string, Kept>();
 
 // The streams that were on the panel's screen: when each began, when it was there
@@ -82,9 +86,11 @@ function set(next: Chat): void {
     }
 }
 
+const isDaily = (stream: string): boolean => (stream === handle && chat.loaded ? chat.clears > 0 : Boolean(kept.get(stream)?.daily));
+
 function keep(stream: string, change: Partial<Kept>): void {
-    const before = kept.get(stream) || {room: '', text: '', changes: {}, waiting: []};
-    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room};
+    const before = kept.get(stream) || {room: '', daily: false, text: '', changes: {}, waiting: []};
+    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room, daily: isDaily(stream)};
     if (now.text === '' && now.waiting.length === 0 && Object.keys(now.changes).length === 0) {
         kept.delete(stream);
     } else {
@@ -93,12 +99,30 @@ function keep(stream: string, change: Partial<Kept>): void {
 }
 
 // room is the chat that the stream has now. What was refused in the one before it is
-// of no use in this one. The text that was being written is the box's own to clear
-// (draftIsOld).
-function nowIn(room: string): void {
+// of no use in this one, unless it is the same stream's next day (Chat.clears). The
+// text that was being written is the box's own to clear (draftIsOld).
+function nowIn(room: string, daily: boolean): void {
     const before = kept.get(handle);
     const last = chat.room || before?.room || '';
     if (last === '' || last === room) {
+        return;
+    }
+    if (daily) {
+        // As if each of its messages had been deleted by itself.
+        [...Object.keys(before?.changes || {}), opened].filter(Boolean).forEach((id) => {
+            gone.add(id);
+            if (!changing.has(id)) {
+                changeAlone(id, Date.now());
+            }
+        });
+
+        // What is left is for the chat of today, once no change is on its way any more. The one
+        // that is open is the text field's to take over.
+        const left = kept.get(handle);
+        if (left && Object.keys(left.changes).every((id) => id === opened)) {
+            kept.set(handle, {...left, room});
+        }
+
         return;
     }
     if (before) {
@@ -107,6 +131,12 @@ function nowIn(room: string): void {
 
     // A message that is still on its way may be the one that began this chat.
     chat = {...chat, waiting: chat.loaded ? chat.waiting.filter((one) => one.error === '') : []};
+}
+
+// The chat in hand is over while its stream goes on. The next message begins another.
+function emptied(clears: number): void {
+    nowIn('', clears > 0);
+    set({...NO_CHAT, loaded: true, moderate: chat.moderate, clears, waiting: chat.waiting});
 }
 
 // Whether what is kept is for a chat of which nobody knows yet if it is still there.
@@ -132,14 +162,22 @@ function ask(): void {
     }
 
     const asked = handle;
+    const {room} = chat;
     const whole = missed;
     missed = false;
     asking = true;
     again = false;
     meanwhile = nothingMeanwhile();
     fetchStreamChat(asked, whole ? '' : tag).then((answer) => {
-        if (asked === handle && answer) {
-            nowIn(answer.value.room);
+        const now = answer?.value.room || '';
+        if (asked === handle && answer && (gone.has(now) || (chat.loaded && chat.room !== room && chat.room !== now))) {
+            // From before that chat was over, or the one in hand began. What told of it asked again.
+            missed = true;
+        } else if (asked === handle && answer) {
+            nowIn(answer.value.room, Number(answer.value.clears) > 0);
+
+            // One of these may have been held for a message of the chat before.
+            (answer.value.posts || []).filter((one) => !meanwhile.deleted.has(one.id)).forEach((one) => gone.delete(one.id));
             tag = meanwhile.told.size + meanwhile.deleted.size > 0 ? '' : answer.tag;
             set(withPage(chat, answer.value, meanwhile, whole));
         } else if (asked === handle && chat.problem !== '') {
@@ -211,12 +249,30 @@ export function streamChatHeard(data: unknown): void {
     if (!event || event.handle !== handle || viewers === 0) {
         return;
     }
+    if (event.room === '' && event.deleted) {
+        // All of it. Another chat may have begun by now, and that one stays.
+        gone.add(event.deleted);
+        days += 1;
+        if (chat.loaded && event.deleted === chat.room) {
+            emptied(event.clears || chat.clears);
+        } else if (!chat.loaded) {
+            // What came before the first answer may be of either, and that answer is still to come.
+            set({...chat, posts: []});
+        }
+        tag = '';
+        ask();
+
+        return;
+    }
+    if (gone.has(event.room)) {
+        return;
+    }
     if (event.room !== chat.room) {
-        // The first message of a chat that had none, or a chat that ended and
-        // began again.
+        // The first message of a chat that had none, or a chat that ended, and
+        // may have begun again.
         if (chat.loaded) {
-            nowIn(event.room);
-            set({...NO_CHAT, loaded: true, room: event.room, moderate: chat.moderate, waiting: chat.waiting});
+            nowIn(event.room, chat.clears > 0);
+            set({...NO_CHAT, loaded: true, room: event.room, moderate: chat.moderate, clears: chat.clears, waiting: chat.waiting});
         }
         tag = '';
         ask();
@@ -297,7 +353,7 @@ export function chatStreams(streams: Array<{handle: string; streamStart?: string
     here.forEach((start, stream) => {
         const before = known.get(stream);
         const room = (stream === handle && chat.room) || kept.get(stream)?.room || '';
-        if (before && before.start !== start && now - before.seen > AWAY_MS && room === '') {
+        if (before && before.start !== start && now - before.seen > AWAY_MS && room === '' && !isDaily(stream)) {
             letGo(stream);
         }
         known.set(stream, {start, seen: now, missing: 0});
@@ -368,12 +424,13 @@ export const draftFor = (): string => (draftOf(wroteTo) === '' ? '' : wroteTo);
 export const draftIsOld = (stream: string, now: Chat): boolean => {
     const one = kept.get(stream);
 
-    return one !== undefined && one.text !== '' && one.room !== '' && now.loaded && now.room !== one.room;
+    return one !== undefined && one.text !== '' && one.room !== '' && now.loaded && now.clears === 0 && now.room !== one.room;
 };
 
 export const wasDeleted = (id: string): boolean => gone.has(id);
 
 function post(stream: string, key: string, message: string): void {
+    const day = days;
     const settle = (change: (waiting: Waiting[]) => Waiting[]) => {
         if (stream === handle) {
             set({...chat, waiting: change(chat.waiting)});
@@ -383,7 +440,10 @@ function post(stream: string, key: string, message: string): void {
     };
     sendStreamChat(stream, message, key).then((answer) => {
         settle((waiting) => waiting.filter((one) => one.key !== key));
-        if (stream === handle) {
+        if (stream === handle && day !== days) {
+            // It may be in the chat that is over, or in the one after it.
+            ask();
+        } else if (stream === handle) {
             put(answer);
         }
     }).catch((reason) => settle((waiting) => waiting.map((one) => (one.key === key ? {...one, error: chatTrouble(reason)} : one))));
@@ -412,10 +472,18 @@ export function settleWaiting(key: string, retry: boolean): void {
     }
 }
 
-const taking = (stream: string) => (answer: ChatPost) => {
-    if (stream === handle) {
-        put(answer);
-    }
+// The answer to what is asked now, about a message of the chat there is now. Nobody wants
+// it in another one.
+const taking = (stream: string) => {
+    const {room} = chat;
+    const day = days;
+
+    return (answer: ChatPost) => {
+        const over = day !== days || (room !== '' && chat.room !== '' && room !== chat.room);
+        if (stream === handle && !over) {
+            put(answer);
+        }
+    };
 };
 
 // Where nobody told that the message was deleted, the refusal does.
@@ -431,6 +499,7 @@ export const editInChat = (id: string, message: string): Promise<void> => {
     const stream = handle;
     sent += 1;
     const number = sent;
+    const take = taking(stream);
     changing.set(id, {number, message});
     keepChange(stream, id, message);
 
@@ -438,7 +507,7 @@ export const editInChat = (id: string, message: string): Promise<void> => {
         if (changeOf(stream, id) === message) {
             keepChange(stream, id, null);
         }
-        taking(stream)(answer);
+        take(answer);
     }).catch(refused(stream, id)).finally(() => {
         if (changing.get(id)?.number === number) {
             changing.delete(id);

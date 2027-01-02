@@ -83,6 +83,7 @@ type configuration struct {
 	LivePreviews        bool
 	ShowWatchers        bool
 	EnableStreamChat    bool
+	AlwaysOnChatDaily   bool
 	OfflineGraceChecks  int
 	StyleCodeBlocks     bool
 	MediaLookup         bool
