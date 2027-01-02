@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
+
+	"github.com/vvilla-01/matty-plugin/server/ntfy"
 )
 
 // Let everybody in (LetEverybodyIn), the WHIP address (WhipURL) and how the
@@ -284,12 +286,18 @@ func setNameDisplay(rule *string) {
 	nameDisplay.Store(*rule)
 }
 
+// maxDisplayName is how long a name can be: Mattermost takes a first and a last
+// name of 64 characters each.
+const maxDisplayName = model.UserFirstNameMaxRunes + 1 + model.UserLastNameMaxRunes
+
 // displayNameOf is a person's name as Mattermost writes it beside their
 // posts, by the server's Teammate Name Display; the username whenever the
-// rule's own name is blank.
+// rule's own name is blank. It is always one line: Mattermost keeps the line
+// breaks in a name, and this one goes onto cards, into lists and into what the
+// plugin's bot says.
 func displayNameOf(user *model.User) string {
-	nickname := strings.TrimSpace(user.Nickname)
-	full := strings.TrimSpace(strings.TrimSpace(user.FirstName) + " " + strings.TrimSpace(user.LastName))
+	nickname := clampRunes(ntfy.PlainLine(user.Nickname), maxDisplayName)
+	full := clampRunes(ntfy.PlainLine(user.FirstName+" "+user.LastName), maxDisplayName)
 
 	rule, _ := nameDisplay.Load().(string)
 	switch rule {

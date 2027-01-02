@@ -411,7 +411,8 @@ them goes at its usual time. Their hours on Top Snoopers stay stored, as an unli
 and come back if it is switched on again.
 
 Names everywhere the plugin writes them (faces, boards, medals, plans) follow Mattermost's own
-**Teammate Name Display**, as posts do.
+**Teammate Name Display**, as posts do. A name is always written on one line: line breaks that
+Mattermost keeps in somebody's nickname become spaces.
 
 ### Unlinking somebody
 
