@@ -2,7 +2,7 @@ import React from 'react';
 import {createPortal} from 'react-dom';
 
 import {clapperBeside} from '../awardLogic';
-import {TOP_KEPT_LIST, clipErrorCopy, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
+import {TOP_KEPT_LIST, clipErrorCopy, clipRights, clipTime, goesWords, lengthInWords, orderClips, steadyOrder, streamLabel, tailLine} from '../clipLogic';
 import {
     backToList,
     clipErrorCodeOf,
@@ -12,6 +12,7 @@ import {
     discardDraft,
     editDraft,
     getClip,
+    keepClips,
     loadClips,
     markClipsSeen,
     refreshDrafts,
@@ -28,6 +29,7 @@ import {
 } from '../clips';
 import type {ClipFilter, ClipSort, DialogState} from '../clips';
 import {catchStrayKey, keepKeysInside, trapTab} from '../focusTrap';
+import {memberCan} from '../memberLogic';
 import {nameNow} from '../name';
 import {useSnapshot} from '../store';
 import {useTwoClicks} from '../twoClicks';
@@ -577,13 +579,13 @@ export const ClipsModal: React.FC<Props> = ({state, linked, me}) => {
         }
     }, [view, newest]);
 
-    // The list, fetched when the dialog opens and whenever any clip changes,
-    // and again when the reader's rights change, so the flags on each clip
-    // are theirs; the drafts only for somebody linked.
+    // The list, fetched when the dialog opens, unless the one in hand is still
+    // right, and whenever any clip changes, and again when the reader's rights
+    // change, so the flags on each clip are theirs; the drafts only for
+    // somebody linked.
     const version = snapshot.clips?.version;
-    React.useEffect(() => {
-        loadClips();
-    }, [linked, version]);
+    const rights = clipRights({linked, streamKey: me.streamKey, isAdmin: me.isAdmin, mayVote: memberCan(me, 'vote')});
+    React.useEffect(() => keepClips(rights, version), [rights, version]);
     React.useEffect(() => {
         if (linked) {
             refreshDrafts();

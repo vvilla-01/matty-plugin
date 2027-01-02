@@ -1,6 +1,7 @@
 import React from 'react';
 
 import {stillURL, streamPictureURL, streamThumbnailURL, twitchPreviewURL} from '../client';
+import {usePicture} from '../faces';
 import {FAN_TITLE, fanOf, hoursInWords} from '../fans';
 import {formatUptime} from '../format';
 import {linkParts, renderPart} from '../linkify';
@@ -522,7 +523,8 @@ export const LiveCard: React.FC<Props> = ({stream, voice, watching, full, anyWat
 // wear its streamer's the same way, long after the stream has gone. It fills
 // whatever positioned box it is put in.
 export const Backdrop: React.FC<{userId?: string; picture?: string}> = ({userId, picture}) => {
-    const url = picture || (userId ? `/api/v4/users/${encodeURIComponent(userId)}/image` : '');
+    const face = usePicture(picture ? '' : userId);
+    const url = picture || face;
     const [failed, setFailed] = React.useState(false);
 
     React.useEffect(() => setFailed(false), [url]);

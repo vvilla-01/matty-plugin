@@ -423,8 +423,10 @@ function stopChecking(): void {
 function published(ticket: number, clip: Clip): void {
     edits.delete(clip.id);
 
-    // Known at once, so Watch it opens it without a wait.
+    // Known at once, so Watch it opens it without a wait. The list in hand is
+    // without it, and the snapshot says so only a moment later.
     byId.set(clip.id, clip);
+    listFor = null;
     changed();
     updateEditor(ticket, {phase: 'published', clip, error: undefined, errorText: undefined, failed: undefined, checking: false});
 }
@@ -793,27 +795,76 @@ export function useClip(id: string): Clip | undefined {
 const pendingVotes = new Map<string, {ticket: number; settled: {upvotes: number; voted: boolean}}>();
 let voteTicket = 0;
 
-function keepPending(clip: Clip): Clip {
+// What the server answered to each upvote, by clip, and which of its answers
+// that was. A list or a clip asked for before such an answer may be from
+// before the vote, and does not undo it either.
+const answeredVotes = new Map<string, {at: number; votes: {upvotes: number; voted: boolean}}>();
+let votesAnswered = 0;
+
+// A clip that has just been read, with the vote it may be too old to know of.
+// answeredBefore is votesAnswered as it was when the clip was asked for.
+function keepVotes(clip: Clip, answeredBefore: number): Clip {
     const pending = pendingVotes.get(clip.id);
     const shown = byId.get(clip.id);
-    if (!pending || !shown) {
-        return clip;
+    if (pending && shown) {
+        pending.settled = {upvotes: clip.upvotes, voted: clip.voted};
+
+        return {...clip, upvotes: shown.upvotes, voted: shown.voted};
     }
 
-    pending.settled = {upvotes: clip.upvotes, voted: clip.voted};
+    const answered = answeredVotes.get(clip.id);
 
-    return {...clip, upvotes: shown.upvotes, voted: shown.voted};
+    return answered && answered.at > answeredBefore ? {...clip, ...answered.votes} : clip;
+}
+
+// What the list in hand was read for: the reader's rights, which the flags on
+// each clip follow (clipRights), and the snapshot's word for the clips
+// (clips.version). null while there is none, or it was read for neither, as
+// after a deletion.
+type ListFor = {rights: string; version: string};
+let listFor: ListFor | null = null;
+
+// When the list was last asked for, and how soon it is asked for again when
+// the clips change: thumbs up that come one after another are one read, not
+// one each.
+let listAskedAt = 0;
+const LIST_AGAIN_MS = 3000;
+
+// The list, kept as new as the snapshot says it has to be, for the dialog: as
+// it opens, when any clip changes and when the reader's rights do. A list
+// that was read for the same is not read again: a client keeps the one it has
+// until the version moves (contract/README.md, GET /clips). Returns what
+// calls off a read that is still to come.
+export function keepClips(rights: string, version = ''): () => void {
+    const held = list.status === 'ready' && listFor?.rights === rights ? listFor : null;
+    if (held && version !== '' && held.version === version) {
+        return () => undefined;
+    }
+
+    const since = Date.now() - listAskedAt;
+    const wait = held && since >= 0 && since < LIST_AGAIN_MS ? LIST_AGAIN_MS - since : 0;
+    if (wait === 0) {
+        loadClips({rights, version});
+
+        return () => undefined;
+    }
+
+    const timer = window.setTimeout(() => loadClips({rights, version}), wait);
+
+    return () => window.clearTimeout(timer);
 }
 
 // Fetches the list, while the reader is linked. A list already on screen stays
 // there while a newer one is fetched, and stays if that fails: only the first
 // fetch shows the loading cards, and only its failure the error.
-export function loadClips(): Promise<void> {
+export function loadClips(readFor: ListFor | null = null): Promise<void> {
     if (!mayWatchClipsNow()) {
         return Promise.resolve();
     }
 
     const ticket = ++listTicket;
+    const answeredBefore = votesAnswered;
+    listAskedAt = Date.now();
     if (list.status !== 'ready') {
         list = {status: 'loading', ids: []};
         changed();
@@ -826,7 +877,7 @@ export function loadClips(): Promise<void> {
 
         const clips = Array.isArray(answer?.clips) ? answer.clips : [];
         const next = new Map<string, Clip>();
-        clips.forEach((clip) => next.set(clip.id, keepPending(clip)));
+        clips.forEach((clip) => next.set(clip.id, keepVotes(clip, answeredBefore)));
 
         // The clip open in the viewer stays known even if this list, asked
         // for before it was published, does not have it: the viewer asks
@@ -838,6 +889,7 @@ export function loadClips(): Promise<void> {
 
         byId = next;
         list = {status: 'ready', ids: clips.map((clip) => clip.id)};
+        listFor = readFor;
         changed();
         givePictures(clips);
     }).catch((reason: unknown) => {
@@ -893,13 +945,14 @@ export function loadClip(id: string): Promise<Clip | null> {
     }
 
     const asked = generation;
+    const answeredBefore = votesAnswered;
 
     return fetchClip(id).then((clip) => {
         if (asked !== generation) {
             return null;
         }
 
-        byId.set(id, keepPending(clip));
+        byId.set(id, keepVotes(clip, answeredBefore));
         changed();
 
         return clip;
@@ -962,7 +1015,7 @@ export function voteOn(id: string, up: boolean): Promise<void> {
         }
 
         pendingVotes.delete(id);
-        patchVotes(id, {upvotes: answer.upvotes, voted: answer.voted});
+        voteAnswered(id, answer);
     }).catch((reason: unknown) => {
         const code = refusal(reason);
         const pending = pendingVotes.get(id);
@@ -984,6 +1037,14 @@ export function voteOn(id: string, up: boolean): Promise<void> {
 function patchVotes(id: string, votes: {upvotes: number; voted: boolean}): void {
     patch(id, votes);
     patchSharedCard(id, votes);
+}
+
+// The server's answer to the newest vote on a clip: shown, and kept for what
+// was asked for before it (keepVotes).
+function voteAnswered(id: string, answer: {upvotes: number; voted: boolean}): void {
+    const votes = {upvotes: answer.upvotes, voted: answer.voted};
+    answeredVotes.set(id, {at: ++votesAnswered, votes});
+    patchVotes(id, votes);
 }
 
 // A thumbs up from a shared clip's card: shown on the card at once, then put
@@ -1017,7 +1078,7 @@ export function voteOnCard(id: string, up: boolean): Promise<void> {
 
     return voteClip(id, up).then((answer) => {
         if (asked === cardsGeneration) {
-            patchVotes(id, {upvotes: answer.upvotes, voted: answer.voted});
+            voteAnswered(id, answer);
         }
     }).catch((reason: unknown) => {
         const code = refusal(reason);
@@ -1146,10 +1207,12 @@ export function dropClipCaches(): void {
         stoppedLooking();
     }
     pendingVotes.clear();
+    answeredVotes.clear();
     edits.clear();
     tailReasons.clear();
     const had = list.status !== 'idle' || byId.size > 0 || drafts.length > 0;
     list = {status: 'idle', ids: []};
+    listFor = null;
     byId = new Map();
     drafts = [];
     dropSharedCards();

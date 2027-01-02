@@ -176,6 +176,13 @@ check('the bundle carries the keys of plugin.json, in its order', () => {
     }
 });
 
+check('the page says on <body> that it is open, and the empty places of its sections go by that', () => {
+    const source = read('webapp/src/console/ConsolePage.tsx');
+    assert.match(source, /const OPEN_CLASS = 'vntv-console-open';/);
+    assert.match(source, /React\.useLayoutEffect\(\(\) => \{\s*document\.body\.classList\.add\(OPEN_CLASS\);\s*return \(\) => document\.body\.classList\.remove\(OPEN_CLASS\);\s*\}, \[\]\);/);
+    assert.match(read('webapp/src/styles.ts'), /\n\.vntv-console-open \.admin-console__schema-sections > div:empty \{\n    display: none;\n\}/);
+});
+
 check('a setting nobody saved is worth its default, in its own type', () => {
     const bool = {key: 'A', type: 'bool', default: true};
     assert.equal(page.valueOf(bool, undefined), true);
