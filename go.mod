@@ -12,7 +12,7 @@ require (
 	github.com/gen2brain/webp v0.6.4
 	github.com/lib/pq v1.12.3
 	github.com/mattermost/mattermost/server/public v0.6.1
-	github.com/pion/ice/v4 v4.4.12
+	github.com/pion/ice/v4 v4.4.13
 	github.com/pion/interceptor v0.1.54
 	github.com/pion/logging v0.2.4
 	github.com/pion/opus v0.2.0
