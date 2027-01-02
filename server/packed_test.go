@@ -116,6 +116,24 @@ func TestAShortListIsNotPacked(t *testing.T) {
 	}
 }
 
+// Mattermost may have put a Vary of its own on an answer before the plugin is
+// asked: it stays, and what packing adds is there once.
+func TestWhatMattermostSaysAnAnswerVariesByStays(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("If-None-Match", `"held"`)
+
+	fresh := httptest.NewRecorder()
+	fresh.Header().Set("Vary", "Origin")
+	require.False(t, unchangedSince(fresh, request, "tag"))
+	writeList(fresh, request, []string{"one"})
+	require.Equal(t, []string{"Origin", "Accept-Encoding"}, fresh.Header().Values("Vary"))
+
+	same := httptest.NewRecorder()
+	same.Header().Set("Vary", "Origin")
+	require.True(t, unchangedSince(same, request, "held"))
+	require.Equal(t, []string{"Origin", "Accept-Encoding"}, same.Header().Values("Vary"))
+}
+
 // The chat of a stream, whose tag is what it says and never how it was sent.
 func TestTheChatOfAStreamIsPacked(t *testing.T) {
 	c := newChatScene(t)

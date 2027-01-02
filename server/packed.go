@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
 
 // The long lists go out packed with gzip, to whoever says they take it: they
-// are JSON with the same names over and over, and a long one comes to a seventh
-// of its size or less. Mattermost packs its own answers, and passes a plugin's
-// on as they are.
+// are JSON with the same names over and over, and shrink to between a half and
+// an eighth of their size. Mattermost packs its own answers, and passes a
+// plugin's on as they are.
 //
 // Only an answer whose handler asks for it is packed, by ending in writeList
 // or writeListRaw: GET /streams, /boards, /banners, /looks, /levels,
@@ -68,9 +69,12 @@ func packed(raw []byte) []byte {
 
 // variesByPacking says that an answer depends on whether the reader takes
 // gzip, for anything in between that keeps one. Also on an answer that was too
-// short to pack, and on a 304.
+// short to pack, and on a 304. Beside what Mattermost has put there itself,
+// and once, however many of those that write one answer ask for it.
 func variesByPacking(w http.ResponseWriter) {
-	w.Header().Set("Vary", "Accept-Encoding")
+	if !slices.Contains(w.Header().Values("Vary"), "Accept-Encoding") {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
 }
 
 // takesGzip reports whether a request says, by name, that it can read gzip.
