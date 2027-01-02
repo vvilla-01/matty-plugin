@@ -795,16 +795,26 @@ export function useClip(id: string): Clip | undefined {
 const pendingVotes = new Map<string, {ticket: number; settled: {upvotes: number; voted: boolean}}>();
 let voteTicket = 0;
 
-function keepPending(clip: Clip): Clip {
+// What the server answered to each upvote, by clip, and which of its answers
+// that was. A list or a clip asked for before such an answer may be from
+// before the vote, and does not undo it either.
+const answeredVotes = new Map<string, {at: number; votes: {upvotes: number; voted: boolean}}>();
+let votesAnswered = 0;
+
+// A clip that has just been read, with the vote it may be too old to know of.
+// answeredBefore is votesAnswered as it was when the clip was asked for.
+function keepVotes(clip: Clip, answeredBefore: number): Clip {
     const pending = pendingVotes.get(clip.id);
     const shown = byId.get(clip.id);
-    if (!pending || !shown) {
-        return clip;
+    if (pending && shown) {
+        pending.settled = {upvotes: clip.upvotes, voted: clip.voted};
+
+        return {...clip, upvotes: shown.upvotes, voted: shown.voted};
     }
 
-    pending.settled = {upvotes: clip.upvotes, voted: clip.voted};
+    const answered = answeredVotes.get(clip.id);
 
-    return {...clip, upvotes: shown.upvotes, voted: shown.voted};
+    return answered && answered.at > answeredBefore ? {...clip, ...answered.votes} : clip;
 }
 
 // What the list in hand was read for: the reader's rights, which the flags on
@@ -853,6 +863,7 @@ export function loadClips(readFor: ListFor | null = null): Promise<void> {
     }
 
     const ticket = ++listTicket;
+    const answeredBefore = votesAnswered;
     listAskedAt = Date.now();
     if (list.status !== 'ready') {
         list = {status: 'loading', ids: []};
@@ -866,7 +877,7 @@ export function loadClips(readFor: ListFor | null = null): Promise<void> {
 
         const clips = Array.isArray(answer?.clips) ? answer.clips : [];
         const next = new Map<string, Clip>();
-        clips.forEach((clip) => next.set(clip.id, keepPending(clip)));
+        clips.forEach((clip) => next.set(clip.id, keepVotes(clip, answeredBefore)));
 
         // The clip open in the viewer stays known even if this list, asked
         // for before it was published, does not have it: the viewer asks
@@ -934,13 +945,14 @@ export function loadClip(id: string): Promise<Clip | null> {
     }
 
     const asked = generation;
+    const answeredBefore = votesAnswered;
 
     return fetchClip(id).then((clip) => {
         if (asked !== generation) {
             return null;
         }
 
-        byId.set(id, keepPending(clip));
+        byId.set(id, keepVotes(clip, answeredBefore));
         changed();
 
         return clip;
@@ -1003,7 +1015,7 @@ export function voteOn(id: string, up: boolean): Promise<void> {
         }
 
         pendingVotes.delete(id);
-        patchVotes(id, {upvotes: answer.upvotes, voted: answer.voted});
+        voteAnswered(id, answer);
     }).catch((reason: unknown) => {
         const code = refusal(reason);
         const pending = pendingVotes.get(id);
@@ -1025,6 +1037,14 @@ export function voteOn(id: string, up: boolean): Promise<void> {
 function patchVotes(id: string, votes: {upvotes: number; voted: boolean}): void {
     patch(id, votes);
     patchSharedCard(id, votes);
+}
+
+// The server's answer to the newest vote on a clip: shown, and kept for what
+// was asked for before it (keepVotes).
+function voteAnswered(id: string, answer: {upvotes: number; voted: boolean}): void {
+    const votes = {upvotes: answer.upvotes, voted: answer.voted};
+    answeredVotes.set(id, {at: ++votesAnswered, votes});
+    patchVotes(id, votes);
 }
 
 // A thumbs up from a shared clip's card: shown on the card at once, then put
@@ -1058,7 +1078,7 @@ export function voteOnCard(id: string, up: boolean): Promise<void> {
 
     return voteClip(id, up).then((answer) => {
         if (asked === cardsGeneration) {
-            patchVotes(id, {upvotes: answer.upvotes, voted: answer.voted});
+            voteAnswered(id, answer);
         }
     }).catch((reason: unknown) => {
         const code = refusal(reason);
@@ -1187,6 +1207,7 @@ export function dropClipCaches(): void {
         stoppedLooking();
     }
     pendingVotes.clear();
+    answeredVotes.clear();
     edits.clear();
     tailReasons.clear();
     const had = list.status !== 'idle' || byId.size > 0 || drafts.length > 0;

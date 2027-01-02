@@ -3020,7 +3020,7 @@ check('a thumbs up shown at once moves the count by one, never below nothing', (
 
 // clips.ts itself, with every module it asks for played by a stand-in and the
 // cards route and the vote route answered from here.
-const voteWorld = {voteFails: false, voteCode: 'store', votes: 0, downloadURL: '', saved: [], lists: 0, listFails: false};
+const voteWorld = {voteFails: false, voteCode: 'store', votes: 0, downloadURL: '', saved: [], lists: 0, listFails: false, upvotes: 30, voted: false, hold: null};
 globalThis.villanetVoteWorld = voteWorld;
 globalThis.window = globalThis.window || globalThis;
 const CLIP = '0123456789abcdef';
@@ -3044,7 +3044,11 @@ const clipStore = await (async () => {
                 constructor(status, code) { super(code); this.status = status; this.code = code; this.serverText = ''; }
             }
             export const fetchClipCards = async (ids) => ({cards: Object.fromEntries(ids.map((id) => [id, {...card, id}]))});
-            export const fetchClip = async (id) => ({...card, id, upvotes: 30, voted: false, reported: false, mine: false});
+            export const fetchClip = async (id) => {
+                const answer = {...card, id, upvotes: 30, voted: false, reported: false, mine: false};
+                await world.hold;
+                return answer;
+            };
             export const voteClip = async (id, up) => {
                 world.votes++;
                 if (world.voteFails) {
@@ -3057,7 +3061,9 @@ const clipStore = await (async () => {
                 if (world.listFails) {
                     throw new ClipRequestError(500, 'store');
                 }
-                return {clips: [{...card, id: '0123456789abcdef'}]};
+                const answer = {clips: [{...card, id: '0123456789abcdef', upvotes: world.upvotes, voted: world.voted}]};
+                await world.hold;
+                return answer;
             };
             export const fetchClipDownload = async () => ({url: world.downloadURL});
             export const saveClipFrom = (url) => { world.saved.push(url); };
@@ -3262,6 +3268,64 @@ check('the rights a clips list was read for are others with a link, another stre
     assert.notEqual(clips.clipRights({...reader, linked: false, streamKey: ''}), before);
     const letIn = {linked: false, streamKey: '', isAdmin: false, mayVote: false};
     assert.notEqual(clips.clipRights({...letIn, mayVote: true}), clips.clipRights(letIn), 'let in, and now a member who may upvote');
+});
+
+await checkAsync('a vote the server has answered stands over a list or a clip that was asked for before it, and not over one asked for after', async () => {
+    const shown = () => [clipStore.getClip(CLIP).upvotes, clipStore.getClip(CLIP).voted];
+    const held = () => {
+        let release;
+        voteWorld.hold = new Promise((resolve) => {
+            release = resolve;
+        });
+
+        return () => {
+            voteWorld.hold = null;
+            release();
+        };
+    };
+    clipStore.resetClips();
+    try {
+        await clipStore.loadClips();
+        assert.deepEqual(shown(), [30, false]);
+
+        let release = held();
+        const list = clipStore.loadClips();
+        await clipStore.voteOn(CLIP, true);
+        assert.deepEqual(shown(), [31, true]);
+        release();
+        await list;
+        assert.deepEqual(shown(), [31, true], 'the older list');
+
+        release = held();
+        const clip = clipStore.loadClip(CLIP);
+        await clipStore.voteOn(CLIP, true);
+        release();
+        await clip;
+        assert.deepEqual(shown(), [31, true], 'the older clip');
+
+        voteWorld.upvotes = 33;
+        voteWorld.voted = true;
+        await clipStore.loadClips();
+        assert.deepEqual(shown(), [33, true], 'a newer list is the server’s word');
+
+        // The same for a thumb pressed on a card, before there is a list.
+        clipStore.resetClips();
+        voteWorld.upvotes = 30;
+        voteWorld.voted = false;
+        clipStore.refreshSharedClip(CLIP);
+        await settle();
+        release = held();
+        const first = clipStore.loadClips();
+        await clipStore.voteOnCard(CLIP, true);
+        release();
+        await first;
+        assert.deepEqual(shown(), [31, true], 'the card’s vote');
+    } finally {
+        voteWorld.hold = null;
+        voteWorld.upvotes = 30;
+        voteWorld.voted = false;
+        clipStore.resetClips();
+    }
 });
 
 await checkAsync('downloadClip saves from the plugin’s own download address, and from nowhere else', async () => {
