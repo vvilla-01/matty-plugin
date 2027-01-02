@@ -2118,9 +2118,12 @@ func (p *Plugin) republishClipsNow() {
 
 	defer s.background.Done()
 
-	// The roster too, as publishRosterNow puts on the clips: a roster change
-	// can be copying the same snapshot at the same moment, and whichever is
-	// published second must not take the other's change back.
+	// One copy of the last snapshot at a time, and with the roster too, as
+	// publishRosterNow puts on the clips: whichever is published second must
+	// not take the other's change back.
+	p.republishLock.Lock()
+	defer p.republishLock.Unlock()
+
 	current := *p.getSnapshot()
 	cfg := p.getConfiguration()
 	p.addFromMemory(&current, cfg, s.now())

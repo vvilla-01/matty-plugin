@@ -685,6 +685,12 @@ type Plugin struct {
 	snapshot      *snapshot
 	lastPublished string
 
+	// Held from copying the published snapshot to publishing the copy, by
+	// whatever republishes it between polls: who is in voice, a plan, a clip.
+	// Each puts only its own change on, and would take back one published in
+	// between. Never taken by a poll, whose snapshot is its own.
+	republishLock sync.Mutex
+
 	// The count each airtime board was last logged as cut at, by board, so
 	// that a cut is said once and not on every poll (leaderboard).
 	boardCutsLogged sync.Map

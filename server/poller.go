@@ -81,42 +81,127 @@ func (p *Plugin) runPoller(ctx context.Context, done chan struct{}, interval tim
 	// Every pass is run safely (recovery.go), and the ticker paces the next
 	// one after a pass that panicked. The locks a poll takes are let go by a
 	// defer or held only around plain assignments to maps and fields.
-	if last := p.pollerTickedAt.Load(); last == 0 || time.Since(time.UnixMilli(last)) >= interval {
-		p.safely("the poller", func() { p.tick(ctx) })
-	} else {
-		p.safely("the poller", func() { p.pollOnce(ctx, false) })
+	//
+	// Every one of them reads Broadcast Box through fetch, which goes on with
+	// the rest of this loop's work for as long as that takes: see readServing.
+	var roster rosterTurn
+	fetch := func(reqCtx context.Context, cfg *configuration) ([]bbStream, error) {
+		return p.readServing(ctx, reqCtx, cfg, &roster)
 	}
 
-	// A roster change waiting for its turn, or nil: see publishRosterSoon.
-	var rosterDue <-chan time.Time
+	if last := p.pollerTickedAt.Load(); last == 0 || time.Since(time.UnixMilli(last)) >= interval {
+		p.safely("the poller", func() { p.tick(ctx, fetch) })
+	} else {
+		p.safely("the poller", func() { p.poll(ctx, false, fetch) })
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			p.safely("the poller", func() { p.tick(ctx) })
+			p.safely("the poller", func() { p.tick(ctx, fetch) })
 		case <-p.refreshCh:
 			// Somebody's click asked for this one. It shows them the change
-			// at once, but no time has passed: see pollOnce.
-			p.safely("the poller", func() { p.pollOnce(ctx, false) })
+			// at once, but no time has passed: see pollOnce. A plan needs
+			// nothing from Broadcast Box, so it is shown before that is asked.
+			p.safely("the poller", p.publishPlansNow)
+			p.safely("the poller", func() { p.poll(ctx, false, fetch) })
 		case <-p.rosterCh:
-			if rosterDue == nil {
-				now := time.Now()
-				rosterDue = time.After(republishEvery - now.Sub(now.Truncate(republishEvery)))
-			}
-		case <-rosterDue:
-			rosterDue = nil
+			roster.arm()
+		case <-roster.due:
+			roster.went()
 			p.safely("the poller", p.publishRosterNow)
 		}
 	}
 }
 
+// statusReader is how a poll reads Broadcast Box's list: fetchStatus, or
+// readServing in the running poller.
+type statusReader func(ctx context.Context, cfg *configuration) ([]bbStream, error)
+
+// readServing is fetchStatus for the running poller, whose goroutine also puts
+// who is in voice and people's plans in front of every panel. Broadcast Box may
+// take httpTimeout to answer, and neither of those needs it, so it is read on a
+// goroutine of its own, and both go out meanwhile. What the poll makes of the
+// answer happens after that, as ever: one poll ends before the next begins.
+//
+// A click that comes meanwhile may want more than its plan shown, so one more
+// poll follows this one, however many there were. reqCtx ends the read, and a
+// list cut short by it still counts as far as it was read, so its answer is
+// waited for; ctx is the poller's own, and once that has ended nothing is.
+func (p *Plugin) readServing(ctx, reqCtx context.Context, cfg *configuration, roster *rosterTurn) ([]bbStream, error) {
+	type listing struct {
+		streams []bbStream
+		err     error
+	}
+	answer := make(chan listing, 1)
+	p.goSafely("reading the Broadcast Box status", func() {
+		// By a defer, so that the poll hears of a read that panicked too.
+		found := listing{err: errStatusReadStopped}
+		defer func() { answer <- found }()
+
+		found.streams, found.err = p.fetchStatus(reqCtx, cfg)
+	})
+
+	clicked := false
+	defer func() {
+		if clicked {
+			p.refreshSoon()
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case found := <-answer:
+			return found.streams, found.err
+		case <-p.refreshCh:
+			clicked = true
+			p.safely("the poller", p.publishPlansNow)
+		case <-p.rosterCh:
+			roster.arm()
+		case <-roster.due:
+			roster.went()
+			p.safely("the poller", p.publishRosterNow)
+		}
+	}
+}
+
+// errStatusReadStopped is what a read of Broadcast Box that panicked comes to.
+var errStatusReadStopped = errors.New("reading the Broadcast Box status stopped half way")
+
+// rosterTurn is when the next change to who is in voice goes out: see
+// publishRosterSoon. The poller's goroutine alone uses it.
+type rosterTurn struct {
+	due  <-chan time.Time // nil while nothing waits
+	last time.Time        // when the one before went out
+}
+
+// rosterSettle is how long a change to who is in voice waits at the least.
+// Connecting, moving to a channel and muting follow each other within it, and
+// are one push.
+const rosterSettle = 150 * time.Millisecond
+
+// arm has a change go out as soon as it may, unless one is waiting already,
+// which it then rides on.
+func (r *rosterTurn) arm() {
+	if r.due == nil {
+		r.due = time.After(max(rosterSettle, republishEvery-time.Since(r.last)))
+	}
+}
+
+// went is the change that waited going out now.
+func (r *rosterTurn) went() {
+	r.due, r.last = nil, time.Now()
+}
+
 // tick is a poll on the poller's own clock, one interval after the last. It
 // notes when, for the first poll of the next poller (see runPoller).
-func (p *Plugin) tick(ctx context.Context) {
+func (p *Plugin) tick(ctx context.Context, fetch statusReader) {
 	p.pollerTickedAt.Store(time.Now().UnixMilli())
-	p.pollOnce(ctx, true)
+	p.poll(ctx, true, fetch)
 
 	// Last seen's writes ride the poller's own clock: see lastseen.go.
 	p.flushLastSeen(false)
@@ -132,12 +217,14 @@ func (p *Plugin) tick(ctx context.Context) {
 // push-to-talk was a poll a press. Now it is the snapshot as last published
 // with the new roster on it, as a clip write is (republishClips).
 //
-// Coalesced the same way, at most once every republishEvery: the first change
-// arms the next boundary and every change until then rides on it, since each
-// is a push to every connected client. And done by the poller, so it can never
+// Coalesced, at most once every republishEvery, since each is a push to every
+// connected client: a change after a quiet while goes out after rosterSettle,
+// and every change until then, or until republishEvery after the last one went
+// out, rides on it (rosterTurn). And done by the poller, so it can never
 // interleave with a poll, and stops with it: a poll that carried the roster
 // already leaves it nothing to push, and once the poller has stopped,
-// nothing is published at all.
+// nothing is published at all. It waits for no poll either: one that is
+// waiting for Broadcast Box sends it on its way (readServing).
 func (p *Plugin) publishRosterSoon() {
 	if p.rosterCh == nil {
 		return
@@ -157,19 +244,41 @@ func (p *Plugin) publishRosterSoon() {
 // clip republish can be copying the same snapshot at the same moment, and
 // whichever publishes second must not take the other's change back.
 func (p *Plugin) publishRosterNow() {
+	p.publishLastWith(func(*snapshot) {})
+}
+
+// publishPlansNow is what somebody's click changed going out before the poll
+// it asks for: the plans, read again, and, with them, what this node holds in
+// memory. Broadcast Box is not asked anything.
+func (p *Plugin) publishPlansNow() {
+	var plans snapshot
+	p.addCommunity(&plans)
+
+	p.publishLastWith(func(current *snapshot) {
+		current.FreeTimes, current.Schedule = plans.FreeTimes, plans.Schedule
+	})
+}
+
+// publishLastWith publishes the snapshot as last published again, with change
+// made to it and everything from this node's memory as it is now.
+func (p *Plugin) publishLastWith(change func(current *snapshot)) {
+	p.republishLock.Lock()
+	defer p.republishLock.Unlock()
+
 	p.snapshotLock.RLock()
 	published := p.snapshot
 	p.snapshotLock.RUnlock()
 
-	// Nothing published yet: the first poll will carry the roster itself, and
-	// a snapshot made from nothing would tell every panel nothing is live.
-	if published == nil {
+	// Nothing published yet, or only what a start shows before its first poll
+	// (publishFirstSnapshot): that poll will carry it all itself, and a push
+	// made from nothing would tell every panel nothing is live.
+	if published == nil || published.FetchedAt == 0 {
 		return
 	}
 
 	current := *published
-	cfg := p.getConfiguration()
-	p.addFromMemory(&current, cfg, time.Now())
+	change(&current)
+	p.addFromMemory(&current, p.getConfiguration(), time.Now())
 	p.publish(&current)
 }
 
@@ -201,6 +310,11 @@ func (p *Plugin) refreshSoon() {
 // read, and any poll that sees a stream again starts its grace afresh: that is
 // evidence, whatever the clock says.
 func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
+	p.poll(ctx, ticked, p.fetchStatus)
+}
+
+// poll is pollOnce, reading Broadcast Box through fetch.
+func (p *Plugin) poll(ctx context.Context, ticked bool, fetch statusReader) {
 	cfg := p.getConfiguration()
 
 	if err := cfg.validate(); err != nil {
@@ -262,7 +376,7 @@ func (p *Plugin) pollOnce(ctx context.Context, ticked bool) {
 	reqCtx, cancel := context.WithTimeout(ctx, httpTimeout)
 	defer cancel()
 
-	raw, err := p.fetchStatus(reqCtx, cfg)
+	raw, err := fetch(reqCtx, cfg)
 	if err != nil {
 		// A cancelled context means the plugin is shutting down or being
 		// reconfigured, which is not worth reporting to every client.
