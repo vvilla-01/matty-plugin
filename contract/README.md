@@ -138,7 +138,7 @@ writes them checks.
 Base: `<Site URL>/plugins/ceo.villa.matty/api/v1`. Every request the client itself decides to
 make carries `Authorization: Bearer <session token>` and `X-Requested-With: XMLHttpRequest`.
 
-From the version after 4.17.0, the long lists (`GET /streams`, `/boards`, `/banners`, `/looks`,
+From 4.18.0, the long lists (`GET /streams`, `/boards`, `/banners`, `/looks`,
 `/levels`, `/accounts`, `/stream-chat`, `/clips` and `/clips/cards`) come packed with gzip, from
 1,400 bytes, to a client whose `Accept-Encoding` names it. Browsers, OkHttp and Qt ask for that and
 unpack it by themselves; a client that sets the header itself unpacks it itself. The `ETag` is the
