@@ -608,7 +608,7 @@ picked from are in `Broadcast Box Plugin.patches/previews-3.4.0/`, the research 
 
 3.4.0 is **built and not yet installed**, lab and tests only: nothing in it has met the real Steam,
 the real Hytale, a real Mattermost or Matty. It carries everything in 3.3.0 and 3.2.1. The checkpoint
-of the tree before it is `/home/vvilla/Documents/Broadcast Box Plugin.pre-3.4.0` (3.3.0 as built); it
+of the tree before it is `/home/user/Documents/Broadcast Box Plugin.pre-3.4.0` (3.3.0 as built); it
 is not to be edited.
 
 The installable bundle is `dist/ceo.villa.villanet-3.4.0-linux-amd64.tar.gz`, built by
@@ -755,7 +755,7 @@ with real key and mouse input. The full table is "Review log (build)" at the end
   (27 checks become 29). Lab: the popover and Waiting look as before.
 
 The lab shots of the fixes are in the fixer's scratchpad
-(`/tmp/claude-1000/-home-vvilla-Documents-Broadcast-Box-Plugin/7553f2d7-302c-4aee-b0c9-4cacc3c4eaa9/scratchpad/shots/web*.png`),
+(`/tmp/claude-1000/-home-user-Documents-Broadcast-Box-Plugin/7553f2d7-302c-4aee-b0c9-4cacc3c4eaa9/scratchpad/shots/web*.png`),
 which is temporary.
 
 ### The last audit's fixes (3.4.0, 12 November)
@@ -924,7 +924,7 @@ with his words and picks, is `design/3.3.0.md`.
 3.2.0 server also does what "Upgrading to 3.2.1" in the manual (`docs/upgrading.md`) says (the fan opt-out list deleted at
 the first start; **Let people download clips** added, off), and its checklist below comes after
 3.2.1's (F1, D1-D8). The checkpoint of the tree before it is
-`/home/vvilla/Documents/Broadcast Box Plugin.pre-3.3.0` (3.2.1 as built, without `dist/`); it is not
+`/home/user/Documents/Broadcast Box Plugin.pre-3.3.0` (3.2.1 as built, without `dist/`); it is not
 to be edited.
 
 The installable bundle is `dist/ceo.villa.villanet-3.3.0-linux-amd64.tar.gz`, built by
@@ -1142,7 +1142,7 @@ the same aesthetic as the main video stream player." and "Don't let users opt ou
 visible redesign, so it is being shown to him as previews first and is **not** in 3.2.1.
 
 3.2.1 is **built and not yet installed**. The checkpoint of the tree before it is
-`/home/vvilla/Documents/Broadcast Box Plugin.pre-3.2.1` (3.2.0 as installed, without `dist/`); it is
+`/home/user/Documents/Broadcast Box Plugin.pre-3.2.1` (3.2.0 as installed, without `dist/`); it is
 not to be edited.
 
 The installable bundle is `dist/ceo.villa.villanet-3.2.1-linux-amd64.tar.gz`, built by
@@ -1328,7 +1328,7 @@ installed on the real Mattermost server. 3.2.0 is Victor's request of 12 October
 `design/3.2.0.md` (revision 2) with his answers and preview picks recorded at its top, in four phases: the
 preview (P), the shared fixtures (B0), a server builder and a webapp builder in parallel (B1), and one
 integrator (B2). The checkpoint of the tree before any of it is
-`/home/vvilla/Documents/Broadcast Box Plugin.pre-3.2.0` (3.1.0 as it stood).
+`/home/user/Documents/Broadcast Box Plugin.pre-3.2.0` (3.1.0 as it stood).
 
 The installable bundle is `dist/ceo.villa.villanet-3.2.0-linux-amd64.tar.gz`, built by
 `make dist-linux` at 05:51 on 13 October, after the review fixes ("Review fixes (3.2.0)" below) and a
@@ -1591,7 +1591,7 @@ Every check above ran on the updated modules and toolchain.
   server and the Airtime card's ledger alerts in the console; the panel's admin alerts; the lock screen
   at 304 and 400 (its code and CSS are unchanged since 3.1.0); and the let-in footer (no speaker, no
   share). The lab made no request but the avatar pictures it has always asked its own origin for.
-  Montages are kept in `/home/vvilla/Documents/Broadcast Box Plugin.patches/shots-3.2.0/integration/`,
+  Montages are kept in `/home/user/Documents/Broadcast Box Plugin.patches/shots-3.2.0/integration/`,
   with the webapp builder's key montages and the badge contact sheet in `…/shots-3.2.0/webapp-build/`.
 - The webapp builder's walk (304, 360, 400, 464 and 776 px, 375 and 420 px windows, Denim and Onyx)
   was compared with the P1-P7 montages Victor picked from.
@@ -1762,7 +1762,7 @@ apps/plugins without issue. Takeover notice only to linked people."
 
 3.0.0 was **never released**; 3.1.0 carries all of it. Three pieces of work went into it on 5
 October: the panel tidy-up, the lock screen and the System Console cleanup (items 7, 8 and 9 below).
-The cleanup was built in a copy of the tree, `/home/vvilla/Documents/Broadcast Box Plugin.ux-console`, and merged after the other two.
+The cleanup was built in a copy of the tree, `/home/user/Documents/Broadcast Box Plugin.ux-console`, and merged after the other two.
 Then, the same night, 3.0.0 was retargeted at **Mattermost 11.11 only** (Victor: "Only support latest
 version"; he runs 11.11): item 10 below.
 
@@ -1890,7 +1890,7 @@ build started: the clapper in the header is the way into Clips. Nothing of it is
 ## Security and optimization pass (3.1.0)
 
 The pass Victor asked for after Twitch live, done on 6 October in the main tree, still as 3.1.0. The
-tree from before it was kept as `/home/vvilla/Documents/Broadcast Box Plugin.twitch-3.1.0` (deleted
+tree from before it was kept as `/home/user/Documents/Broadcast Box Plugin.twitch-3.1.0` (deleted
 later that day at Victor's word); each change below was confirmed by diffing `server/` and
 `webapp/src/` against it before it was written up. The 04:15 bundle was built after the pass, and
 before the Glitch; the 15:48 bundle replaced it, and the 19:10 one named under "3.1.0",
@@ -2145,8 +2145,8 @@ memory-only record of who is watching what; the red text of error notices and of
 
 ## The real-host checklist
 
-Only after Victor says go, and with him present (addendum A§5.1). Mattermost on 192.168.0.101,
-Broadcast Box on 192.168.0.106. The 3.0.0 checks below come first; Twitch live's are at the end, and
+Only after Victor says go, and with him present (addendum A§5.1). Mattermost on 192.168.1.10,
+Broadcast Box on 192.168.1.20. The 3.0.0 checks below come first; Twitch live's are at the end, and
 are all UNVERIFIED until then.
 
 **Before installing**
@@ -2155,10 +2155,10 @@ are all UNVERIFIED until then.
   well over 2 GiB free (recording stops below 1 GiB; new recordings, drafts and publishes need 2 GiB
   or 5% of the volume, whichever is more).
 - **Site URL** is set in Mattermost (a shared clip's link needs it).
-- The plugin's **Broadcast Box URL** is the LAN address, `http://192.168.0.106:8080`, not localhost,
+- The plugin's **Broadcast Box URL** is the LAN address, `http://192.168.1.20:8080`, not localhost,
   127.0.0.1 or the public name.
-- The Mattermost host can exchange UDP with `192.168.0.106:3478` (outbound, and the replies on an
-  ephemeral port). CT106 already allows UDP 3478 from anywhere.
+- The Mattermost host can exchange UDP with `192.168.1.20:3478` (outbound, and the replies on an
+  ephemeral port). The container already allows UDP 3478 from anywhere.
 - Streamers' OBS: H.264, **B-frames 0** (not the NVENC UHQ tune), **Keyframe Interval 2 s**.
 - To try IGDB, set up the Twitch application: sign in at dev.twitch.tv/console with a Twitch account
   that has two-factor authentication on; Applications → Register Your Application; any name; OAuth
@@ -2501,7 +2501,7 @@ else, and Twitch accepts no other callback). Then:
 
 ## Backup folders next to the project
 
-Six are left in `/home/vvilla/Documents/`, and **none is needed to build or install 3.4.0**.
+Six are left in `/home/user/Documents/`, and **none is needed to build or install 3.4.0**.
 The project is not a git repository, so `pre-3.4.0`, `pre-3.3.0`, `pre-3.2.1` and `pre-3.2.0` below
 are the only earlier copies of the main tree.
 
@@ -2577,5 +2577,5 @@ built) and `twitch-3.1.0` (the tree just before the security and optimization pa
 
 - This project folder. `dist/` holds every release bundle so far (about 290 MB); only the newest is
   needed to install.
-- Claude's notes about this project: `~/.claude/projects/-home-vvilla-Documents-Broadcast-Box-Plugin/memory/`.
+- Claude's notes about this project: `~/.claude/projects/-home-user-Documents-Broadcast-Box-Plugin/memory/`.
   The rest of that folder is the conversation history, worth keeping if you want past sessions.

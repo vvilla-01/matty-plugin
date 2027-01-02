@@ -57,10 +57,10 @@ These files are for reference only and may be deleted at any time. Everything ne
 ## 1. Architecture and data flow
 
 ```
-OBS --WHIP--> Broadcast Box (192.168.0.106:8080, media UDP 3478)
+OBS --WHIP--> Broadcast Box (192.168.1.20:8080, media UDP 3478)
                  |  WHEP (one receive-only session per recorded stream, opened by the PLUGIN SERVER)
                  v
- Mattermost host (192.168.0.101) -- plugin process
+ Mattermost host (192.168.1.10) -- plugin process
    poller (every PollIntervalSeconds) --reconcile--> clipRecorders (sticky slots, opt-outs, tails)
    per track:  reader goroutine: ReadRTP -> arrival map -> samplebuilder -> clock/excess/gap/B-frame checks
                                    | bounded queue (1024 samples / 16 MiB)
@@ -1959,7 +1959,7 @@ Other README changes:
 **LOCKDOWN.md, "What the plugin touches":**
 - Under `POST /api/whep`, add: "also one receive-only session per recorded stream while Clips is on, opened by the Mattermost server itself. It is not counted in VillaNET's viewer counts or faces; Broadcast Box's own pages count it as one viewer per recorded stream."
 - A new row: "WebRTC media, UDP from the Mattermost host to the LAN address of `BroadcastBoxURL`, port 3478 (no STUN, no TURN, no other address) | recording the rolling buffer for Clips".
-- A note: CT106 already allows UDP 3478; the Mattermost host's firewall must allow outbound UDP and its replies.
+- A note: the container already allows UDP 3478; the Mattermost host's firewall must allow outbound UDP and its replies.
 - State explicitly that `/api/layer` and `/api/admin/*` are not called.
 
 ---
@@ -1975,7 +1975,7 @@ Server and webapp work in parallel against the JSON in §2.10–§2.12 and the t
 | **2. Drafts** | Writer and ring (fed from the fixture, no WebRTC yet), media checks (clock, excess, gaps, B-frames, silence fill), `exportDraft` with `clickAt`, `trimClip` with `leadMs`, the drafts and publish routes with the draft state machine and rollback, the watch gate (fed by fake sessions), the drafts-directory scan | The ✂ HudButton and C key, the editor (all phases, network re-check), the trimmer, thumbnail capture, the publish flow, the sound handoff, playability messages. Every capture and publish mode in the lab. |
 | **3. Recording** | pion recorder, the reader/writer split, `reconcile` from the poller with sticky slots and opt-outs, `stopAll` from config changes and the unconfigured branch, `clip`/`clipFrom`/`clipTail` annotation, tails, session hiding in `decorate`, the viewer registry in `handleWHEP` and `noteSessions`, watchdogs and backoff, the streamer endpoints, recorder and tail rows in the admin view, the e2e tests | Recording states wired to the ✂ states, the tail ✂ on WaitingTile, "Just ended", streamer controls, a 2×2 grid check |
 | **4. Finish** | `make check`, `make e2e`, `make dist-linux`, README, LOCKDOWN | `make check`, `make lab`; a visual pass in the lab (narrow 320px, 400px, popped out, phone width) |
-| **5. On the real host** | Deploy to 192.168.0.101 and run the acceptance criteria against BB on 192.168.0.106 | Chromium (desktop app), Firefox; Safari if available (expect no sound) |
+| **5. On the real host** | Deploy to 192.168.1.10 and run the acceptance criteria against BB on 192.168.1.20 | Chromium (desktop app), Firefox; Safari if available (expect no sound) |
 
 ---
 
