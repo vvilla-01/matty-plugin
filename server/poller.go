@@ -94,14 +94,14 @@ func (p *Plugin) runPoller(ctx context.Context, done chan struct{}, interval tim
 	// A change to who is in voice that still waits when this poller is stopped
 	// is the next one's to send, as its first poll may have to wait for
 	// Broadcast Box.
-	var roster rosterTurn
+	var roster, plans pushTurn
 	defer func() {
 		if roster.due != nil {
 			p.publishRosterSoon()
 		}
 	}()
 	fetch := func(reqCtx context.Context, cfg *configuration) ([]bbStream, error) {
-		return p.readServing(ctx, reqCtx, cfg, &roster)
+		return p.readServing(ctx, reqCtx, cfg, &roster, &plans)
 	}
 
 	if last := p.pollerTickedAt.Load(); last == 0 || time.Since(time.UnixMilli(last)) >= interval {
@@ -120,10 +120,11 @@ func (p *Plugin) runPoller(ctx context.Context, done chan struct{}, interval tim
 			// Somebody's click asked for this one. It shows them the change
 			// at once, but no time has passed: see pollOnce. A plan needs
 			// nothing from Broadcast Box, so it is shown before that is asked.
+			plans.went()
 			p.safely("the poller", p.publishPlansNow)
 			p.safely("the poller", func() { p.poll(ctx, false, fetch) })
 		case <-p.rosterCh:
-			roster.arm()
+			roster.arm(rosterSettle, republishEvery)
 		case <-roster.due:
 			roster.went()
 			p.safely("the poller", p.publishRosterNow)
@@ -142,10 +143,12 @@ type statusReader func(ctx context.Context, cfg *configuration) ([]bbStream, err
 // answer happens after that, as ever: one poll ends before the next begins.
 //
 // A click that comes meanwhile may want more than its plan shown, so one more
-// poll follows this one, however many there were. reqCtx ends the read, and a
-// list cut short by it still counts as far as it was read, so its answer is
-// waited for; ctx is the poller's own, and once that has ended nothing is.
-func (p *Plugin) readServing(ctx, reqCtx context.Context, cfg *configuration, roster *rosterTurn) ([]bbStream, error) {
+// poll follows this one, however many there were. Their plans go out at once,
+// or together when they come within rosterSettle of each other, and the poll's
+// own snapshot has them too. reqCtx ends the read, and a list cut short by it
+// still counts as far as it was read, so its answer is waited for; ctx is the
+// poller's own, and once that has ended nothing is.
+func (p *Plugin) readServing(ctx, reqCtx context.Context, cfg *configuration, roster, plans *pushTurn) ([]bbStream, error) {
 	type listing struct {
 		streams []bbStream
 		err     error
@@ -174,9 +177,12 @@ func (p *Plugin) readServing(ctx, reqCtx context.Context, cfg *configuration, ro
 			return found.streams, found.err
 		case <-p.refreshCh:
 			clicked = true
+			plans.arm(0, rosterSettle)
+		case <-plans.due:
+			plans.went()
 			p.safely("the poller", p.publishPlansNow)
 		case <-p.rosterCh:
-			roster.arm()
+			roster.arm(rosterSettle, republishEvery)
 		case <-roster.due:
 			roster.went()
 			p.safely("the poller", p.publishRosterNow)
@@ -187,29 +193,31 @@ func (p *Plugin) readServing(ctx, reqCtx context.Context, cfg *configuration, ro
 // errStatusReadStopped is what a read of Broadcast Box that panicked comes to.
 var errStatusReadStopped = errors.New("reading the Broadcast Box status stopped half way")
 
-// rosterTurn is when the next change to who is in voice goes out: see
-// publishRosterSoon. The poller's goroutine alone uses it.
-type rosterTurn struct {
+// pushTurn is when the next change of one kind goes out: to who is in voice
+// (publishRosterSoon), or to people's plans (readServing). The poller's
+// goroutine alone uses it.
+type pushTurn struct {
 	due  <-chan time.Time // nil while nothing waits
 	last time.Time        // when the one before went out
 }
 
 // rosterSettle is how long a change to who is in voice waits at the least.
 // Connecting, moving to a channel and muting follow each other within it, and
-// are one push.
+// are one push. It is also the least time between two pushes of plans while
+// Broadcast Box is being read.
 const rosterSettle = 150 * time.Millisecond
 
-// arm has a change go out as soon as it may, unless one is waiting already,
-// which it then rides on.
-func (r *rosterTurn) arm() {
-	if r.due == nil {
-		r.due = time.After(max(rosterSettle, republishEvery-time.Since(r.last)))
+// arm has a change go out settle from now, or every after the one before if
+// that is later, unless one is waiting already, which it then rides on.
+func (t *pushTurn) arm(settle, every time.Duration) {
+	if t.due == nil {
+		t.due = time.After(max(settle, every-time.Since(t.last)))
 	}
 }
 
-// went is the change that waited going out now.
-func (r *rosterTurn) went() {
-	r.due, r.last = nil, time.Now()
+// went is a change going out now, and whatever waited with it.
+func (t *pushTurn) went() {
+	t.due, t.last = nil, time.Now()
 }
 
 // tick is a poll on the poller's own clock, one interval after the last. It
@@ -235,7 +243,7 @@ func (p *Plugin) tick(ctx context.Context, fetch statusReader) {
 // Coalesced, at most once every republishEvery, since each is a push to every
 // connected client: a change after a quiet while goes out after rosterSettle,
 // and every change until then, or until republishEvery after the last one went
-// out, rides on it (rosterTurn). And done by the poller, so it can never
+// out, rides on it (pushTurn). And done by the poller, so it can never
 // interleave with a poll, and stops with it: a poll that carried the roster
 // already leaves it nothing to push, and once the poller has stopped,
 // nothing is published at all. It waits for no poll either: one that is
@@ -299,7 +307,10 @@ func (p *Plugin) publishLastWith(change func(current *snapshot)) {
 
 // refreshSoon asks the poller to run again. It never blocks and never starts a
 // goroutine, so a user hammering an endpoint that triggers a refresh cannot
-// multiply load on the origin, the KV store or every client's WebSocket.
+// multiply load on the origin, the KV store or every client's WebSocket:
+// however many clicks come during a poll, one more follows it, and while it
+// waits for Broadcast Box their plans are read and sent at most once every
+// rosterSettle (readServing).
 func (p *Plugin) refreshSoon() {
 	if p.refreshCh == nil {
 		return

@@ -134,7 +134,8 @@ exact bytes read, retried when it loses. A plain write would hand the last perso
 document and drop everybody else's plan with a 200 OK.
 
 A plan made, changed, cancelled or joined goes to every panel at once. Who is live is read from
-Broadcast Box only after that, so one that is slow to answer, or does not, holds no plan up.
+Broadcast Box only after that, so one that is slow to answer, or does not, holds no plan up. While
+it is being read, changes that come within 0.15 seconds of each other are one message.
 
 Three per person, forty in all, ninety days ahead at most. An entry stays listed for three hours
 after its start — that is when it is probably on air, which is exactly when people look — and then

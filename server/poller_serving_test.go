@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -188,11 +189,17 @@ func TestVoiceAndPlansGoOutWhileBroadcastBoxIsRead(t *testing.T) {
 		require.Equal(t, 2, w.reads())
 		require.Equal(t, "First", w.p.getSnapshot().Schedule[0].Title, "the click that asked for the poll")
 
+		require.Zero(t, time.Since(began), "at once")
+
+		time.Sleep(time.Second)
+		began = time.Now()
 		w.click(t, "Second")
 		require.Equal(t, "Second", w.p.getSnapshot().Schedule[0].Title, "a click while it waits")
-		w.click(t, "Third")
-		require.Equal(t, "Third", w.p.getSnapshot().Schedule[0].Title)
 		require.Zero(t, time.Since(began), "at once")
+		w.click(t, "Third")
+		time.Sleep(rosterSettle)
+		synctest.Wait()
+		require.Equal(t, "Third", w.p.getSnapshot().Schedule[0].Title, "and one right after it")
 
 		w.mute(true)
 		time.Sleep(rosterSettle)
@@ -214,6 +221,37 @@ func TestVoiceAndPlansGoOutWhileBroadcastBoxIsRead(t *testing.T) {
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		require.Equal(t, 3, w.reads(), "and no more than that")
+	})
+}
+
+// Clicks that come fast while Broadcast Box is being read are not a push each:
+// the first is there at once, and the rest go together, the last one too.
+func TestFastClicksWhileBroadcastBoxIsReadGoTogether(t *testing.T) {
+	w := newHeldWorld(t)
+	synctest.Test(t, func(t *testing.T) {
+		stop := w.run()
+		defer stop()
+		w.hold()
+		time.Sleep(time.Second)
+
+		pushed := w.pushes()
+		for i := range 31 {
+			w.click(t, "Plan "+strconv.Itoa(i))
+			if i == 0 {
+				require.Equal(t, pushed+1, w.pushes())
+			}
+			time.Sleep(11 * time.Millisecond)
+		}
+		require.Equal(t, pushed+3, w.pushes(), "the first, and one for each time that is up")
+		time.Sleep(rosterSettle)
+		synctest.Wait()
+		require.Equal(t, pushed+4, w.pushes())
+		require.Equal(t, "Plan 30", w.p.getSnapshot().Schedule[0].Title)
+		require.Equal(t, 2, w.reads())
+
+		w.release()
+		require.Equal(t, 3, w.reads())
+		require.Equal(t, "Plan 30", w.p.getSnapshot().Schedule[0].Title)
 	})
 }
 
