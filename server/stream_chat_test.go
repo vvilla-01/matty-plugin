@@ -431,6 +431,13 @@ func TestWhatCanBeWritten(t *testing.T) {
 	send(strings.Repeat("é", maxChatMessage+1), http.StatusBadRequest)
 	require.Len(t, c.posts, 1)
 
+	// The database takes a NUL in no text: it is left out, and a message of
+	// nothing else is none.
+	send("\x00 \x00", http.StatusBadRequest)
+	var sent chatPost
+	require.NoError(t, json.Unmarshal(send("he\x00llo", http.StatusCreated), &sent))
+	require.Equal(t, "hello", sent.Message)
+
 	// As fast as somebody can write, and no faster.
 	for range 10 {
 		c.ask(t, http.MethodPost, "/api/v1/stream-chat", sceneLinkedAdmin, chatSendRequest{Handle: "nope", Message: "x"}, http.StatusNotFound)

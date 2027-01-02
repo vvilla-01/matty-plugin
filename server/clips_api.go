@@ -1116,9 +1116,11 @@ func clipUserTarget(r *http.Request) string {
 	return cleanClipUserID(request.UserID)
 }
 
+// cleanClipUserID is a user id as it was sent, or "" where it can be nobody's:
+// too long, or with a NUL in it, which the store takes in no key.
 func cleanClipUserID(value string) string {
 	userID := strings.TrimSpace(value)
-	if len(userID) > 64 {
+	if len(userID) > 64 || strings.ContainsRune(userID, 0) {
 		return ""
 	}
 
