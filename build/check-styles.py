@@ -124,6 +124,21 @@ if bare:
         print(f'  {selector}', file=sys.stderr)
     sys.exit(1)
 
+# The dots that move for as long as somebody is live, with the panel open beside
+# the chat all evening: in steps, so that the browser draws a few pictures a
+# second for them and not one for each of the screen's, and by nothing but what
+# it can move without working out styles and painting again.
+LIVE_DOTS = ('.vntv-live-pulse', '.vntv-upnext-dot', '.vntv-bar-clips[data-state="live"] .vntv-bar-dot::after')
+whole = '\n'.join(re.sub(r'/\*.*?\*/', '', css, flags=re.S) for css in literals)
+for selector in LIVE_DOTS:
+    rule = re.search(r'(?m)^' + re.escape(selector) + r' \{([^}]*)\}', whole)
+    moved = re.search(r'animation: ([a-z-]+) [\d.]+s steps\(\d+\) infinite;', rule.group(1)) if rule else None
+    frames = re.search(r'(?m)^@keyframes ' + moved.group(1) + r' \{\n(.*?)^\}', whole, re.S) if moved else None
+    if not frames or set(re.findall(r'([a-z-]+):', frames.group(1))) - {'opacity', 'transform', 'filter'}:
+        print(f'{path}: {selector} moves all evening: in steps(), and only by opacity, transform or filter',
+              file=sys.stderr)
+        sys.exit(1)
+
 counts = collections.Counter(heads)
 duplicates = {h: n for h, n in counts.items() if n > 1}
 
