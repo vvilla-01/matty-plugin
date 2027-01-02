@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/vvilla-01/matty-plugin/server/appcheck"
 )
 
 // Twitch live changed VillaNET's oldest promise: with either Twitch switch on,
@@ -181,6 +183,34 @@ func TestNoDocSaysThePluginNeverReceivesAudio(t *testing.T) {
 		document, err := os.ReadFile(name)
 		require.NoError(t, err)
 		require.NotContains(t, strings.Join(strings.Fields(string(document)), " "), "never receives a byte", name)
+	}
+}
+
+// What the app check goes by is built in, and the words on it say as of when and
+// how many roots there are. They go along with every newer copy.
+func TestTheWordsOnTheAppCheckGoWithWhatIsBuiltIn(t *testing.T) {
+	flat := func(name string) string {
+		document, err := os.ReadFile(name)
+		require.NoError(t, err)
+
+		return strings.Join(strings.Fields(string(document)), " ")
+	}
+
+	security, console := flat("../docs/security.md"), flat("../plugin.json")
+	require.Contains(t, security, "list of revoked attestation keys (as of "+appcheck.RevocationListDate+")")
+	require.Contains(t, security, "GrapheneOS's keys (as of "+appcheck.GrapheneOSListDate+")")
+	require.Contains(t, console, "list of revoked attestation keys as of "+appcheck.RevocationListDate+",")
+	require.Contains(t, console, "GrapheneOS's keys as of "+appcheck.GrapheneOSListDate+")")
+
+	roots, err := appcheck.GoogleRoots()
+	require.NoError(t, err)
+	require.Len(t, roots, 3, "write another number here and below")
+	contract := flat("../contract/README.md")
+	for _, document := range []string{security, contract} {
+		require.Contains(t, document, "one of Google's three hardware attestation roots")
+	}
+	for root := range roots {
+		require.Contains(t, contract, "`"+root[:8]+"..."+root[len(root)-4:]+"`")
 	}
 }
 

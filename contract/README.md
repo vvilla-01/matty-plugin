@@ -355,9 +355,9 @@ Proving itself (`fixtures/app-challenge.json`, `app-attest-verified.json`,
    "development"?, "versionCode"?, "expires": <ms>}`. A body that is not such a request is `400`.
 
 What passes, in this order: the origin is the Site URL's; the chain ends in a root whose key is one
-of Google's two hardware attestation roots (by its SubjectPublicKeyInfo SHA-256: `feb2ea75...fbae`
-for the RSA root, every issue of it, and `3ee44512...07ec` for the ECDSA one) and that signed
-itself; from that root down, every certificate is signed by the next, and every one that signs is
+of Google's three hardware attestation roots (by its SubjectPublicKeyInfo SHA-256: `feb2ea75...fbae`
+for the RSA root, every issue of it, `3ee44512...07ec` for the ECDSA one and `44868304...34c1` for the
+ML-DSA one) and that signed itself; from that root down, every certificate is signed by the next, and every one that signs is
 a certificate authority (but the attestation key's own on a factory-provisioned chain, which some
 phones were given without the flag); and only the first certificate carries an attestation; no
 certificate between the first and the root has expired (on a remotely provisioned chain) or is not
