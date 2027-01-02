@@ -810,8 +810,9 @@ func TestSweepExpiresBanksAndDeletesFiles(t *testing.T) {
 	require.Zero(t, report.Expired)
 	require.Equal(t, before, w.kvGet(kvClips))
 
-	// The republish the sweep armed shows one clip left.
+	// The republish the sweep armed shows one clip left, once a poll has been.
 	w.api.On("PublishWebSocketEvent", mock.Anything, mock.Anything, mock.Anything).Return()
+	w.p.publish(&snapshot{FetchedAt: 1})
 	h.timers.fire(t)
 	require.Equal(t, 1, w.p.getSnapshot().Clips.Count)
 }
