@@ -1321,14 +1321,19 @@ func TestWhatIsWrittenAcrossTheHour(t *testing.T) {
 	c.ask(t, http.MethodPost, "/api/v1/stream-chat/reaction", sceneLetIn, chatReactionRequest{Handle: c.handle(key), ID: old.ID, EmojiName: "tada", On: true}, http.StatusNotFound)
 	require.Len(t, c.hear(), 1)
 
-	// Somebody began the next chat before this look at the list: they know already.
-	c, look, _, _ = across()
+	// Somebody begins the next chat before the next look at the list. They hear that the
+	// last one is over first, and no more of it from that look.
+	c, look, _, room = across()
 	c.posting = nil
 	c.advance(time.Minute)
 	stale, err := c.p.chatDocument(0)
 	require.NoError(t, err)
 	c.say(t, sceneLetIn, key, "good morning")
-	c.hear()
+	told = c.hear()
+	require.Len(t, told, 2)
+	require.Equal(t, []any{"", room.Word}, []any{told[0].what["room"], told[0].what["deleted"]})
+	require.NotZero(t, told[0].what["clears"])
+	require.NotNil(t, told[1].what["post"])
 	s := c.p.chats()
 	s.lock.Lock()
 	s.doc, s.read = stale, s.now()

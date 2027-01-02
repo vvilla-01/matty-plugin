@@ -723,6 +723,61 @@ await check('a chat whose day is over stays away, and the next one stays', async
     view.hide();
     held.forgetStreamChat();
 
+    // Between the hour and the server's next look nobody has been told that the day is over, and
+    // once somebody has begun the next chat nobody is. What I write then begins it, and is a
+    // message like any other, also when I am at it already.
+    for (const before of [DAILY, next]) {
+        for (const first of ['answer', 'event']) {
+            view = show(of);
+            await answer('read', before);
+            held.sayInChat('first', 1000);
+            const [, , , mykey] = world.asked[0].what;
+            const mine1 = post('f', 'first', 30, {user_id: 'me', pending_post_id: mykey});
+            const tell = (one) => held.streamChatHeard({handle: of, room: 'today', post: JSON.stringify(one)});
+            if (first === 'event') {
+                tell(mine1);
+            }
+            await answer('send', mine1);
+            held.openedInChat('f');
+            if (first === 'answer') {
+                tell(mine1);
+            }
+            held.openedInChat('');
+            while (world.asked.length > 0) {
+                await answer('read', {...today, room: 'today', posts: [mine1]});
+            }
+            assert.deepEqual([said(view.chat()), held.wasDeleted('f'), view.chat().waiting.length], [['first'], false, 0]);
+            tell({...mine1, message: 'changed', update_at: 31});
+            assert.deepEqual(said(view.chat()), ['changed']);
+            const mine2 = held.editInChat('f', 'by me');
+            await answer('edit', {...mine1, message: 'by me', update_at: 32});
+            await mine2;
+            assert.deepEqual(said(view.chat()), ['by me']);
+            view.hide();
+            held.forgetStreamChat();
+        }
+    }
+
+    // The channel's stream can begin anew in the quiet after it. It is the same channel.
+    for (const hidden of [false, true]) {
+        view = show(of);
+        await answer('read', DAILY);
+        held.keepDraft(of, 'half a sent');
+        let now = Date.now();
+        held.chatStreams([{handle: of, streamStart: '1'}], now);
+        held.streamChatHeard(over);
+        await answer('read', next);
+        if (hidden) {
+            view.hide();
+        }
+        held.chatStreams([{handle: of, streamStart: '2'}], now += 3600000);
+        assert.equal(held.draftOf(of), 'half a sent');
+        if (!hidden) {
+            view.hide();
+        }
+        held.forgetStreamChat();
+    }
+
     // A message that was only opened is gone too, though many new ones came without a word.
     view = show(of);
     await answer('read', DAILY);
@@ -733,6 +788,18 @@ await check('a chat whose day is over stays away, and the next one stays', async
     held.openedInChat('');
     view.hide();
     held.forgetStreamChat();
+});
+
+await check('a chat that is folded and shown again takes the answer that was on its way', async () => {
+    let view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1)]));
+    beat();
+    view.hide();
+    view = show(HANDLE);
+    await answer('read', page([post('a', 'one', 1)]));
+    assert.deepEqual([view.chat().loaded, said(view.chat())], [true, ['one']]);
+    await answer('read', null);
+    view.hide();
 });
 
 await check('another stream has nothing of the one before, nor its late answers', async () => {

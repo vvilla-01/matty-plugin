@@ -145,11 +145,9 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	s := p.chats()
 	terms := p.chatTerms(now)
 
-	// The streams whose chat stays, those that somebody can be watching, those whose
-	// chat is over though they are there, and of these the 24/7 channels whose chat's
-	// day is over.
-	here, watched := map[string]bool{}, map[string]bool{}
-	ending, daily := map[string]bool{}, map[string]bool{}
+	// The streams whose chat stays, those that somebody can be watching, and those
+	// whose chat is over though they are there.
+	here, watched, ending := map[string]bool{}, map[string]bool{}, map[string]*apiStream{}
 	there := map[string]string{}
 	var over []chatRoom
 	for i := range streams {
@@ -159,15 +157,14 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		}
 		room, found := doc.Rooms[stream.Handle]
 		if found && room.isPast(stream, terms) {
-			over, ending[stream.Handle] = append(over, room), true
-			daily[stream.Handle] = stream.AlwaysOn && terms.daily
+			over, ending[stream.Handle] = append(over, room), stream
 		}
 		watched[stream.Handle] = !stream.AlwaysOn || stream.Viewers > 0
 		if !watched[stream.Handle] && !terms.daily {
 			continue
 		}
 		here[stream.Handle] = true
-		if found && !ending[stream.Handle] && room.toNote(stream.StreamStart, now) {
+		if found && ending[stream.Handle] == nil && room.toNote(stream.StreamStart, now) {
 			there[stream.Handle] = stream.StreamStart
 		}
 	}
@@ -190,7 +187,7 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 		}
 	}
 	for handle := range s.away {
-		if _, found := doc.Rooms[handle]; !found || here[handle] || ending[handle] {
+		if _, found := doc.Rooms[handle]; !found || here[handle] || ending[handle] != nil {
 			delete(s.away, handle)
 		}
 	}
@@ -231,8 +228,8 @@ func (p *Plugin) followChats(streams []apiStream, now time.Time, ticked, whole b
 	for _, room := range over {
 		if err := p.endChat(room); err != nil {
 			p.API.LogWarn("Could not end the chat of a stream that is over; trying again", "error", err.Error())
-		} else if daily[room.Handle] {
-			p.tellChatOver(room, terms)
+		} else if stream := ending[room.Handle]; stream != nil {
+			p.tellChatOver(stream, room)
 		}
 	}
 	if len(over) > 0 || len(doc.Ended) > 0 {
@@ -397,7 +394,11 @@ func (p *Plugin) endChat(room chatRoom) error {
 
 // tellChatOver tells whoever looks at a 24/7 channel's chat that its day is over,
 // unless somebody has begun the next one by now: that they have been told of.
-func (p *Plugin) tellChatOver(room chatRoom, terms chatTerms) {
+func (p *Plugin) tellChatOver(stream *apiStream, room chatRoom) {
+	terms := p.chatTerms(p.chats().now())
+	if !stream.AlwaysOn || !terms.daily {
+		return
+	}
 	if doc, err := p.chatDocument(0); err == nil && doc.Rooms[room.Handle].Word == "" {
 		p.tellChat(chatRoom{Handle: room.Handle}, map[string]any{"deleted": room.Word, "clears": terms.next.UnixMilli()})
 	}

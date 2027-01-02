@@ -602,6 +602,8 @@ func (p *Plugin) chatRoomOf(stream *apiStream) (chatRoom, error) {
 		if err := p.endChat(old); err != nil {
 			return chatRoom{}, err
 		}
+		// Before anybody hears of the first message of the next one.
+		p.tellChatOver(stream, old)
 	}
 
 	botID := p.getBotUserID()

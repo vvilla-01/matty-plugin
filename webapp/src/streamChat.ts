@@ -53,8 +53,9 @@ let sent = 0;
 // stream's is shown, and no longer than that chat can be there: what was being
 // written, what messages were being changed to, by their ids, and the messages
 // without an answer or with a refusal. room is the chat they are for, '' while that
-// had no message yet.
-type Kept = {room: string; text: string; changes: Record<string, string>; waiting: Waiting[]};
+// had no message yet. daily is whether that one is deleted every day, and goes on for
+// the same people in the next.
+type Kept = {room: string; daily: boolean; text: string; changes: Record<string, string>; waiting: Waiting[]};
 const kept = new Map<string, Kept>();
 
 // The streams that were on the panel's screen: when each began, when it was there
@@ -82,9 +83,11 @@ function set(next: Chat): void {
     }
 }
 
+const isDaily = (stream: string): boolean => (stream === handle && chat.loaded ? chat.clears > 0 : Boolean(kept.get(stream)?.daily));
+
 function keep(stream: string, change: Partial<Kept>): void {
-    const before = kept.get(stream) || {room: '', text: '', changes: {}, waiting: []};
-    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room};
+    const before = kept.get(stream) || {room: '', daily: false, text: '', changes: {}, waiting: []};
+    const now = {...before, ...change, room: (stream === handle && chat.room) || before.room, daily: isDaily(stream)};
     if (now.text === '' && now.waiting.length === 0 && Object.keys(now.changes).length === 0) {
         kept.delete(stream);
     } else {
@@ -164,11 +167,14 @@ function ask(): void {
     meanwhile = nothingMeanwhile();
     fetchStreamChat(asked, whole ? '' : tag).then((answer) => {
         const now = answer?.value.room || '';
-        if (asked === handle && answer && (gone.has(now) || (chat.room !== room && chat.room !== now))) {
+        if (asked === handle && answer && (gone.has(now) || (chat.loaded && chat.room !== room && chat.room !== now))) {
             // From before that chat was over, or the one in hand began. What told of it asked again.
             missed = true;
         } else if (asked === handle && answer) {
             nowIn(answer.value.room, Number(answer.value.clears) > 0);
+
+            // One of these may have been held for a message of the chat before.
+            (answer.value.posts || []).filter((one) => !meanwhile.deleted.has(one.id)).forEach((one) => gone.delete(one.id));
             tag = meanwhile.told.size + meanwhile.deleted.size > 0 ? '' : answer.tag;
             set(withPage(chat, answer.value, meanwhile, whole));
         } else if (asked === handle && chat.problem !== '') {
@@ -340,7 +346,7 @@ export function chatStreams(streams: Array<{handle: string; streamStart?: string
     here.forEach((start, stream) => {
         const before = known.get(stream);
         const room = (stream === handle && chat.room) || kept.get(stream)?.room || '';
-        if (before && before.start !== start && now - before.seen > AWAY_MS && room === '') {
+        if (before && before.start !== start && now - before.seen > AWAY_MS && room === '' && !isDaily(stream)) {
             letGo(stream);
         }
         known.set(stream, {start, seen: now, missing: 0});
@@ -459,12 +465,14 @@ export function settleWaiting(key: string, retry: boolean): void {
     }
 }
 
-// The answer to what is asked now, of the chat there is now.
+// The answer to what is asked now, about a message of the chat there is now. Nobody wants
+// it in another one.
 const taking = (stream: string) => {
     const {room} = chat;
 
     return (answer: ChatPost) => {
-        if (stream === handle && !gone.has(room)) {
+        const over = gone.has(room) || (room !== '' && chat.room !== '' && room !== chat.room);
+        if (stream === handle && !over) {
             put(answer);
         }
     };
