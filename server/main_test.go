@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -87,4 +89,42 @@ func TestServedHasThePluginsHooks(t *testing.T) {
 		}
 	}
 	require.NotZero(t, found)
+}
+
+// keepStandardOutput lets a test take the standard output away, and puts it back
+// afterwards. What is printed until then can be read from what it returns.
+func keepStandardOutput(t *testing.T) *os.File {
+	t.Helper()
+
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	before := os.Stdout
+	os.Stdout = write
+	t.Cleanup(func() {
+		os.Stdout, printed = before, nil
+		_ = read.Close()
+	})
+
+	return read
+}
+
+// requireNothingPrinted prints a line and holds that it arrives nowhere, while
+// the standard output that was there before is still open.
+func requireNothingPrinted(t *testing.T, read *os.File) {
+	t.Helper()
+
+	fmt.Println("a library's word on its work")
+	require.NotNil(t, printed)
+	require.NoError(t, printed.Close(), "kept open until now")
+	got, err := io.ReadAll(read)
+	require.NoError(t, err)
+	require.Empty(t, string(got))
+}
+
+// What a library prints goes nowhere, also when it is taken away twice.
+func TestWhatALibraryPrintsGoesNowhere(t *testing.T) {
+	read := keepStandardOutput(t)
+	takeStandardOutput()
+	takeStandardOutput()
+	requireNothingPrinted(t, read)
 }
